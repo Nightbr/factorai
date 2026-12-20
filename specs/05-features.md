@@ -2262,7 +2262,7 @@ someone made is not the kind of small that is fine.
 ### The surface
 
 **A medium modal, driven by the URL.**
-`?settings=appearance|keyboard|claude|profiles|editor|confirmations|sessions|routines|about`,
+`?settings=appearance|keyboard|claude|profiles|editor|confirmations|sessions|notifications|routines|advanced|about`,
 validated on the root route exactly as `?file=` already is. That is deliberately
 both things: the modal keeps the session visible behind it and dismisses on Esc,
 and the URL gives deep links, reload/HMR survival and browser-back-closes — which
@@ -2383,6 +2383,19 @@ people already have. The heading is *Sessions* rather than *Startup* because the
 unit of work in this app is a session and this is where the next per-session
 preference goes; a startup section would describe when a preference applies
 rather than what it applies to.
+
+**Notifications.** Added 2026-12-20 with F31, directly after Sessions because it
+is about the same unit of work: how a session reaches you when you are
+elsewhere. A master switch, **on by default**, then one switch per kind of
+notification, drawn from F31's table rather than written out here, so a kind
+added there has its row without this section changing. The kind switches are
+disabled, not hidden, while the master is off, and keep their values. Last, a
+**Send test** button with one line saying where the OS keeps its own switch.
+The button sends at once, not on Save, and ignores the switches above it: it
+tests whether a banner can reach you at all, which is the only answer there is
+to a permission the OS will not report (F31 § "Permission"). `prefsStore`,
+because only the renderer reads them. The issue this came from put the switch
+in Sessions; the owner asked for a section of its own.
 
 **Appearance.** One switch, added 2026-08-29: **24-hour clock**, on by default.
 Off shows AM/PM. It is what every surface that prints a clock reads — a
@@ -5052,9 +5065,9 @@ The rule this feature has to satisfy: **an agent is never running invisibly.**
   tab, and this needs one treatment in all three places.
 - **No notification when a routine fires.** A notification every weekday at 09:00
   is training to dismiss the ones that matter. What deserves one is a routine
-  session reaching `waiting_input` or exiting, which is roadmap item 35 (#30)'s
-  trigger — and that item inherits the requirement that its trigger cannot be
-  driven off the tab strip, since these sessions have no tab.
+  session reaching `waiting_input` or exiting, and F31 sends it. Its trigger
+  reads the map of live sessions and never the tab strip, since these sessions
+  have no tab.
 - **The sidebar does not list routines themselves.** It answers *what is
   happening*; the project view answers *what is configured*. Sidebar rows stay
   one kind of thing, which is what keeps the drag, the grouping and the keyboard
@@ -7356,3 +7369,149 @@ project runs"); `start_session` returns `{ id, provisional: bool }`;
 "Session ids" and § `find_claude_binary()` are amended in the same commit.
 
 **Roadmap.** Item 38, rewritten as slices.
+
+---
+
+## F31 — Desktop notifications
+
+**Issue #30, specified and shipped 2026-12-20.** The decisions are in
+[ADR-0079](adr/0079-desktop-notifications-go-through-one-queue-in-the-renderer.md).
+
+**What it solves.** F10's dot says which session wants you, inside the window.
+When you are in another window, nothing says it. This feature tells the OS, so
+that an agent that stopped while you were elsewhere reaches you there.
+
+### What sends one
+
+Three kinds today, all from sessions:
+
+| Kind | Fires when | Default |
+| --- | --- | --- |
+| `session-needs-input` | a session reaches `waiting_input` from `working` or `awaiting_process` | on |
+| `session-exited` | a session's process ends by itself | on |
+| `session-awaiting-process` | a session reaches `awaiting_process` from `working` | off |
+
+- **"By itself" is Rust's `killed` flag on `terminal:exit`.** A close, a restart,
+  a delete and the quit are all `killed: true` and are never announced: each is
+  something you just did.
+- **`session-awaiting-process` is off by default** because that state is the
+  calm one on purpose (ADR-0077): nothing is asked of you and the agent wakes
+  itself.
+- **A session with no tab notifies like any other.** The trigger reads
+  `terminalStore.bySession`, the record of every live session, and never the tab
+  strip (F22, ADR-0026). A routine's session is the case this is most useful
+  for.
+- **A routine firing sends nothing** (F22). Its session reaching one of the
+  states above does.
+- **A footer shell sends nothing.** It has no session.
+- **A Codex session only announces an exit.** Its status is `unknown` (F30),
+  which is never an edge.
+
+### What does not count as an edge
+
+- **The first status a window sees for a terminal.** There is no edge without a
+  before. This covers a spawn, and a reloaded window adopting terminals that
+  were already running: it announces their next change, not their current
+  state.
+- **A boot.** A PTY is `working` from spawn until its first title (F10), and
+  Claude's first title is the idle one, about 300ms in. The edge out of a
+  terminal's **first** `working` spell is ignored when that spell lasted under
+  3 seconds. A routine whose first title is already the spinner has a first
+  spell as long as its first turn, and is announced.
+- **`waiting_input` to `awaiting_process`.** That is the idle watch
+  reclassifying an idle session.
+
+### The rules every notification goes through
+
+- **Its switch.** A master switch and one per kind, in Settings › Notifications
+  (F11).
+- **Coalescing.** The first notification opens a fixed 1.5 second window, and
+  everything arriving inside it leaves as one banner. A later one about the
+  same session replaces the earlier one. The window is fixed, not restarted by
+  each arrival, so a steady trickle cannot postpone the banner.
+- **Still relevant when the window closes.** Dropped then: a session that has
+  moved on from the state it was announced for (it reported `waiting_input` and
+  is `working` again), and **the session on screen**: the window has focus and
+  its route shows that session. A focused window showing a different session
+  still gets the banner, and so does an unfocused or minimised one.
+
+### The banner
+
+- **One session:** the title is the session's title, the body is what happened
+  and the project: `Waiting for input · acme-api`. A session too new to have a
+  title is named for its routine and start time when a routine started it
+  (F22), and `Session <first 8 of its id>` otherwise.
+- **Several:** the title is `3 sessions want you`, and the body is one line
+  each, `project · session: what happened`, for the first four, then
+  `and N more`.
+- The three texts are `Waiting for input`, `Session ended` and
+  `Waiting on a background process`, the last being the status tooltip's own
+  wording.
+
+### The click
+
+- **A banner about one session** brings the window forward, un-minimising it
+  first, and opens that session's route. For a session with no tab that is the
+  same act as opening it from a list, tab included.
+- **A summary** brings the window forward and opens nothing. Choosing one of
+  several is the human's call, and the sidebar's dots show which.
+- A compositor may refuse to give focus to a window that did not ask through a
+  gesture it recognises. Each of un-minimise, show and focus is its own best
+  effort, so a refusal of the last still leaves the window raised.
+
+### Permission
+
+The app never asks. macOS asks by itself the first time a notification is
+delivered, so never at launch. After a refusal macOS drops every later
+notification silently, and the plugin reports the permission as granted on
+every desktop, so **the app cannot know and shows no "blocked" state**.
+Settings › Notifications has a **Send test** button and one line saying where
+the OS keeps its switch; that is the whole answer to a declined prompt.
+
+### Adding a notification
+
+Notifications are a queue any part of the app can send through, with sessions
+as its first source:
+
+1. add a row to `NOTIFICATION_KINDS` in `lib/notifications.ts`: an id, a
+   source, a default, and the label and description of its switch;
+2. call `notify()` from `hooks/useNotificationCenter.ts` with a notice of that
+   kind: a subject, a title, a body, a summary line, what a click opens, and a
+   `stillRelevant()`.
+
+The switch appears in Settings by itself, stored as an override of the table's
+default, so the new kind starts at its default for everybody. A click target
+that is not a session is a new member of `NotificationTarget` and a branch in
+the centre's click handler. A source whose kinds do not share a summary title
+with sessions adds its wording to `SOURCE_SUMMARY`; a summary of mixed sources
+is titled `N notifications`.
+
+### Backend
+
+`tauri-plugin-notification`, registered in `lib.rs`; no command and no event of
+ours. The renderer sends with `plugin:notification|notify` and hears clicks
+through the plugin's `actionPerformed` listener. See
+[`03-backend-rust.md`](./03-backend-rust.md) § "Permissions" for the grants.
+
+### Edge cases
+
+- **A session needs you and then exits inside one window** → one banner, about
+  the exit.
+- **You open the session while its notification is held** → no banner.
+- **Notifications switched off while one is held** → no banner; the switches
+  are read when the window closes.
+- **The window reloads while a notification is held** (ADR-0059) → it is lost.
+  The dot is not.
+- **The projects or sessions list is not in the cache yet** → the project is
+  named `factorai` and the session by its short id. A banner is not worth a
+  round trip.
+- **A banner could not be sent** → logged, nothing shown. The dot was already
+  the signal, and the test button is where a broken road is diagnosed.
+- **A dev build on macOS** → the banner is attributed to Terminal, because the
+  plugin sets that identifier under `tauri dev`.
+
+### Not in this feature
+
+Sound, muting per project, a dock or taskbar badge, an in-app history of what
+was sent, and `needs_permission` as its own state (F10 § "Considered and not
+built").

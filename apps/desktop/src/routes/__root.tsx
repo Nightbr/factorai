@@ -7,8 +7,10 @@ import { SettingsModal } from '@components/settings/SettingsModal';
 import { FileViewerModal } from '@components/viewer/FileViewerModal';
 import { type DiffMode, isDiffMode, parsePosition, useFileViewer } from '@hooks/useFileViewer';
 import { useNativeContextMenu } from '@hooks/useNativeContextMenu';
+import { useNotificationCenter } from '@hooks/useNotificationCenter';
 import { useRoutineFires } from '@hooks/useRoutineFires';
 import { useRoutinesChanged } from '@hooks/useRoutinesChanged';
+import { useSessionNotifications } from '@hooks/useSessionNotifications';
 import { useSessionsSync } from '@hooks/useSessionsSync';
 import { useWatchedOpenFile } from '@hooks/useWatchedOpenFile';
 import { useSettingsModal } from '@hooks/useSettingsModal';
@@ -51,6 +53,13 @@ function RootLayout() {
 	// the same reason: a routine fires for a project no route is showing.
 	useRoutineFires();
 	useRoutinesChanged();
+
+	// Desktop notifications (F31). The centre first, so a click on a banner has
+	// a listener before any source can send one; then the sessions, which are
+	// the first source, here for the same reason again: the session a banner is
+	// for is the one no route shows.
+	useNotificationCenter();
+	useSessionNotifications();
 
 	// `file:changed` → re-read whatever the viewer has open (F7). Here rather
 	// than in the viewer because this is where `?file=` lives, and the watch has

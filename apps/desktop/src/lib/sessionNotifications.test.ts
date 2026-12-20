@@ -1,0 +1,198 @@
+import type { TerminalStatus } from '@factorai/types';
+import { describe, expect, it } from 'vitest';
+import {
+	BOOT_GRACE_MS,
+	createStatusTracker,
+	type SessionEvent,
+	sessionNotice,
+	type SessionNoticeContext,
+	statusEdge,
+} from './sessionNotifications';
+
+const live = (status: TerminalStatus, terminalId = 't1', projectId = 'p1') => ({
+	terminalId,
+	projectId,
+	status,
+});
+
+describe('statusEdge', () => {
+	const settled = (status: TerminalStatus) => ({ status, since: 0, seeded: false });
+
+	it('reports needsInput when a working session hands back', () => {
+		expect(statusEdge(settled('working'), 'waiting_input', 10)).toBe('session-needs-input');
+	});
+
+	it('reports needsInput when the background script a session waited on ends', () => {
+		expect(statusEdge(settled('awaiting_process'), 'waiting_input', 10)).toBe(
+			'session-needs-input',
+		);
+	});
+
+	it('reports awaitingProcess when a working session parks on its own script', () => {
+		expect(statusEdge(settled('working'), 'awaiting_process', 10)).toBe('session-awaiting-process');
+	});
+
+	it('reports nothing for an idle session the idle watch reclassifies', () => {
+		expect(statusEdge(settled('waiting_input'), 'awaiting_process', 10)).toBeNull();
+	});
+
+	it('reports nothing for a session going back to work or stopping', () => {
+		expect(statusEdge(settled('waiting_input'), 'working', 10)).toBeNull();
+		expect(statusEdge(settled('working'), 'stopped', 10)).toBeNull();
+		expect(statusEdge(settled('unknown'), 'waiting_input', 10)).toBeNull();
+	});
+
+	it('ignores the edge out of the spawn seed while the agent is booting', () => {
+		const seed = { status: 'working' as const, since: 1000, seeded: true };
+		expect(statusEdge(seed, 'waiting_input', 1000 + BOOT_GRACE_MS - 1)).toBeNull();
+	});
+
+	it('counts the edge out of the seed once it has outlasted a boot', () => {
+		// A routine whose first title was already the spinner: the seed spell is
+		// its whole first turn.
+		const seed = { status: 'working' as const, since: 1000, seeded: true };
+		expect(statusEdge(seed, 'waiting_input', 1000 + BOOT_GRACE_MS)).toBe('session-needs-input');
+	});
+});
+
+describe('createStatusTracker', () => {
+	it('reports nothing for a terminal it sees for the first time', () => {
+		const tracker = createStatusTracker();
+		expect(tracker.observe({ s1: live('waiting_input') }, 0)).toEqual([]);
+	});
+
+	it('reports the turn that ends after the boot edge, not the boot edge', () => {
+		const tracker = createStatusTracker();
+		tracker.observe({ s1: live('working') }, 0);
+		expect(tracker.observe({ s1: live('waiting_input') }, 300)).toEqual([]);
+		expect(tracker.observe({ s1: live('working') }, 5000)).toEqual([]);
+		expect(tracker.observe({ s1: live('waiting_input') }, 5400)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 's1', projectId: 'p1' },
+		]);
+	});
+
+	it('reports a session with no tab: the map is all it reads', () => {
+		const tracker = createStatusTracker();
+		tracker.observe({ routine: live('working', 't9', 'p2') }, 0);
+		expect(tracker.observe({ routine: live('waiting_input', 't9', 'p2') }, 60_000)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 'routine', projectId: 'p2' },
+		]);
+	});
+
+	it('keeps one history for a terminal whose session id changes', () => {
+		const tracker = createStatusTracker();
+		tracker.observe({ provisional: live('working') }, 0);
+		tracker.observe({ adopted: live('working') }, 4000);
+		expect(tracker.observe({ adopted: live('waiting_input') }, 4100)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 'adopted', projectId: 'p1' },
+		]);
+	});
+
+	it('treats a restart of the same session as a new terminal', () => {
+		const tracker = createStatusTracker();
+		tracker.observe({ s1: live('working', 't1') }, 0);
+		tracker.observe({ s1: live('working', 't2') }, 10_000);
+		expect(tracker.observe({ s1: live('waiting_input', 't2') }, 10_300)).toEqual([]);
+	});
+
+	describe('exited', () => {
+		it('reports a process that ended by itself', () => {
+			const tracker = createStatusTracker();
+			tracker.observe({ s1: live('working') }, 0);
+			expect(tracker.exited('t1', false)).toEqual({
+				kind: 'session-exited',
+				sessionId: 's1',
+				projectId: 'p1',
+			});
+		});
+
+		it('still knows the session after the store dropped its terminal', () => {
+			const tracker = createStatusTracker();
+			tracker.observe({ s1: live('working') }, 0);
+			tracker.observe({}, 100);
+			expect(tracker.exited('t1', false)?.sessionId).toBe('s1');
+		});
+
+		it('reports nothing for a process factorai killed', () => {
+			const tracker = createStatusTracker();
+			tracker.observe({ s1: live('working') }, 0);
+			expect(tracker.exited('t1', true)).toBeNull();
+		});
+
+		it('reports nothing for a terminal that was never a session', () => {
+			expect(createStatusTracker().exited('shell-1', false)).toBeNull();
+		});
+
+		it('reports an exit once', () => {
+			const tracker = createStatusTracker();
+			tracker.observe({ s1: live('working') }, 0);
+			tracker.exited('t1', false);
+			expect(tracker.exited('t1', false)).toBeNull();
+		});
+	});
+});
+
+describe('sessionNotice', () => {
+	const ctx = (over: Partial<SessionNoticeContext> = {}): SessionNoticeContext => ({
+		statusOf: () => 'waiting_input',
+		isOnScreen: () => false,
+		sessionLabel: (event) => `title of ${event.sessionId}`,
+		projectLabel: (projectId) => `project ${projectId}`,
+		...over,
+	});
+	const needsInput: SessionEvent = {
+		kind: 'session-needs-input',
+		sessionId: 's1',
+		projectId: 'p1',
+	};
+
+	it('names the session, and says what happened and where', () => {
+		const notice = sessionNotice(needsInput, ctx());
+		expect(notice).toMatchObject({
+			kind: 'session-needs-input',
+			subject: 'session:s1',
+			title: 'title of s1',
+			body: 'Waiting for input · project p1',
+			summary: 'project p1 · title of s1: Waiting for input',
+			target: { type: 'session', sessionId: 's1', projectId: 'p1' },
+		});
+		expect(notice.stillRelevant()).toBe(true);
+	});
+
+	it('is not relevant for the session on screen', () => {
+		expect(sessionNotice(needsInput, ctx({ isOnScreen: () => true })).stillRelevant()).toBe(false);
+	});
+
+	it('is not relevant once the session went back to work', () => {
+		expect(sessionNotice(needsInput, ctx({ statusOf: () => 'working' })).stillRelevant()).toBe(
+			false,
+		);
+	});
+
+	it('asks at the moment it is checked, not when it was made', () => {
+		let status: TerminalStatus = 'waiting_input';
+		const notice = sessionNotice(needsInput, ctx({ statusOf: () => status }));
+		status = 'working';
+		expect(notice.stillRelevant()).toBe(false);
+	});
+
+	it('holds a parked session to the status it claims', () => {
+		const parked: SessionEvent = { ...needsInput, kind: 'session-awaiting-process' };
+		expect(sessionNotice(parked, ctx({ statusOf: () => 'awaiting_process' })).stillRelevant()).toBe(
+			true,
+		);
+		expect(sessionNotice(parked, ctx()).stillRelevant()).toBe(false);
+	});
+
+	it('announces an exit without asking for a status the session no longer has', () => {
+		const ended: SessionEvent = { ...needsInput, kind: 'session-exited' };
+		const notice = sessionNotice(ended, ctx({ statusOf: () => undefined }));
+		expect(notice.body).toBe('Session ended · project p1');
+		expect(notice.stillRelevant()).toBe(true);
+	});
+
+	it('does not announce an exit you watched happen', () => {
+		const ended: SessionEvent = { ...needsInput, kind: 'session-exited' };
+		expect(sessionNotice(ended, ctx({ isOnScreen: () => true })).stillRelevant()).toBe(false);
+	});
+});
