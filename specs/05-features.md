@@ -7414,10 +7414,13 @@ Three kinds today, all from sessions:
   were already running: it announces their next change, not their current
   state.
 - **A boot.** A PTY is `working` from spawn until its first title (F10), and
-  Claude's first title is the idle one, about 300ms in. The edge out of a
-  terminal's **first** `working` spell is ignored when that spell lasted under
-  3 seconds. A routine whose first title is already the spinner has a first
-  spell as long as its first turn, and is announced.
+  Claude's first title is the idle one, about two seconds in on a warm machine
+  (`scripts/qa/osc-probe.sh`). The edge out of a terminal's **first** `working`
+  spell is ignored when that spell lasted under 10 seconds. A session whose
+  first title is already the spinner has a first spell as long as its first
+  turn, and is announced when that turn outlasts the 10 seconds. Generous on
+  purpose: a false "waiting for input" from every routine on a slow morning is
+  the banner that teaches people to ignore the rest.
 - **`waiting_input` to `awaiting_process`.** That is the idle watch
   reclassifying an idle session.
 

@@ -123,10 +123,13 @@ button and one line saying where the OS keeps its switch.
   finishing together being one banner.
 - **A boot is not a turn ending, and the rule that tells them apart is a
   duration.** A PTY is `working` from spawn until its first title, and Claude's
-  first title is the idle one. The edge out of that first spell is ignored when
-  the spell lasted under 3 seconds. A machine slow enough to take longer than
-  that to boot Claude, for a session that is not on screen and has no prompt
-  queued, gets one false "waiting for input".
+  first title is the idle one, about two seconds in. The edge out of that first
+  spell is ignored when the spell lasted under 10 seconds. Two errors remain. A
+  machine that takes longer than that to boot Claude, for a session that is not
+  on screen, gets one false "waiting for input". And a first turn that began
+  with the spinner as its very first title and ended inside 10 seconds of the
+  spawn is not announced. The status source cannot tell a boot from a turn
+  (ADR-0015), so a duration is the only rule available without changing it.
 - **ADR-0077's known limit is inherited.** A session blocked on a permission
   prompt while its own background shell is alive reads `awaiting_process`, so
   it is announced as that kind, which is off by default, until the shell exits.

@@ -21,12 +21,19 @@ type SessionKind = Extract<
  * edge out of it counts.
  *
  * A PTY is `working` from spawn until its first title (F10), and Claude's first
- * title is the idle one, about 300ms in. That edge is the program booting, not
- * a turn ending, and without this every session started in the background
- * would announce that it is waiting for you before you had asked it anything.
- * Three seconds is ten boots; a real first turn is longer than that.
+ * title is the idle one. That edge is the program booting, not a turn ending,
+ * and without this every session started in the background would announce that
+ * it is waiting for you before you had asked it anything.
+ *
+ * **Ten seconds, which is generous on purpose.** `scripts/qa/osc-probe.sh`
+ * records the idle title about two seconds after launch on a warm machine, and
+ * a boot is slower cold. The cost of generous is narrow: a first turn that both
+ * began with the spinner as the very first title and finished inside ten
+ * seconds of the spawn goes unannounced. The cost of tight is a false "waiting
+ * for input" for every routine on a slow morning, which is the banner that
+ * teaches people to ignore the rest.
  */
-export const BOOT_GRACE_MS = 3000;
+export const BOOT_GRACE_MS = 10_000;
 
 /** What the tracker remembers about one live terminal. */
 interface Tracked {

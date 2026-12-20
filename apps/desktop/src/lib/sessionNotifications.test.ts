@@ -82,8 +82,10 @@ describe('createStatusTracker', () => {
 	it('keeps one history for a terminal whose session id changes', () => {
 		const tracker = createStatusTracker();
 		tracker.observe({ provisional: live('working') }, 0);
-		tracker.observe({ adopted: live('working') }, 4000);
-		expect(tracker.observe({ adopted: live('waiting_input') }, 4100)).toEqual([
+		// Well past a boot: were the adopted id a new terminal, its clock would
+		// restart here and the edge below would be swallowed as one.
+		tracker.observe({ adopted: live('working') }, BOOT_GRACE_MS + 1000);
+		expect(tracker.observe({ adopted: live('waiting_input') }, BOOT_GRACE_MS + 1100)).toEqual([
 			{ kind: 'session-needs-input', sessionId: 'adopted', projectId: 'p1' },
 		]);
 	});
@@ -91,8 +93,8 @@ describe('createStatusTracker', () => {
 	it('treats a restart of the same session as a new terminal', () => {
 		const tracker = createStatusTracker();
 		tracker.observe({ s1: live('working', 't1') }, 0);
-		tracker.observe({ s1: live('working', 't2') }, 10_000);
-		expect(tracker.observe({ s1: live('waiting_input', 't2') }, 10_300)).toEqual([]);
+		tracker.observe({ s1: live('working', 't2') }, 60_000);
+		expect(tracker.observe({ s1: live('waiting_input', 't2') }, 60_300)).toEqual([]);
 	});
 
 	describe('exited', () => {
