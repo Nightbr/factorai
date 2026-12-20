@@ -23,6 +23,7 @@ const sidebars: SidebarsConfig = {
 			items: ['advanced/profiles', 'advanced/worktrees', 'advanced/keyboard-shortcuts'],
 		},
 		'troubleshooting',
+		'changelog',
 	],
 };
 

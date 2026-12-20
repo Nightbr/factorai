@@ -1,0 +1,18 @@
+---
+id: changelog
+title: Changelog
+hide_title: true
+toc_max_heading_level: 2
+custom_edit_url: null
+description: Every stable factorai release, newest first.
+---
+
+{/* The repository's CHANGELOG.md, imported rather than copied, so the page and the
+    file promote.yml writes cannot drift (ADR-0064). Its own `# Changelog` is the
+    page's heading, and its `##` releases are the table of contents. */}
+
+import Changelog, { toc as changelogToc } from '../../../CHANGELOG.md';
+
+export const toc = changelogToc;
+
+<Changelog />
