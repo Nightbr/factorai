@@ -57,7 +57,10 @@ session in a tab instead, with an app-wide default that is off.**
 
 5. **An agent may set it** over the IDE bridge, like any other field of a
    routine (ADR-0028). `createRoutine` and `updateRoutine` accept `openTab`, with
-   `null` on update putting it back on the app-wide default.
+   `null` on update putting it back on the app-wide default. A value that is
+   neither a boolean nor `null` is refused as a tool error and nothing is
+   written, because reading `"true"` as "inherit" would reset a routine's own
+   answer while reporting success.
 
 ## Consequences
 
