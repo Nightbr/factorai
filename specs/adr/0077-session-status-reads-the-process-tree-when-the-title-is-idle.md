@@ -96,10 +96,45 @@ sessions (F30) are not read. A Codex rule waits until its shell is known.
   matching and every idle session reads `waiting_input`, which is the behaviour
   before this ADR. The failure is safe, but it is silent. Re-check with
   `ps -o pid,ppid,args` under a session that has a background command.
+- **A session that is blocked on the human can read `awaiting_process`.** This
+  is the false calm mark the Decision calls the worse error, and it is not
+  prevented. The title reads `✳` while a permission dialog is open (ADR-0015,
+  Negative), and it reads `✳` when Claude ends its turn with a question. If a
+  background shell is alive at that moment, younger than the cap and not
+  listening, the rule above is satisfied and the session shows the hollow
+  ring, says "Waiting on a background process", and ranks below
+  `waiting_input` in its project row, while it is in fact waiting on the
+  human. The usual way in: the agent starts a test run in the background,
+  keeps working, and reaches a permission prompt.
+  - **Neither source can tell the two apart.** The title is `✳` in both. The
+    process tree says the shell is alive. It does not say whether `claude` is
+    waiting on the shell or on a person.
+  - **It lasts as long as the shell lives, up to the 30 minute age cap.** The
+    dot turns amber when the shell exits or passes the cap, whichever is
+    first.
+  - **Not mitigated.** A candidate that is not built: the notification channel
+    ADR-0015 lists among its alternatives (`OSC 777` / `OSC 9`), which carries
+    text for permission prompts. By ADR-0015's account it has to be asked for
+    through `--settings` and arrives 6s after a permission prompt, so it would
+    shorten this case, not remove it. ADR-0015 does not say whether it would
+    tell a turn that ended with a question from one that ended on a background
+    command, so nothing is claimed for that half.
 - **A background command the agent forgot about is calm for up to 30 minutes.**
   That is the age cap working as designed. Below the cap, a socket-less command
   that never exits looks the same as one about to finish.
-- **The macOS reader spawns `lsof`** for each young candidate shell until it is
-  found listening or exits: at most one spawn per idle session every 1.5s.
+- **The macOS reader spawns `lsof`, and the first spawn of an idle spell is on
+  the PTY's reader thread.** `lsof` runs for a young candidate shell until
+  that shell is found listening or exits. A read usually costs one spawn: the
+  walk stops at the first shell that counts, and a shell found listening is
+  not checked again. While the title stays idle the read is the idle watch's,
+  on its own thread, every 1.5s. The read on the title's change from working
+  to idle is not: `spawn_reader`'s thread calls `idle_status` itself before it
+  records the status, and `lsof` is run to completion there
+  (`Command::output`). So on macOS, when a session with a young candidate
+  shell goes idle, that PTY's output is not read, and so not shown, until
+  `lsof` returns. How long that is has not been measured. Each PTY has its
+  own reader thread, so other sessions are not held up. Linux and WSL make
+  the same read on the same thread, but it is a few files under `/proc` and
+  no spawn.
 - **Polling, where ADR-0015 needed none.** It is bounded to idle Claude
   sessions with a live PTY, at 1.5s, and reads a few small files.

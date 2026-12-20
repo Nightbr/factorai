@@ -2068,6 +2068,14 @@ these hold for at least one child of `claude`:
 Otherwise the session is `waiting_input`. **Every doubt answers
 `waiting_input`**: a false calm mark hides a session that is blocked on you.
 
+**Known limit: a session blocked on you can still read `awaiting_process`.**
+The title reads `✳` while a permission prompt is open, and when Claude ends
+its turn with a question. If a background shell that passes the four tests
+above is alive then, the session shows the calm ring while it waits on you,
+for as long as the shell lives, up to the 30 minute cap. Neither the title nor
+the process tree can tell the two apart, and nothing mitigates it yet: see
+ADR-0077 § Consequences, Negative.
+
 When it is read: on the title's change from working to idle, then every 1.5s
 while the title stays idle, so the dot turns amber when the script exits.
 Never while working. Linux and WSL read `/proc`; macOS reads libproc and
