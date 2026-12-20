@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { needsQuitConfirm, quitConfirmSentence } from './quitConfirm';
+import { countsAsWorking, needsQuitConfirm, quitConfirmSentence } from './quitConfirm';
+
+describe('countsAsWorking', () => {
+	it('counts an agent at work and one waiting on its own script', () => {
+		// ADR-0077: quitting or restarting kills the background script too.
+		expect(countsAsWorking('working')).toBe(true);
+		expect(countsAsWorking('awaiting_process')).toBe(true);
+	});
+
+	it('does not count a session that has handed back, stopped, or said nothing', () => {
+		expect(countsAsWorking('waiting_input')).toBe(false);
+		expect(countsAsWorking('stopped')).toBe(false);
+		expect(countsAsWorking('unknown')).toBe(false);
+	});
+});
 
 describe('needsQuitConfirm', () => {
 	it('does not ask when nothing is working', () => {

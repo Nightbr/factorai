@@ -9,6 +9,7 @@ import {
 	DialogTitle,
 } from '@factorai/ui';
 import { AlertTriangle } from 'lucide-react';
+import { countsAsWorking } from '@lib/quitConfirm';
 
 /** Which gesture asked to close. They are two rows in the settings page, so
  *  they are two values here (F11). */
@@ -59,7 +60,9 @@ export function needsCloseConfirm(
 	gesture: CloseGesture,
 	prefs: CloseConfirmPrefs,
 ): boolean {
-	if (status !== 'working') return false;
+	// A session waiting on its own background script asks too: closing it kills
+	// the script (ADR-0077).
+	if (status === undefined || !countsAsWorking(status)) return false;
 	return gesture === 'middle-click' ? prefs.confirmCloseMiddleClick : prefs.confirmCloseSession;
 }
 

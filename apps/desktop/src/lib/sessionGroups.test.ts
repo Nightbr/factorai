@@ -1,4 +1,4 @@
-import type { SessionSummary } from '@factorai/types';
+import type { SessionSummary, TerminalStatus } from '@factorai/types';
 import { describe, expect, it } from 'vitest';
 import {
 	groupSessions,
@@ -109,7 +109,7 @@ describe('pendingSessions', () => {
 });
 
 describe('projectStatus', () => {
-	const live = (pairs: [string, string, 'working' | 'waiting_input' | 'stopped'][]) =>
+	const live = (pairs: [string, string, TerminalStatus][]) =>
 		Object.fromEntries(pairs.map(([id, projectId, status]) => [id, { projectId, status }]));
 
 	it('is undefined for a project with nothing live', () => {
@@ -141,6 +141,27 @@ describe('projectStatus', () => {
 				'p1',
 			),
 		).toBe('waiting_input');
+	});
+
+	it('ranks a session waiting on its own script between yours and busy', () => {
+		// ADR-0077: a real "your move" still wins…
+		expect(
+			projectStatus(
+				live([
+					['s1', 'p1', 'awaiting_process'],
+					['s2', 'p1', 'waiting_input'],
+				]),
+				'p1',
+			),
+		).toBe('waiting_input');
+		// …and it beats working, because it turns into your move by itself.
+		const pairs: [string, string, 'working' | 'awaiting_process' | 'stopped'][] = [
+			['s1', 'p1', 'working'],
+			['s2', 'p1', 'awaiting_process'],
+			['s3', 'p1', 'stopped'],
+		];
+		expect(projectStatus(live(pairs), 'p1')).toBe('awaiting_process');
+		expect(projectStatus(live([...pairs].reverse()), 'p1')).toBe('awaiting_process');
 	});
 
 	it("does not let another project's sessions decide this one", () => {

@@ -4,6 +4,11 @@ import { cn } from '@factorai/ui';
 const COLOR: Record<TerminalStatus, string> = {
 	working: 'bg-status-working',
 	waiting_input: 'bg-status-waiting',
+	// **A hollow amber ring** (DESIGN.md § Status Dot, ADR-0077): the agent
+	// ended its turn but will wake itself when its background script exits.
+	// Amber's hue because it is about to be your move; hollow because it is
+	// not yet.
+	awaiting_process: 'border border-status-awaiting bg-transparent',
 	stopped: 'bg-status-stopped',
 	// **Hollow, not filled** (DESIGN.md § Status Dot, F30): a live PTY whose
 	// agent has said nothing factorai can read. `stopped`'s grey because it is
@@ -15,6 +20,7 @@ const COLOR: Record<TerminalStatus, string> = {
 const LABEL: Record<TerminalStatus, string> = {
 	working: 'Working',
 	waiting_input: 'Waiting for input',
+	awaiting_process: 'Waiting on a background process',
 	stopped: 'Stopped',
 	unknown: 'Live, status unknown',
 };

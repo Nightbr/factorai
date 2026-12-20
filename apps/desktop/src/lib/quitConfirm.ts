@@ -1,3 +1,5 @@
+import type { TerminalStatus } from '@factorai/types';
+
 /**
  * When quitting or restarting asks first, and what it says (ADR-0020).
  *
@@ -19,6 +21,16 @@
  * shipped with no confirmation at all until 2026-08-17 — and two copies of a
  * rule about losing work is exactly the thing to only own once.
  */
+
+/**
+ * Whether a session counts as working for every "work in progress is lost"
+ * question: Claude is at it, or it is waiting on a background script of its own
+ * that closing, quitting or restarting would kill (ADR-0077). The renderer's
+ * copy of Rust's `working_count` rule.
+ */
+export function countsAsWorking(status: TerminalStatus): boolean {
+	return status === 'working' || status === 'awaiting_process';
+}
 
 /** The two counts every caller has: live PTYs, and how many are working. */
 export interface LiveCounts {

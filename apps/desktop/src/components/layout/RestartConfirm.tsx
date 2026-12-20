@@ -9,7 +9,7 @@ import {
 } from '@factorai/ui';
 import { AlertTriangle } from 'lucide-react';
 import { restart } from '@hooks/useUpdater';
-import { quitConfirmSentence } from '@lib/quitConfirm';
+import { countsAsWorking, quitConfirmSentence } from '@lib/quitConfirm';
 import { useTerminalStore } from '@store/terminalStore';
 import { useUpdaterStore } from '@store/updaterStore';
 
@@ -37,7 +37,7 @@ export function RestartConfirm() {
 	// so neither re-renders on an unrelated store write.
 	const live = useTerminalStore((s) => Object.keys(s.bySession).length);
 	const working = useTerminalStore(
-		(s) => Object.values(s.bySession).filter((t) => t.status === 'working').length,
+		(s) => Object.values(s.bySession).filter((t) => countsAsWorking(t.status)).length,
 	);
 
 	const version = state.phase === 'ready' ? state.version : '';

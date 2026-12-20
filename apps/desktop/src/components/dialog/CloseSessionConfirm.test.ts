@@ -17,6 +17,12 @@ describe('needsCloseConfirm', () => {
 		expect(needsCloseConfirm('waiting_input', 'button', ON)).toBe(false);
 	});
 
+	it('asks while Claude waits on a background script, which closing kills', () => {
+		// ADR-0077: idle by its title, but the script dies with the PTY.
+		expect(needsCloseConfirm('awaiting_process', 'button', ON)).toBe(true);
+		expect(needsCloseConfirm('awaiting_process', 'middle-click', ON)).toBe(true);
+	});
+
 	it('does not ask about a process that is already gone', () => {
 		expect(needsCloseConfirm('stopped', 'button', ON)).toBe(false);
 	});

@@ -15,6 +15,10 @@ import { fixtureOneProjectOneSession, installMockBridge } from './fixtures';
 
 const TERMINAL_ID = 'mock-terminal-id';
 
+/** The statuses these tests emit. Spelled here rather than imported: the root
+ *  workspace carries no dependency on `@factorai/types` (see `fixtures.ts`). */
+type TerminalStatus = 'working' | 'awaiting_process' | 'waiting_input' | 'stopped';
+
 /** Open the fixture's only session, so there is a live PTY with a dot. */
 async function openSession(page: import('@playwright/test').Page) {
 	await installMockBridge(page, fixtureOneProjectOneSession());
@@ -24,10 +28,7 @@ async function openSession(page: import('@playwright/test').Page) {
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 }
 
-async function emitStatus(
-	page: import('@playwright/test').Page,
-	status: 'working' | 'waiting_input' | 'stopped',
-) {
+async function emitStatus(page: import('@playwright/test').Page, status: TerminalStatus) {
 	await page.evaluate(
 		({ id, status }) => {
 			window.__FACTORAI_EMIT__?.('terminal:status', {
@@ -114,4 +115,27 @@ test('@smoke the tab strip skips the confirm on the same rule', async ({ page })
 		.first()
 		.click();
 	await expect(page.getByText('Close this session?')).toHaveCount(0);
+});
+
+test('@smoke a session waiting on its own background script has its own mark', async ({ page }) => {
+	// ADR-0077: the title says idle, but the agent will wake itself when its
+	// script exits, so it is not your move yet — and not amber.
+	await openSession(page);
+	await emitStatus(page, 'awaiting_process');
+
+	const awaiting = '[title="Waiting on a background process"]';
+	await expect(page.locator(`main header ${awaiting}`)).toHaveCount(1);
+	// The sidebar's project row rolls it up too, and the session row carries it.
+	await expect(page.locator(`aside ${awaiting}`)).not.toHaveCount(0);
+	await expect(page.locator('[title="Waiting for input"]')).toHaveCount(0);
+
+	// Closing kills the script, so it asks.
+	await page.getByRole('button', { name: 'Close session' }).click();
+	await expect(page.getByText('Close this session?')).toBeVisible();
+	await page.getByRole('button', { name: 'Keep it running' }).click();
+
+	// The script exits: now it is your move.
+	await emitStatus(page, 'waiting_input');
+	await expect(page.locator('main header [title="Waiting for input"]')).toHaveCount(1);
+	await expect(page.locator(awaiting)).toHaveCount(0);
 });
