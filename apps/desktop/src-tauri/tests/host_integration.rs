@@ -166,3 +166,34 @@ fn media_reads_require_a_published_handle_and_enforce_the_range_limit() {
 	assert_eq!(host.call("media_read", body(id, 4)), STANDARD.encode(b"ftyp"));
 	host.quit();
 }
+
+#[test]
+fn a_blocked_paste_does_not_prevent_quitting_the_host() {
+	let home = tempfile::tempdir().expect("home");
+	let mut host = Host::start(home.path());
+	let id = host.call(
+		"shell_spawn",
+		json!({"opts":{
+			"clientKey":"shell:2","projectId":"project","cwd":home.path(),"cols":80,"rows":24
+		}}),
+	);
+	host.call(
+		"terminal_write",
+		json!({"id":id,"data":"stty raw -echo; echo $$ > pid; exec sleep 15\r"}),
+	);
+	let path = home.path().join("pid");
+	for _ in 0..100 {
+		if path.exists() {
+			break;
+		}
+		std::thread::sleep(Duration::from_millis(20));
+	}
+	let pid = std::fs::read_to_string(path).expect("shell ready");
+	let paste =
+		json!({"id":100,"command":"terminal_write","args":{"id":id,"data":"a".repeat(512*1024)}});
+	writeln!(host.child.stdin.as_mut().expect("stdin"), "{paste}").expect("paste");
+	// The large write is still pending when this request overtakes it.
+	assert_eq!(host.call("quit_counts", Value::Null)["liveCount"], 1);
+	host.quit();
+	assert!(!std::path::Path::new("/proc").join(pid.trim()).exists());
+}

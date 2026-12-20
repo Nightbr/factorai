@@ -1,5 +1,6 @@
-//! Linux side of ADR-0082. Stdin EOF is the lifetime of the workspace.
+//! Linux side of ADR-0089. Stdin EOF is the lifetime of the workspace.
 //! Never write logs to stdout, including during startup.
+use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
 use std::sync::Arc;
 
@@ -15,6 +16,13 @@ use crate::wire::{Frame, Request, MAX_FRAME, PROTOCOL};
 
 fn send(frame: &Frame) -> io::Result<()> {
 	let mut bytes = serde_json::to_vec(frame)?;
+	if bytes.len() as u64 >= MAX_FRAME {
+		let Frame::Reply { id, .. } = frame else {
+			return Err(io::Error::other("WSL event exceeds the frame size limit"));
+		};
+		let error = AppError::Process("Reply exceeds the WSL frame size limit.".into());
+		bytes = serde_json::to_vec(&Frame::Reply { id: *id, result: Err(json!(error)) })?;
+	}
 	bytes.push(b'\n');
 	let mut out = io::stdout().lock();
 	out.write_all(&bytes)?;
@@ -34,12 +42,16 @@ impl Emitter for AppHandle {
 	}
 }
 
-#[tokio::main]
-pub async fn run() {
+pub fn run() {
 	tracing_subscriber::fmt().with_max_level(tracing::Level::WARN).with_writer(io::stderr).init();
-	if let Err(error) = serve().await {
+	let runtime = tokio::runtime::Runtime::new().expect("workspace runtime");
+	if let Err(error) = runtime.block_on(serve()) {
 		tracing::error!(%error, "workspace server stopped");
 	}
+	// A kernel write can remain blocked even after the slave PTY is gone.
+	// All children have been reaped. Bound the wait for blocking workers on
+	// the way out of the server process (ADR-0089).
+	runtime.shutdown_timeout(std::time::Duration::from_secs(1));
 }
 
 async fn serve() -> anyhow::Result<()> {
@@ -56,7 +68,9 @@ async fn serve() -> anyhow::Result<()> {
 	lock.try_lock().map_err(|_| anyhow::anyhow!("workspace already open"))?;
 	send(&Frame::Hello { protocol: PROTOCOL, version: env!("CARGO_PKG_VERSION").into() })?;
 	let state = Arc::new(crate::start_host(AppHandle, dir, identifier));
-	let mut tasks = tokio::task::JoinSet::new();
+	let mut spawns = tokio::task::JoinSet::new();
+	let mut inputs = HashMap::<String, tokio::task::JoinHandle<()>>::new();
+	let slots = Arc::new(tokio::sync::Semaphore::new(1024));
 	let result = async {
 		let mut input = io::stdin().lock();
 		loop {
@@ -66,28 +80,108 @@ async fn serve() -> anyhow::Result<()> {
 			}
 			anyhow::ensure!(line.last() == Some(&b'\n'), "truncated or oversized frame");
 			let request: Request = serde_json::from_slice(&line)?;
-			while tasks.try_join_next().is_some() {}
+			while spawns.try_join_next().is_some() {}
 			let state = state.clone();
-			// A user's keystrokes, resizes and watch replacements must arrive
-			// in order. A long graph query must not stall any of them.
 			match request.command.as_str() {
-				"terminal_write" | "terminal_resize" | "watch_file" | "unwatch_file"
-				| "ide_report_ui" => {
-					reply(state, request).await?;
+				// A full PTY can block a paste indefinitely. Queue input in
+				// order per terminal, leaving other terminals, Stop and stdin
+				// EOF responsive. Reject excess input with a command error.
+				"terminal_write" | "terminal_resize" => {
+					let Ok(slot) = slots.clone().try_acquire_owned() else {
+						let error = AppError::Process("Terminal input queue is full.".into());
+						send(&Frame::Reply { id: request.id, result: Err(json!(error)) })?;
+						continue;
+					};
+					let id = request.args["id"].as_str().unwrap_or_default().to_owned();
+					inputs.retain(|_, task| !task.is_finished());
+					let previous = inputs.remove(&id);
+					let next = tokio::spawn(async move {
+						let _slot = slot;
+						if let Some(task) = previous {
+							let _ = task.await;
+						}
+						let _ = reply(state, request).await;
+					});
+					inputs.insert(id, next);
+				}
+				// Process the renderer's receipts and epoch changes in wire
+				// order, independently of a blocked input queue (ADR-0086).
+				"terminal_output_ack"
+				| "terminal_output_resume"
+				| "terminal_output_focus"
+				| "watch_file"
+				| "unwatch_file"
+				| "ide_report_ui" => reply(state, request).await?,
+				"terminal_spawn" | "shell_spawn" => {
+					spawns.spawn(reply(state, request));
 				}
 				_ => {
-					tasks.spawn(reply(state, request));
+					tokio::spawn(reply(state, request));
 				}
 			}
 		}
 		Ok(())
 	}
 	.await;
-	// Let in-flight spawns register before killing. Dropping their futures
-	// cannot cancel the blocking portion of a PTY launch.
-	while tasks.join_next().await.is_some() {}
+	#[cfg(target_os = "linux")]
+	// SAFETY: this changes only the exiting server process. Adopt orphaned
+	// descendants when their parent exits so even a background job in a
+	// separate process group can be reaped by its workspace (ADR-0005).
+	if unsafe { libc::prctl(libc::PR_SET_CHILD_SUBREAPER, 1, 0, 0, 0) } != 0 {
+		tracing::warn!(error = %io::Error::last_os_error(), "could not adopt exiting PTY descendants");
+	}
+	// Stop existing children immediately, then catch any in-flight spawn.
+	// Dropping its future cannot cancel the blocking portion of a PTY launch.
 	state.terminals.kill_all();
+	while spawns.join_next().await.is_some() {}
+	if state.terminals.live_count() > 0 {
+		state.terminals.kill_all();
+	}
+	#[cfg(target_os = "linux")]
+	reap_remaining_children();
 	result
+}
+
+/// Only on final EOF, after the normal PTY grace period. A shell can
+/// ignore hangup, and its children can become ours as it exits (ADR-0089).
+#[cfg(target_os = "linux")]
+fn reap_remaining_children() {
+	use crate::services::proc_tree::{ProcFs, ProcSource};
+	use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+	use std::time::{Duration, Instant};
+
+	let proc = ProcFs::system();
+	let until = Instant::now() + Duration::from_secs(1);
+	while Instant::now() < until {
+		let children = proc.children(std::process::id());
+		if children.is_empty() {
+			return;
+		}
+		for child in children {
+			let pid = child as libc::pid_t;
+			// SAFETY: pin the process before verifying it is still our child.
+			// Another thread can reap it at any time. Signalling through the
+			// owned descriptor can never target a recycled PID.
+			unsafe {
+				let fd = libc::syscall(libc::SYS_pidfd_open, pid, 0);
+				if fd < 0 {
+					continue;
+				}
+				let fd = OwnedFd::from_raw_fd(fd as i32);
+				if libc::waitpid(pid, std::ptr::null_mut(), libc::WNOHANG) == 0 {
+					libc::syscall(
+						libc::SYS_pidfd_send_signal,
+						fd.as_raw_fd(),
+						libc::SIGKILL,
+						std::ptr::null::<libc::siginfo_t>(),
+						0,
+					);
+				}
+			}
+		}
+		std::thread::sleep(Duration::from_millis(10));
+	}
+	tracing::warn!("timed out reaping workspace children");
 }
 
 async fn reply(state: Arc<AppState>, request: Request) -> io::Result<()> {
@@ -129,6 +223,25 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 			to_value(projects::list_import_candidates(s, arg!("agent")).await?)?
 		}
 		"resolve_project_path" => to_value(projects::resolve_project_path(s, arg!("id"))?)?,
+		"linear_status" => to_value(linear::linear_status(s).await?)?,
+		"linear_connect" => to_value(linear::linear_connect(s, arg!("key")).await?)?,
+		"linear_disconnect" => to_value(linear::linear_disconnect(s).await?)?,
+		"linked_issues" => to_value(issues::linked_issues(s, arg!("scope"))?)?,
+		"refresh_issues" => {
+			to_value(issues::refresh_issues(s, arg!("scope"), arg!("byHand")).await?)?
+		}
+		"search_issues" => to_value(issues::search_issues(s, arg!("text")).await?)?,
+		"link_issue" => to_value(issues::link_issue(s, arg!("sessionId"), arg!("issue"))?)?,
+		"unlink_issue" => to_value(issues::unlink_issue(
+			s,
+			arg!("sessionId"),
+			arg!("workspaceId"),
+			arg!("issueId"),
+		)?)?,
+		"default_tracker" => to_value(issues::default_tracker(s)?)?,
+		"set_project_tracker" => {
+			to_value(issues::set_project_tracker(s, arg!("projectId"), arg!("tracker"))?)?
+		}
 		"list_sidebar" => to_value(sidebar::list_sidebar(s)?)?,
 		"reorder_sidebar" => to_value(sidebar::reorder_sidebar(s, arg!("rows"))?)?,
 		"create_group" => to_value(sidebar::create_group(s, arg!("name"))?)?,
@@ -144,6 +257,11 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		}
 		"run_routine_now" => to_value(routines::run_routine_now(s, arg!("id"))?)?,
 		"routine_pending_fires" => to_value(routines::routine_pending_fires(s))?,
+		"list_unread_sessions" => to_value(sessions::list_unread_sessions(s).await?)?,
+		"get_unread_reply" => to_value(sessions::get_unread_reply(s, arg!("activity")).await?)?,
+		"mark_session_viewed" => {
+			to_value(sessions::mark_session_viewed(s, arg!("activity")).await?)?
+		}
 		"list_sessions" => to_value(sessions::list_sessions(s, arg!("projectId"))?)?,
 		"list_routine_runs" => to_value(sessions::list_routine_runs(s, arg!("filter"))?)?,
 		"get_session_tail" => {
@@ -226,6 +344,13 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 			to_value(git::git_blob_at(arg!("path"), arg!("commit"), arg!("maxBytes")).await?)?
 		}
 		"git_worktrees" => to_value(git::git_worktrees(arg!("projectPath")).await?)?,
+		"check_gh_cli" => to_value(forge::check_gh_cli(s).await?)?,
+		"validate_gh_binary" => to_value(forge::validate_gh_binary(arg!("path")).await?)?,
+		"check_glab_cli" => to_value(forge::check_glab_cli(s).await?)?,
+		"validate_glab_binary" => to_value(forge::validate_glab_binary(arg!("path")).await?)?,
+		"forge_pull_requests" => {
+			to_value(forge::forge_pull_requests(s, arg!("checkoutPath")).await?)?
+		}
 		"get_setting" => to_value(settings::get_setting(s, arg!("key"))?)?,
 		"set_setting" => to_value(settings::set_setting(s, arg!("key"), arg!("value"))?)?,
 		"check_claude_cli" => to_value(settings::check_claude_cli(s, app).await?)?,
@@ -238,9 +363,21 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		}
 		"start_session" => to_value(terminal::start_session(s, arg!("projectId"), arg!("agent"))?)?,
 		"terminal_spawn" => to_value(terminal::terminal_spawn(s, arg!("opts")).await?)?,
-		"terminal_write" => to_value(terminal::terminal_write(s, arg!("id"), arg!("data"))?)?,
+		"terminal_output_ack" => {
+			terminal::terminal_output_ack(s, arg!("acks"));
+			Value::Null
+		}
+		"terminal_output_resume" => {
+			terminal::terminal_output_resume(s, arg!("ids"), arg!("epoch"));
+			Value::Null
+		}
+		"terminal_output_focus" => {
+			terminal::terminal_output_focus(s, arg!("id"));
+			Value::Null
+		}
+		"terminal_write" => to_value(terminal::terminal_write(s, arg!("id"), arg!("data")).await?)?,
 		"terminal_resize" => {
-			to_value(terminal::terminal_resize(s, arg!("id"), arg!("cols"), arg!("rows"))?)?
+			to_value(terminal::terminal_resize(s, arg!("id"), arg!("cols"), arg!("rows")).await?)?
 		}
 		"terminal_kill" => to_value(terminal::terminal_kill(s, arg!("id"))?)?,
 		"terminal_list" => to_value(terminal::terminal_list(s))?,

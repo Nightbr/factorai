@@ -1839,10 +1839,12 @@ impl TerminalManager {
 	}
 
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
+		// A blocked PTY must not hold a shard lock while quit or the
+		// waiter removes it (ADR-0005, ADR-0082).
 		let handle = self
 			.terminals
 			.get(id)
-			.map(|h| Arc::clone(&h))
+			.map(|h| h.clone())
 			.ok_or_else(|| AppError::NotFound(format!("terminal {id}")))?;
 		// Before the write, so an echo read straight back is known as one.
 		handle.activity.lock().input(Instant::now());
