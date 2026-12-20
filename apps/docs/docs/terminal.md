@@ -19,7 +19,7 @@ Every session is a real terminal running `claude` or `codex` itself.
 - The header holds the only controls: the pin, `×` (**Close session**), and **Restart** once the
   process has exited.
 - Printed paths and URLs are links: `Ctrl`+click (`Cmd`+click on macOS) opens a path in the
-  [viewer](files/index.md) and a URL in your browser. A plain click goes to the agent.
+  [viewer](files/browse.md) and a URL in your browser. A plain click goes to the agent.
 - **Copy:** select text, then `Ctrl+Shift+C` (`Cmd+C` on macOS) or right-click. `Ctrl+C` stays
   the interrupt.
 - **Paste:** right-click with nothing selected.
