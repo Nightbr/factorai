@@ -9,7 +9,7 @@ import { useStartSession } from '@hooks/useStartSession';
 import { formatStamp, routineSessionLabel } from '@lib/cron';
 import { formatRelative } from '@lib/format';
 import { queryKeys } from '@lib/queryKeys';
-import { type SessionGroup, groupSessions, pendingSessions } from '@lib/sessionGroups';
+import { type SessionGroup, groupSessions, orderGroups, pendingSessions } from '@lib/sessionGroups';
 import { cmd } from '@lib/tauri';
 import { usePrefsStore } from '@store/prefsStore';
 import { useTerminalStore } from '@store/terminalStore';
@@ -151,11 +151,16 @@ function ProjectView() {
 	// claude to $HOME, filing the session under another project.
 	const canStart = project ? !project.missing : false;
 
-	const groups = useMemo(() => groupSessions(sessionsQ.data ?? []), [sessionsQ.data]);
-	// **Split, not re-sorted.** `list_sessions` already returns pinned groups
-	// first (F2, migration 0015) and `groupSessions` only nests, so this is where
-	// the boundary between the two blocks is, not where the order is decided.
-	// Sorting again here would be a second copy of the SQL `ORDER BY`.
+	// **Ranked, then split.** `list_sessions` returns pinned groups first and then
+	// recency (F2, migration 0015), but it cannot know which PTYs are live, so the
+	// running-first key is applied here with the sidebar's own comparator. One
+	// comparator for both lists is what keeps their orders the same. Ties keep
+	// the SQL order (the sort is stable), and `groupSessions` has already nested
+	// the sub-agents, so they move with their parent.
+	const groups = useMemo(
+		() => orderGroups(groupSessions(sessionsQ.data ?? []), marks),
+		[sessionsQ.data, marks],
+	);
 	const pinnedGroups = useMemo(() => groups.filter((g) => g.session.pinned), [groups]);
 	const restGroups = useMemo(() => groups.filter((g) => !g.session.pinned), [groups]);
 

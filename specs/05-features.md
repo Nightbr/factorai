@@ -502,8 +502,15 @@ change whenever the indexer runs, and a stale count is worse than a join.
 
 ## F2 — Session list
 
-**Behavior.** For an active project, list all sessions newest-first. Show
-title, relative timestamp, turn count, and a status badge.
+**Behavior.** For an active project, list all sessions: pinned first, then
+anything with a live PTY, then most-recently-active. Show title, relative
+timestamp, turn count, and a status badge. **The sidebar and the project page
+rank with the same three keys**, from one comparator (`compareSessions`), so a
+project's unpinned rows in the sidebar are a prefix of its `Recent` rows on the
+project page, in the same order, and the same holds for pinned rows. The
+backend's `list_sessions` orders by pin and recency only — which PTYs are live
+is known to the renderer alone — so the renderer applies the live key, and ties
+keep the backend's order.
 
 **UI.** Sidebar (or full pane when on `/projects/$id`). Click → open
 session view. Keyboard: ↑/↓ to navigate, Enter to open.
@@ -625,8 +632,9 @@ you go back into.
   Shape carries the state, so colour is confirmation rather than the only signal.
   Absent for a sub-agent, which cannot be pinned.
 
-The project page has no toggle: it honours the order and names the two blocks
-(`Pinned` / `Recent`, drawn only when both exist).
+The project page has no toggle: it ranks with the sidebar's comparator and
+names the two blocks (`Pinned` / `Recent`, drawn only when both exist). A group
+is ranked by its leading row, so sub-agents move with their parent.
 
 **The boundary is the mark, not a per-row icon.** In the sidebar a rule between
 the two blocks; on the project page, where every row already has a rule under it,

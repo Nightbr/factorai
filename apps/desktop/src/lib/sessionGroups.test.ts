@@ -1,7 +1,9 @@
 import type { SessionSummary } from '@factorai/types';
 import { describe, expect, it } from 'vitest';
 import {
+	compareSessions,
 	groupSessions,
+	orderGroups,
 	openSessions,
 	pendingSessions,
 	projectStatus,
@@ -258,5 +260,62 @@ describe('sessionMarks (F22)', () => {
 	it('keeps a stopped tab, which has no live process at all', () => {
 		const marks = sessionMarks([{ sessionId: 'a', projectId: 'p1' }], {});
 		expect(marks.a).toEqual({ projectId: 'p1', status: 'stopped', background: false });
+	});
+});
+
+describe('compareSessions', () => {
+	const at = (id: string, updatedAt: number, pinned = false): SessionSummary => ({
+		...session(id),
+		updatedAt,
+		pinned,
+	});
+	const ids = (list: SessionSummary[]) => list.map((s) => s.id);
+
+	it('ranks newest first when nothing is pinned or live', () => {
+		const sorted = [at('old', 100), at('new', 300), at('mid', 200)].sort(compareSessions({}));
+		expect(ids(sorted)).toEqual(['new', 'mid', 'old']);
+	});
+
+	it('ranks a live session above an idle one that is newer', () => {
+		const sorted = [at('idle', 900), at('running', 100)].sort(
+			compareSessions({ running: { background: true } }),
+		);
+		expect(ids(sorted)).toEqual(['running', 'idle']);
+	});
+
+	it('keeps a pinned, idle session above a live one', () => {
+		const sorted = [at('running', 900), at('pinned', 1, true)].sort(
+			compareSessions({ running: {} }),
+		);
+		expect(ids(sorted)).toEqual(['pinned', 'running']);
+	});
+
+	it('orders pinned rows among themselves by the same two keys', () => {
+		const sorted = [at('p-new', 300, true), at('p-old-live', 100, true)].sort(
+			compareSessions({ 'p-old-live': {} }),
+		);
+		expect(ids(sorted)).toEqual(['p-old-live', 'p-new']);
+	});
+});
+
+describe('orderGroups', () => {
+	it('moves a running parent up with its sub-agents still under it', () => {
+		const groups = groupSessions([
+			{ ...session('idle'), updatedAt: 900 },
+			{ ...session('running'), updatedAt: 100 },
+			{ ...session('agent', 'running'), updatedAt: 950 },
+		]);
+		const ordered = orderGroups(groups, { running: {} });
+		expect(ordered.map((g) => g.session.id)).toEqual(['running', 'idle']);
+		expect(ordered[0]?.agents.map((a) => a.id)).toEqual(['agent']);
+	});
+
+	it('does not reorder the array it was given', () => {
+		const groups = groupSessions([
+			{ ...session('idle'), updatedAt: 900 },
+			{ ...session('running'), updatedAt: 100 },
+		]);
+		orderGroups(groups, { running: {} });
+		expect(groups.map((g) => g.session.id)).toEqual(['idle', 'running']);
 	});
 });
