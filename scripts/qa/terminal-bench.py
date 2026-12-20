@@ -1,16 +1,18 @@
 #!/usr/bin/env python3
 """Measure the native PTY path. See specs/10-performance.md P9."""
+
 import argparse
+import datetime
 import json
 import math
 import os
-from pathlib import Path
 import platform
 import signal
 import subprocess
 import sys
 import tempfile
 import time
+from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -26,27 +28,58 @@ def capture(binary):
         checkout.mkdir()
         (home / ".claude").mkdir()
         producer = home / "producer"
-        producer.write_text(f"#!{sys.executable}\n" + Path(__file__).with_name("terminal-producer.py").read_text())
+        producer.write_text(
+            f"#!{sys.executable}\n" + Path(__file__).with_name("terminal-producer.py").read_text()
+        )
         producer.chmod(0o700)
-        env = {k: os.environ[k] for k in (
-            "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XAUTHORITY",
-            "DBUS_SESSION_BUS_ADDRESS", "TMPDIR", "LANG", "WEBKIT_DISABLE_DMABUF_RENDERER"
-        ) if k in os.environ}
-        env.update(HOME=str(home), CFFIXED_USER_HOME=str(home), FACTORAI_BENCH_HOME=str(home),
-                   CLAUDE_CONFIG_DIR=str(home / ".claude"), CODEX_HOME=str(home / ".codex"),
-                   XDG_DATA_HOME=str(home / "data"), XDG_CACHE_HOME=str(home / "cache"),
-                   XDG_CONFIG_HOME=str(home / "config"), PATH="/usr/bin:/bin", SHELL="/bin/sh",
-                   LC_ALL="C", RUST_LOG="warn")
+        env = {
+            k: os.environ[k]
+            for k in (
+                "DISPLAY",
+                "WAYLAND_DISPLAY",
+                "XDG_RUNTIME_DIR",
+                "XAUTHORITY",
+                "DBUS_SESSION_BUS_ADDRESS",
+                "TMPDIR",
+                "LANG",
+                "WEBKIT_DISABLE_DMABUF_RENDERER",
+            )
+            if k in os.environ
+        }
+        env.update(
+            HOME=str(home),
+            CFFIXED_USER_HOME=str(home),
+            FACTORAI_BENCH_HOME=str(home),
+            CLAUDE_CONFIG_DIR=str(home / ".claude"),
+            CODEX_HOME=str(home / ".codex"),
+            XDG_DATA_HOME=str(home / "data"),
+            XDG_CACHE_HOME=str(home / "cache"),
+            XDG_CONFIG_HOME=str(home / "config"),
+            PATH="/usr/bin:/bin",
+            SHELL="/bin/sh",
+            LC_ALL="C",
+            RUST_LOG="warn",
+        )
         subprocess.run(["git", "init", "-q", str(checkout)], env=env, check=True)
         rss = []
         with (home / "log").open("w+") as log:
-            app = subprocess.Popen([binary], cwd=home, stdout=log, stderr=subprocess.STDOUT,
-                                   env=env, start_new_session=True)
+            app = subprocess.Popen(
+                [binary],
+                cwd=home,
+                stdout=log,
+                stderr=subprocess.STDOUT,
+                env=env,
+                start_new_session=True,
+            )
             deadline = time.monotonic() + 90
             try:
                 while app.poll() is None and time.monotonic() < deadline:
-                    result = subprocess.run(["ps", "-o", "rss=", "-p", str(app.pid)],
-                                            capture_output=True, text=True)
+                    result = subprocess.run(
+                        ["ps", "-o", "rss=", "-p", str(app.pid)],
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
                     if result.stdout.strip().isdigit():
                         rss.append(int(result.stdout))
                     time.sleep(0.5)
@@ -68,21 +101,29 @@ def decode(log):
     for line in log:
         if line.startswith("QA_TERMINAL "):
             _, wakes, peak, size, chunks, payload = line.split(" ", 5)
-            yield dict(json.loads(payload), wakes=int(wakes), readerPeak=int(peak),
-                       emittedBytes=int(size), events=int(chunks))
+            yield dict(
+                json.loads(payload),
+                wakes=int(wakes),
+                readerPeak=int(peak),
+                emittedBytes=int(size),
+                events=int(chunks),
+            )
 
 
 def distribution(values):
     ordered = sorted(values)
     if not ordered or not all(math.isfinite(x) and x >= 0 for x in ordered):
         raise ValueError("missing or invalid timing samples")
-    return {f"p{p}" if p < 100 else "max": round(ordered[math.ceil(len(ordered)*p/100)-1], 3)
-            for p in (50, 95, 99, 100)}
+    return {
+        f"p{p}" if p < 100 else "max": round(ordered[math.ceil(len(ordered) * p / 100) - 1], 3)
+        for p in (50, 95, 99, 100)
+    }
 
 
-def digest(data, value=2166136261):
+def digest(data):
+    value = 2166136261
     for byte in data:
-        value = ((value ^ byte) * 16777619) & 0xffffffff
+        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
     return value
 
 
@@ -92,56 +133,76 @@ def require(condition, reason):
 
 
 def check_feed(feed, expected):
-    require(feed["bytes"] == feed["consumed"] == len(expected)
-            and feed["hash"] == digest(expected), "missing or corrupt PTY output")
+    require(
+        feed["bytes"] == feed["consumed"] == len(expected) and feed["hash"] == digest(expected),
+        "missing or corrupt PTY output",
+    )
 
 
 def summarize(run):
     records = run["records"]
     names = [r["phase"] for r in records]
     require(run["exit"] == 0 and run["rssKiB"], "app failed or RSS unavailable")
-    require(names == ["short", "ready", "idle", "quiet", "switches", "loaded", "busy", "complete"],
-            f"incomplete phases: {names}")
+    require(
+        names == ["short", "ready", "idle", "quiet", "switches", "loaded", "busy", "complete"],
+        f"incomplete phases: {names}",
+    )
     short, ready, idle, quiet, switches, loaded, busy, _ = records
-    require(short["text"] == "short\r\n" and sorted(short["order"]) == ["data", "exit:0", "spawn"],
-            "short process lost output or exit")
+    require(
+        short["text"] == "short\r\n" and sorted(short["order"]) == ["data", "exit:0", "spawn"],
+        "short process lost output or exit",
+    )
     duration = idle["at"] - ready["at"]
     require(duration >= 1990 and idle["emittedBytes"] == ready["emittedBytes"], "not idle")
+    require(all(r["drift"] for r in records[2:7]), "missing timer samples")
+    require(busy["busyMs"] > 0 and loaded["loadMs"] > 0, "missing elapsed time")
     require(len(switches["switches"]) == 18, "missing pooled switches")
-    stats = {"idleWakeupsPerSec": round(1000 * (idle["wakes"] - ready["wakes"]) / duration, 1),
-             "switchFrameMs": distribution(switches["switches"]),
-             "timerDriftMs": distribution([d for r in records[2:] for d in r["drift"]]),
-             "busyMs": round(busy["busyMs"], 2), "appPeakKiB": max(run["rssKiB"]),
-             "readerPeakBytes": max(r["readerPeak"] for r in records),
-             "xtermPeakBytes": max(r["peak"] for r in records)}
+    stats = {
+        "idleWakeupsPerSec": round(1000 * (idle["wakes"] - ready["wakes"]) / duration, 1),
+        "switchFrameMs": distribution(switches["switches"]),
+        "timerDriftMs": distribution([d for r in records[2:] for d in r["drift"]]),
+        "busyMs": round(busy["busyMs"], 2),
+        "appPeakKiB": max(run["rssKiB"]),
+        "readerPeakBytes": max(r["readerPeak"] for r in records),
+        "xtermPeakBytes": max(r["peak"] for r in records),
+    }
     active = b"OK\r\n"
     for phase in (quiet, loaded):
         samples = phase["samples"]
-        require(len(samples) == 30 and all(len(row) == 3 and row == sorted(row) for row in samples),
-                "incomplete typing samples")
+        require(
+            len(samples) == 30 and all(len(row) == 3 and row == sorted(row) for row in samples),
+            "incomplete typing samples",
+        )
         for i in range(len(samples)):
             active += b"#%d=%c\r\n" % (len(active), 97 + i % 26)
-        stats[phase["phase"]] = dict(zip(("echoMs", "consumedMs", "frameMs"),
-                                         map(distribution, zip(*samples))))
+        stats[phase["phase"]] = dict(
+            zip(("echoMs", "consumedMs", "frameMs"), map(distribution, zip(*samples)))
+        )
     check_feed(loaded["foreground"], active)
     streams = loaded["streams"]
     require(len(streams) == len(loaded["during"]) == 9, "missing background stream")
     for feed, moved in zip(streams, loaded["during"]):
+        # OK + CRLF, then numbered blocks, then six digits + " END" + CRLF.
         blocks = (feed["bytes"] - 16) // 1024
         # Allow scheduling jitter but reject a run with mostly idle peers.
-        require(moved >= 0.7 * loaded["loadMs"] / 20 * 1024 and 0 < blocks <= 10000,
-                "inactive or invalid stream")
-        payload = b"".join(b"%06d" % i + b"x"*1016 + b"\r\n" for i in range(blocks))
+        require(
+            moved >= 0.7 * loaded["loadMs"] / 20 * 1024 and 0 < blocks <= 10000,
+            "inactive or invalid stream",
+        )
+        payload = b"".join(b"%06d" % i + b"x" * 1016 + b"\r\n" for i in range(blocks))
         check_feed(feed, b"OK\r\n" + payload + b"%06d END\r\n" % blocks)
-    seq = subprocess.check_output(["/usr/bin/seq", "-f", "%.0f", "1", "1000000"],
-                                  env={"LC_ALL": "C"}).replace(b"\n", b"\r\n")
+    seq = subprocess.check_output(
+        ["/usr/bin/seq", "-f", "%.0f", "1", "1000000"], env={"LC_ALL": "C"}
+    ).replace(b"\n", b"\r\n")
     require(seq.count(b"\n") == 1000000, "unexpected seq output")
     check_feed(busy["foreground"], active + seq)
     feeds = streams + [busy["foreground"]]
-    require(busy["pending"] == 0 and
-            sum(f["bytes"] for f in feeds) == busy["emittedBytes"] - short["emittedBytes"] and
-            sum(f["writes"] for f in feeds) == busy["events"] - short["events"],
-            "unaccounted delivery or outstanding writes")
+    require(
+        busy["pending"] == 0
+        and sum(f["bytes"] for f in feeds) == busy["emittedBytes"] - short["emittedBytes"]
+        and sum(f["writes"] for f in feeds) == busy["events"] - short["events"],
+        "unaccounted delivery or outstanding writes",
+    )
     stats["overProposedTarget"] = {
         "loadedFrame50ms": sum(s[2] > 50 for s in loaded["samples"]),
         "switchFrame33ms": sum(s > 33 for s in switches["switches"]),
@@ -162,19 +223,42 @@ def main():
     metadata = json.loads(output("cargo", "metadata", "--no-deps", "--format-version=1"))
     binary = Path(metadata["target_directory"]) / "release" / "factorai"
     report = {
+        "utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "commit": output("git", "rev-parse", "HEAD"),
         "dirty": bool(output("git", "status", "--porcelain")),
         "machine": [platform.system(), platform.release(), platform.machine(), os.cpu_count()],
-        "cpu": output("sysctl", "-n", "machdep.cpu.brand_string") if sys.platform == "darwin" else platform.processor(),
+        "cpu": output("sysctl", "-n", "machdep.cpu.brand_string")
+        if sys.platform == "darwin"
+        else platform.processor() or platform.machine(),
+        "webview": "WKWebView / macOS " + platform.mac_ver()[0]
+        if sys.platform == "darwin"
+        else "WebKitGTK " + output("pkg-config", "--modversion", "webkit2gtk-4.1"),
         "rust": output("rustc", "--version"),
         "build": "tauri release --no-bundle --features terminal-bench",
         "workload": "10 PTYs, 9 x 1024 bytes every 20 ms, 30 keys per lane, 18 switches, seq 1..1000000",
         "repetitions": args.runs,
+        "sampleColumns": ["ptyEchoMs", "xtermConsumedMs", "frameProxyMs"],
+        "rssScope": "app PID only, sampled every 500 ms",
+        "units": "times in ms, queue peaks in bytes, counts cumulative from launch",
         "runs": [],
     }
-    subprocess.run(["pnpm", "--filter", "@factorai/desktop", "tauri", "build", "--no-bundle",
-                    "--features", "terminal-bench", "--config", '{"identifier":"dev.factorai.bench"}'],
-                   cwd=ROOT, env=dict(os.environ, VITE_TERMINAL_BENCH="1"), check=True)
+    subprocess.run(
+        [
+            "pnpm",
+            "--filter",
+            "@factorai/desktop",
+            "tauri",
+            "build",
+            "--no-bundle",
+            "--features",
+            "terminal-bench",
+            "--config",
+            '{"identifier":"dev.factorai.bench"}',
+        ],
+        cwd=ROOT,
+        env=dict(os.environ, VITE_TERMINAL_BENCH="1"),
+        check=True,
+    )
     for i in range(args.runs):
         print(f"Run {i + 1}/{args.runs}", flush=True)
         run = capture(binary)
@@ -190,5 +274,11 @@ def main():
     print(args.out)
 
 
+def terminate(signum, _frame):
+    # Unwind capture's finally block even when a supervisor stops the runner.
+    raise SystemExit(128 + signum)
+
+
 if __name__ == "__main__":
+    signal.signal(signal.SIGTERM, terminate)
     main()

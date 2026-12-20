@@ -1,4 +1,5 @@
 """Local stand-in for the agent CLI, only inside terminal-bench.py's PTYs."""
+
 import os
 import select
 import subprocess
