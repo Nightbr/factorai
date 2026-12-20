@@ -51,7 +51,7 @@ import type {
 	Spawned,
 } from '@factorai/types';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
-import { type NotificationTarget, targetOf } from '@lib/notifications';
+import { type Banner, type NotificationTarget, targetOf } from '@lib/notifications';
 import { type UnlistenFn, listen as tauriListen } from '@tauri-apps/api/event';
 
 /// True when running inside a Tauri webview (window.__TAURI_INTERNALS__ is
@@ -564,11 +564,7 @@ export async function pickFolder(title = 'Add project folder'): Promise<string |
  * telling the sender, and the plugin reports the permission as granted on every
  * desktop.
  */
-export async function sendDesktopNotification(banner: {
-	title: string;
-	body: string;
-	target: NotificationTarget | null;
-}): Promise<void> {
+export async function sendDesktopNotification(banner: Banner): Promise<void> {
 	if (!isTauri()) {
 		recordMockCall('notification.notify', { ...banner });
 		if (testFixture()?.notifyFails) throw new Error(testFixture()?.notifyFails);
