@@ -176,6 +176,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         with:
           key: windows-installer
+          cache-on-failure: true
       - uses: actions/download-artifact@v8
         with:
           name: factorai-wsl-server
