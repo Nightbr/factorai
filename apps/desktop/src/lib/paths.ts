@@ -41,10 +41,12 @@ export function comparablePath(path: string): string {
  */
 export function relativeToRoot(path: string, root: string): string {
 	if (!root || !path) return path;
-	const base = comparablePath(root).replace(/\/$/, '');
+	const normalized = comparablePath(root);
+	const base = normalized.replace(/\/$/, '');
 	const target = comparablePath(path);
 	if (target === base || target === `${base}/`) return '.';
-	return target.startsWith(`${base}/`) ? path.slice(root.replace(/[\\/]$/, '').length + 1) : path;
+	const prefixLength = root.length + (normalized.endsWith('/') ? 0 : 1);
+	return target.startsWith(`${base}/`) ? path.slice(prefixLength) : path;
 }
 
 /**

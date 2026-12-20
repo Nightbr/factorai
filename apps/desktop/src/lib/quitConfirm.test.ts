@@ -53,3 +53,11 @@ describe('quitConfirmSentence', () => {
 		);
 	});
 });
+
+it('asks before quitting when the distribution cannot report session counts', () => {
+	const counts = { live: null, working: null };
+	expect(needsQuitConfirm(counts)).toBe(true);
+	expect(quitConfirmSentence(counts, 'Quitting')).toBe(
+		'WSL did not report session status. Quitting ends any sessions still running in this workspace and loses work in progress.',
+	);
+});

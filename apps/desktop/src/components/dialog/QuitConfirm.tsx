@@ -14,11 +14,11 @@ import { cmd, events } from '@lib/tauri';
 
 /**
  * Listens for `app:quit-requested` (fired from Rust when the user tries to
- * close the window **with Claude working in one of them**). Shows a mandatory
+ * close with an agent working or an unresponsive WSL host). Shows a mandatory
  * confirm dialog — see ADR-0005, kill-on-quit is non-optional.
  *
- * The gate is Rust's, not this component's: a close with live-but-idle sessions
- * never emits the event at all, and Rust kills those PTYs itself on the way out
+ * Rust can skip the dialog only when it knows no agent is working. In
+ * that case it kills any remaining PTYs itself on the way out
  * (ADR-0020). So there is no `needsQuitConfirm` call here — by the time this
  * hears anything, the answer was yes.
  */

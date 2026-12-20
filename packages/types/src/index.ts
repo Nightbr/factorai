@@ -446,18 +446,13 @@ export interface UpdateCheck {
 	update: UpdateMetadata | null;
 }
 
-/**
- * Emitted from `CloseRequested` when quitting needs a confirmation — which is
- * **only** when Claude is working somewhere (ADR-0020). A window close with
- * live-but-idle sessions never fires this; Rust kills them and lets the close
- * through.
- */
+/** A working session requires confirmation (ADR-0020). If a WSL host
+ *  cannot report its counts, both are null and the guard still asks (ADR-0082). */
 export interface QuitRequestedEvent {
-	/** Every live PTY, i.e. what quitting terminates. */
-	liveCount: number;
-	/** How many of those Claude is working in — the reason the dialog exists.
-	 *  Always at least 1 when this event fires. */
-	workingCount: number;
+	/** Every live PTY in this workspace. */
+	liveCount: number | null;
+	/** How many are working. */
+	workingCount: number | null;
 }
 
 // ── Files ───────────────────────────────────────────────────────────────────

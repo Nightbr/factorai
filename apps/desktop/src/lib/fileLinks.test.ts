@@ -252,7 +252,7 @@ describe('Windows links', () => {
 		const path = 'C:\\Dev\\repo\\src\\main.ts';
 		diskWith([path]);
 		const [link] = await resolveLinks('at C:\\Dev\\repo\\src\\main.ts:42:3', ctx);
-		expect(link).toMatchObject({path, raw: path, line: 42, col: 3});
+		expect(link).toMatchObject({ path, raw: path, line: 42, col: 3 });
 	});
 
 	it('resolves mixed paths and never climbs past the volume root', () => {

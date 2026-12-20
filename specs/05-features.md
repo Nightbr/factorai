@@ -4225,6 +4225,10 @@ When the user closes the window:
    `Drop` on `TerminalManager` is a crash backstop rather than something
    Tauri's exit promises to run.
 4. **Nothing live** — the close proceeds untouched.
+5. **WSL session counts unavailable** — when the distribution does not
+   answer the quit check, Rust sends `null` for both counts (ADR-0082).
+   Ask for confirmation and say that quitting terminates any sessions
+   still running in this workspace. Cancel leaves the window open.
 
 **Kill-on-quit stays non-optional and not configurable** (ADR-0005). The
 cost of a stray zombie process running an LLM agent is real money, and

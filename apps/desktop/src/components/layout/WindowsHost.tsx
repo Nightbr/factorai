@@ -66,7 +66,7 @@ function HostMenu() {
 					</Button>
 				</DropdownMenuTrigger>
 				<DropdownMenuContent align="start" className="max-w-80">
-					<DropdownMenuLabel>Open WSL in a new window</DropdownMenuLabel>
+					<DropdownMenuLabel>New WSL window</DropdownMenuLabel>
 					{hosts.isPending ? (
 						<DropdownMenuItem disabled>Looking for distributions…</DropdownMenuItem>
 					) : hosts.error ? (

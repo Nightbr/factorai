@@ -28,7 +28,8 @@ import { AgentMark } from '@components/layout/AgentMark';
 import { AGENTS, agentName } from '@lib/agents';
 import { queryKeys } from '@lib/queryKeys';
 import { toastFailure } from '@lib/errorToast';
-import { openOutside } from '@lib/openOutside';
+import { openOutside, revealFile } from '@lib/openOutside';
+import { isWindows, revealLabel } from '@lib/platform';
 import { cmd } from '@lib/tauri';
 import { useTerminalStore } from '@store/terminalStore';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -124,10 +125,14 @@ export function ProjectMenu({ project, arrange }: { project: Project; arrange?: 
 				<ContextMenuSeparator />
 				<ContextMenuItem
 					disabled={project.missing}
-					onSelect={() => openOutside(project.realPath, 'Could not reveal the project')}
+					onSelect={() =>
+						isWindows()
+							? revealFile(project.realPath)
+							: openOutside(project.realPath, 'Could not reveal the project')
+					}
 				>
 					<FolderOpen />
-					Reveal in file manager
+					{revealLabel()}
 				</ContextMenuItem>
 				<ContextMenuSeparator />
 				{/* Below the separator and away from everything else: this one has no
