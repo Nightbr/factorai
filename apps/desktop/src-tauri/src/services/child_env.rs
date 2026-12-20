@@ -200,10 +200,19 @@ impl EnvChanges {
 /// marker explicitly, even when CommandBuilder has read its own base env.
 #[cfg(windows)]
 pub fn changes_for_current_env() -> EnvChanges {
-	EnvChanges {
-		remove: AGENT_MARKERS.iter().map(OsString::from).collect(),
-		set: vec![("PATH".into(), shell_path::child_path().to_owned())],
+	windows_changes(|key| std::env::var_os(key))
+}
+
+#[cfg(windows)]
+fn windows_changes(read: impl Fn(&str) -> Option<OsString>) -> EnvChanges {
+	// The CLI's own probes must also stay on this host (ADR-0082).
+	let mut remove: Vec<_> = AGENT_MARKERS.iter().map(OsString::from).collect();
+	for key in ["CLAUDE_CONFIG_DIR", "CLAUDE_HOME", "CODEX_HOME"] {
+		if read(key).is_some_and(|p| super::windows_files::is_wsl_share(std::path::Path::new(&p))) {
+			remove.push(key.into());
+		}
 	}
+	EnvChanges { remove, set: vec![("PATH".into(), shell_path::child_path().to_owned())] }
 }
 
 /// The changes for this process's environment.
@@ -680,7 +689,14 @@ mod tests {
 fn windows_guard_removes_agent_markers_and_preserves_drive_paths() {
 	let mut cmd = CommandBuilder::new("claude.exe");
 	cmd.env("CLAUDE_CODE_CHILD_SESSION", "parent");
-	changes_for_current_env().apply_to(&mut cmd);
+	let wsl = r"\\wsl.localhost\Ubuntu\home\user";
+	cmd.env("CLAUDE_CONFIG_DIR", wsl);
+	cmd.env("CLAUDE_HOME", wsl);
+	cmd.env("CODEX_HOME", r"D:\codex");
+	windows_changes(|key| (key != "CODEX_HOME").then(|| wsl.into())).apply_to(&mut cmd);
+	assert!(cmd.get_env("CLAUDE_CONFIG_DIR").is_none());
+	assert!(cmd.get_env("CLAUDE_HOME").is_none());
+	assert_eq!(cmd.get_env("CODEX_HOME"), Some(std::ffi::OsStr::new(r"D:\codex")));
 	assert!(cmd.get_env("CLAUDE_CODE_CHILD_SESSION").is_none());
 	assert_eq!(cmd.get_env("Path"), Some(shell_path::child_path()));
 }

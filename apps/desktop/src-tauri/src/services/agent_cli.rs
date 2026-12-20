@@ -63,8 +63,13 @@ pub fn find_agent_binary(
 pub fn find_binary(name: &str, override_path: Option<&Path>) -> AppResult<PathBuf> {
 	if let Some(p) = override_path {
 		#[cfg(windows)]
-		if !p.is_absolute() || !p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
-			return Err(AppError::InvalidInput(format!("choose an absolute path to {name}.exe")));
+		if !p.is_absolute()
+			|| super::windows_files::is_wsl_share(p)
+			|| !p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+		{
+			return Err(AppError::InvalidInput(format!(
+				"choose an absolute Windows path to {name}.exe"
+			)));
 		}
 		if p.is_file() {
 			debug!(?p, name, "using the configured binary");
@@ -482,6 +487,8 @@ mod tests {
 		let shim = tmp.path().join("claude.cmd");
 		std::fs::write(&shim, "").expect("shim");
 		assert!(find_claude_binary(Some(&shim)).is_err());
+		let remote = Path::new(r"\\wsl$\Ubuntu\bin\claude.exe");
+		assert!(matches!(find_claude_binary(Some(remote)), Err(AppError::InvalidInput(_))));
 		assert!(find_claude_binary(Some(&super::super::shell_path::user_shell())).is_ok());
 		assert!(candidate_paths("claude").iter().all(|p| p.ends_with("claude.exe")));
 	}

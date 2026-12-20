@@ -290,6 +290,12 @@ fn touched(stored: Option<String>) -> Vec<String> {
 /// memoised too — the answer is the same for the rest of this call, and it is
 /// the case a session-heavy workspace has most of.
 fn resolve(memo: &mut HashMap<String, String>, path: String) -> String {
+	// A transcript can mention another host. Polling the sidebar must
+	// never start its distribution (ADR-0082).
+	#[cfg(windows)]
+	if crate::services::windows_files::is_wsl_share(std::path::Path::new(&path)) {
+		return path;
+	}
 	if let Some(hit) = memo.get(&path) {
 		return hit.clone();
 	}
@@ -588,4 +594,13 @@ fn transcript_path(
 		Some(parent) => claude::subagent_transcript_path(claude_dir, key, parent, session_id),
 		None => claude::transcript_path_by_key(claude_dir, key, session_id),
 	}
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_session_refresh_skips_wsl_paths() {
+	let path = r"\\wsl$\Ubuntu\home\user\repository";
+	let mut memo = HashMap::new();
+	assert_eq!(resolve(&mut memo, path.into()), path);
+	assert!(memo.is_empty());
 }

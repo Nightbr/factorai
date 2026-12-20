@@ -12,11 +12,13 @@ pub fn windows_dir() -> PathBuf {
 
 pub fn child_path() -> &'static OsStr {
 	static PATH: OnceLock<OsString> = OnceLock::new();
-	PATH.get_or_init(|| {
-		let inherited = std::env::var_os("PATH").unwrap_or_default();
-		let entries = std::env::split_paths(&inherited).filter(|dir| dir.is_absolute());
-		std::env::join_paths(entries).unwrap_or_default()
-	})
+	PATH.get_or_init(|| native_path(&std::env::var_os("PATH").unwrap_or_default()))
+}
+
+fn native_path(inherited: &OsStr) -> OsString {
+	let entries = std::env::split_paths(inherited)
+		.filter(|dir| dir.is_absolute() && !super::windows_files::is_wsl_share(dir));
+	std::env::join_paths(entries).unwrap_or_default()
 }
 
 pub fn warm() {
@@ -42,6 +44,12 @@ pub fn shell_name() -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn windows_startup_path_never_probes_a_wsl_distribution() {
+		let raw = r"C:\Program Files\bin;\\wsl$\Ubuntu\bin;.;\\wsl.localhost\Debian\bin;D:\tools";
+		assert_eq!(native_path(OsStr::new(raw)), r"C:\Program Files\bin;D:\tools");
+	}
 
 	#[test]
 	fn windows_shell_is_an_absolute_executable() {

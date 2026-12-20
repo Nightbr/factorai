@@ -630,6 +630,10 @@ fn validate_dir(conn: &Connection, raw: &str) -> AppResult<PathBuf> {
 	if path.exists() && !path.is_dir() {
 		return Err(AppError::InvalidInput(format!("{} is not a directory", path.display())));
 	}
+	#[cfg(windows)]
+	let compared = comparison_path(&path);
+	#[cfg(unix)]
+	let compared = &path;
 	for other in list(conn)? {
 		// A blank `config_dir` is migration 0017's unresolved placeholder, and
 		// `Path::new("").starts_with` matches *everything* — so leaving it in the
@@ -640,7 +644,9 @@ fn validate_dir(conn: &Connection, raw: &str) -> AppResult<PathBuf> {
 			continue;
 		}
 		let existing = clean(Path::new(&other.config_dir));
-		if path.starts_with(&existing) || existing.starts_with(&path) {
+		#[cfg(windows)]
+		let existing = comparison_path(&existing);
+		if compared.starts_with(&existing) || existing.starts_with(compared.as_path()) {
 			return Err(AppError::InvalidInput(format!(
 				"that directory overlaps the profile \"{}\" at {}",
 				other.name, other.config_dir
@@ -648,6 +654,18 @@ fn validate_dir(conn: &Connection, raw: &str) -> AppResult<PathBuf> {
 		}
 	}
 	Ok(path)
+}
+
+/// Compare the real existing prefix so short names and junctions cannot
+/// hide an overlap. Fold case on the uncreated suffix too. Only the user's
+/// original spelling is stored or passed to the CLI (F25).
+#[cfg(windows)]
+fn comparison_path(path: &Path) -> PathBuf {
+	let resolved = path.ancestors().find_map(|parent| {
+		let base = dunce::canonicalize(parent).ok()?;
+		Some(base.join(path.strip_prefix(parent).ok()?))
+	});
+	PathBuf::from(resolved.as_deref().unwrap_or(path).to_string_lossy().to_lowercase())
 }
 
 /// Drop `.` components and collapse `..`, without touching the filesystem.
@@ -869,6 +887,23 @@ mod tests {
 		// `work` wearing a disguise.
 		let disguised = db.with(|c| create(c, &input("Disguised", &dir.join("../work")), 5));
 		assert!(matches!(disguised, Err(AppError::InvalidInput(_))));
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_profile_aliases_cannot_share_even_a_missing_store() {
+		let (root, db) = db();
+		let home = root.path().join("Work Profile");
+		ensure_default(&db, &home).expect("profile");
+		let alias = dunce::canonicalize(root.path()).expect("resolve aliases").join("WORK PROFILE");
+		for path in [&alias, &alias.join("nested")] {
+			let duplicate = db.with(|c| create(c, &input("Duplicate", path), 1));
+			assert!(matches!(duplicate, Err(AppError::InvalidInput(_))));
+		}
+		assert!(!home.exists());
+		let unc = Path::new(r"\\wsl.localhost\Ubuntu\home\user");
+		let remote = db.with(|c| create(c, &input("Remote", unc), 2));
+		assert!(matches!(remote, Err(AppError::InvalidInput(_))));
 	}
 
 	#[test]
