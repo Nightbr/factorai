@@ -38,16 +38,6 @@ pub fn list_sessions_in(
 		// sub-agent (parent transcript deleted) keeps its marking but
 		// sorts as its own group — the LEFT JOIN leaves `p` NULL and
 		// COALESCE falls back to its own updated_at.
-		// `w.path` is the checkout the agent last signalled (F21). Joined here
-		// rather than fetched per session: the renderer needs it for every row
-		// it draws — the sidebar's checkout mark — and on first paint, before
-		// any `session:worktree` event has had a reason to fire.
-		// `sr.routine_id` and the routine's name are the origin marker (F22).
-		// Joined for the same reason `w.path` is: every row that draws it needs
-		// it, including on first paint. `LEFT JOIN routines` rather than a
-		// second lookup, and the name can be NULL for a live row — deleting a
-		// routine nulls the link instead of cascading, so a session it started
-		// keeps its icon and loses only the name.
 		// `pin` is the row's own pin and `ppin` its parent's (F2, migration 0015).
 		// **Two joins because the sort key is the group's pin, not the row's**: a
 		// pinned parent has to take its sub-agents with it, or the list nests rows
@@ -55,74 +45,166 @@ pub fn list_sessions_in(
 		// the renderer nests and never sorts, deliberately, so ordering the group
 		// is this query's job — the same reason the parent-recency key below is
 		// here rather than there.
-		"SELECT s.id, d.project_id, COALESCE(s.title, ''), s.created_at, s.updated_at,
-		        s.turn_count, s.cwd, s.subagent_of, w.path, s.last_cwd, s.touched_paths,
-		        sr.routine_id, r.name, sr.created_at, pin.session_id IS NOT NULL,
-		        pr.name, pr.agent
-		 FROM sessions s
-		 JOIN discovered_projects d ON d.id = s.discovered_id
-		 -- Which identity wrote this transcript (F25 slice 3). Joined rather than
-		 -- looked up per row because the header draws it on first paint, and a
-		 -- resume has to spawn under *this* profile rather than the project's
-		 -- current assignment — a fact the renderer needs in the same breath as
-		 -- the row it labels.
-		 JOIN profiles pr ON pr.id = d.profile_id
-		 LEFT JOIN sessions p ON p.id = s.subagent_of
-		 LEFT JOIN session_worktrees w ON w.session_id = s.id
-		 LEFT JOIN session_routines sr ON sr.session_id = s.id
-		 LEFT JOIN routines r ON r.id = sr.routine_id
-		 LEFT JOIN session_pins pin ON pin.session_id = s.id
-		 LEFT JOIN session_pins ppin ON ppin.session_id = s.subagent_of
-		 WHERE d.project_id = ?1
-		 ORDER BY (COALESCE(ppin.session_id, pin.session_id) IS NULL),
-		          COALESCE(p.updated_at, s.updated_at) DESC,
-		          (s.subagent_of IS NULL) DESC,
-		          s.updated_at DESC",
+		&format!(
+			"{SUMMARY_SELECT}
+			 LEFT JOIN sessions p ON p.id = s.subagent_of
+			 LEFT JOIN session_pins ppin ON ppin.session_id = s.subagent_of
+			 WHERE d.project_id = ?1
+			 ORDER BY (COALESCE(ppin.session_id, pin.session_id) IS NULL),
+			          COALESCE(p.updated_at, s.updated_at) DESC,
+			          (s.subagent_of IS NULL) DESC,
+			          s.updated_at DESC"
+		),
 	)?;
 	let mut rows = stmt
-		.query_map(params![project_id], |row| {
-			Ok(SessionSummary {
-				id: row.get(0)?,
-				project_id: row.get(1)?,
-				title: row.get(2)?,
-				created_at: row.get(3)?,
-				updated_at: row.get(4)?,
-				turn_count: row.get(5)?,
-				// **Resolved for the renderer, raw in the table** (F21). Every path
-				// in `git_worktrees` has been through `fs::canonicalize`, and the
-				// renderer decides which checkout a session is in by comparing these
-				// against those — so a path that reaches the same file by a
-				// different name resolves to no checkout at all and the panel sits
-				// silently on the project. A tool's absolute path can carry `..`,
-				// and a shell's own idea of its directory is the *logical* one, which
-				// keeps whatever symlink you walked through.
-				//
-				// It cannot be done at write time: `resume_cwd` probes for a
-				// transcript at `encode_path(cwd)`, and `claude` encoded the path it
-				// was given, not its resolved twin. Canonicalising the stored value
-				// would make that probe miss for exactly the moved sessions it
-				// exists for.
-				// **Raw here, resolved below.** Every one of these goes through
-				// `fs::canonicalize`, and a project's sessions name the same handful
-				// of directories over and over — so resolving inside the row mapper
-				// meant up to ten `realpath()` per row and thousands per poll, each
-				// one stat-ing every component of the path (PERF-05).
-				cwd: row.get(6)?,
-				subagent_of: row.get(7)?,
-				worktree: row.get(8)?,
-				last_cwd: row.get(9)?,
-				touched_paths: touched(row.get(10)?),
-				routine_id: row.get(11)?,
-				routine_name: row.get(12)?,
-				routine_started_at: row.get(13)?,
-				pinned: row.get(14)?,
-				profile_name: row.get(15)?,
-				agent: row.get(16)?,
-			})
-		})?
+		.query_map(params![project_id], summary_from_row)?
 		.collect::<rusqlite::Result<Vec<_>>>()?;
 	resolve_paths(&mut rows);
 	Ok(rows)
+}
+
+/// The columns and joins every [`SessionSummary`] list reads, ending on the
+/// joins so a caller adds its own, then its `WHERE` and `ORDER BY`.
+///
+/// `s`, `d`, `pr`, `w`, `sr`, `r` and `pin` are bound here; a caller's own
+/// joins must not reuse them. Shared so the project list and the routine runs
+/// list (F22) cannot drift on what a row carries.
+///
+/// `w.path` is the checkout the agent last signalled (F21). Joined here rather
+/// than fetched per session: the renderer needs it for every row it draws — the
+/// sidebar's checkout mark — and on first paint, before any `session:worktree`
+/// event has had a reason to fire.
+///
+/// `sr.routine_id` and the routine's name are the origin marker (F22). Joined
+/// for the same reason `w.path` is. `LEFT JOIN routines` rather than a second
+/// lookup, and the name can be NULL for a live row — deleting a routine nulls
+/// the link instead of cascading, so a session it started keeps its icon and
+/// loses only the name.
+///
+/// `pr` is which identity wrote this transcript (F25 slice 3). Joined rather
+/// than looked up per row because the header draws it on first paint, and a
+/// resume has to spawn under *this* profile rather than the project's current
+/// assignment.
+const SUMMARY_SELECT: &str = "SELECT s.id, d.project_id, COALESCE(s.title, ''), s.created_at,
+	        s.updated_at, s.turn_count, s.cwd, s.subagent_of, w.path, s.last_cwd,
+	        s.touched_paths, sr.routine_id, r.name, sr.created_at,
+	        pin.session_id IS NOT NULL, pr.name, pr.agent
+	 FROM sessions s
+	 JOIN discovered_projects d ON d.id = s.discovered_id
+	 JOIN profiles pr ON pr.id = d.profile_id
+	 LEFT JOIN session_worktrees w ON w.session_id = s.id
+	 LEFT JOIN session_routines sr ON sr.session_id = s.id
+	 LEFT JOIN routines r ON r.id = sr.routine_id
+	 LEFT JOIN session_pins pin ON pin.session_id = s.id";
+
+/// Which routine runs to list (F22, the global Routines page).
+///
+/// Both filters optional; `deleted_routines` asks for the runs whose routine is
+/// gone (`session_routines.routine_id` nulled by `ON DELETE SET NULL`) and
+/// overrides `routine_id`.
+#[derive(Debug, Clone, Default, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RoutineRunsFilter {
+	pub project_id: Option<String>,
+	pub routine_id: Option<String>,
+	#[serde(default)]
+	pub deleted_routines: bool,
+	pub limit: u32,
+	#[serde(default)]
+	pub offset: u32,
+}
+
+/// The sessions routines started, across every project, newest start first
+/// (F22, the Runs tab).
+#[tauri::command]
+pub fn list_routine_runs(
+	state: State<'_, AppState>,
+	filter: RoutineRunsFilter,
+) -> AppResult<Vec<SessionSummary>> {
+	state.db.read(|conn| list_routine_runs_in(conn, &filter))
+}
+
+/// The body of [`list_routine_runs`], against a connection.
+///
+/// **Indexed sessions only.** `session_routines` has no foreign key to
+/// `sessions` (it is written at spawn, before any transcript), so the inner
+/// join is what drops a run whose session was deleted (ADR-0027) — there is
+/// nothing left to open. A live run the index has not seen yet is the
+/// renderer's to add, from the store, as the project view already does.
+///
+/// **Linked projects only**: the join on `projects` drops the runs of a project
+/// removed from factorai, whose discovered row loses its `project_id`.
+pub fn list_routine_runs_in(
+	conn: &rusqlite::Connection,
+	filter: &RoutineRunsFilter,
+) -> AppResult<Vec<SessionSummary>> {
+	let mut stmt = conn.prepare(&format!(
+		"{SUMMARY_SELECT}
+		 JOIN projects proj ON proj.id = d.project_id
+		 WHERE sr.session_id IS NOT NULL
+		   AND (?1 IS NULL OR d.project_id = ?1)
+		   AND (CASE WHEN ?3 THEN sr.routine_id IS NULL
+		             ELSE (?2 IS NULL OR sr.routine_id = ?2) END)
+		 ORDER BY sr.created_at DESC, s.id
+		 LIMIT ?4 OFFSET ?5"
+	))?;
+	let mut rows = stmt
+		.query_map(
+			params![
+				filter.project_id,
+				filter.routine_id,
+				filter.deleted_routines,
+				filter.limit,
+				filter.offset
+			],
+			summary_from_row,
+		)?
+		.collect::<rusqlite::Result<Vec<_>>>()?;
+	resolve_paths(&mut rows);
+	Ok(rows)
+}
+
+/// One row of [`SUMMARY_SELECT`] as a [`SessionSummary`], paths still raw —
+/// the caller runs [`resolve_paths`] over the whole list.
+fn summary_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<SessionSummary> {
+	Ok(SessionSummary {
+		id: row.get(0)?,
+		project_id: row.get(1)?,
+		title: row.get(2)?,
+		created_at: row.get(3)?,
+		updated_at: row.get(4)?,
+		turn_count: row.get(5)?,
+		// **Resolved for the renderer, raw in the table** (F21). Every path
+		// in `git_worktrees` has been through `fs::canonicalize`, and the
+		// renderer decides which checkout a session is in by comparing these
+		// against those — so a path that reaches the same file by a
+		// different name resolves to no checkout at all and the panel sits
+		// silently on the project. A tool's absolute path can carry `..`,
+		// and a shell's own idea of its directory is the *logical* one, which
+		// keeps whatever symlink you walked through.
+		//
+		// It cannot be done at write time: `resume_cwd` probes for a
+		// transcript at `encode_path(cwd)`, and `claude` encoded the path it
+		// was given, not its resolved twin. Canonicalising the stored value
+		// would make that probe miss for exactly the moved sessions it
+		// exists for.
+		// **Raw here, resolved below.** Every one of these goes through
+		// `fs::canonicalize`, and a project's sessions name the same handful
+		// of directories over and over — so resolving inside the row mapper
+		// meant up to ten `realpath()` per row and thousands per poll, each
+		// one stat-ing every component of the path (PERF-05).
+		cwd: row.get(6)?,
+		subagent_of: row.get(7)?,
+		worktree: row.get(8)?,
+		last_cwd: row.get(9)?,
+		touched_paths: touched(row.get(10)?),
+		routine_id: row.get(11)?,
+		routine_name: row.get(12)?,
+		routine_started_at: row.get(13)?,
+		pinned: row.get(14)?,
+		profile_name: row.get(15)?,
+		agent: row.get(16)?,
+	})
 }
 
 /// Replace every stored path in the list with the one the filesystem really

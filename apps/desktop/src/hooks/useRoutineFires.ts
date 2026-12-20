@@ -36,6 +36,7 @@ export function useRoutineFires(): void {
 		const nudge = (projectId: string) => {
 			void queryClient.invalidateQueries({ queryKey: queryKeys.routines(projectId) });
 			void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(projectId) });
+			void queryClient.invalidateQueries({ queryKey: queryKeys.routineRuns() });
 		};
 
 		let mounted = true;

@@ -261,6 +261,14 @@ run_routine_now(id: String) -> Option<SessionId>
 // has a single listener. Sweeps as it reads: a claim past its grace period or its
 // catch-up window is dropped, with the reason left on the routine's row.
 routine_pending_fires() -> Vec<FireEvent>
+// The sessions routines started, across projects, newest `session_routines`
+// start first — the global page's Runs tab (ADR-0080). Read-only, on the reader
+// pool. Inner-joined to `sessions` and `projects`, so a run whose session was
+// deleted or whose project was removed is not returned; a deleted routine's
+// runs are (its link is nulled, not cascaded), and `deleted_routines` asks for
+// exactly those. Same columns and mapper as `list_sessions`.
+list_routine_runs(filter: RoutineRunsFilter { project_id?, routine_id?,
+                  deleted_routines, limit, offset }) -> Vec<SessionSummary>
 // Name + description per skill, from `<project>/.claude/skills/` and
 // `~/.claude/skills/`. A read-only scan (ADR-0004); the editor's list beside the
 // prompt field is its only caller.

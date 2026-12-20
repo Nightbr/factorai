@@ -20,6 +20,17 @@ export const queryKeys = {
 	 *  fire invalidates both for different reasons — the routine's "last run"
 	 *  changed, and the project gained a session. */
 	routines: (projectId: string) => ['routines', projectId] as const,
+	/** The Runs tab's list (F22, the global Routines page). Without a filter it
+	 *  is the prefix: a session appearing, a fire, or a routine renamed or
+	 *  deleted can change any filtered view, so every one is invalidated. */
+	routineRuns: (filter?: {
+		projectId: string | null;
+		routineId: string | null;
+		deleted: boolean;
+	}) =>
+		filter
+			? (['routine-runs', filter.projectId, filter.routineId, filter.deleted] as const)
+			: (['routine-runs'] as const),
 	session: (sessionId: string, offset: number, limit: number) =>
 		['session', sessionId, offset, limit] as const,
 	sessionTail: (sessionId: string, limit: number) => ['session-tail', sessionId, limit] as const,

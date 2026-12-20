@@ -1047,6 +1047,19 @@ export interface RoutineInput {
 	openTab: boolean | null;
 }
 
+/** Which routine runs `listRoutineRuns` returns (F22, the global Routines
+ *  page). Mirrors the Rust `RoutineRunsFilter`.
+ *
+ *  `deletedRoutines` asks for the runs whose routine is gone and overrides
+ *  `routineId`. Paged by `limit` and `offset`, newest start first. */
+export interface RoutineRunsFilter {
+	projectId: string | null;
+	routineId: string | null;
+	deletedRoutines: boolean;
+	limit: number;
+	offset: number;
+}
+
 /** What `runRoutineNow` did, and — when it did nothing — why (F22).
  *
  *  A manual run obeys the scheduler's own rules (the overlap skip, the
