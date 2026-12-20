@@ -36,25 +36,20 @@ use crate::state::AppState;
 /// index one store while every session used another. `CLAUDE_HOME` stays honoured
 /// after it — see specs/07-open-questions.md Q3, which this refines.
 fn claude_dir() -> PathBuf {
-	for var in ["CLAUDE_CONFIG_DIR", "CLAUDE_HOME"] {
-		if let Some(env) = std::env::var_os(var) {
-			if !env.is_empty() {
-				return PathBuf::from(env);
-			}
-		}
-	}
-	dirs::home_dir().expect("no home dir").join(".claude")
+	agents::ambient_dir(agents::descriptor(agents::CLAUDE).expect("Claude is registered"))
 }
 
+#[cfg(all(feature = "desktop", any(windows, debug_assertions)))]
+mod host;
 mod runtime;
 #[cfg(not(feature = "desktop"))]
 mod server;
-#[cfg(not(feature = "desktop"))]
+#[cfg(any(not(feature = "desktop"), windows, debug_assertions))]
 mod wire;
 #[cfg(not(feature = "desktop"))]
 pub use server::run;
 
-/// A host owns its own database, watchers, scheduler and agent processes (ADR-0082).
+/// A host owns its own database, watchers, scheduler and agent processes (ADR-0089).
 fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> AppState {
 	let db = Db::open(&data_dir).expect("failed to open db");
 
@@ -118,8 +113,8 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 	// conversation. See `TerminalManager::resume_cwd`.
 	let session_db = db.clone();
 	let secrets = Arc::new(services::secrets::SecretStore::for_system(identifier, &data_dir));
-	let linear = Arc::new(services::linear::Client::for_app());
-	let terminals = TerminalManager::for_app(app.clone(), cd.clone(), ui.clone(), db.clone())
+ let linear = Arc::new(services::linear::Client::for_app());
+ let terminals = TerminalManager::for_app(app.clone(), cd.clone(), ui.clone(), db.clone())
 		.with_user_binary(Arc::new(move |agent| {
 			services::settings::binary_override(&settings_db, agent)
 		}))
@@ -220,33 +215,27 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 				})
 			},
 		})
-		// Resolve the project tracker on the host for each linkIssue call (F34).
-		.with_issue_linker(services::terminal::IssueLinker {
-			offered: {
-				let db = db.clone();
-				Arc::new(move |project_id| {
-					let tracker = db.read(|c| services::issues::tracker_of(c, project_id));
-					matches!(tracker, Ok(models::TrackerChoice::Linear))
-				})
-			},
-			link: {
-				let app = app.clone();
-				let db = db.clone();
-				let secrets = secrets.clone();
-				let linear = linear.clone();
-				Arc::new(move |project_id, named, session| {
-					Box::pin(commands::issues::link_for_agent(
-						app.clone(),
-						db.clone(),
-						secrets.clone(),
-						linear.clone(),
-						project_id,
-						named,
-						session,
-					))
-				})
-			},
-		});
+// Resolve the project tracker on the host for each linkIssue call (F34).
+.with_issue_linker(services::terminal::IssueLinker {
+					offered: {
+						let db = db.clone();
+						Arc::new(move |project_id| {
+							let tracker = db.read(|c| services::issues::tracker_of(c, project_id));
+							matches!(tracker, Ok(models::TrackerChoice::Linear))
+						})
+					},
+					link: {
+						let app = app.clone();
+ let db = db.clone();
+ let secrets = secrets.clone();
+ let linear = linear.clone();
+						Arc::new(move |project_id, named, session| {
+							Box::pin(commands::issues::link_for_agent(
+								app.clone(), db.clone(), secrets.clone(), linear.clone(), project_id, named, session,
+							))
+						})
+					},
+				});
 	let live = terminals.clone();
 	let reap = terminals.clone();
 	let indexer = Arc::new(
@@ -292,8 +281,10 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 		watch: watch.clone(),
 		file_watch: Arc::new(services::file_watch::FileWatch::new()),
 		media: Arc::new(std::sync::OnceLock::new()),
-		secrets,
-		linear,
+secrets,
+linear,
+		#[cfg(not(feature = "desktop"))]
+		published_media: Default::default(),
 		webview_health,
 	};
 
@@ -317,6 +308,111 @@ pub fn run() {
 		.init();
 
 	let builder = tauri::Builder::default();
+	let handler: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
+		#[cfg(feature = "terminal-bench")]
+		terminal_bench::bench_subscribe,
+		commands::profiles::list_profiles,
+		commands::profiles::create_profile,
+		commands::profiles::rename_profile,
+		commands::profiles::set_default_profile,
+		commands::profiles::set_app_default_profile,
+		commands::profiles::delete_profile,
+		commands::profiles::set_project_profile,
+		commands::profiles::suggest_profile_dir,
+		commands::projects::list_projects,
+		commands::projects::add_project,
+		commands::projects::remove_project,
+		commands::projects::list_import_candidates,
+		commands::projects::resolve_project_path,
+		commands::sidebar::list_sidebar,
+		commands::sidebar::reorder_sidebar,
+		commands::sidebar::create_group,
+		commands::sidebar::rename_group,
+		commands::sidebar::remove_group,
+		commands::palette::list_palette_items,
+		commands::routines::list_routines,
+		commands::routines::create_routine,
+		commands::routines::update_routine,
+		commands::routines::delete_routine,
+		commands::routines::set_routine_enabled,
+		commands::routines::run_routine_now,
+		commands::routines::routine_pending_fires,
+		commands::sessions::list_unread_sessions,
+		commands::sessions::get_unread_reply,
+		commands::sessions::mark_session_viewed,
+		commands::sessions::list_sessions,
+		commands::sessions::list_routine_runs,
+		commands::sessions::get_session_tail,
+		commands::sessions::session_transcript_path,
+		commands::sessions::search_sessions,
+		commands::sessions::set_session_pinned,
+		commands::sessions::delete_session,
+		commands::files::list_dir,
+		commands::files::read_file,
+		commands::files::write_file,
+		commands::files::read_image,
+		commands::files::probe_media,
+		commands::files::read_pdf,
+		commands::files::path_kinds,
+		commands::files::reveal_in_file_manager,
+		commands::files::watch_file,
+		commands::files::unwatch_file,
+		commands::sops::sops_status,
+		commands::sops::sops_decrypt,
+		commands::sops::sops_encrypt,
+		commands::sops::sops_aws_context,
+		commands::ide::ide_report_ui,
+		commands::ide::ide_resync,
+		commands::ide::ide_mention,
+		commands::git::git_status,
+		commands::git::git_blob,
+		commands::git::git_graph,
+		commands::git::git_commit,
+		commands::git::git_blob_at,
+		commands::git::git_worktrees,
+		commands::forge::check_gh_cli,
+		commands::forge::validate_gh_binary,
+		commands::forge::check_glab_cli,
+		commands::forge::validate_glab_binary,
+		commands::forge::forge_pull_requests,
+		commands::linear::linear_status,
+			commands::linear::linear_connect,
+			commands::linear::linear_disconnect,
+			commands::issues::linked_issues,
+			commands::issues::refresh_issues,
+			commands::issues::search_issues,
+			commands::issues::link_issue,
+			commands::issues::unlink_issue,
+			commands::issues::default_tracker,
+			commands::issues::set_project_tracker,
+			commands::sessions::clear_session_worktree,
+		commands::sessions::set_session_worktree,
+		commands::settings::get_setting,
+		commands::updates::check_update,
+		commands::updates::ensure_single_instance_for_update,
+		commands::settings::set_setting,
+		commands::settings::check_claude_cli,
+		commands::settings::validate_claude_binary,
+		commands::settings::check_agent_cli,
+		commands::settings::validate_agent_binary,
+		commands::terminal::start_session,
+		commands::terminal::terminal_spawn,
+		commands::terminal::terminal_output_ack,
+		commands::terminal::terminal_output_resume,
+		commands::terminal::terminal_output_focus,
+		commands::terminal::terminal_write,
+		commands::terminal::terminal_resize,
+		commands::terminal::terminal_kill,
+		commands::terminal::terminal_list,
+		commands::terminal::shell_spawn,
+		commands::terminal::shell_kill_for_project,
+		commands::terminal::shell_name,
+		commands::terminal::app_quit_confirmed,
+		commands::webview::webview_crash_notice,
+		commands::webview::focus_window,
+	];
+	#[cfg(any(windows, debug_assertions))]
+	let (builder, handler) = (host::configure(builder), host::route(handler));
 
 	// The app menu, macOS only and for one reason: Tauri's default menu binds
 	// `Cmd+W` to Close Window, and AppKit consumes that before the webview sees
@@ -342,6 +438,10 @@ pub fn run() {
 		// ADR-0079). The renderer decides and sends; nothing in Rust fires one.
 		.plugin(tauri_plugin_notification::init())
 		.setup(|app| {
+			#[cfg(any(windows, debug_assertions))]
+			if host::setup(app) {
+				return Ok(());
+			}
 			let data_dir = app.path().app_data_dir().expect("failed to resolve app_data_dir");
 			#[cfg(feature = "terminal-bench")]
 			terminal_bench::install(app, &data_dir)?;
@@ -373,6 +473,11 @@ pub fn run() {
 		})
 		.on_window_event(|window, event| {
 			if let WindowEvent::CloseRequested { api, .. } = event {
+				#[cfg(any(windows, debug_assertions))]
+				if host::closing(window.app_handle()) {
+					api.prevent_close();
+					return;
+				}
 				if let Some(state) = window.try_state::<AppState>() {
 					let live = state.terminals.live_count();
 					// **What is working decides whether we ask; what is live decides
@@ -408,109 +513,7 @@ pub fn run() {
 				}
 			}
 		})
-		.invoke_handler(tauri::generate_handler![
-			#[cfg(feature = "terminal-bench")]
-			terminal_bench::bench_subscribe,
-			commands::profiles::list_profiles,
-			commands::profiles::create_profile,
-			commands::profiles::rename_profile,
-			commands::profiles::set_default_profile,
-			commands::profiles::set_app_default_profile,
-			commands::profiles::delete_profile,
-			commands::profiles::set_project_profile,
-			commands::profiles::suggest_profile_dir,
-			commands::projects::list_projects,
-			commands::projects::add_project,
-			commands::projects::remove_project,
-			commands::projects::list_import_candidates,
-			commands::projects::resolve_project_path,
-			commands::sidebar::list_sidebar,
-			commands::sidebar::reorder_sidebar,
-			commands::sidebar::create_group,
-			commands::sidebar::rename_group,
-			commands::sidebar::remove_group,
-			commands::palette::list_palette_items,
-			commands::routines::list_routines,
-			commands::routines::create_routine,
-			commands::routines::update_routine,
-			commands::routines::delete_routine,
-			commands::routines::set_routine_enabled,
-			commands::routines::run_routine_now,
-			commands::routines::routine_pending_fires,
-			commands::sessions::list_unread_sessions,
-			commands::sessions::get_unread_reply,
-			commands::sessions::mark_session_viewed,
-			commands::sessions::list_sessions,
-			commands::sessions::list_routine_runs,
-			commands::sessions::get_session_tail,
-			commands::sessions::session_transcript_path,
-			commands::sessions::search_sessions,
-			commands::sessions::set_session_pinned,
-			commands::sessions::delete_session,
-			commands::files::list_dir,
-			commands::files::read_file,
-			commands::files::write_file,
-			commands::files::read_image,
-			commands::files::probe_media,
-			commands::files::read_pdf,
-			commands::files::path_kinds,
-			commands::files::reveal_in_file_manager,
-			commands::files::watch_file,
-			commands::files::unwatch_file,
-			commands::sops::sops_status,
-			commands::sops::sops_decrypt,
-			commands::sops::sops_encrypt,
-			commands::sops::sops_aws_context,
-			commands::ide::ide_report_ui,
-			commands::ide::ide_resync,
-			commands::ide::ide_mention,
-			commands::git::git_status,
-			commands::git::git_blob,
-			commands::git::git_graph,
-			commands::git::git_commit,
-			commands::git::git_blob_at,
-			commands::git::git_worktrees,
-			commands::forge::check_gh_cli,
-			commands::forge::validate_gh_binary,
-			commands::forge::check_glab_cli,
-			commands::forge::validate_glab_binary,
-			commands::forge::forge_pull_requests,
-			commands::linear::linear_status,
-			commands::linear::linear_connect,
-			commands::linear::linear_disconnect,
-			commands::issues::linked_issues,
-			commands::issues::refresh_issues,
-			commands::issues::search_issues,
-			commands::issues::link_issue,
-			commands::issues::unlink_issue,
-			commands::issues::default_tracker,
-			commands::issues::set_project_tracker,
-			commands::sessions::clear_session_worktree,
-			commands::sessions::set_session_worktree,
-			commands::settings::get_setting,
-			commands::updates::check_update,
-			commands::updates::ensure_single_instance_for_update,
-			commands::settings::set_setting,
-			commands::settings::check_claude_cli,
-			commands::settings::validate_claude_binary,
-			commands::settings::check_agent_cli,
-			commands::settings::validate_agent_binary,
-			commands::terminal::start_session,
-			commands::terminal::terminal_spawn,
-			commands::terminal::terminal_output_ack,
-			commands::terminal::terminal_output_resume,
-			commands::terminal::terminal_output_focus,
-			commands::terminal::terminal_write,
-			commands::terminal::terminal_resize,
-			commands::terminal::terminal_kill,
-			commands::terminal::terminal_list,
-			commands::terminal::shell_spawn,
-			commands::terminal::shell_kill_for_project,
-			commands::terminal::shell_name,
-			commands::terminal::app_quit_confirmed,
-			commands::webview::webview_crash_notice,
-			commands::webview::focus_window,
-		])
+		.invoke_handler(handler)
 		.run(tauri::generate_context!())
 		.expect("error while running factorai");
 }

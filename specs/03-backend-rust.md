@@ -113,10 +113,20 @@ stale one sends the work to the wrong file.
 
 ## Windows and WSL 2 (ADR-0082)
 
+When a folder picker yields a WSL share, connect to its distribution before
+adding the project. Reject `\\wsl.localhost` and `\\wsl$` as native project
+or profile roots. Skip those paths during Windows store reconciliation to
+avoid starting a distribution in the background.
+
 Windows shell commands are local. `list_wsl_hosts()` returns distribution
 names without starting them. `open_wsl_host({ distro, project })` opens a
 separate native window, optionally with an absolute Linux folder. The
 window receives its distro and initial folder before renderer startup.
+`host_home()` returns the Linux home path for terminal path expansion.
+`quit_counts` is internal to the stdio transport. A timeout produces a
+quit confirmation with unknown counts. The shell checks the bundled
+server digest before reuse and installs a replacement atomically when
+the bytes differ.
 `host_error()` returns a nullable connection error. `host:disconnected`
 carries the failure message and `reconnect_host()` retries and reloads.
 
@@ -631,8 +641,11 @@ and no bytes cross the bridge for a file the reader has left.
 
 ### `TerminalManager`
 
-Windows uses ConPTY via portable-pty and a kill-on-close Job Object to
-contain the process tree. Folder watching uses the native notify backend.
+Windows uses portable-pty's command builder with ConPTY. `CreateProcessW`
+receives the pseudoconsole and a kill-on-close Job Object together, so even a
+launcher that immediately starts another process stays inside the job.
+Stopping the session, the launcher exiting or the application terminating
+closes the job. Folder watching uses the native notify backend.
 Windows reveal uses Explorer. WSL projects use the Linux implementations
 inside their selected host (ADR-0082).
 
@@ -1282,9 +1295,10 @@ generalised rather than weakened.
 - **Temp file in the same directory, then rename.** Same filesystem, so the
   rename is atomic; a crash or a full disk leaves the previous contents intact.
   A temp file in `/tmp` would make the rename a cross-device copy and lose that.
-- **Copies the original's permission bits** onto the temp file before the
+- **Copies the original's Unix permission bits** onto the temp file before the
   rename, so a `0600` secrets file does not come back `0644` with the process
-  umask.
+  umask. On Windows, replacement uses a private temporary file and
+  `ReplaceFileW` to retain the destination's access control list.
 - **Creates the file if it is gone**, at the same path. It does not create parent
   directories: a missing parent means the tree moved, and guessing is worse than
   failing.
@@ -1912,10 +1926,14 @@ The plugin's default regex is URL-only
 (`^((mailto:\w+)|(tel:\w+)|(https?://\w+)).+`), so "open in default app" on a
 *file path* fails validation — the symptom is an unhandled rejection reading
 "Scoped command argument at position 0 was found, but failed regex
-validation". The last branch permits absolute POSIX paths (we're macOS +
-Linux only, so a path always starts with `/`), requiring a word character or
+validation". The last branch permits absolute POSIX paths on macOS and Linux,
+requiring a word character or
 dot after the slash so flag-like arguments (`-i`, `--enable-debugging`) can't
 pass as paths — the plugin's docs warn about exactly that.
+
+`tauri.windows.conf.json` replaces that path branch with absolute drive paths
+and `\\wsl.localhost\<distribution>\…`. A leading slash can name a Windows
+switch such as `/R`. Arbitrary network shares are outside the scope.
 
 **The outer parentheses are load-bearing.** The plugin wraps the pattern in
 `^...$`, and with top-level alternation that reads as "starts with A" OR
