@@ -1,4 +1,3 @@
-import type { Project, SessionSummary } from '@factorai/types';
 import { expect, test } from '@playwright/test';
 import {
 	FOO_ID,
@@ -6,7 +5,9 @@ import {
 	fixtureOneProjectOneSession,
 	installMockBridge,
 	routineFixture,
+	routineRunFixture,
 	type TestFixture,
+	zuluProject,
 } from './fixtures';
 
 /**
@@ -28,48 +29,11 @@ const DIGEST = routineFixture({
 
 const HOUR = 3_600_000;
 
-function run(
-	id: string,
-	projectId: string,
-	routine: { id: string; name: string } | null,
-	startedAt: number,
-	title = '',
-): SessionSummary {
-	return {
-		id,
-		projectId,
-		title,
-		createdAt: startedAt,
-		updatedAt: startedAt,
-		turnCount: 3,
-		cwd: null,
-		subagentOf: null,
-		worktree: null,
-		lastCwd: null,
-		touchedPaths: [],
-		routineId: routine?.id ?? null,
-		routineName: routine?.name ?? null,
-		routineStartedAt: startedAt,
-		pinned: false,
-		profileName: 'Default',
-		agent: 'claude',
-	};
-}
+const run = routineRunFixture;
 
-function world(extraFooRuns: SessionSummary[] = []): TestFixture {
+function world(extraFooRuns: ReturnType<typeof run>[] = []): TestFixture {
 	const base = fixtureOneProjectOneSession();
-	const zulu: Project = {
-		id: ZULU_ID,
-		realPath: '/home/alice/code/zulu',
-		displayName: 'zulu',
-		lastSessionAt: Date.now() - 5 * HOUR,
-		sessionCount: 1,
-		sortOrder: 1,
-		missing: false,
-		profileId: null,
-		profileName: null,
-		agent: 'claude',
-	};
+	const zulu = zuluProject();
 	const now = Date.now();
 	return {
 		...base,

@@ -320,6 +320,52 @@ export function routineFixture(over: Partial<Routine> = {}): Routine {
 	};
 }
 
+/** A second project, `zulu`, for specs that need two (F22's global page). */
+export function zuluProject(): Project {
+	return {
+		id: ZULU_ID,
+		realPath: '/home/alice/code/zulu',
+		displayName: 'zulu',
+		lastSessionAt: Date.now() - 5 * 3_600_000,
+		sessionCount: 1,
+		sortOrder: 1,
+		missing: false,
+		profileId: null,
+		profileName: null,
+		agent: 'claude',
+	};
+}
+
+/** A session a routine started (F22) — or, with `routine` null, one whose
+ *  routine has since been deleted. A factory for `routineFixture`'s reason. */
+export function routineRunFixture(
+	id: string,
+	projectId: string,
+	routine: { id: string; name: string } | null,
+	startedAt: number,
+	title = '',
+): SessionSummary {
+	return {
+		id,
+		projectId,
+		title,
+		createdAt: startedAt,
+		updatedAt: startedAt,
+		turnCount: 3,
+		cwd: null,
+		subagentOf: null,
+		worktree: null,
+		lastCwd: null,
+		touchedPaths: [],
+		routineId: routine?.id ?? null,
+		routineName: routine?.name ?? null,
+		routineStartedAt: startedAt,
+		pinned: false,
+		profileName: 'Default',
+		agent: 'claude',
+	};
+}
+
 /** Small fixture factory for the common "one project, one session" shape. */
 export function fixtureOneProjectOneSession(): TestFixture {
 	const project: Project = {

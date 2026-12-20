@@ -22,11 +22,11 @@ import { History } from 'lucide-react';
 import { useMemo } from 'react';
 
 /** How many runs one page of the list holds. */
-export const RUNS_PAGE = 100;
+const RUNS_PAGE = 100;
 
 /** `routine` filter value for the runs whose routine was deleted. Routine ids
  *  are UUIDs, so this cannot name a real one. */
-export const DELETED_ROUTINES = 'deleted';
+const DELETED_ROUTINES = 'deleted';
 
 const ALL = 'all';
 
