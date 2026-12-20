@@ -31,6 +31,8 @@ const SAVED: SettingsValues = {
 	frontmatterOpen: true,
 	restoreTabs: true,
 	keymapOverrides: {},
+	notifyEnabled: true,
+	notifyKinds: {},
 };
 
 describe('isSettingsSection', () => {
@@ -88,9 +90,15 @@ describe('dirtySections', () => {
 			else if (key === 'keymapOverrides') draft.keymapOverrides = { openSettings: null };
 			else if (key === 'updateChannel') draft.updateChannel = 'alpha';
 			else if (key === 'theme') draft.theme = 'light';
+			else if (key === 'notifyKinds') draft.notifyKinds = { 'session-exited': false };
 			else draft[key] = !SAVED[key];
 			expect(dirtySections(SAVED, draft)).toEqual([SECTION_FOR[key]]);
 		}
+	});
+
+	it('does not count a notification kind spelled out at its default', () => {
+		const draft: SettingsValues = { ...SAVED, notifyKinds: { 'session-needs-input': true } };
+		expect(dirtySections(SAVED, draft)).toEqual([]);
 	});
 
 	it('reports both confirm switches under the one section', () => {

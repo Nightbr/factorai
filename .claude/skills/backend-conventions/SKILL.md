@@ -62,7 +62,8 @@ description: Rust/Tauri house rules — command module layout, AppState and lock
   is enough.
 - Only the webview's direct plugin calls need a permission. `std::fs`,
   `reqwest`, rusqlite inside a command need nothing in the capability file.
-- Registered plugins: dialog, fs, process, shell, updater, clipboard-manager.
+- Registered plugins: dialog, fs, process, shell, updater, clipboard-manager,
+  notification.
   A new plugin is a new permission surface and a new binary dependency — it
   needs an ADR. `tauri-plugin-store` and `tauri-plugin-sql` are out on
   purpose; storage is rusqlite through `db/`.

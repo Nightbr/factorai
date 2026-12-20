@@ -16,6 +16,10 @@
 		"updater:default",
 		"process:allow-restart",
 		"core:webview:allow-set-webview-zoom",
-		"core:window:allow-close"
+		"core:window:allow-close",
+		"notification:allow-is-permission-granted",
+		"notification:allow-notify",
+		"notification:allow-register-listener",
+		"notification:allow-remove-listener"
 	]
 }

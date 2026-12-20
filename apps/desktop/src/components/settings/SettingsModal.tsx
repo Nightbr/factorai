@@ -24,6 +24,7 @@ import {
 	SETTING_KEY,
 } from '@components/settings/AgentsSection';
 import { KeyboardSection } from '@components/settings/KeyboardSection';
+import { NotificationsSection } from '@components/settings/NotificationsSection';
 import { ProfilesSection } from '@components/settings/ProfilesSection';
 import { formatError } from '@lib/errors';
 import { queryKeys } from '@lib/queryKeys';
@@ -55,6 +56,7 @@ const SECTION_LABELS: Record<SettingsSection, string> = {
 	editor: 'Editor',
 	confirmations: 'Confirmations',
 	sessions: 'Sessions',
+	notifications: 'Notifications',
 	routines: 'Routines',
 	advanced: 'Advanced',
 	about: 'About',
@@ -546,6 +548,15 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 								</Select>
 							</SettingRow>
 						</div>
+					)}
+
+					{section === 'notifications' && (
+						<NotificationsSection
+							enabled={draft.notifyEnabled}
+							kinds={draft.notifyKinds}
+							onEnabled={(v) => set('notifyEnabled', v)}
+							onKinds={(next) => set('notifyKinds', next)}
+						/>
 					)}
 
 					{section === 'sessions' && (

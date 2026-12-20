@@ -54,13 +54,17 @@ apps/desktop/src/
 ├── hooks/
 │   ├── useActiveProject.ts  # project the current route is about
 │   ├── useFileViewer.ts     # ?file= &line= — what the viewer shows, and where
-│   └── useSettingsModal.ts  # ?settings= — which settings section is open (F11)
+│   ├── useSettingsModal.ts  # ?settings= — which settings section is open (F11)
+│   ├── useNotificationCenter.ts  # notify() — the one queue for banners (F31)
+│   └── useSessionNotifications.ts # sessions as a source of notices (F31)
 ├── lib/
 │   ├── tauri.ts             # typed invoke + listen wrappers
 │   ├── queryKeys.ts
 │   ├── fileIcon.ts          # filename → icon key (pure)
 │   ├── fileLinks.ts         # terminal text → an openable path (F19, pure + cache)
 │   ├── settingsDraft.ts     # which sections hold an edit (F11, pure)
+│   ├── notifications.ts     # kinds, switches, coalescing, the banner (F31, pure)
+│   ├── sessionNotifications.ts # which status edge is news (F31, pure)
 │   └── format.ts
 └── styles/
     └── globals.css          # imports @factorai/ui/styles

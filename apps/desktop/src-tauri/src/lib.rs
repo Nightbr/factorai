@@ -73,6 +73,9 @@ pub fn run() {
 		.plugin(tauri_plugin_fs::init())
 		.plugin(tauri_plugin_process::init())
 		.plugin(tauri_plugin_updater::Builder::new().build())
+		// The banner when a session you are not looking at wants you (F31,
+		// ADR-0079). The renderer decides and sends; nothing in Rust fires one.
+		.plugin(tauri_plugin_notification::init())
 		.setup(|app| {
 			let data_dir = app.path().app_data_dir().expect("failed to resolve app_data_dir");
 			let db = Db::open(&data_dir).expect("failed to open db");
@@ -430,6 +433,7 @@ pub fn run() {
 			commands::terminal::shell_name,
 			commands::terminal::app_quit_confirmed,
 			commands::webview::webview_crash_notice,
+			commands::webview::focus_window,
 		])
 		.run(tauri::generate_context!())
 		.expect("error while running factorai");
