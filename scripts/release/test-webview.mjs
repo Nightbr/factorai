@@ -5,7 +5,6 @@
 import { chromium, expect } from '@playwright/test';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { setTimeout as delay } from 'node:timers/promises';
 
 const port = Number(process.argv[2]);
 if (process.platform !== 'win32' || !process.env.RUNNER_TEMP || !Number.isInteger(port)) {
@@ -13,16 +12,6 @@ if (process.platform !== 'win32' || !process.env.RUNNER_TEMP || !Number.isIntege
 }
 
 const endpoint = `http://127.0.0.1:${port}`;
-for (let i = 0; i < 60; i++) {
-	if (
-		await fetch(`${endpoint}/json/version`).then(
-			(res) => res.ok,
-			() => false,
-		)
-	)
-		break;
-	await delay(500);
-}
 const browser = await chromium.connectOverCDP(endpoint, { timeout: 15_000 });
 const screenshot = join(process.env.RUNNER_TEMP, 'windows.png');
 let page;

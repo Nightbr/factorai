@@ -19,13 +19,9 @@ $runtimes = foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $en
 if (-not $runtimes) { throw 'No WebView2 runtime found after installation' }
 $runtimes | Select-Object FullName, @{ Name = 'Version'; Expression = { $_.VersionInfo.ProductVersion } }
 
-# Give only this disposable instance a local debugging port and test profile.
-$listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
-$listener.Start()
-$port = $listener.LocalEndpoint.Port
-$listener.Stop()
+# Let WebView2 allocate a loopback port and report it in its own test profile.
 $profileEnv = @{
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-address=127.0.0.1 --remote-debugging-port=$port"
+    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=0'
     WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP 'webview-profile'
     CLAUDE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'claude-test'
 }
@@ -34,8 +30,18 @@ $stderr = Join-Path $env:RUNNER_TEMP 'factorai-error.log'
 $app = Start-Process (Join-Path $dir 'factorai.exe') -PassThru -Environment $profileEnv `
     -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 try {
-    Start-Sleep -Seconds 2
-    if ($app.HasExited) { throw "factorai exited at startup with code $($app.ExitCode)" }
+    $port = 0
+    for ($i = 0; $i -lt 60; $i++) {
+        if ($app.HasExited) { throw "factorai exited at startup with code $($app.ExitCode)" }
+        $file = Get-ChildItem $profileEnv.WEBVIEW2_USER_DATA_FOLDER -Filter DevToolsActivePort -File -Recurse -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        if ($file) {
+            $port = [int](Get-Content $file.FullName -TotalCount 1 -ErrorAction SilentlyContinue)
+            if ($port -gt 0) { break }
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    if (-not $port) { throw 'WebView2 did not publish DevToolsActivePort in the test profile' }
     node scripts/release/test-webview.mjs $port
     if ($LASTEXITCODE -ne 0) { throw 'Windows WebView2 smoke test failed' }
 } catch {
@@ -45,7 +51,10 @@ try {
     } else {
         Write-Host "Title=$($app.MainWindowTitle) Responding=$($app.Responding)"
     }
-    Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Select-Object Id, ProcessName, MainWindowTitle
+    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($app.Id)" |
+        Format-List ProcessId, CommandLine | Out-String | Write-Host
+    Get-ChildItem $profileEnv.WEBVIEW2_USER_DATA_FOLDER -ErrorAction SilentlyContinue |
+        Select-Object -ExpandProperty FullName | Write-Host
     Get-Content $stdout, $stderr -ErrorAction SilentlyContinue -Tail 100
     throw
 } finally {
