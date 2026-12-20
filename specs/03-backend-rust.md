@@ -1586,13 +1586,33 @@ Conversion from `anyhow::Error`, `rusqlite::Error`, `std::io::Error` via
   "permissions": [
     "core:default",
     "shell:allow-open",
+    "clipboard-manager:allow-write-image",
+    "clipboard-manager:allow-write-text",
     "dialog:default",
     "fs:default",
     "process:default",
-    "store:default"
+    "updater:default",
+    "process:allow-restart",
+    "core:webview:allow-set-webview-zoom",
+    "core:window:allow-close",
+    "core:window:allow-set-focus",
+    "core:window:allow-show",
+    "core:window:allow-unminimize",
+    "notification:allow-is-permission-granted",
+    "notification:allow-notify",
+    "notification:allow-register-listener",
+    "notification:allow-remove-listener"
   ]
 }
 ```
+
+**The notification grants are four single permissions, not the plugin's
+`default` set** (F31, ADR-0079). `allow-notify` sends a banner;
+`allow-register-listener` and `allow-remove-listener` are the click;
+`allow-is-permission-granted` is called by the plugin's own init script at
+load, and without it every boot logs a refused command. The three
+`core:window` permissions beside them are what a click on a banner uses to
+bring the window forward.
 
 `fs` is configured to allow `$HOME/.claude/**` (read) and the project's own
 `$APPDATA/**` (read+write). We do **not** grant blanket FS access. Project

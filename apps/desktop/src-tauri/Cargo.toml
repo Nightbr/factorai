@@ -43,6 +43,10 @@ libc = "0.2.186"
 git2 = { version = "0.21", default-features = false }
 tauri-plugin-updater = "2.10.1"
 tauri-plugin-clipboard-manager = "2.3.2"
+# Desktop notifications when a session wants you (F31, ADR-0079). 2.6 is the
+# first release that reports a click on a desktop notification, and it needs
+# Tauri 2.12, which is why the core moved with it.
+tauri-plugin-notification = "2.8.1"
 # The IDE bridge's transport (F20, ADR-0017 § 4). No default features: those
 # carry `connect` and four TLS backends, and this only ever *accepts* plaintext
 # connections on loopback. `handshake` is the one piece we need — it is where
