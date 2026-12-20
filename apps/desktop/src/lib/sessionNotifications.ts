@@ -42,9 +42,9 @@ interface Tracked {
 	status: TerminalStatus;
 	/** When `status` began, as far as this window saw. */
 	since: number;
-	/** True until the first change this window watched: the status is the one
-	 *  the terminal was first seen with, which for a fresh spawn is the seed
-	 *  rather than something the agent reported. */
+	/** True while the status is the seed a fresh spawn starts with, which
+	 *  nothing reported: until the first change this window watches. Never true
+	 *  for a terminal adopted on a reload, whose first status is Rust's. */
 	seeded: boolean;
 }
 
@@ -85,6 +85,8 @@ interface LiveEntry {
 	terminalId: TerminalId;
 	projectId: string;
 	status: TerminalStatus;
+	/** Found already running on a reload, not spawned by this window. */
+	adopted?: boolean;
 }
 
 /** How long a terminal that left the store is remembered, so its exit event
@@ -104,7 +106,10 @@ const GONE_TTL_MS = 10_000;
  *
  * A terminal seen for the first time is recorded and reports nothing: there is
  * no edge without a before. That covers a spawn, and it covers a reloaded
- * window adopting terminals that were already running.
+ * window adopting terminals that were already running. The two differ in what
+ * comes next: a spawn's first status is a seed and its first edge may be a
+ * boot, while an adopted terminal's is what Rust reported, so its next change
+ * is announced however soon it comes.
  */
 export function createStatusTracker(): {
 	observe: (bySession: Record<string, LiveEntry>, now: number) => SessionEvent[];
@@ -126,7 +131,7 @@ export function createStatusTracker(): {
 						projectId: entry.projectId,
 						status: entry.status,
 						since: now,
-						seeded: true,
+						seeded: !entry.adopted,
 					});
 					continue;
 				}

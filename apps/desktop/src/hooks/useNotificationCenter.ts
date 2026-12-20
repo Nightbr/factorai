@@ -56,12 +56,21 @@ export function useNotificationCenter(): void {
 				void router.navigate({
 					to: '/projects/$projectId/sessions/$sessionId',
 					params: { projectId: target.projectId, sessionId: target.sessionId },
+					// Whatever is open over the route stays open. Without this the
+					// navigation drops `?settings=`, which closes the Settings modal
+					// and throws away a draft the modal itself refuses to lose to a
+					// click outside it (F11).
+					search: (prev) => prev,
 				});
 			}
-		}).then((unlisten) => {
-			if (cancelled) unlisten();
-			else off = unlisten;
-		});
+		})
+			.then((unlisten) => {
+				if (cancelled) unlisten();
+				else off = unlisten;
+			})
+			// Banners still go out; it is the click that is dead. Say so once,
+			// where a bug report will find it.
+			.catch((e) => console.error('notification clicks are not being heard', e));
 		return () => {
 			cancelled = true;
 			off?.();

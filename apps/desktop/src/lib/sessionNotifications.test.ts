@@ -90,6 +90,30 @@ describe('createStatusTracker', () => {
 		]);
 	});
 
+	it('announces the next change of a terminal adopted on a reload, however soon', () => {
+		// Working for five minutes when the window reloaded (ADR-0059), and the
+		// turn ends six seconds later. That is not a boot: the status came from
+		// Rust, not from a spawn's seed.
+		const tracker = createStatusTracker();
+		const adopted = (status: TerminalStatus) => ({ s1: { ...live(status), adopted: true } });
+		expect(tracker.observe(adopted('working'), 1000)).toEqual([]);
+		expect(tracker.observe(adopted('waiting_input'), 7000)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 's1', projectId: 'p1' },
+		]);
+	});
+
+	it('announces a Codex turn ending, and stays quiet through its boot', () => {
+		// F30: seeded `unknown`, then the title says `Ready`, `Working`, `Ready`.
+		// `unknown` is never an edge, so the boot needs no duration rule.
+		const tracker = createStatusTracker();
+		expect(tracker.observe({ s1: live('unknown') }, 0)).toEqual([]);
+		expect(tracker.observe({ s1: live('waiting_input') }, 800)).toEqual([]);
+		expect(tracker.observe({ s1: live('working') }, 3000)).toEqual([]);
+		expect(tracker.observe({ s1: live('waiting_input') }, 5000)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 's1', projectId: 'p1' },
+		]);
+	});
+
 	it('treats a restart of the same session as a new terminal', () => {
 		const tracker = createStatusTracker();
 		tracker.observe({ s1: live('working', 't1') }, 0);

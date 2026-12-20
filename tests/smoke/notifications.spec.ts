@@ -84,17 +84,51 @@ test.describe('F31 desktop notifications', () => {
 		});
 	});
 
-	test('@smoke the session on screen sends nothing, and neither does a boot', async ({ page }) => {
-		// `openWorkingSession` already walked the boot edge: seed, then the idle
-		// title a moment later. That is not a turn ending.
+	test('@smoke the session on screen sends nothing while the window has focus', async ({
+		page,
+	}) => {
 		await openWorkingSession(page);
 
-		// And this is one, for the session you are looking at.
 		await emitStatus(page, 'waiting_input');
 		await expect(page.locator('main header [title="Waiting for input"]')).toHaveCount(1);
 
 		await page.waitForTimeout(AFTER_WINDOW_MS);
 		expect(await banners(page)).toEqual([]);
+	});
+
+	test('@smoke the session on screen does send once the window is behind another', async ({
+		page,
+	}) => {
+		await openWorkingSession(page);
+		// On its route, and nobody is looking: the case the feature is named for.
+		await page.evaluate(() => window.__FACTORAI_EMIT__?.('tauri://blur', {}));
+
+		await emitStatus(page, 'waiting_input');
+
+		await expect.poll(() => banners(page)).toHaveLength(1);
+		expect((await banners(page))[0]).toMatchObject({ body: 'Waiting for input · foo' });
+	});
+
+	test('@smoke a session booting in the background is not announced, its first turn is', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/');
+		await page.locator('aside').getByText('foo').click();
+		await page.getByText('Refactor the auth middleware').click();
+		await expect(page.locator('.xterm:visible')).toBeVisible();
+		await lookAway(page);
+
+		// The agent's first title, moments after the spawn: it is ready, which is
+		// not it handing anything back.
+		await emitStatus(page, 'waiting_input');
+		await page.waitForTimeout(AFTER_WINDOW_MS);
+		expect(await banners(page)).toEqual([]);
+
+		// The same edge after a turn is news.
+		await emitStatus(page, 'working');
+		await emitStatus(page, 'waiting_input');
+		await expect.poll(() => banners(page)).toHaveLength(1);
 	});
 
 	test('@smoke a session that ends by itself is announced', async ({ page }) => {
@@ -137,6 +171,27 @@ test.describe('F31 desktop notifications', () => {
 		await expect(page).toHaveURL(new RegExp(`/sessions/${SESSION_ID}`));
 		const calls = await page.evaluate(() => window.__FACTORAI_TEST_CALLS__ ?? []);
 		expect(calls.some((call) => call.name === 'window.focus')).toBe(true);
+	});
+
+	test('@smoke a click on a banner leaves an open Settings draft alone', async ({ page }) => {
+		await openWorkingSession(page);
+		await lookAway(page);
+		await emitStatus(page, 'waiting_input');
+		await expect.poll(() => banners(page)).toHaveLength(1);
+		const [banner] = await banners(page);
+
+		await page.getByRole('button', { name: 'Settings' }).click();
+		await page.getByTestId('settings-nav-notifications').click();
+		await page.getByTestId('settings-notify-session-exited').click();
+		await expect(page.getByTestId('settings-dirty-notifications')).toBeVisible();
+
+		await page.evaluate((extra) => {
+			window.__FACTORAI_EMIT__?.('notification:click', { extra });
+		}, banner?.target);
+
+		await expect(page).toHaveURL(new RegExp(`/sessions/${SESSION_ID}`));
+		await expect(page.getByTestId('settings-modal')).toBeVisible();
+		await expect(page.getByTestId('settings-dirty-notifications')).toBeVisible();
 	});
 
 	test('@smoke Settings lists a switch per kind and the master switch silences them', async ({
@@ -186,7 +241,7 @@ test.describe('F31 desktop notifications', () => {
 		]);
 	});
 
-	test('@smoke the test button says so when the banner could not be sent', async ({ page }) => {
+	test('@smoke the test button says so when the request is refused', async ({ page }) => {
 		await installMockBridge(page, {
 			...fixtureOneProjectOneSession(),
 			notifyFails: 'no notification server',

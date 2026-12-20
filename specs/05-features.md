@@ -7404,15 +7404,20 @@ Three kinds today, all from sessions:
 - **A routine firing sends nothing** (F22). Its session reaching one of the
   states above does.
 - **A footer shell sends nothing.** It has no session.
-- **A Codex session only announces an exit.** Its status is `unknown` (F30),
-  which is never an edge.
+- **A Codex session is announced like any other.** Its status comes from its
+  own title (F30): `Ready` and `Action Required` are `waiting_input`, so a turn
+  ending and an approval prompt are both announced. It is `unknown` only between
+  spawn and its first title, and `unknown` is never an edge, so its boot is
+  silent without the duration rule below.
 
 ### What does not count as an edge
 
 - **The first status a window sees for a terminal.** There is no edge without a
   before. This covers a spawn, and a reloaded window adopting terminals that
   were already running: it announces their next change, not their current
-  state.
+  state. An adopted terminal's next change is announced however soon it comes:
+  the boot rule below is for a spawn's seed, and what a reload adopts is a
+  status Rust reported.
 - **A boot.** A PTY is `working` from spawn until its first title (F10), and
   Claude's first title is the idle one, about two seconds in on a warm machine
   (`scripts/qa/osc-probe.sh`). The edge out of a terminal's **first** `working`
@@ -7455,12 +7460,19 @@ Three kinds today, all from sessions:
 
 - **A banner about one session** brings the window forward, un-minimising it
   first, and opens that session's route. For a session with no tab that is the
-  same act as opening it from a list, tab included.
+  same act as opening it from a list, tab included. The navigation keeps the
+  URL's search, so a Settings modal that was open stays open with its draft
+  (F11).
 - **A summary** brings the window forward and opens nothing. Choosing one of
   several is the human's call, and the sidebar's dots show which.
-- A compositor may refuse to give focus to a window that did not ask through a
-  gesture it recognises. Each of un-minimise, show and focus is its own best
-  effort, so a refusal of the last still leaves the window raised.
+- Bringing the window forward is the `focus_window` command, not the window
+  API. On GNOME the API's un-minimise is ignored for a minimised window and its
+  focus call is skipped while the window is minimised, so the two wait on each
+  other; the command also asks GTK to `present` the window, which is the
+  request a window manager honours.
+- A compositor may still refuse to give focus to a window that did not ask
+  through a gesture it recognises. Each step is its own best effort, so a
+  refusal of the last still leaves the window raised.
 
 ### Permission
 
@@ -7470,6 +7482,12 @@ notification silently, and the plugin reports the permission as granted on
 every desktop, so **the app cannot know and shows no "blocked" state**.
 Settings › Notifications has a **Send test** button and one line saying where
 the OS keeps its switch; that is the whole answer to a declined prompt.
+
+**"Sent" means the request was accepted, not that a banner appeared.** The
+plugin delivers on a thread of its own and reports nothing back from it, so a
+desktop with no notification server answers the same as one that showed the
+banner. The button's error line is for a request that was itself refused, by
+the capability or by the bridge.
 
 ### Adding a notification
 
@@ -7491,10 +7509,11 @@ is titled `N notifications`.
 
 ### Backend
 
-`tauri-plugin-notification`, registered in `lib.rs`; no command and no event of
-ours. The renderer sends with `plugin:notification|notify` and hears clicks
-through the plugin's `actionPerformed` listener. See
-[`03-backend-rust.md`](./03-backend-rust.md) § "Permissions" for the grants.
+`tauri-plugin-notification`, registered in `lib.rs`, and one command of ours,
+`focus_window`. No event. The renderer sends with `plugin:notification|notify`,
+hears clicks through the plugin's `actionPerformed` listener, and answers one
+with `focus_window`. See [`03-backend-rust.md`](./03-backend-rust.md)
+§ "Permissions" for the grants.
 
 ### Edge cases
 
@@ -7508,8 +7527,9 @@ through the plugin's `actionPerformed` listener. See
 - **The projects or sessions list is not in the cache yet** → the project is
   named `factorai` and the session by its short id. A banner is not worth a
   round trip.
-- **A banner could not be sent** → logged, nothing shown. The dot was already
-  the signal, and the test button is where a broken road is diagnosed.
+- **A banner's request was refused** → logged, nothing shown. The dot was
+  already the signal. A banner the desktop dropped after accepting the request
+  is not something the app hears about: see Permission.
 - **A dev build on macOS** → the banner is attributed to Terminal, because the
   plugin sets that identifier under `tauri dev`.
 

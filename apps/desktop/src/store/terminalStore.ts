@@ -13,6 +13,10 @@ export interface LiveTerminal {
 	/** Which agent runs it (F30), as Rust resolved it at spawn or reported it
 	 *  on reload. Undefined only for an entry attached before the answer. */
 	agent?: AgentId | null;
+	/** True for a terminal this window found already running, on a reload,
+	 *  rather than spawned. Its `status` is then what Rust reported, not the
+	 *  spawn's seed, which is the difference F31's boot rule turns on. */
+	adopted?: boolean;
 }
 
 /** The checkout a session's agent signalled, and that checkout's branch (F21).
@@ -348,6 +352,7 @@ export const useTerminalStore = create<TerminalState>()(
 							projectId: t.projectId,
 							status: t.status,
 							agent: t.agent,
+							adopted: true,
 						};
 					}
 					// **Adopting opens no tabs — changed by F22.** It used to

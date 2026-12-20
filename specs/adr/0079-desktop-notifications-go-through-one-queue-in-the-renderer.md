@@ -40,8 +40,10 @@ reported no clicks. The owner chose the bump, in the same PR.
 The capability file grants four plugin permissions and no more: `allow-notify`,
 `allow-register-listener` and `allow-remove-listener` for the click, and
 `allow-is-permission-granted`, which the plugin's own init script calls at load.
-Three window permissions come with it, for bringing the window forward on a
-click: `core:window:allow-set-focus`, `allow-show` and `allow-unminimize`.
+Bringing the window forward on a click is the app's own `focus_window` command
+and needs no window permission: the window API's `unminimize` and `setFocus`
+leave a minimised window in the taskbar on GNOME, so the command asks GTK to
+`present` it.
 
 ### 2. The renderer decides and sends
 
@@ -133,8 +135,10 @@ button and one line saying where the OS keeps its switch.
 - **ADR-0077's known limit is inherited.** A session blocked on a permission
   prompt while its own background shell is alive reads `awaiting_process`, so
   it is announced as that kind, which is off by default, until the shell exits.
-- **Codex sessions only announce an exit.** Their status is `unknown`
-  (ADR-0060), which is never an edge.
+- **Codex sessions need no boot rule.** Their status comes from their own
+  title (ADR-0060) and is `unknown` until the first one, which is never an
+  edge. After that `Ready` and `Action Required` announce like Claude's idle
+  title does.
 - **In a dev build on macOS the banner is attributed to Terminal.** The plugin
   sets that bundle identifier when `tauri::is_dev()`, so the dev build's
   permission prompt and its click behaviour are not the release's.
