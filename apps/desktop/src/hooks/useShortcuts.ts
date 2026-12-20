@@ -131,3 +131,15 @@ export function useChordTitle(title: string, action: ShortcutAction): string {
 	if (!hotkey) return title;
 	return `${title} (${displayChord(action, hotkey, mac ? 'mac' : 'linux')})`;
 }
+
+/**
+ * An action's chord as the platform writes it — "⌘K", "Ctrl+K" — or `null`
+ * while it is unbound. For a control that shows its key beside its label
+ * rather than in a tooltip, as the sidebar's Search does (F31).
+ */
+export function useChord(action: ShortcutAction): string | null {
+	const keymap = useKeymap();
+	const hotkey = keymap[action];
+	if (!hotkey) return null;
+	return displayChord(action, hotkey, isMacOS() ? 'mac' : 'linux');
+}

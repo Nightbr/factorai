@@ -2,12 +2,16 @@ import { expect, test } from '@playwright/test';
 import { fixtureWithSearchHits, installMockBridge } from './fixtures';
 
 test.describe('full-text search', () => {
-	test('@smoke typing in the sidebar search shows hits and opens a session', async ({ page }) => {
+	test('@smoke the palette hands a query to transcript search, which opens a session', async ({
+		page,
+	}) => {
 		await installMockBridge(page, fixtureWithSearchHits());
 		await page.goto('/');
 
-		// Type into the sidebar search box (debounced → navigates to /search).
-		await page.getByPlaceholder('Search sessions…').fill('auth');
+		// The palette's last row hands the words to the full-text index (F31).
+		await page.getByTestId('sidebar-search').click();
+		await page.getByTestId('palette-input').fill('auth');
+		await page.getByTestId('palette-transcripts').click();
 
 		// The hit's title and snippet render on the search route. (Exact match
 		// for the title — it's a substring of the snippet text below.)
@@ -30,9 +34,8 @@ test.describe('full-text search', () => {
 	test('@smoke empty query shows the prompt, not a stale list', async ({ page }) => {
 		await installMockBridge(page, fixtureWithSearchHits());
 		await page.goto('/#/search?q=');
-		// The prompt points at this page's own field, not at the sidebar's. The
-		// sidebar can be a 48px rail with no field in it (F1, ADR-0038), and
-		// this route is where the rail's search icon lands you.
+		// The prompt points at this page's own field: the sidebar has no field
+		// (F31), and this route is reached from the palette's transcripts row.
 		await expect(page.getByText(/Type above to search/i)).toBeVisible();
 		await expect(page.getByTestId('search-field')).toBeVisible();
 	});

@@ -294,6 +294,14 @@
       "css": ".ds-input { display: flex; width: 100%; height: 32px; padding: 6px 12px; border: 1px solid var(--input, oklch(22% 0.008 250)); border-radius: 6px; background: var(--background, oklch(16% 0.008 250)); color: var(--foreground, oklch(96% 0.004 250)); font-family: Inter, system-ui, sans-serif; font-size: 14px; } .ds-input::placeholder { color: var(--muted-foreground, oklch(56% 0.006 250)); } .ds-input:focus-visible { outline: none; box-shadow: 0 0 0 2px var(--background, oklch(16% 0.008 250)), 0 0 0 4px var(--ring, oklch(81.3% 0.165 75)); } .ds-input:disabled { opacity: 0.5; cursor: not-allowed; }"
     },
     {
+      "name": "Command Palette Row",
+      "kind": "list",
+      "refersTo": "command-palette",
+      "description": "A row in the Mod+K palette: the menu row's metrics, a 16px project icon first, the project's name at the end in the label voice. Selected takes the secondary ground.",
+      "html": "<div class=\"ds-palette-row\" data-selected=\"true\"><span class=\"ds-palette-icon\"></span><span class=\"ds-palette-label\">Fix the flaky test</span><span class=\"ds-palette-detail\">factorai</span></div>",
+      "css": ".ds-palette-row { display: flex; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 4px; font-family: Inter, system-ui, sans-serif; font-size: 14px; color: var(--foreground, oklch(96% 0.004 250)); cursor: pointer; } .ds-palette-row[data-selected=\"true\"] { background: var(--secondary, oklch(22% 0.008 250)); } .ds-palette-icon { width: 16px; height: 16px; border-radius: 4px; background: var(--muted, oklch(22% 0.008 250)); flex-shrink: 0; } .ds-palette-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .ds-palette-detail { margin-left: auto; font-size: 12px; color: var(--muted-foreground, oklch(56% 0.006 250)); }"
+    },
+    {
       "name": "Session Tab",
       "kind": "nav",
       "refersTo": "session-tab-active",

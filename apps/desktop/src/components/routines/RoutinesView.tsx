@@ -30,6 +30,11 @@ interface RoutinesViewProps {
 	/** Clear the URL's `new` once the editor is open, so a reload or a
 	 *  browser-back does not reopen an editor you cancelled. */
 	onCreatingOpened: () => void;
+	/** A routine to open in the editor once the list has loaded — the command
+	 *  palette's way in (F31). `null` for none. */
+	openRoutineId: string | null;
+	/** Clear the URL's `routine` once its editor is open. */
+	onRoutineOpened: () => void;
 }
 
 export function RoutinesView({
@@ -37,6 +42,8 @@ export function RoutinesView({
 	canRun,
 	startCreating,
 	onCreatingOpened,
+	openRoutineId,
+	onRoutineOpened,
 }: RoutinesViewProps) {
 	const queryClient = useQueryClient();
 	const routinesQ = useQuery({
@@ -56,6 +63,21 @@ export function RoutinesView({
 		setSaveError(null);
 		onCreatingOpened();
 	}, [startCreating, onCreatingOpened]);
+
+	// The palette's routine, once the list it lives in has arrived. A routine
+	// deleted since the palette read it is simply not found, and the tab shows
+	// the list.
+	const routineToOpen = openRoutineId
+		? routinesQ.data?.find((r) => r.id === openRoutineId)
+		: undefined;
+	useEffect(() => {
+		if (!openRoutineId || !routinesQ.data) return;
+		if (routineToOpen) {
+			setEditing(routineToOpen);
+			setSaveError(null);
+		}
+		onRoutineOpened();
+	}, [openRoutineId, routinesQ.data, routineToOpen, onRoutineOpened]);
 
 	const invalidate = () =>
 		queryClient.invalidateQueries({ queryKey: queryKeys.routines(projectId) });

@@ -4,8 +4,8 @@ import { useActiveProject } from '@hooks/useActiveProject';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { useShortcuts } from '@hooks/useShortcuts';
 import { useStartSession } from '@hooks/useStartSession';
+import { usePaletteStore } from '@store/paletteStore';
 import { usePanelStore } from '@store/panelStore';
-import { useSidebarStore } from '@store/sidebarStore';
 
 /**
  * The bindings that mean the same thing wherever you are (F28, ADR-0046).
@@ -20,7 +20,7 @@ export function useGlobalShortcuts(): void {
 	const startSession = useStartSession();
 	const settings = useSettingsModal();
 	const togglePanel = usePanelStore((s) => s.toggle);
-	const focusSearch = useSidebarStore((s) => s.focusSearch);
+	const showPalette = usePaletteStore((s) => s.show);
 
 	const handlers = useMemo(
 		() => ({
@@ -29,10 +29,9 @@ export function useGlobalShortcuts(): void {
 			newSession: () => {
 				if (projectId) void startSession(projectId);
 			},
-			focusSidebarSearch: focusSearch,
-			// The other half of this action lives in `ViewerPane`: with the editor
-			// focused the chord is find, and it never reaches here.
-			findOrSearch: focusSearch,
+			// The command palette (F31). `find` is not here: it is the viewer's
+			// alone, and registers where the viewer is (ADR-0079).
+			openSearch: showPalette,
 			toggleFilePanel: togglePanel,
 			// Q24: opens and focuses, and does nothing when settings is already
 			// open. `open()` on an open section is exactly that — it writes the
@@ -45,7 +44,7 @@ export function useGlobalShortcuts(): void {
 			// drops the registration there.
 			quit: () => void getCurrentWindow().close(),
 		}),
-		[projectId, startSession, focusSearch, togglePanel, settings],
+		[projectId, startSession, showPalette, togglePanel, settings],
 	);
 
 	useShortcuts(handlers);

@@ -635,6 +635,21 @@ too loud for a mark repeated once per expanded project.
 - These metrics live on the primitives so every menu inherits them, rather than
   on the one menu whose padding somebody happened to notice.
 
+### Command Palette
+
+- **Dialog:** 576px wide (less 16px a side on a narrow window), top edge at 18%
+  of the window rather than centred, so the list grows down into room. The
+  floating `-md` shadow and a hairline, like any dialog; the overlay is lighter
+  (40% black) because what is behind it is what you are choosing between.
+- **Field:** 44px, no border of its own, a search glyph in `muted-foreground`
+  and a hairline under it. It is the dialog's header, not a form input.
+- **Rows:** the menu row's metrics (28px, 14px text, `secondary` ground when
+  selected), a 16px project icon or glyph first, and the project's name at the
+  end in the 12px label voice. Group headings are the `PROJECTS` voice.
+- **The sidebar trigger** is an outline button dressed as the field it
+  replaced: search glyph, "Search" in `muted-foreground`, and the chord in force
+  at the end in the 12px voice. It is how the key gets learned.
+
 ### Chips
 
 - **Style:** 4px radius, 1px border at 30% of its hue, a 12% tint behind, and the

@@ -119,7 +119,7 @@ export function FileViewerModal({
 				// controls a reader's focus can be on. Monaco stops the event when
 				// it handles the key itself.
 				onKeyDown={(event) => {
-					const findKey = keymap.findOrSearch;
+					const findKey = keymap.find;
 					if (!findKey || !matchesKeyboardEvent(event.nativeEvent, findKey)) return;
 					const handle = findSlot.current;
 					if (!handle) return;

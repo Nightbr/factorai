@@ -17,7 +17,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Link, createRoute, useNavigate } from '@tanstack/react-router';
 import { Bot, ChevronRight, MessagesSquare, Plus } from 'lucide-react';
 import type { ReactNode } from 'react';
-import { useMemo, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { rootRoute } from './__root';
 
 /**
@@ -116,8 +116,20 @@ type ProjectTab = 'sessions' | 'routines';
 
 function ProjectView() {
 	const { id } = projectRoute.useParams();
-	const { tab, new: startCreating } = projectRoute.useSearch();
+	const { tab, new: startCreating, routine: openRoutineId } = projectRoute.useSearch();
 	const navigate = useNavigate();
+	// Clear the URL's one-shot `new` / `routine` once the editor is open, so a
+	// reload or a browser-back does not reopen an editor you closed.
+	const clearOneShot = useCallback(
+		() =>
+			void navigate({
+				to: '/projects/$id',
+				params: { id },
+				search: { tab: 'routines' },
+				replace: true,
+			}),
+		[navigate, id],
+	);
 	const sessionsQ = useQuery({
 		queryKey: queryKeys.sessions(id),
 		queryFn: () => cmd.listSessions(id),
@@ -263,14 +275,9 @@ function ProjectView() {
 						projectId={id}
 						canRun={canStart}
 						startCreating={startCreating === true}
-						onCreatingOpened={() =>
-							void navigate({
-								to: '/projects/$id',
-								params: { id },
-								search: { tab: 'routines' },
-								replace: true,
-							})
-						}
+						openRoutineId={openRoutineId ?? null}
+						onCreatingOpened={clearOneShot}
+						onRoutineOpened={clearOneShot}
 					/>
 				)}
 				{tab !== 'routines' && sessionsQ.isLoading && (
@@ -547,9 +554,14 @@ export const projectRoute = createRoute({
 	// the editor, because the menu item promised a routine rather than a list.
 	// The route clears it as soon as the editor is open, so a reload or a
 	// browser-back does not reopen an editor you cancelled.
-	validateSearch: (search: Record<string, unknown>): { tab?: ProjectTab; new?: true } => ({
+	// `routine` opens that routine's editor on the Routines tab: how the command
+	// palette lands on one (F31).
+	validateSearch: (
+		search: Record<string, unknown>,
+	): { tab?: ProjectTab; new?: true; routine?: string } => ({
 		tab: search.tab === 'routines' ? 'routines' : undefined,
 		new: search.new === true || search.new === 'true' ? true : undefined,
+		routine: typeof search.routine === 'string' && search.routine ? search.routine : undefined,
 	}),
 	component: ProjectView,
 });

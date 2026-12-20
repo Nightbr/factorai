@@ -143,16 +143,15 @@ export function ViewerPane() {
 	 *  handles it itself, so this only ever runs for a keystroke the editor
 	 *  never saw.
 	 *
-	 *  **The chord comes from the keymap** (F28): this is the viewer half of
-	 *  `findOrSearch`, and rebinding it in settings has to move both halves. The
-	 *  shell's half never fires here — its registration ignores input-like
-	 *  elements, and the editor is one. */
+	 *  **The chord comes from the keymap** (F28): this is where `find` lives,
+	 *  so rebinding it in settings moves it here. It has no other half since
+	 *  ADR-0079 — outside the viewer the chord does nothing. */
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 		if (event.key === 'Escape') {
 			onEscape(event);
 			return;
 		}
-		const findKey = keymap.findOrSearch;
+		const findKey = keymap.find;
 		if (!findKey || !matchesKeyboardEvent(event.nativeEvent, findKey)) return;
 		const handle = findSlot.current;
 		if (!handle) return;

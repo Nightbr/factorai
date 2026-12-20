@@ -10,8 +10,8 @@ import { type Hotkey, formatForDisplay, parseHotkey } from '@tanstack/react-hotk
  */
 export type ShortcutAction =
 	| 'newSession'
-	| 'focusSidebarSearch'
-	| 'findOrSearch'
+	| 'openSearch'
+	| 'find'
 	| 'toggleFilePanel'
 	| 'closeFocusedTab'
 	| 'nextTab'
@@ -75,23 +75,22 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		overTerminal: true,
 	},
 	{
-		action: 'focusSidebarSearch',
-		label: 'Focus the sidebar search',
+		// The command palette (F31, ADR-0079). Over the terminal: it is how you
+		// reach a session, a project or a routine from the one you are typing in.
+		action: 'openSearch',
+		label: 'Search',
 		defaultHotkey: 'Mod+K',
 		overTerminal: true,
 	},
 	{
-		// One action, two meanings, decided by focus: find inside the viewer, and
-		// focus the sidebar search anywhere else. Two actions would put two rows
-		// in settings that can never both be reachable at once.
+		// **Find only** (ADR-0079). It used to focus the sidebar search outside
+		// the viewer; that field is gone, and `Mod+K` is the one key for search.
 		//
-		// **Not over the terminal**, and that is the honest answer rather than the
-		// tidy one: there is no terminal find bar to open — `SearchAddon` is
-		// loaded and has no UI — so the chord stays xterm's while the terminal has
-		// focus, which is also what stops it yanking focus to the sidebar out from
-		// under someone typing to Claude.
-		action: 'findOrSearch',
-		label: 'Find here, or focus the sidebar search',
+		// **Not over the terminal**: there is no terminal find bar to open —
+		// `SearchAddon` is loaded and has no UI — so the chord stays xterm's
+		// while the terminal has focus.
+		action: 'find',
+		label: 'Find in the viewer',
 		defaultHotkey: 'Mod+F',
 		overTerminal: false,
 	},
@@ -187,6 +186,30 @@ function isShortcutAction(value: string): value is ShortcutAction {
 	return (ACTIONS as string[]).includes(value);
 }
 
+/**
+ * Action ids that were renamed, old to new (ADR-0079).
+ *
+ * The id is the key an override is saved under, so renaming an action would
+ * otherwise drop a binding the user chose: `mergeKeymap` discards keys it does
+ * not know. The first Save after this writes the new id, and the old one goes.
+ */
+const RENAMED_ACTIONS: Readonly<Record<string, ShortcutAction>> = {
+	focusSidebarSearch: 'openSearch',
+	findOrSearch: 'find',
+};
+
+/** Overrides with any renamed id moved to its current one. When both are
+ *  present the current id wins: it was saved later. */
+function withRenamedActions(overrides: KeymapOverrides): KeymapOverrides {
+	const out: Record<string, Hotkey | null | undefined> = { ...overrides };
+	for (const [from, to] of Object.entries(RENAMED_ACTIONS)) {
+		if (!(from in out)) continue;
+		if (!(to in out)) out[to] = out[from];
+		delete out[from];
+	}
+	return out as KeymapOverrides;
+}
+
 /** The shipped map, before any override. */
 export function defaultKeymap(): Keymap {
 	const map = {} as Keymap;
@@ -210,7 +233,7 @@ export function mergeKeymap(overrides: KeymapOverrides): Keymap {
 	const map = defaultKeymap();
 	const claimed = new Map<Hotkey, ShortcutAction>();
 
-	for (const [action, hotkey] of Object.entries(overrides)) {
+	for (const [action, hotkey] of Object.entries(withRenamedActions(overrides))) {
 		if (!isShortcutAction(action)) continue;
 		map[action] = hotkey;
 		if (hotkey) for (const chord of chordsOf(action, hotkey)) claimed.set(chord, action);

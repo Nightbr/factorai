@@ -53,7 +53,20 @@ describe('merging overrides', () => {
 	it('lets the user override win over a default that arrives later', () => {
 		const merged = mergeKeymap({ newSession: 'Mod+K' });
 		expect(merged.newSession).toBe('Mod+K');
-		expect(merged.focusSidebarSearch).toBeNull();
+		expect(merged.openSearch).toBeNull();
+	});
+
+	// F31 renamed two actions. Their ids are the override keys, so a rename
+	// without this would drop a binding the user chose (ADR-0079).
+	it('carries an override saved under an action id that was renamed', () => {
+		const merged = mergeKeymap({ focusSidebarSearch: 'Mod+Shift+K', findOrSearch: null } as never);
+		expect(merged.openSearch).toBe('Mod+Shift+K');
+		expect(merged.find).toBeNull();
+	});
+
+	it('prefers the current id when both the old and the new are saved', () => {
+		const merged = mergeKeymap({ focusSidebarSearch: 'Mod+Shift+K', openSearch: 'Mod+J' } as never);
+		expect(merged.openSearch).toBe('Mod+J');
 	});
 
 	it('never leaves two actions holding one chord', () => {
@@ -69,7 +82,7 @@ describe('assigning in the draft', () => {
 	it('steals the chord and blanks the row that held it', () => {
 		const next = assignHotkey(base, 'newSession', 'Mod+K');
 		expect(next.newSession).toBe('Mod+K');
-		expect(next.focusSidebarSearch).toBeNull();
+		expect(next.openSearch).toBeNull();
 	});
 
 	it('leaves the other rows alone', () => {
@@ -123,6 +136,10 @@ describe('the chords xterm must let through', () => {
 	// when it was wanted.
 	it('lets close-tab through, which costs the terminal that chord', () => {
 		expect(hotkeysOverTerminal(defaultKeymap())).toContain('Mod+W');
+	});
+
+	it('lets the palette through, so Mod+K works from the terminal', () => {
+		expect(hotkeysOverTerminal(defaultKeymap())).toContain('Mod+K');
 	});
 
 	it('never lets find through: the terminal keeps that chord', () => {

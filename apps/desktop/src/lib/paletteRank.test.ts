@@ -70,7 +70,11 @@ describe('rankPalette, empty field', () => {
 		const result = rankPalette(
 			input({
 				projects,
-				sessions: [session('new', 'Newest', 900), session('mid', 'Middle', 500), session('ask', 'Asks', 100)],
+				sessions: [
+					session('new', 'Newest', 900),
+					session('mid', 'Middle', 500),
+					session('ask', 'Asks', 100),
+				],
 				needsYou: new Set(['ask']),
 			}),
 		);
@@ -88,7 +92,10 @@ describe('rankPalette, empty field', () => {
 
 	it('lists projects by recent activity and no routines', () => {
 		const result = rankPalette(
-			input({ projects, routines: [{ id: 'r', projectId: 'p-app', name: 'Nightly', enabled: true }] }),
+			input({
+				projects,
+				routines: [{ id: 'r', projectId: 'p-app', name: 'Nightly', enabled: true }],
+			}),
 		);
 		expect(result.projects.map((e) => e.id)).toEqual(['p-site', 'p-app', 'p-old']);
 		expect(result.routines).toEqual([]);
@@ -136,7 +143,10 @@ describe('rankPalette, typing', () => {
 			input({
 				query: 'site fix',
 				projects,
-				sessions: [session('a', 'Fix the header', 2, 'p-site'), session('b', 'Fix the header', 3, 'p-app')],
+				sessions: [
+					session('a', 'Fix the header', 2, 'p-site'),
+					session('b', 'Fix the header', 3, 'p-app'),
+				],
 			}),
 		);
 		expect(result.sessions.map((e) => e.id)).toEqual(['a']);
@@ -171,9 +181,7 @@ describe('rankPalette, typing', () => {
 	});
 
 	it('treats a whitespace query as empty', () => {
-		const result = rankPalette(
-			input({ query: '   ', projects, sessions: [session('a', 'A', 1)] }),
-		);
+		const result = rankPalette(input({ query: '   ', projects, sessions: [session('a', 'A', 1)] }));
 		expect(result.sessions.map((e) => e.id)).toEqual(['a']);
 	});
 });

@@ -412,7 +412,7 @@ export function getOrCreateTerm(
 	//
 	// xterm owns every chord while it has focus, which is the rule that keeps
 	// typing to Claude working. A handful of actions have to reach the app
-	// anyway — settings, the sidebar search, a new session, the file panel — or
+	// anyway — settings, the command palette, a new session, the file panel — or
 	// they are unreachable from the one surface you spend the day in. Returning
 	// `false` means "xterm does not handle this": the key is not written to the
 	// PTY and not defaulted, so it bubbles to the document listener the hotkey
