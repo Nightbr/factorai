@@ -30,6 +30,7 @@ pub mod search;
 pub mod secrets;
 pub mod sessions;
 pub mod settings;
+#[cfg_attr(windows, path = "shell_path_windows.rs")]
 pub mod shell_path;
 pub mod sops;
 pub mod terminal;
@@ -37,4 +38,3 @@ pub mod terminal_output;
 pub mod updates;
 pub mod watcher;
 pub mod webview_health;
-pub mod wsl;

@@ -65,7 +65,7 @@ pub fn resolve_within_any(roots: &[PathBuf], requested: &str) -> AppResult<PathB
 	// A root we cannot canonicalise is dropped rather than fatal: with several
 	// roots, one checkout being unreadable must not take the others down with
 	// it. All of them unreadable lands in the same refusal as none at all.
-	let roots: Vec<PathBuf> = roots.iter().filter_map(|r| r.canonicalize().ok()).collect();
+	let roots: Vec<PathBuf> = roots.iter().filter_map(|r| dunce::canonicalize(r).ok()).collect();
 	if roots.is_empty() {
 		return Err(AppError::InvalidInput("no readable project root".into()));
 	}
@@ -100,7 +100,7 @@ pub fn resolve_within_any(roots: &[PathBuf], requested: &str) -> AppResult<PathB
 pub fn containing_root(roots: &[PathBuf], path: &Path) -> Option<PathBuf> {
 	roots
 		.iter()
-		.filter_map(|root| root.canonicalize().ok())
+		.filter_map(|root| dunce::canonicalize(root).ok())
 		.filter(|root| path.starts_with(root))
 		.max_by_key(|root| root.as_os_str().len())
 }
@@ -118,7 +118,7 @@ fn canonicalize_lexically_deep(path: &Path) -> AppResult<PathBuf> {
 	let mut rest: Vec<std::ffi::OsString> = Vec::new();
 
 	loop {
-		match existing.canonicalize() {
+		match dunce::canonicalize(&existing) {
 			Ok(base) => {
 				let mut out = base;
 				// `rest` was pushed leaf-first.
@@ -169,7 +169,7 @@ mod tests {
 		fs::write(&file, "").unwrap();
 
 		let got = resolve_within(root, file.to_str().unwrap()).unwrap();
-		assert_eq!(got, file.canonicalize().unwrap());
+		assert_eq!(got, dunce::canonicalize(&file).unwrap());
 	}
 
 	#[test]
@@ -177,7 +177,7 @@ mod tests {
 		let dir = tempdir().unwrap();
 		let root = dir.path();
 		let got = resolve_within(root, root.join("not/here.ts").to_str().unwrap()).unwrap();
-		assert!(got.starts_with(root.canonicalize().unwrap()));
+		assert!(got.starts_with(dunce::canonicalize(root).unwrap()));
 		assert!(got.ends_with("not/here.ts"));
 	}
 
@@ -204,6 +204,7 @@ mod tests {
 		assert!(resolve_within(&root, escape.to_str().unwrap()).is_err());
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_symlink_pointing_out_of_the_project_is_refused() {
 		// The reason canonicalize is used at all. A textual check passes this.
@@ -219,6 +220,7 @@ mod tests {
 		assert!(resolve_within(&root, link.to_str().unwrap()).is_err());
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_symlink_inside_the_project_is_fine() {
 		let dir = tempdir().unwrap();
@@ -231,7 +233,7 @@ mod tests {
 
 		assert_eq!(
 			resolve_within(&root, link.to_str().unwrap()).unwrap(),
-			target.canonicalize().unwrap()
+			dunce::canonicalize(&target).unwrap()
 		);
 	}
 
@@ -269,9 +271,10 @@ mod tests {
 	fn the_root_itself_resolves() {
 		let dir = tempdir().unwrap();
 		let got = resolve_within(dir.path(), dir.path().to_str().unwrap()).unwrap();
-		assert_eq!(got, dir.path().canonicalize().unwrap());
+		assert_eq!(got, dunce::canonicalize(dir.path()).unwrap());
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn containing_root_matches_a_root_named_through_a_symlink() {
 		// The `/var -> /private/var` shape in miniature: the checkout is named to
@@ -284,7 +287,7 @@ mod tests {
 		let link = dir.path().join("via-link");
 		std::os::unix::fs::symlink(&real, &link).unwrap();
 
-		let file = real.join("src").canonicalize().unwrap();
-		assert_eq!(containing_root(&[link], &file), Some(real.canonicalize().unwrap()));
+		let file = dunce::canonicalize(&real.join("src")).unwrap();
+		assert_eq!(containing_root(&[link], &file), Some(dunce::canonicalize(&real).unwrap()));
 	}
 }

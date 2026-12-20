@@ -585,7 +585,7 @@ mod tests {
 			        "arguments": { "filePath": wt.join("a.rs").to_string_lossy() } }),
 		);
 
-		assert_eq!(f.signalled.lock().as_slice(), [wt.canonicalize().unwrap()]);
+		assert_eq!(f.signalled.lock().as_slice(), [dunce::canonicalize(&wt).unwrap()]);
 	}
 
 	#[test]
@@ -629,7 +629,7 @@ mod tests {
 
 		let signalled = f.signalled.lock();
 		assert_eq!(signalled.len(), 2);
-		assert!(signalled.iter().all(|p| *p == wt.canonicalize().unwrap()));
+		assert!(signalled.iter().all(|p| *p == dunce::canonicalize(&wt).unwrap()));
 	}
 
 	#[test]
@@ -780,7 +780,7 @@ mod tests {
 		assert_eq!(opened.len(), 1);
 		assert_eq!(opened[0].line, Some(42));
 		assert!(opened[0].make_frontmost, "absent makeFrontmost means yes");
-		assert_eq!(opened[0].path, file.canonicalize().unwrap());
+		assert_eq!(opened[0].path, dunce::canonicalize(&file).unwrap());
 	}
 
 	#[test]

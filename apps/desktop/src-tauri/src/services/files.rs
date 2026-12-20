@@ -491,7 +491,7 @@ pub fn probe_media(path: &str) -> AppResult<MediaProbe> {
 		return Err(AppError::InvalidInput(format!("not media, it is {what}: {path}")));
 	}
 
-	let canonical = fs::canonicalize(p)
+	let canonical = dunce::canonicalize(p)
 		.map_err(|e| AppError::Io(format!("{path}: {e}")))?
 		.to_string_lossy()
 		.into_owned();
@@ -1215,6 +1215,7 @@ sops:
 		);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn path_kinds_follows_a_symlink_to_what_it_points_at() {
 		let dir = tempdir().unwrap();
@@ -1442,7 +1443,7 @@ sops:
 
 		let probe = probe_media(indirect.to_str().unwrap()).expect("probe");
 
-		assert_eq!(probe.path, fs::canonicalize(&path).unwrap().to_string_lossy());
+		assert_eq!(probe.path, dunce::canonicalize(&path).unwrap().to_string_lossy());
 		assert!(!probe.path.contains(".."));
 	}
 

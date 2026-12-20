@@ -752,11 +752,13 @@ mod tests {
 			.expect("stat");
 		}
 
+		#[cfg(unix)]
 		fn socket(&self, pid: u32, fd: u32, inode: u64) {
 			let link = self.0.path().join(format!("{pid}/fd/{fd}"));
 			std::os::unix::fs::symlink(format!("socket:[{inode}]"), link).expect("fd link");
 		}
 
+		#[cfg(unix)]
 		fn tcp6_row(&self, inode: u64, state: &str) {
 			let path = self.0.path().join("net/tcp6");
 			let mut table = std::fs::read_to_string(&path).expect("tcp6");
@@ -887,6 +889,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn procfs_ignores_a_shell_whose_grandchild_listens() {
 		let fx = FixtureProc::new(1000.0);
 		fx.proc(CLAUDE, &[200], &["claude"], 10);

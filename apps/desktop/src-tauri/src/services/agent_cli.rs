@@ -18,7 +18,8 @@
 //! reaching the finder on its own is how the settings page would come to report
 //! "not installed" for the binary sessions are actually spawning from.
 //!
-//! The candidate list carries no Windows entries (Q1: no Windows support).
+//! Windows probes native .exe files only. A .cmd shim would require passing
+//! the prompt, tool config and arguments through a command interpreter.
 
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -61,6 +62,10 @@ pub fn find_agent_binary(
 /// with no fallback to the probe.
 pub fn find_binary(name: &str, override_path: Option<&Path>) -> AppResult<PathBuf> {
 	if let Some(p) = override_path {
+		#[cfg(windows)]
+		if !p.is_absolute() || !p.extension().is_some_and(|ext| ext.eq_ignore_ascii_case("exe")) {
+			return Err(AppError::InvalidInput(format!("choose an absolute path to {name}.exe")));
+		}
 		if p.is_file() {
 			debug!(?p, name, "using the configured binary");
 			return Ok(p.to_path_buf());
@@ -71,6 +76,7 @@ pub fn find_binary(name: &str, override_path: Option<&Path>) -> AppResult<PathBu
 		debug!(?p, name, "found via PATH");
 		return Ok(p);
 	}
+	#[cfg(unix)]
 	if let Some(p) = find_in_user_shell(name) {
 		debug!(?p, name, "found via login shell");
 		return Ok(p);
@@ -122,10 +128,12 @@ pub fn check_cli(override_path: Option<&Path>) -> ClaudeCliStatus {
 	check_agent_cli(claude(), override_path)
 }
 
+#[cfg(unix)]
 fn find_on_path(name: &str) -> Option<PathBuf> {
 	run_lookup("which", &[name])
 }
 
+#[cfg(unix)]
 fn find_in_user_shell(name: &str) -> Option<PathBuf> {
 	for shell in user_shell_candidates() {
 		if !shell.exists() {
@@ -138,6 +146,7 @@ fn find_in_user_shell(name: &str) -> Option<PathBuf> {
 	None
 }
 
+#[cfg(unix)]
 fn user_shell_candidates() -> Vec<PathBuf> {
 	let mut shells = Vec::new();
 	if let Some(s) = std::env::var_os("SHELL") {
@@ -150,6 +159,7 @@ fn user_shell_candidates() -> Vec<PathBuf> {
 	shells
 }
 
+#[cfg(unix)]
 fn ask_shell(shell: &Path, name: &str) -> Option<PathBuf> {
 	let output = Command::new(shell).arg("-lc").arg(format!("command -v {name}")).output().ok()?;
 	if !output.status.success() {
@@ -159,6 +169,7 @@ fn ask_shell(shell: &Path, name: &str) -> Option<PathBuf> {
 	first_existing(&stdout)
 }
 
+#[cfg(unix)]
 fn run_lookup(cmd: &str, args: &[&str]) -> Option<PathBuf> {
 	let output = Command::new(cmd).args(args).output().ok()?;
 	if !output.status.success() {
@@ -168,6 +179,7 @@ fn run_lookup(cmd: &str, args: &[&str]) -> Option<PathBuf> {
 	first_existing(&stdout)
 }
 
+#[cfg(unix)]
 fn first_existing(stdout: &str) -> Option<PathBuf> {
 	for line in stdout.lines() {
 		let trimmed = line.trim();
@@ -182,13 +194,42 @@ fn first_existing(stdout: &str) -> Option<PathBuf> {
 	None
 }
 
+#[cfg(windows)]
+fn find_on_path(name: &str) -> Option<PathBuf> {
+	super::shell_path::find_exe(name)
+}
+
+#[cfg(windows)]
+fn candidate_paths(name: &str) -> Vec<PathBuf> {
+	let mut out = Vec::new();
+	let exe = format!("{name}.exe");
+	if let Some(home) = dirs::home_dir() {
+		out.push(home.join(r".local\bin").join(&exe));
+		out.push(home.join(r"scoop\shims").join(&exe));
+	}
+	if let Some(local) = dirs::data_local_dir() {
+		out.push(local.join(r"Microsoft\WinGet\Links").join(&exe));
+	}
+	// npm places the actual native Codex binary behind a script shim.
+	if name == "codex" {
+		if let Some(roaming) = dirs::data_dir() {
+			let root = roaming.join(r"npm\node_modules\@openai\codex");
+			let binary = r"vendor\x86_64-pc-windows-msvc\codex\codex.exe";
+			out.push(root.join(r"node_modules\@openai\codex-win32-x64").join(binary));
+			out.push(root.join(binary));
+		}
+	}
+	out
+}
+
 fn probe_known_candidates(name: &str) -> Option<PathBuf> {
-	candidate_paths(name).into_iter().find(|p| p.exists())
+	candidate_paths(name).into_iter().find(|p| p.is_file())
 }
 
 /// Where an install lands when it is not on `PATH`. The same list for every
 /// agent, plus the one place Claude's own installer uses; `~/.claude/local/`
 /// holds only `claude`, and a `codex` there would be someone's mistake.
+#[cfg(unix)]
 fn candidate_paths(name: &str) -> Vec<PathBuf> {
 	let mut out = Vec::new();
 	if let Some(home) = dirs::home_dir() {
@@ -233,7 +274,10 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(2);
 /// like a semver (e.g. "0.2.34" out of "claude 0.2.34 (build abc)", "0.155.1"
 /// out of "codex-cli 0.155.1").
 pub(crate) fn version_for(bin: &Path) -> Option<String> {
-	let mut child = Command::new(bin)
+	let mut cmd = Command::new(bin);
+	#[cfg(windows)]
+	super::child_env::changes_for_current_env().apply_to_command(&mut cmd);
+	let mut child = cmd
 		.arg("--version")
 		.stdin(Stdio::null())
 		.stdout(Stdio::piped())
@@ -304,10 +348,12 @@ fn is_version_like(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+	#[cfg(unix)]
 	use std::os::unix::fs::PermissionsExt;
 
 	use super::*;
 
+	#[cfg(unix)]
 	fn fake_claude(dir: &Path, body: &str) -> PathBuf {
 		let p = dir.join("claude");
 		std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
@@ -322,6 +368,7 @@ mod tests {
 	/// fails with ETXTBSY, which `version_for` reports as `None`, so a test
 	/// would fail for a reason that has nothing to do with the probe. Once one
 	/// exec succeeds no writer is left, and the test proper can run.
+	#[cfg(unix)]
 	fn wait_until_executable(bin: &Path) {
 		for _ in 0..100 {
 			match Command::new(bin)
@@ -344,6 +391,7 @@ mod tests {
 		panic!("{} stayed busy for a second", bin.display());
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn version_for_times_out_instead_of_hanging_forever() {
 		// A `--version` that never returns — a wrapper script, a stalled
@@ -355,6 +403,7 @@ mod tests {
 		assert!(started.elapsed() < Duration::from_secs(10));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn version_for_reads_a_well_behaved_binary() {
 		let tmp = tempfile::TempDir::new().unwrap();
@@ -362,6 +411,7 @@ mod tests {
 		assert_eq!(version_for(&bin), Some("1.2.3".to_string()));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn version_for_waits_for_clean_exit_after_stdout_closes() {
 		let tmp = tempfile::TempDir::new().unwrap();
@@ -384,6 +434,7 @@ mod tests {
 		assert!(!is_version_like("abc.def.ghi"));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn candidate_paths_includes_known_locations() {
 		let paths = candidate_paths("claude");
@@ -392,6 +443,7 @@ mod tests {
 		assert!(paths.iter().any(|p| p == &PathBuf::from("/usr/local/bin/claude")));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn candidate_paths_are_named_after_the_agent() {
 		let paths = candidate_paths("codex");
@@ -399,6 +451,7 @@ mod tests {
 		assert!(paths.iter().all(|p| p.file_name().unwrap() == "codex"));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_codex_version_line_parses() {
 		let tmp = tempfile::TempDir::new().unwrap();
@@ -406,6 +459,7 @@ mod tests {
 		assert_eq!(version_for(&bin), Some("0.155.1".to_string()));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn first_existing_picks_first_real_path() {
 		let tmp = tempfile::TempDir::new().unwrap();
@@ -415,15 +469,27 @@ mod tests {
 		assert_eq!(first_existing(&stdout), Some(real));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn first_existing_returns_none_when_all_missing() {
 		assert_eq!(first_existing("/a\n/b\n"), None);
 	}
 
 	#[test]
+	#[cfg(windows)]
+	fn windows_overrides_require_an_executable() {
+		let tmp = tempfile::tempdir().expect("tempdir");
+		let shim = tmp.path().join("claude.cmd");
+		std::fs::write(&shim, "").expect("shim");
+		assert!(find_claude_binary(Some(&shim)).is_err());
+		assert!(find_claude_binary(Some(&super::super::shell_path::user_shell())).is_ok());
+		assert!(candidate_paths("claude").iter().all(|p| p.ends_with("claude.exe")));
+	}
+
+	#[test]
 	fn override_wins_over_the_probe() {
 		let tmp = tempfile::TempDir::new().unwrap();
-		let fake = tmp.path().join("claude");
+		let fake = tmp.path().join(if cfg!(windows) { "claude.exe" } else { "claude" });
 		std::fs::write(&fake, "").unwrap();
 		// Whatever the three tiers would have found on this machine, the
 		// configured path is the answer — that is what makes the settings page

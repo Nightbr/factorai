@@ -1231,7 +1231,7 @@ fn group_order(group: GitGroup) -> u8 {
 }
 
 fn canonical(path: &str) -> PathBuf {
-	std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
+	dunce::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
 }
 
 /// `path` relative to the checkout's `workdir`, or `None` when it is outside

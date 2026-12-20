@@ -1,0 +1,17 @@
+{
+	"bundle": {
+		"targets": [
+			"nsis"
+		],
+		"windows": {
+			"nsis": {
+				"installMode": "currentUser"
+			}
+		}
+	},
+	"plugins": {
+		"shell": {
+			"open": "((mailto:|tel:)[\\w+][^\\s]*|https?://\\w[^\\s]*|[A-Za-z]:[\\\\/][^\\r\\n\"<>|:*?]+|\\\\\\\\wsl\\.localhost\\\\[^\\\\/\\r\\n\"<>|:*?]+\\\\[^\\r\\n\"<>|:*?]+)"
+		}
+	}
+}

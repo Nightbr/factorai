@@ -60,6 +60,12 @@ fn probe() -> SopsStatus {
 /// is precisely what [`shell_path`] exists for. Walking the entries ourselves
 /// rather than shelling out to `which` keeps this free enough to call from a
 /// command: the `PATH` was already resolved for the first terminal.
+#[cfg(windows)]
+pub fn find_binary() -> Option<PathBuf> {
+	shell_path::find_exe("sops")
+}
+
+#[cfg(unix)]
 pub fn find_binary() -> Option<PathBuf> {
 	std::env::split_paths(shell_path::child_path())
 		.map(|dir| dir.join("sops"))

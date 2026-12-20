@@ -1,3 +1,5 @@
+#![cfg(unix)]
+
 //! The half of F27 that only a real `sops` can answer: does a file this
 //! machine's `sops` produced come back as the plaintext it was made from, and
 //! do its failures classify into sentences a reader can act on.

@@ -286,6 +286,7 @@ fn removing_a_project_retires_its_sidebar_row() {
 	assert_eq!(rows, 0);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_through_a_symlink_resolves_to_the_folder_it_points_at() {
 	let tmp = TempDir::new().unwrap();
