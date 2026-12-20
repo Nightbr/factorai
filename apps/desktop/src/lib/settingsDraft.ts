@@ -1,4 +1,5 @@
 import { type ShortcutAction, SHORTCUT_SPECS, mergeKeymap } from '@lib/keymap';
+import { sameKindSwitches } from '@lib/notifications';
 import type { Prefs } from '@store/prefsStore';
 import type { UpdateChannel } from '@factorai/types';
 
@@ -28,6 +29,9 @@ export const SETTINGS_SECTIONS = [
 	'editor',
 	'confirmations',
 	'sessions',
+	// Directly after Sessions: it is about the same unit of work, and what it
+	// configures is how a session reaches you when you are elsewhere (F31).
+	'notifications',
 	'routines',
 	// After everything about daily use and before About: the update channel is
 	// set once, if ever, and About is where its effect is read.
@@ -111,6 +115,8 @@ export const SECTION_FOR: Record<keyof SettingsValues, SettingsSection> = {
 	confirmCloseSession: 'confirmations',
 	confirmCloseMiddleClick: 'confirmations',
 	restoreTabs: 'sessions',
+	notifyEnabled: 'notifications',
+	notifyKinds: 'notifications',
 	routinesCatchupHours: 'routines',
 	routinesMaxConcurrent: 'routines',
 	routinesOpenTab: 'routines',
@@ -220,5 +226,8 @@ function sameValue(
 			return a[spec.action] === b[spec.action];
 		});
 	}
+	// The same rule for the same shape: a kind switched back to its default is
+	// not an edit, whether or not an override is still spelled out for it.
+	if (key === 'notifyKinds') return sameKindSwitches(saved.notifyKinds, draft.notifyKinds);
 	return saved[key] === draft[key];
 }

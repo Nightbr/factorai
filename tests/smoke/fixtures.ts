@@ -136,6 +136,9 @@ export interface TestFixture {
 	/** Plaintext keyed by absolute path, for `sops_decrypt` (F27). A path that
 	 *  is not listed rejects, which is how a spec reaches the failure banner. */
 	sopsPlaintext?: Record<string, string>;
+	/** Make sending a desktop notification reject with this message (F31), as a
+	 *  machine with no notification server does. */
+	notifyFails?: string;
 }
 
 declare global {

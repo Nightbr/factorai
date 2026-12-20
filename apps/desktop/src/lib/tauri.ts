@@ -51,6 +51,7 @@ import type {
 	Spawned,
 } from '@factorai/types';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
+import { type NotificationTarget, targetOf } from '@lib/notifications';
 import { type UnlistenFn, listen as tauriListen } from '@tauri-apps/api/event';
 
 /// True when running inside a Tauri webview (window.__TAURI_INTERNALS__ is
@@ -549,6 +550,89 @@ export async function pickFolder(title = 'Add project folder'): Promise<string |
 }
 
 /**
+ * Show a desktop notification (F31, ADR-0079).
+ *
+ * **The plugin's command, not its `sendNotification`.** That function builds a
+ * `window.Notification` and returns nothing, so a banner the plugin refused
+ * would fail in a promise nobody holds. This is the command that wrapper ends
+ * in, awaited, which is what lets Settings say a test banner could not be sent
+ * rather than showing nothing twice. `notification:allow-notify` in
+ * `capabilities/default.json` permits it.
+ *
+ * It resolves once the notification is handed to the OS, and that is all it
+ * can know: macOS drops a banner the user has declined permission for without
+ * telling the sender, and the plugin reports the permission as granted on every
+ * desktop.
+ */
+export async function sendDesktopNotification(banner: {
+	title: string;
+	body: string;
+	target: NotificationTarget | null;
+}): Promise<void> {
+	if (!isTauri()) {
+		recordMockCall('notification.notify', { ...banner });
+		if (testFixture()?.notifyFails) throw new Error(testFixture()?.notifyFails);
+		return;
+	}
+	await tauriInvoke('plugin:notification|notify', {
+		options: {
+			title: banner.title,
+			body: banner.body,
+			// The target rides in the notification itself and comes back with the
+			// click: see `targetOf`.
+			extra: banner.target ? { ...banner.target } : {},
+		},
+	});
+}
+
+/**
+ * Hear a click on one of our banners (F31).
+ *
+ * The callback gets what the banner pointed at, or null for a summary of
+ * several. **Register this before the first banner is sent**: the plugin only
+ * asks the notification server to report clicks for notifications shown while
+ * a listener exists, so one sent earlier is silent for good.
+ *
+ * In the browser lane the click is the `notification:click` mock event, which
+ * is how a smoke test presses a banner no browser can show.
+ */
+export async function onNotificationClick(
+	cb: (target: NotificationTarget | null) => void,
+): Promise<UnlistenFn> {
+	if (!isTauri()) {
+		return mockListen<{ extra?: unknown }>('notification:click', (p) => cb(targetOf(p.extra)));
+	}
+	const { onAction } = await import('@tauri-apps/plugin-notification');
+	const listener = await onAction((event) => {
+		// `tap` is the banner itself. We register no action buttons, so anything
+		// else is not ours to answer.
+		if (event.actionId === 'tap') cb(targetOf(event.notification?.extra));
+	});
+	return () => void listener.unregister();
+}
+
+/**
+ * Bring the window to the front, out of the dock or taskbar if it was
+ * minimised (F31). What a click on a banner does before anything else.
+ *
+ * Each step is its own best effort: a compositor may refuse to hand focus to a
+ * window that did not ask through a user gesture it recognises, and a window
+ * that is merely raised is still better than one left minimised because the
+ * step after it threw.
+ */
+export async function focusWindow(): Promise<void> {
+	if (!isTauri()) {
+		recordMockCall('window.focus');
+		return;
+	}
+	const { getCurrentWindow } = await import('@tauri-apps/api/window');
+	const win = getCurrentWindow();
+	await win.unminimize().catch(() => undefined);
+	await win.show().catch(() => undefined);
+	await win.setFocus().catch(() => undefined);
+}
+
+/**
  * Browser-only stand-in for the updater's `ready` state (F14).
  *
  * Returns the fixture's staged version, or null when there's nothing to
@@ -571,11 +655,12 @@ export function mockUpdateFailure(): { message: string; version?: string } | nul
 }
 
 /** Record a call the mock bridge can't perform, so tests can assert it was
- *  attempted. `relaunch()` is the only one so far. */
-export function recordMockCall(name: string): void {
+ *  attempted, and with what. `relaunch()` was the first; a desktop
+ *  notification is the one that needs its arguments read back. */
+export function recordMockCall(name: string, args?: Record<string, unknown>): void {
 	if (typeof window === 'undefined' || !testFixture()) return;
 	window.__FACTORAI_TEST_CALLS__ ??= [];
-	window.__FACTORAI_TEST_CALLS__.push({ name });
+	window.__FACTORAI_TEST_CALLS__.push(args ? { name, args } : { name });
 }
 
 export const events = {
@@ -772,6 +857,9 @@ interface TestFixture {
 	/** `sops_aws_context` keyed by absolute path (F27). A path that is not
 	 *  listed answers `null`: a file with no AWS KMS key, and no picker. */
 	sopsAws?: Record<string, SopsAwsContext>;
+	/** Make sending a desktop notification reject with this message (F31), as a
+	 *  machine with no notification server does. */
+	notifyFails?: string;
 }
 
 /** One mocked command call, recorded in order while a fixture is installed. */

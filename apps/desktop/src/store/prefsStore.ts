@@ -1,4 +1,5 @@
 import type { KeymapOverrides } from '@lib/keymap';
+import type { NotificationKindOverrides } from '@lib/notifications';
 import type { ThemePref } from '@lib/theme';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -87,6 +88,22 @@ interface PrefsState {
 	 *  deliberately unbound, which is a different state from absent. See
 	 *  `lib/keymap.ts` for the merge. */
 	keymapOverrides: KeymapOverrides;
+	/** Send desktop notifications at all (F31, ADR-0079). The master switch
+	 *  over every kind in `NOTIFICATION_KINDS`.
+	 *
+	 *  **On by default**: the feature is for the moment you are in another
+	 *  window, which is also the moment you are least likely to go looking for
+	 *  a switch. Here rather than in SQLite because the renderer sends them and
+	 *  nothing in Rust reads this (ADR-0013). */
+	notifyEnabled: boolean;
+	/** The notification kinds switched away from their default, and **only**
+	 *  those (F31).
+	 *
+	 *  The shape `keymapOverrides` has, for the reason it has it: a kind added
+	 *  in a later release needs no key here, and starts at its own default for
+	 *  somebody who pressed Save long before it existed. See
+	 *  `lib/notifications.ts` for the table and the merge. */
+	notifyKinds: NotificationKindOverrides;
 
 	/** The diff footer's own toggle (F13), which sets the same value the Editor
 	 *  section defaults: flipping it there is a choice about how you read diffs,
@@ -121,6 +138,9 @@ const DEFAULT_PREFS: Prefs = {
 	// object here is what makes "reset all" a deletion rather than a copy of a
 	// table that would go stale.
 	keymapOverrides: {},
+	notifyEnabled: true,
+	// Nothing overridden: each kind's default is its row in `NOTIFICATION_KINDS`.
+	notifyKinds: {},
 };
 
 export const usePrefsStore = create<PrefsState>()(
@@ -152,6 +172,8 @@ export const usePrefsStore = create<PrefsState>()(
 				clock24: s.clock24,
 				theme: s.theme,
 				keymapOverrides: s.keymapOverrides,
+				notifyEnabled: s.notifyEnabled,
+				notifyKinds: s.notifyKinds,
 			}),
 		},
 	),
@@ -170,5 +192,7 @@ export function currentPrefs(): Prefs {
 		clock24: s.clock24,
 		theme: s.theme,
 		keymapOverrides: s.keymapOverrides,
+		notifyEnabled: s.notifyEnabled,
+		notifyKinds: s.notifyKinds,
 	};
 }
