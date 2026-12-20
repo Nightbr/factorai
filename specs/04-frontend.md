@@ -75,6 +75,7 @@ apps/desktop/src/
 | `/projects/$id`            | ProjectView           | `Sessions \| Routines` tabs; `?tab=routines` selects (F22)  |
 | `/projects/$id/sessions/$sessionId` | SessionView  | terminal-only (header + xterm)              |
 | `/search?q=...`            | SearchView            | global FTS; a hit opens its session         |
+| `/routines`                | RoutinesPage          | every project's routines; `?tab=runs` the sessions they started; `?project=`, `?routine=`, `?new` (F22, ADR-0080) |
 | `/settings`                | SettingsView          | theme, font, paths                          |
 
 Hash history (same as factorai-v0) — no server-side routes needed.

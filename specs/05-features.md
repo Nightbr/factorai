@@ -5058,7 +5058,11 @@ The rule this feature has to satisfy: **an agent is never running invisibly.**
 - **The sidebar does not list routines themselves.** It answers *what is
   happening*; the project view answers *what is configured*. Sidebar rows stay
   one kind of thing, which is what keeps the drag, the grouping and the keyboard
-  path (ADR-0025) tractable.
+  path (ADR-0025) tractable. **It does carry a `Routines` row** (added
+  2026-12-20, [ADR-0080](adr/0080-routines-have-a-global-page-beside-the-project-tab.md)):
+  navigation to the global page, between the search box and the PROJECTS
+  header and outside the tree, with the same `ClockFading` glyph on the
+  collapsed rail under search. It is highlighted while that page is open.
 
 ### The project view: `Sessions | Routines`
 
@@ -5083,6 +5087,51 @@ language, the next fire, the enable switch, and the last run — including
 `skipped, still running` and `interrupted` when that is what happened. **An
 empty project gets the hero**, not a grey sentence: the mark, a title, the
 sentence explaining what a routine is, and the button.
+
+### The global page: `/routines`, `Routines | Runs`
+
+Added 2026-12-20 ([ADR-0080](adr/0080-routines-have-a-global-page-beside-the-project-tab.md),
+#113). A project's tab answers *what is scheduled here*; this page answers it
+for every project at once, and adds the question no single project can: *what
+ran*. The tab is a route search param (`?tab=runs`), as the project view's is.
+
+**Routines.** One section per project that has routines, in sidebar order, the
+project's name as its header and below it **the same list a project's tab
+draws** (`RoutineList`) — one component, so the two cannot drift. A project
+with none has no section; no routine anywhere gets the hero. A project whose
+folder is gone keeps its section, marked, with `Run now` disabled.
+
+**`New routine`** is in the page header and opens the one inline editor, above
+the sections, with a **Project** select. It starts on `?project=` when the URL
+names one, else the first project in sidebar order whose folder exists — a
+project with no folder is not offered. **The select is locked when editing**: a
+prompt is written against one project's files. From the Runs tab, the button
+moves to Routines first, because that is where the form opens.
+
+**Runs.** Every session a routine started, across projects: live runs first,
+then newest start. A row is a status dot, the session's title (the routine and
+its time until it has one), its project and when it ran, and on the right the
+routine's name. **A run is a session**, so the row opens it exactly as a
+sidebar row does; what it did is read there.
+
+- **A run whose routine was deleted** keeps its row — `session_routines`
+  nulls the link rather than cascading — with a muted *Deleted routine* in
+  place of the name, and still opens.
+- **A run whose session was deleted** (ADR-0027), or whose project was removed
+  from factorai, is not listed: there is nothing left to open.
+- **A live run the index has not seen yet** comes from the store
+  (`routineBySession`), as the project view's pending rows do.
+- **Skipped, capped and failed fires are not runs.** Nothing started; the
+  routine's row says what happened. There is no fire history to list them from.
+- **Filters**: project, and routine — the routine list narrowed to the chosen
+  project, plus *Deleted routines*. In the URL (`?project=`, `?routine=`).
+- **A hundred at a time**, newest first, with `Show more` for the next hundred
+  (`list_routine_runs`, offset-paged).
+
+**Both ways between the tabs.** A routine row's *Last run* opens that session —
+on a project's tab too, since it is the same row. `View runs` on a row (this
+page only) opens Runs filtered to it. A run's routine name goes back to the
+Routines tab with that routine scrolled into view and marked (`?routine=`).
 
 ### The editor
 
