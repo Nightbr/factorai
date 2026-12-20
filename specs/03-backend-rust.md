@@ -111,6 +111,23 @@ and two migrations, and it split `models/` into five files that have never
 existed. It is the map somebody reads to decide where a new command goes, so a
 stale one sends the work to the wrong file.
 
+## Windows and WSL 2 (ADR-0082)
+
+Windows shell commands are local. `list_wsl_hosts()` returns distribution
+names without starting them. `open_wsl_host({ distro, project })` opens a
+separate native window, optionally with an absolute Linux folder. The
+window receives its distro and initial folder before renderer startup.
+`host_error()` returns a nullable connection error. `host:disconnected`
+carries the failure message and `reconnect_host()` retries and reloads.
+
+One long-lived child runs the packaged `factorai-server`. Protocol 1
+uses LF-terminated JSON, with a version handshake, multiplexed request IDs,
+tagged command errors and unsolicited events. Payloads and command argument
+names match the desktop contract. Terminal bytes stay base64. Logs go to
+stderr. The server owns the entire host state, including the scheduler,
+watchers and both loopback bridges. A disconnect rejects outstanding calls
+and ends the server and its terminals. Never replay a command automatically.
+
 ## Tauri commands (the full surface for MVP)
 
 All commands return `Result<T, AppError>`. `AppError` is a `thiserror` enum
@@ -610,6 +627,11 @@ and no bytes cross the bridge for a file the reader has left.
 
 ### `TerminalManager`
 
+Windows uses ConPTY via portable-pty and a kill-on-close Job Object to
+contain the process tree. Folder watching uses the native notify backend.
+Windows reveal uses Explorer. WSL projects use the Linux implementations
+inside their selected host (ADR-0082).
+
 Owns the `DashMap<TerminalId, Terminal>`. On `terminal_spawn`:
 
 1. Resolve binary via `find_claude_binary()` (see below).
@@ -988,7 +1010,8 @@ pub fn find_claude_binary() -> Result<PathBuf, AppError> {
 }
 ```
 
-Known candidates (Linux + macOS only — no Windows support, Q1):
+Windows searches for native executables on PATH and in the user install directory.
+Known candidates on Linux and macOS:
 
 ```
 $HOME/.local/bin/claude
