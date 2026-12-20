@@ -19,9 +19,8 @@ $runtimes = foreach ($root in @(${env:ProgramFiles(x86)}, $env:ProgramFiles, $en
 if (-not $runtimes) { throw 'No WebView2 runtime found after installation' }
 $runtimes | Select-Object FullName, @{ Name = 'Version'; Expression = { $_.VersionInfo.ProductVersion } }
 
-# Let WebView2 allocate a loopback port and report it in its own test profile.
+# Give the installed app its own disposable profile on this runner.
 $profileEnv = @{
-    WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = '--remote-debugging-port=0'
     WEBVIEW2_USER_DATA_FOLDER = Join-Path $env:RUNNER_TEMP 'webview-profile'
     CLAUDE_CONFIG_DIR = Join-Path $env:RUNNER_TEMP 'claude-test'
 }
@@ -30,19 +29,8 @@ $stderr = Join-Path $env:RUNNER_TEMP 'factorai-error.log'
 $app = Start-Process (Join-Path $dir 'factorai.exe') -PassThru -Environment $profileEnv `
     -RedirectStandardOutput $stdout -RedirectStandardError $stderr
 try {
-    $port = 0
-    for ($i = 0; $i -lt 60; $i++) {
-        if ($app.HasExited) { throw "factorai exited at startup with code $($app.ExitCode)" }
-        $file = Get-ChildItem $profileEnv.WEBVIEW2_USER_DATA_FOLDER -Filter DevToolsActivePort -File -Recurse -ErrorAction SilentlyContinue |
-            Select-Object -First 1
-        if ($file) {
-            $port = [int](Get-Content $file.FullName -TotalCount 1 -ErrorAction SilentlyContinue)
-            if ($port -gt 0) { break }
-        }
-        Start-Sleep -Milliseconds 500
-    }
-    if (-not $port) { throw 'WebView2 did not publish DevToolsActivePort in the test profile' }
-    node scripts/release/test-webview.mjs $port
+    # Windows PowerShell includes the desktop UI Automation assemblies.
+    powershell.exe -NoProfile -NonInteractive -File "$PSScriptRoot/test-webview.ps1" -AppId $app.Id
     if ($LASTEXITCODE -ne 0) { throw 'Windows WebView2 smoke test failed' }
 } catch {
     $app.Refresh()
@@ -51,10 +39,6 @@ try {
     } else {
         Write-Host "Title=$($app.MainWindowTitle) Responding=$($app.Responding)"
     }
-    Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe' AND ParentProcessId=$($app.Id)" |
-        Format-List ProcessId, CommandLine | Out-String | Write-Host
-    Get-ChildItem $profileEnv.WEBVIEW2_USER_DATA_FOLDER -ErrorAction SilentlyContinue |
-        Select-Object -ExpandProperty FullName | Write-Host
     Get-Content $stdout, $stderr -ErrorAction SilentlyContinue -Tail 100
     throw
 } finally {
