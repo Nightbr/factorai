@@ -12,6 +12,7 @@ import {
 } from '@factorai/ui';
 import { useSessionMarks } from '@hooks/useSessionMarks';
 import { formatStamp, routineSessionLabel } from '@lib/cron';
+import { formatError } from '@lib/errors';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { usePrefsStore } from '@store/prefsStore';
@@ -132,11 +133,14 @@ export function RoutineRuns({ projects, projectId, routineId, onFilter }: Routin
 			routineId: s.routineId,
 			routineName: s.routineName,
 			startedAt: s.routineStartedAt,
+			// Untitled until Claude writes a transcript: the routine and when it
+			// ran, as everywhere else — "Deleted routine" standing in for a name
+			// that is gone.
 			title:
 				s.title ||
-				(s.routineName && s.routineStartedAt !== null
+				(s.routineStartedAt !== null
 					? routineSessionLabel(
-							{ routineName: s.routineName, startedAt: s.routineStartedAt },
+							{ routineName: s.routineName ?? 'Deleted routine', startedAt: s.routineStartedAt },
 							clock24,
 						)
 					: s.id),
@@ -144,10 +148,13 @@ export function RoutineRuns({ projects, projectId, routineId, onFilter }: Routin
 		// Live first, then newest start — a stable sort keeps the query's order
 		// among the rest.
 		const live = (r: RunRow) => (bySession[r.sessionId] ? 0 : 1);
-		return [...pending, ...fromIndex].sort(
-			(a, b) => live(a) - live(b) || (b.startedAt ?? 0) - (a.startedAt ?? 0),
-		);
-	}, [indexed, origins, bySession, clock24, deleted, projectId, routineId]);
+		// A project removed while this list is cached is gone from `projects`
+		// before the refetch lands; its runs go with it, as the query's own join
+		// would drop them.
+		return [...pending, ...fromIndex]
+			.filter((r) => projectName.has(r.projectId))
+			.sort((a, b) => live(a) - live(b) || (b.startedAt ?? 0) - (a.startedAt ?? 0));
+	}, [indexed, origins, bySession, clock24, deleted, projectId, routineId, projectName]);
 
 	const filtered = projectId !== undefined || routineId !== undefined;
 
@@ -208,7 +215,14 @@ export function RoutineRuns({ projects, projectId, routineId, onFilter }: Routin
 
 			{runsQ.isLoading && <p className="text-muted-foreground text-sm">Loading runs…</p>}
 
-			{!runsQ.isLoading && rows.length === 0 && (
+			{/* A failed read is not "nothing ran": say what failed. */}
+			{runsQ.isError && (
+				<p className="text-destructive text-sm" data-testid="runs-error">
+					Could not list runs: {formatError(runsQ.error)}
+				</p>
+			)}
+
+			{!runsQ.isLoading && !runsQ.isError && rows.length === 0 && (
 				<EmptyHero
 					icon={<History />}
 					title={filtered ? 'No runs match' : 'No runs yet'}

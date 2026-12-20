@@ -61,8 +61,10 @@ test.describe('the sidebar entry', () => {
 		await entry.click();
 		await expect(page).toHaveURL(/#\/routines/);
 		await expect(page.getByRole('heading', { name: 'Routines' })).toBeVisible();
-		// Highlighted while you are on it.
-		await expect(entry).toHaveClass(/bg-secondary/);
+		// Highlighted while you are on it, and only then.
+		await expect(entry).toHaveAttribute('data-status', 'active');
+		await page.goto('/#/');
+		await expect(entry).not.toHaveAttribute('data-status', 'active');
 	});
 
 	test('@smoke the collapsed rail routes to the same page', async ({ page }) => {
@@ -75,6 +77,28 @@ test.describe('the sidebar entry', () => {
 });
 
 test.describe('the Routines tab', () => {
+	test('@smoke `New routine` starts in the project you came from', async ({ page }) => {
+		await installMockBridge(page, world());
+		await page.goto(`/#/projects/${ZULU_ID}`);
+		await page.getByTestId('sidebar-routines').click();
+		await page.getByTestId('new-routine').click();
+		await expect(page.getByTestId('routine-project')).toContainText('zulu');
+	});
+
+	test('@smoke a routine in a project whose folder is gone can still be edited', async ({
+		page,
+	}) => {
+		const w = world();
+		await installMockBridge(page, {
+			...w,
+			projects: (w.projects ?? []).map((p) => (p.id === ZULU_ID ? { ...p, missing: true } : p)),
+		});
+		await page.goto('/#/routines');
+		await page.getByRole('button', { name: 'Edit Weekly digest' }).click();
+		await expect(page.getByTestId('routine-project')).toBeDisabled();
+		await expect(page.getByTestId('routine-project')).toContainText('zulu');
+	});
+
 	test('@smoke one section per project, each with its own routines', async ({ page }) => {
 		await installMockBridge(page, world());
 		await page.goto('/#/routines');
@@ -195,5 +219,67 @@ test.describe('the Runs tab', () => {
 		await page.getByTestId('runs-more').click();
 		await expect(rows).toHaveCount(106);
 		await expect(page.getByTestId('runs-more')).toBeHidden();
+	});
+
+	test('@smoke a live run the index has not seen comes first, under its routine and time', async ({
+		page,
+	}) => {
+		const live = 'ffffffff-0000-4000-8000-00000000000f';
+		await installMockBridge(page, {
+			...world(),
+			pendingRoutineFires: [
+				{
+					routineId: NIGHTLY.id,
+					routineName: NIGHTLY.name,
+					projectId: FOO_ID,
+					sessionId: live,
+					prompt: NIGHTLY.prompt,
+					cwd: '/home/alice/code/foo',
+					openTab: false,
+				},
+			],
+		});
+		await page.goto('/#/routines?tab=runs');
+		const rows = page.getByTestId('routine-runs').locator('li');
+		await expect(rows).toHaveCount(4);
+		await expect(rows.nth(0)).toHaveAttribute('data-testid', `run-${live}`);
+		await expect(rows.nth(0)).toContainText(`${NIGHTLY.name} ·`);
+
+		// Filters apply to it as to any run.
+		await page.getByTestId('runs-filter-project').click();
+		await page.getByRole('option', { name: 'zulu' }).click();
+		await expect(page.getByTestId(`run-${live}`)).toBeHidden();
+		await page.getByTestId('runs-filter-project').click();
+		await page.getByRole('option', { name: 'All projects' }).click();
+		await page.getByTestId('runs-filter-routine').click();
+		await page.getByRole('option', { name: 'Deleted routines' }).click();
+		await expect(page.getByTestId(`run-${live}`)).toBeHidden();
+	});
+
+	test('@smoke an untitled run of a deleted routine is named for when it ran, not its id', async ({
+		page,
+	}) => {
+		await installMockBridge(
+			page,
+			world([run('run-foo-untitled', FOO_ID, null, Date.now() - 40 * HOUR)]),
+		);
+		await page.goto('/#/routines?tab=runs');
+		const row = page.getByTestId('run-run-foo-untitled');
+		await expect(row).toContainText('Deleted routine ·');
+		await expect(row).not.toContainText('run-foo-untitled');
+	});
+
+	test('@smoke a failed read says so rather than claiming nothing ran', async ({ page }) => {
+		await installMockBridge(page, {
+			...world(),
+			routineRunsFail: { kind: 'Db', message: 'disk I/O error' },
+		});
+		await page.goto('/#/routines?tab=runs');
+		// TanStack Query retries a failed read three times with backoff (about
+		// seven seconds) before it reports the error, so this waits past that.
+		await expect(page.getByTestId('runs-error')).toContainText('disk I/O error', {
+			timeout: 15_000,
+		});
+		await expect(page.getByText('No runs yet')).toBeHidden();
 	});
 });

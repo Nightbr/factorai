@@ -49,6 +49,7 @@ export function AllRoutines({
 		})),
 	});
 	const loading = lists.some((q) => q.isLoading);
+	const failed = lists.find((q) => q.isError)?.error;
 	const sections = projects
 		.map((project, i) => ({ project, routines: lists[i]?.data ?? [] }))
 		.filter((s) => s.routines.length > 0);
@@ -58,6 +59,9 @@ export function AllRoutines({
 	const choices = projects
 		.filter((p) => !p.missing)
 		.map((p) => ({ id: p.id, name: p.displayName }));
+	// Editing locks the select on the routine's own project, which may be one
+	// whose folder is gone — so the locked select is drawn from every project.
+	const allChoices = projects.map((p) => ({ id: p.id, name: p.displayName }));
 	const defaultProjectId =
 		choices.find((c) => c.id === preferredProjectId)?.id ?? choices[0]?.id ?? null;
 
@@ -104,13 +108,13 @@ export function AllRoutines({
 				</p>
 			)}
 
-			{editing !== null && defaultProjectId && (
+			{editing !== null && (editing !== 'new' || defaultProjectId) && (
 				<RoutineEditor
 					// Remounted per target so a form opened for one routine never
 					// carries its fields into the next.
 					key={editing === 'new' ? 'new' : editing.id}
-					projectId={editing === 'new' ? defaultProjectId : editing.projectId}
-					projectChoices={choices}
+					projectId={editing === 'new' ? (defaultProjectId ?? '') : editing.projectId}
+					projectChoices={editing === 'new' ? choices : allChoices}
 					routine={editing === 'new' ? null : editing}
 					error={saveError}
 					onCancel={() => {
@@ -127,7 +131,13 @@ export function AllRoutines({
 				<p className="text-muted-foreground text-sm">Loading routines…</p>
 			)}
 
-			{!loading && sections.length === 0 && editing === null && (
+			{failed && (
+				<p className="text-destructive text-sm" data-testid="routines-error">
+					Could not list every project's routines: {formatError(failed)}
+				</p>
+			)}
+
+			{!loading && !failed && sections.length === 0 && editing === null && (
 				<EmptyHero
 					icon={<ClockFading />}
 					title="No routines yet"

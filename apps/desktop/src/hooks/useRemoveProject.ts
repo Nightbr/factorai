@@ -93,6 +93,10 @@ export function useRemoveProject(): (projectId: string) => Promise<void> {
 			// The candidate list has a new importable row now, so a dialog opened
 			// next must not show a stale `alreadyOpen`.
 			await queryClient.invalidateQueries({ queryKey: queryKeys.importCandidates() });
+			// The Runs tab lists across projects, and a removed project's runs
+			// leave it (F22, the global page). Nothing is emitted for a removal,
+			// so this is the only thing that refetches it.
+			await queryClient.invalidateQueries({ queryKey: queryKeys.routineRuns() });
 
 			// Only leave if you were looking at what you removed. `window.location`
 			// rather than a route match: this hook is called from the sidebar, which

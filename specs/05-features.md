@@ -5104,7 +5104,9 @@ folder is gone keeps its section, marked, with `Run now` disabled.
 **`New routine`** is in the page header and opens the one inline editor, above
 the sections, with a **Project** select. It starts on `?project=` when the URL
 names one, else the first project in sidebar order whose folder exists — a
-project with no folder is not offered. **The select is locked when editing**: a
+project with no folder is not offered. The sidebar row and the rail glyph
+carry the project you are in as `?project=`, so the default is **the active
+project** when you came from one. **The select is locked when editing**: a
 prompt is written against one project's files. From the Runs tab, the button
 moves to Routines first, because that is where the form opens.
 

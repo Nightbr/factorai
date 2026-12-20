@@ -695,6 +695,8 @@ interface TestFixture {
 	terminalSpawnId?: TerminalId;
 	/** Make `terminal_spawn` reject with this `AppError`, as a missing CLI does. */
 	terminalSpawnFails?: { kind: string; message: string };
+	/** Make `list_routine_runs` reject, for the Runs tab's error state (F22). */
+	routineRunsFail?: { kind: string; message: string };
 	/** The id `shell_spawn` hands back in the browser lane (F23). Distinct from
 	 *  `terminalSpawnId` so a test can tell a shell's PTY from its agent's. */
 	shellSpawnId?: TerminalId;
@@ -1009,6 +1011,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			// Derived from the fixture's sessions rather than a fixture of its own,
 			// so a test that seeds a routine's session sees it in both lists, the
 			// same way the real query joins the one table.
+			if (fx?.routineRunsFail) throw fx.routineRunsFail;
 			const filter = args?.filter as RoutineRunsFilter;
 			const runs = Object.values(fx?.sessionsByProject ?? {})
 				.flat()

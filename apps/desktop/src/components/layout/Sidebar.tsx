@@ -606,6 +606,10 @@ export const Sidebar = memo(function Sidebar() {
 			<nav aria-label="Workspace" className="shrink-0 px-1.5 pt-2">
 				<Link
 					to="/routines"
+					// The project you are in is where `New routine` starts (F22, the
+					// global page). Not part of what makes the row active.
+					search={{ project: activeProjectId }}
+					activeOptions={{ includeSearch: false }}
 					data-testid="sidebar-routines"
 					className="flex h-7 items-center gap-2 rounded-md px-1.5 text-muted-foreground text-sm transition-colors hover:bg-secondary/50 hover:text-foreground"
 					activeProps={{ className: 'bg-secondary text-foreground' }}
@@ -1073,7 +1077,7 @@ function Rail({
 					aria-label="Routines"
 					title="Routines"
 					data-testid="rail-routines"
-					onClick={() => void navigate({ to: '/routines' })}
+					onClick={() => void navigate({ to: '/routines', search: { project: activeProjectId } })}
 				>
 					<ClockFading />
 				</IconButton>
