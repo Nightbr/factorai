@@ -1535,7 +1535,7 @@ impl TerminalManager {
 				// Claude probe below would look for a directory Codex never writes.
 				agents::CODEX => codex::transcript_path(&claude_dir, sid)
 					.and_then(|p| codex::read_meta(&p))
-					.map(|m| PathBuf::from(m.cwd)),
+					.map(|m| PathBuf::from(agents::workspace_path(m.cwd))),
 				_ => self.resume_cwd(sid, &claude_dir),
 			})
 			.or_else(|| req.cwd.as_deref().map(PathBuf::from))

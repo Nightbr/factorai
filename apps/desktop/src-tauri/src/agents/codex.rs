@@ -238,7 +238,9 @@ pub fn find_by_prefix(codex_dir: &Path, prefix: &str, cwd: &Path) -> Option<(Str
 		.collect();
 	hits.sort_by(|a, b| b.1.cmp(&a.1));
 	hits.into_iter().find(|(_, p)| {
-		read_meta(p).is_none_or(|m| m.parent_thread_id.is_none() && Path::new(&m.cwd) == cwd)
+		read_meta(p).is_none_or(|m| {
+			m.parent_thread_id.is_none() && Path::new(&super::workspace_path(m.cwd)) == cwd
+		})
 	})
 }
 
@@ -306,7 +308,11 @@ pub fn discover(codex_dir: &Path) -> Vec<Discovered> {
 	for path in rollouts(codex_dir) {
 		let Some(meta) = read_meta(&path) else { continue };
 		if seen.insert(meta.cwd.clone(), ()).is_none() {
-			out.push(Discovered { agent: CODEX, key: meta.cwd.clone(), real_path: Some(meta.cwd) });
+			out.push(Discovered {
+				agent: CODEX,
+				key: meta.cwd.clone(),
+				real_path: Some(super::workspace_path(meta.cwd)),
+			});
 		}
 	}
 	out

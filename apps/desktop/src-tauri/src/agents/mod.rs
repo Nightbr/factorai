@@ -137,6 +137,29 @@ pub struct Discovered {
 	pub real_path: Option<String>,
 }
 
+/// Match a transcript's drive path to the folder returned by the picker
+/// (ADR-0082). Windows tools can record forward slashes, different case or
+/// a verbatim prefix. Only resolve drive paths, since probing a UNC share
+/// could start a WSL distribution. Keep the agent's store key unchanged.
+pub(crate) fn workspace_path(cwd: String) -> String {
+	#[cfg(windows)]
+	{
+		use std::path::{Component, Prefix};
+		let path = Path::new(&cwd);
+		if let Some(Component::Prefix(prefix)) = path.components().next() {
+			if path.is_absolute()
+				&& matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+			{
+				return dunce::canonicalize(path)
+					.unwrap_or_else(|_| dunce::simplified(path).to_owned())
+					.to_string_lossy()
+					.into_owned();
+			}
+		}
+	}
+	cwd
+}
+
 /// What a folder is called in the UI: its last path component.
 ///
 /// Falls back to the whole path for a root-level folder, which has no last

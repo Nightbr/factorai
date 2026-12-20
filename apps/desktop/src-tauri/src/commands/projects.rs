@@ -292,7 +292,7 @@ fn import_candidates(
 		codex::folder_stats(store)
 			.into_iter()
 			.filter(|(cwd, _)| local_project(cwd))
-			.map(|(cwd, stats)| candidate(cwd.clone(), cwd, stats))
+			.map(|(cwd, stats)| candidate(cwd.clone(), agents::workspace_path(cwd), stats))
 			.collect()
 	} else {
 		claude::discover(store)
@@ -527,8 +527,26 @@ mod tests {
 		let sid = uuid::Uuid::new_v4().to_string();
 		let file = claude::transcript_path(&store, &root, &sid);
 		std::fs::create_dir_all(file.parent().expect("transcript dir")).expect("make store");
-		let line = serde_json::json!({"type":"user","uuid":uuid::Uuid::new_v4(),"sessionId":sid,"cwd":root,"message":{"role":"user","content":"Hello"}});
+		let line = serde_json::json!({
+			"type": "user", "uuid": uuid::Uuid::new_v4(), "sessionId": sid,
+			"cwd": root.to_string_lossy().replace('\\', "/"),
+			"message": { "role":"user", "content":"Hello" }
+		});
 		std::fs::write(file, format!("{line}\n")).expect("message");
+		let open = [project.real_path.clone()];
+		assert!(import_candidates(agents::CLAUDE, &store, &open).expect("import")[0].already_open);
+		let codex_store = dir.path().join(".codex");
+		let day = codex_store.join(r"sessions\2026\12\21");
+		std::fs::create_dir_all(&day).expect("codex store");
+		let rollout = day.join(format!("rollout-now-{sid}.jsonl"));
+		let verbatim = format!(r"\\?\{}", project.real_path);
+		let meta = serde_json::json!({"type":"session_meta","payload":{"id":sid,"cwd":verbatim}});
+		std::fs::write(&rollout, format!("{meta}\n")).expect("codex rollout");
+		let imports = import_candidates(agents::CODEX, &codex_store, &open).expect("import");
+		assert!(imports[0].already_open);
+		assert_eq!(imports[0].key, verbatim);
+		assert_eq!(codex::discover(&codex_store)[0].real_path, Some(project.real_path));
+		assert_eq!(codex::find_by_prefix(&codex_store, &sid[..8], &root), Some((sid, rollout)));
 		let indexer = Indexer::with_callbacks(db.clone(), Arc::new(|_| {}), Arc::new(|_| {}));
 		indexer.full_scan().expect("scan");
 		let projects = db.with(list_projects_in).expect("projects");

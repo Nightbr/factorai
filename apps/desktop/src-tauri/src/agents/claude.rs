@@ -166,7 +166,7 @@ pub fn real_path_of(dir: &Path) -> Option<String> {
 	if let Some(cwd) =
 		session_files.iter().find_map(|p| EventIter::open(p).ok()?.find_map(|ev| ev.cwd))
 	{
-		return Some(cwd);
+		return Some(super::workspace_path(cwd));
 	}
 	let name = dir.file_name()?.to_str()?;
 	decode_candidates(name).into_iter().find(|c| Path::new(c).is_dir())
