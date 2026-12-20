@@ -8,6 +8,7 @@ const sidebars: SidebarsConfig = {
 		'agents',
 		'projects',
 		'sessions',
+		'notifications',
 		'routines',
 		{
 			type: 'category',
