@@ -24,11 +24,24 @@ use crate::services::jsonl::EventIter;
 /// checkout (F21) and `--resume` silently becomes `--session-id`, losing the
 /// conversation.
 pub fn encode_path(p: &Path) -> String {
-	let mut s = p.to_string_lossy().to_string();
-	while s.ends_with('/') {
-		s.pop();
+	let raw = p.to_string_lossy();
+	let path = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
+	// Windows drive paths are recognizable even off Windows, so Linux CI can
+	// pin the exact key independently of Windows path parsing (ADR-0082).
+	if matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()) {
+		return path
+			.trim_end_matches(['/', '\\'])
+			.encode_utf16()
+			.map(|unit| {
+				if unit <= 127 && (unit as u8).is_ascii_alphanumeric() {
+					unit as u8 as char
+				} else {
+					'-'
+				}
+			})
+			.collect();
 	}
-	s.replace(['/', '.'], "-")
+	raw.trim_end_matches('/').replace(['/', '.'], "-")
 }
 
 /// Best-effort decode. Ambiguous when the original path contained a literal `-`
@@ -36,6 +49,11 @@ pub fn encode_path(p: &Path) -> String {
 /// the authoritative answer is the `cwd` field Claude itself records in the
 /// transcript, read by [`real_path_of`].
 pub fn decode_candidates(encoded: &str) -> Vec<String> {
+	if let [drive, b'-', b'-', ..] = encoded.as_bytes() {
+		if drive.is_ascii_alphabetic() {
+			return vec![format!("{}:\\{}", char::from(*drive), encoded[3..].replace('-', "\\"))];
+		}
+	}
 	let trimmed = encoded.trim_start_matches('-');
 	let parts: Vec<&str> = trimmed.split('-').collect();
 	// For most real paths (no embedded '-') the all-slashes form is correct. We
@@ -186,6 +204,21 @@ pub fn dir_stats(dir: &Path) -> (i64, Option<i64>) {
 mod tests {
 	use super::*;
 	use std::path::PathBuf;
+
+	#[test]
+	fn windows_folds_drives_dots_and_spaces_for_worktree_transcripts() {
+		for path in [
+			r"C:\Users\Alice Smith\repo\.claude\worktrees\eng-1\",
+			r"\\?\C:\Users\Alice Smith\repo\.claude\worktrees\eng-1",
+			"C:/Users/Alice Smith/repo/.claude/worktrees/eng-1",
+		] {
+			assert_eq!(
+				encode_path(Path::new(path)),
+				"C--Users-Alice-Smith-repo--claude-worktrees-eng-1"
+			);
+		}
+		assert_eq!(decode_candidates("D--code-repo"), [r"D:\code\repo"]);
+	}
 
 	#[test]
 	fn encode_simple_path() {

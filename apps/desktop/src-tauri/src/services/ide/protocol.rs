@@ -789,7 +789,7 @@ mod tests {
 		let reply = call(
 			&f.mcp,
 			"tools/call",
-			json!({ "name": "openFile", "arguments": { "filePath": "/etc/passwd" } }),
+			json!({ "name": "openFile", "arguments": { "filePath": f.project.path().with_file_name("outside.txt") } }),
 		);
 
 		let (text, is_error) = tool_result(&reply);
@@ -807,7 +807,7 @@ mod tests {
 		let reply = call(
 			&f.mcp,
 			"tools/call",
-			json!({ "name": "openFile", "arguments": { "filePath": "/etc/passwd" } }),
+			json!({ "name": "openFile", "arguments": { "filePath": f.project.path().with_file_name("outside.txt") } }),
 		);
 		assert!(reply.get("error").is_none());
 		assert!(reply["result"]["isError"].as_bool().unwrap());
@@ -872,7 +872,8 @@ mod tests {
 		let reply = call(&f.mcp, "tools/call", json!({ "name": "getWorkspaceFolders" }));
 
 		let (text, _) = tool_result(&reply);
-		assert!(text.contains(f.project.path().to_str().unwrap()), "{text}");
+		let body: Value = serde_json::from_str(&text).expect("workspace JSON");
+		assert_eq!(body["folders"], json!([f.project.path()]));
 	}
 
 	#[test]

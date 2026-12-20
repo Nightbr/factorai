@@ -45,7 +45,10 @@ The encoding is lossy. Use recorded paths for the reverse mapping.
 Encoding rule observed from existing claude folders:
 
 - Replace path separators (`/`, `\`) **and dots (`.`)** with `-`.
-- Drop trailing separators before encoding. On Windows fold the drive colon too.
+- Drop trailing separators before encoding. On Windows strip the verbatim
+  drive prefix (`\\?\`) and fold the drive colon and non-alphanumeric
+  characters too. `C:\Users\Alice Smith\repo\.claude\worktrees\wt` becomes
+  `C--Users-Alice-Smith-repo--claude-worktrees-wt`.
 - Result: `/Users/alice/code/foo` → `-Users-alice-code-foo`, and
   `/Users/alice/repo/.claude/worktrees/wt` → `-Users-alice-repo--claude-worktrees-wt`
   (the `/.` before `claude` folds to `--`).

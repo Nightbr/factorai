@@ -143,59 +143,11 @@ fn write_private(path: &Path, body: &[u8]) -> io::Result<()> {
 #[cfg(windows)]
 fn write_private(path: &Path, body: &[u8]) -> io::Result<()> {
 	use std::io::Write;
-	use std::os::windows::{ffi::OsStrExt, io::FromRawHandle};
-	use std::ptr::null_mut;
-	use windows_sys::Win32::Foundation::{LocalFree, GENERIC_WRITE, INVALID_HANDLE_VALUE};
-	use windows_sys::Win32::Security::{
-		Authorization::{ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1},
-		SECURITY_ATTRIBUTES,
-	};
-	use windows_sys::Win32::Storage::FileSystem::{
-		CreateFileW, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, FILE_SHARE_DELETE,
-	};
-
 	let parent = path.parent().ok_or_else(|| io::Error::other("missing lock directory"))?;
-	let mut file = tempfile::Builder::new().make_in(parent, |candidate| {
-		let name: Vec<_> = candidate.as_os_str().encode_wide().chain([0]).collect();
-		// SAFETY: both strings are terminated. CreateFileW copies the security
-		// descriptor before LocalFree. The returned handle has a single owner.
-		unsafe {
-			let mut descriptor = null_mut();
-			if ConvertStringSecurityDescriptorToSecurityDescriptorW(
-				windows_sys::w!("D:P(A;;FA;;;OW)"),
-				SDDL_REVISION_1,
-				&mut descriptor,
-				null_mut(),
-			) == 0
-			{
-				return Err(io::Error::last_os_error());
-			}
-			let attrs = SECURITY_ATTRIBUTES {
-				nLength: size_of::<SECURITY_ATTRIBUTES>() as u32,
-				lpSecurityDescriptor: descriptor,
-				bInheritHandle: 0,
-			};
-			let handle = CreateFileW(
-				name.as_ptr(),
-				GENERIC_WRITE,
-				FILE_SHARE_DELETE,
-				&attrs,
-				CREATE_NEW,
-				FILE_ATTRIBUTE_NORMAL,
-				null_mut(),
-			);
-			let result = if handle == INVALID_HANDLE_VALUE {
-				Err(io::Error::last_os_error())
-			} else {
-				Ok(fs::File::from_raw_handle(handle))
-			};
-			LocalFree(descriptor);
-			result
-		}
-	})?;
+	let mut file = crate::services::windows_files::private_tempfile(parent)?;
 	file.write_all(body)?;
 	file.as_file().sync_all()?;
-	file.persist(path).map_err(|e| e.error)?;
+	file.into_temp_path().persist(path).map_err(|e| e.error)?;
 	Ok(())
 }
 

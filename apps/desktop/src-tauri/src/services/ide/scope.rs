@@ -287,7 +287,7 @@ mod tests {
 		let link = dir.path().join("via-link");
 		std::os::unix::fs::symlink(&real, &link).unwrap();
 
-		let file = dunce::canonicalize(&real.join("src")).unwrap();
+		let file = dunce::canonicalize(real.join("src")).unwrap();
 		assert_eq!(containing_root(&[link], &file), Some(dunce::canonicalize(&real).unwrap()));
 	}
 }

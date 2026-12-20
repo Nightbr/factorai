@@ -38,3 +38,8 @@ pub mod terminal_output;
 pub mod updates;
 pub mod watcher;
 pub mod webview_health;
+
+#[cfg(windows)]
+pub(crate) mod windows_files;
+#[cfg(windows)]
+mod windows_pty;

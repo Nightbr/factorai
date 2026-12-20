@@ -21,7 +21,16 @@ use base64::Engine;
 use dashmap::DashMap;
 use futures_util::future::BoxFuture;
 use parking_lot::Mutex;
-use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{CommandBuilder, PtySize};
+
+#[cfg(unix)]
+type PtyMaster = Box<dyn portable_pty::MasterPty + Send>;
+#[cfg(unix)]
+type PtyKiller = Box<dyn portable_pty::ChildKiller + Send + Sync>;
+#[cfg(unix)]
+type PtyChild = Box<dyn portable_pty::Child + Send + Sync>;
+#[cfg(windows)]
+use super::windows_pty::{Console as PtyMaster, Job as PtyKiller, Process as PtyChild};
 use serde::{Deserialize, Serialize};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
@@ -491,7 +500,7 @@ struct TerminalHandle {
 	/// When the store was last probed; the spinner rewrites the title ten
 	/// times a second and a directory walk per rewrite would be silly.
 	last_probe: Mutex<Option<Instant>>,
-	master: Mutex<Box<dyn MasterPty + Send>>,
+	master: Mutex<Option<PtyMaster>>,
 	writer: Mutex<Box<dyn Write + Send>>,
 	/// A killer cloned from the child at spawn time. We deliberately do NOT
 	/// store the `Child` itself here: the waiter thread owns it and blocks on
@@ -502,7 +511,7 @@ struct TerminalHandle {
 	/// main thread, so that deadlock froze the whole GUI on terminal open
 	/// (StrictMode's spawn-race kill) and on quit (`kill_all`). A `ChildKiller`
 	/// signals the process without touching the waiter's `Child`.
-	killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+	killer: Mutex<PtyKiller>,
 	status: Mutex<LiveStatus>,
 	/// Held across "compare, write, announce" by every writer of `status`, so
 	/// one PTY's `terminal:status` events leave in the order its status was
@@ -1533,6 +1542,11 @@ impl TerminalManager {
 			.or_else(dirs::home_dir)
 			.unwrap_or_else(|| PathBuf::from("/"));
 
+		#[cfg(windows)]
+		if super::windows_files::is_wsl_share(&cwd_path) {
+			return Err(AppError::InvalidInput("Open this folder in its WSL workspace.".into()));
+		}
+
 		// **Started before argv, because its port goes into argv.** A failure is
 		// logged and dropped, the same rule the bridge follows: a session without
 		// factorai's own tools is every session before this landed, whereas
@@ -1693,37 +1707,46 @@ impl TerminalManager {
 			cmd.env_remove("CLAUDE_CODE_SSE_PORT");
 		}
 
-		let pty_system = native_pty_system();
-		let pair = pty_system
-			.openpty(PtySize {
-				cols: req.cols.max(20),
-				rows: req.rows.max(5),
-				pixel_width: 0,
-				pixel_height: 0,
-			})
-			.map_err(|e| AppError::Process(format!("openpty: {e}")))?;
 		// Reserve the ID atomically before a child exists. Publish its handle
 		// before starting any callbacks or the waiter (ADR-0085).
 		let dashmap::mapref::entry::Entry::Vacant(slot) = self.terminals.entry(id.clone()) else {
 			return Err(AppError::InvalidInput("terminal ID already live".into()));
 		};
-		let child =
-			pair.slave.spawn_command(cmd).map_err(|e| AppError::Process(format!("spawn: {e}")))?;
-		// Clone a killer now, before the child is moved into the waiter thread.
-		// See `TerminalHandle::killer` for why the child isn't shared.
-		let killer = child.clone_killer();
-		let pid = child.process_id();
-		drop(pair.slave); // close slave end in the parent so EOF works
-		let writer = pair
-			.master
-			.take_writer()
-			.map_err(|e| AppError::Process(format!("take_writer: {e}")))?;
-		let reader = pair
-			.master
-			.try_clone_reader()
-			.map_err(|e| AppError::Process(format!("clone_reader: {e}")))?;
-
-		info!(%id, argv = ?argv, cwd = ?cwd_path, "spawned terminal");
+		let size = PtySize {
+			cols: req.cols.max(20),
+			rows: req.rows.max(5),
+			pixel_width: 0,
+			pixel_height: 0,
+		};
+		#[cfg(unix)]
+		let (master, child, killer, pid, writer, reader) = {
+			let pair = portable_pty::native_pty_system()
+				.openpty(size)
+				.map_err(|e| AppError::Process(format!("openpty: {e}")))?;
+			let writer = pair
+				.master
+				.take_writer()
+				.map_err(|e| AppError::Process(format!("take_writer: {e}")))?;
+			let reader = pair
+				.master
+				.try_clone_reader()
+				.map_err(|e| AppError::Process(format!("clone_reader: {e}")))?;
+			let child = pair
+				.slave
+				.spawn_command(cmd)
+				.map_err(|e| AppError::Process(format!("spawn: {e}")))?;
+			let killer = child.clone_killer();
+			let pid = child.process_id();
+			(pair.master, child, killer, pid, writer, reader)
+		};
+		#[cfg(windows)]
+		let (master, child, killer, pid, writer, reader) = {
+			let pty = super::windows_pty::spawn(&cmd, size)
+				.map_err(|e| AppError::Process(format!("ConPTY: {e}")))?;
+			let pid = Some(pty.child.pid);
+			(pty.master, pty.child, pty.killer, pid, Box::new(pty.writer), Box::new(pty.reader))
+		};
+		info!(%id, program = ?argv[0], cwd = ?cwd_path, "spawned terminal");
 
 		let handle = Arc::new(TerminalHandle {
 			output: self.output.clone(),
@@ -1736,7 +1759,7 @@ impl TerminalManager {
 			thread_prefix: Mutex::new(None),
 			store_dir: claude_dir.clone(),
 			last_probe: Mutex::new(None),
-			master: Mutex::new(pair.master),
+			master: Mutex::new(Some(master)),
 			writer: Mutex::new(writer),
 			killer: Mutex::new(killer),
 			// `Working` until the first title says otherwise, which takes about
@@ -1809,7 +1832,7 @@ impl TerminalManager {
 			handle.clone(),
 			self.on_status.clone(),
 			self.on_exit.clone(),
-			self.terminals.clone(),
+			Arc::downgrade(&self.terminals),
 		);
 
 		Ok(id)
@@ -1837,6 +1860,8 @@ impl TerminalManager {
 		handle
 			.master
 			.lock()
+			.as_ref()
+			.ok_or_else(|| AppError::NotFound(format!("terminal {id}")))?
 			.resize(PtySize {
 				cols: cols.max(20),
 				rows: rows.max(5),
@@ -2344,12 +2369,12 @@ fn spawn_idle_watch(id: TerminalId, handle: Weak<TerminalHandle>, on_status: Sta
 
 fn spawn_waiter(
 	id: TerminalId,
-	mut child: Box<dyn Child + Send + Sync>,
+	mut child: PtyChild,
 	flusher: std::thread::JoinHandle<()>,
 	handle: Arc<TerminalHandle>,
 	on_status: StatusCb,
 	on_exit: ExitCb,
-	terminals: Arc<DashMap<TerminalId, Arc<TerminalHandle>>>,
+	terminals: Weak<DashMap<TerminalId, Arc<TerminalHandle>>>,
 ) {
 	std::thread::Builder::new()
 		.name(format!("term-wait-{id}"))
@@ -2357,6 +2382,14 @@ fn spawn_waiter(
 			// This thread exclusively owns `child`; nothing else can touch it,
 			// so blocking here for the process's whole life holds no shared lock.
 			let exit_code = child.wait().ok().and_then(|s| s.exit_code().try_into().ok());
+			// The reader holds a reference to the handle until EOF. ConPTY
+			// needs its master closed for EOF and its reader draining on close.
+			#[cfg(windows)]
+			{
+				let _ = handle.killer.lock().kill();
+				let console = handle.master.lock().take();
+				drop(console);
+			}
 			set_status(&id, &handle, TerminalStatus::Stopped, &on_status);
 			// A process exit is not EOF. Let the reader finish and order the
 			// last data emit before exit, without holding the manager's lock.
@@ -2369,7 +2402,9 @@ fn spawn_waiter(
 				warn!(%id, "terminal flusher panicked");
 			}
 			handle.output.remove(&id);
-			terminals.remove(&id);
+			if let Some(terminals) = terminals.upgrade() {
+				terminals.remove(&id);
+			}
 			(on_exit)(TerminalExitEvent { id, code: exit_code, killed });
 		})
 		.expect("spawn term-wait thread");
@@ -2593,6 +2628,70 @@ mod tests {
 			assert_eq!(mgr.live_count(), 0);
 		}
 		Ok(())
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_conpty_streams_resizes_and_kills_the_entire_job() {
+		use crate::services::{ide::lockfile::pid_is_alive, shell_path::user_shell};
+		let dir = tempfile::tempdir().expect("project");
+		let (mgr, data, exit) = make_manager_in(dir.path().join(".claude"));
+		let mut req = shell_req("test");
+		req.cwd = Some(dir.path().to_string_lossy().into_owned());
+		let script = r#"
+ $p = Start-Process -NoNewWindow -PassThru ping.exe -ArgumentList '-n 60 127.0.0.1'
+ Set-Content -Encoding Ascii child.pid $p.Id
+ Write-Host CONPTY_READY
+ $line = Read-Host
+ Write-Host "INPUT_$line"
+ Wait-Process -Id $p.Id
+ "#;
+		let argv = vec![
+			user_shell().to_string_lossy().into_owned(),
+			"-NoLogo".into(),
+			"-NoProfile".into(),
+			"-Command".into(),
+			script.into(),
+		];
+		let id = mgr.spawn_inner(req, Some(argv)).expect("spawn PowerShell");
+		let pid = mgr.terminals.get(&id).and_then(|h| h.pid).expect("root pid");
+		let read_until = |marker: &str| {
+			let deadline = Instant::now() + Duration::from_secs(20);
+			loop {
+				let bytes: Vec<_> = data
+					.lock()
+					.expect("events")
+					.iter()
+					.flat_map(|e| B64.decode(&e.bytes_b64).expect("base64"))
+					.collect();
+				let text = String::from_utf8_lossy(&bytes);
+				if text.contains(marker) {
+					break;
+				}
+				assert!(Instant::now() < deadline, "missing {marker} in {text}");
+				std::thread::sleep(Duration::from_millis(50));
+			}
+		};
+		read_until("CONPTY_READY");
+		let descendant: u32 = std::fs::read_to_string(dir.path().join("child.pid"))
+			.expect("child")
+			.trim()
+			.parse()
+			.expect("pid");
+		assert!(pid_is_alive(pid) && pid_is_alive(descendant));
+		mgr.resize(&id, 120, 35).expect("resize");
+		mgr.write(&id, b"accepted\r").expect("send input");
+		read_until("INPUT_accepted");
+		mgr.kill_all();
+		let deadline = Instant::now() + Duration::from_secs(10);
+		while pid_is_alive(pid)
+			|| pid_is_alive(descendant)
+			|| exit.lock().expect("events").is_empty()
+		{
+			assert!(Instant::now() < deadline, "ConPTY process tree or waiter still alive");
+			std::thread::sleep(Duration::from_millis(50));
+		}
+		assert!(exit.lock().expect("events")[0].killed);
 	}
 
 	#[test]
@@ -4091,6 +4190,18 @@ mod tests {
 		// **Merging, never replacing.** `--strict-mcp-config` would drop every
 		// MCP server the user configured for themselves.
 		assert!(!argv.iter().any(|a| a == "--strict-mcp-config"), "{argv:?}");
+	}
+
+	#[test]
+	fn windows_dot_worktree_resumes_the_recorded_conversation() {
+		let store = tempfile::tempdir().expect("store");
+		let transcript = store.path().join("projects/C--repo--claude-worktrees-hotfix");
+		std::fs::create_dir_all(&transcript).expect("worktree");
+		std::fs::write(transcript.join("test.jsonl"), "{}\n").expect("transcript");
+		assert_eq!(
+			session_flag(store.path(), Path::new(r"\\?\C:\repo\.claude\worktrees\hotfix"), "test"),
+			"--resume"
+		);
 	}
 
 	#[test]

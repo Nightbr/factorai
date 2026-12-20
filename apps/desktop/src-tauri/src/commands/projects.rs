@@ -111,6 +111,10 @@ pub fn add_project(state: State<'_, AppState>, path: String) -> AppResult<Projec
 /// rules can be tested without a Tauri app.
 pub fn add_project_in(db: &Db, path: &str) -> AppResult<Project> {
 	let raw = PathBuf::from(path);
+	#[cfg(windows)]
+	if crate::services::windows_files::is_wsl_share(&raw) {
+		return Err(AppError::InvalidInput("Open this folder in its WSL workspace.".into()));
+	}
 	if !raw.is_absolute() {
 		return Err(AppError::InvalidInput(format!("not an absolute path: {path}")));
 	}
@@ -254,6 +258,18 @@ pub async fn list_import_candidates(
 	off_main(move || import_candidates(agent, &dir, &open_paths)).await
 }
 
+fn local_project(path: &str) -> bool {
+	#[cfg(windows)]
+	{
+		!crate::services::windows_files::is_wsl_share(Path::new(path))
+	}
+	#[cfg(unix)]
+	{
+		let _ = path;
+		true
+	}
+}
+
 /// The walk itself, so the command above is only the part that needs `State`.
 fn import_candidates(
 	agent: &str,
@@ -275,6 +291,7 @@ fn import_candidates(
 		// Codex keys by the folder itself, so every folder is known.
 		codex::folder_stats(store)
 			.into_iter()
+			.filter(|(cwd, _)| local_project(cwd))
 			.map(|(cwd, stats)| candidate(cwd.clone(), cwd, stats))
 			.collect()
 	} else {
@@ -285,7 +302,7 @@ fn import_candidates(
 				// import: the workspace is keyed by folder, and we don't know
 				// which one this is. Listing it would offer an action that
 				// cannot work.
-				let real_path = d.real_path?;
+				let real_path = d.real_path.filter(|p| local_project(p))?;
 				let stats = claude::dir_stats(&store.join("projects").join(&d.key));
 				Some(candidate(d.key, real_path, stats))
 			})
@@ -429,6 +446,9 @@ fn link_worktrees(conn: &Connection, owner: &CheckoutOwners) -> AppResult<()> {
 
 	let mut stmt = conn.prepare("UPDATE discovered_projects SET project_id = ?2 WHERE id = ?1")?;
 	for (id, real_path) in unlinked {
+		if !local_project(&real_path) {
+			continue;
+		}
 		let canonical =
 			dunce::canonicalize(&real_path).unwrap_or_else(|_| PathBuf::from(&real_path));
 		if let Some(project_id) = owner.get(&canonical) {
@@ -472,6 +492,48 @@ mod tests {
 
 	const CODEX_FIXTURE: &str =
 		concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures/codex");
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_add_never_uses_a_wsl_share_as_a_native_checkout() {
+		let dir = tempfile::tempdir().expect("scratch");
+		let db = Db::open(&dir.path().join("data")).expect("database");
+		for unc in [
+			r"\\wsl.localhost\Ubuntu\home\user",
+			r"\\WSL$\Debian\src",
+			r"\\?\UNC\wsl.localhost\Ubuntu\src",
+			"//wsl.localhost/Ubuntu/home",
+		] {
+			assert!(!local_project(unc), "{unc}");
+			assert!(matches!(add_project_in(&db, unc), Err(AppError::InvalidInput(_))));
+		}
+		assert!(local_project(r"C:\work\repo"));
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_index_finds_a_local_project_with_spaces() {
+		use crate::services::{indexer::Indexer, profiles};
+		use std::sync::Arc;
+		let dir = tempfile::tempdir().expect("scratch");
+		let db = Db::open(&dir.path().join("data")).expect("database");
+		let store = dir.path().join(".claude");
+		let root = dir.path().join("my project");
+		std::fs::create_dir_all(&root).expect("create project");
+		profiles::ensure_default(&db, &store).expect("profile");
+		let project = add_project_in(&db, root.to_str().expect("path")).expect("add");
+		assert_eq!(project.display_name, "my project");
+		assert!(!project.real_path.starts_with(r"\\?\"));
+		let sid = uuid::Uuid::new_v4().to_string();
+		let file = claude::transcript_path(&store, &root, &sid);
+		std::fs::create_dir_all(file.parent().expect("transcript dir")).expect("make store");
+		let line = serde_json::json!({"type":"user","uuid":uuid::Uuid::new_v4(),"sessionId":sid,"cwd":root,"message":{"role":"user","content":"Hello"}});
+		std::fs::write(file, format!("{line}\n")).expect("message");
+		let indexer = Indexer::with_callbacks(db.clone(), Arc::new(|_| {}), Arc::new(|_| {}));
+		indexer.full_scan().expect("scan");
+		let projects = db.with(list_projects_in).expect("projects");
+		assert_eq!(projects[0].session_count, 1);
+	}
 
 	#[test]
 	fn codex_candidates_are_keyed_by_folder_and_marked_when_open() {

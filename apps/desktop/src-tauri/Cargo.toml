@@ -10,6 +10,7 @@ default = ["desktop"]
 server = []
 terminal-bench = ["desktop"]
 desktop = [
+  "dep:sha2",
   "dep:tauri-build",
   "dep:tauri",
   "dep:tauri-plugin-dialog",
@@ -31,6 +32,7 @@ crate-type = ["staticlib", "cdylib", "rlib"]
 tauri-build = { optional = true, version = "2", features = [] }
 
 [dependencies]
+sha2 = { version = "0.10", optional = true }
 tauri = { optional = true, version = "2", features = ["devtools"] }
 tauri-plugin-dialog = { optional = true, version = "2" }
 tauri-plugin-fs = { optional = true, version = "2" }

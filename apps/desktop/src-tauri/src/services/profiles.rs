@@ -623,6 +623,10 @@ fn validate_dir(conn: &Connection, raw: &str) -> AppResult<PathBuf> {
 			"a profile's config directory has to be an absolute path".into(),
 		));
 	}
+	#[cfg(windows)]
+	if super::windows_files::is_wsl_share(&path) {
+		return Err(AppError::InvalidInput("Create this profile in its WSL workspace.".into()));
+	}
 	if path.exists() && !path.is_dir() {
 		return Err(AppError::InvalidInput(format!("{} is not a directory", path.display())));
 	}
