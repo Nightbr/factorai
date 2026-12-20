@@ -12,6 +12,7 @@ import { channelOf } from '@lib/settingsDraft';
 import { toastFailure } from '@lib/errorToast';
 import { openOutside } from '@lib/openOutside';
 import { cmd, copyText } from '@lib/tauri';
+import { distro } from '@lib/wsl';
 import { useTerminalStore } from '@store/terminalStore';
 
 /** The repository, which is where every link in this section goes. One
@@ -62,6 +63,7 @@ export function AboutSection() {
 	// own key, because the settings modal's query bundles several rows.
 	const channel = useQuery({
 		queryKey: queryKeys.setting('updateChannel'),
+		enabled: !distro,
 		queryFn: async () => channelOf(await cmd.getSetting('updateChannel')),
 		retry: false,
 	});
@@ -115,18 +117,20 @@ export function AboutSection() {
 					</button>
 				</SettingRow>
 
-				<SettingRow
-					label="Channel"
-					description={
-						waitingForStable
-							? 'This alpha build moves to stable with the next stable release. Nothing downgrades.'
-							: 'Which releases this install updates to. Change it under Advanced.'
-					}
-				>
-					<span data-testid="settings-about-channel" className="text-sm">
-						{channel.data === 'alpha' ? 'Alpha' : channel.data === 'stable' ? 'Stable' : '…'}
-					</span>
-				</SettingRow>
+				{!distro && (
+					<SettingRow
+						label="Channel"
+						description={
+							waitingForStable
+								? 'This alpha build moves to stable with the next stable release. Nothing downgrades.'
+								: 'Which releases this install updates to. Change it under Advanced.'
+						}
+					>
+						<span data-testid="settings-about-channel" className="text-sm">
+							{channel.data === 'alpha' ? 'Alpha' : channel.data === 'stable' ? 'Stable' : '…'}
+						</span>
+					</SettingRow>
+				)}
 
 				<SettingRow
 					label="Build"
@@ -217,11 +221,17 @@ export function AboutSection() {
 
 				<SettingRow
 					label="Updates"
-					description="Checked on launch and every six hours. The sidebar footer shows the same state."
+					description={
+						distro
+							? 'Manage updates in the Windows workspace.'
+							: 'Checked on launch and every six hours. The sidebar footer shows the same state.'
+					}
 				>
 					{/* The same updater as the footer badge, not a second one: the phase
 					    lives in `updaterStore` and this row subscribes (ADR-0050). */}
-					{import.meta.env.DEV ? (
+					{distro ? (
+						<span className="text-sm text-muted-foreground">Windows</span>
+					) : import.meta.env.DEV ? (
 						// The updater never runs against an unpackaged binary (F14), so a
 						// button here would be a control structurally incapable of finding
 						// anything.

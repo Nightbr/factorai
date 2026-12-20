@@ -1,3 +1,4 @@
+import { basename } from '@lib/paths';
 import { BinaryCard, Centered, errorText } from '@components/viewer/chrome';
 import type { MediaProbe } from '@factorai/types';
 import { Button, IconButton } from '@factorai/ui';
@@ -424,9 +425,4 @@ function MediaFooter({
 			</IconButton>
 		</footer>
 	);
-}
-
-function basename(path: string): string {
-	const i = path.lastIndexOf('/');
-	return i >= 0 ? path.slice(i + 1) : path;
 }

@@ -401,3 +401,8 @@ describe('the palette reads the same registry (F32, ADR-0087)', () => {
 		}
 	});
 });
+
+it('uses Control for Mod and registers Quit on Windows', () => {
+	expect(displayChord('switchToTab', 'Mod+1', 'windows')).toBe('Ctrl+1–9');
+	expect(specsFor('windows').some((s) => s.action === 'quit')).toBe(true);
+});

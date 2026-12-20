@@ -1,9 +1,30 @@
-/**
- * Path arithmetic the renderer does on strings the backend handed it.
- *
- * POSIX separators throughout: macOS and Linux only, and every path here came
- * from `list_dir`, which walks a real filesystem.
- */
+// A WSL window receives POSIX paths even on Windows (ADR-0082). Detect
+// Windows roots rather than changing the meaning of '\\' in a Linux filename.
+const WINDOWS_ROOT = /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+(?:\\|$))/i;
+
+export function isWindowsPath(path: string): boolean {
+	return WINDOWS_ROOT.test(path);
+}
+
+export function lastSeparator(path: string): number {
+	const slash = path.lastIndexOf('/');
+	return isWindowsPath(path) ? Math.max(slash, path.lastIndexOf('\\')) : slash;
+}
+
+export function basename(path: string): string {
+	const clean = trimSeparator(path);
+	return clean.slice(lastSeparator(clean) + 1) || path;
+}
+
+export function trimSeparator(path: string): string {
+	if (path === '/' || /^[a-z]:[\\/]$/i.test(path)) return path;
+	return path && lastSeparator(path) === path.length - 1 ? path.slice(0, -1) : path;
+}
+
+/** Normalize only for comparison, never for a clipboard or filesystem call. */
+export function comparablePath(path: string): string {
+	return isWindowsPath(path) ? path.replaceAll('\\', '/').toLowerCase() : path;
+}
 
 /**
  * `path` expressed against the project root, for "Copy relative path" (F12).
@@ -20,9 +41,10 @@
  */
 export function relativeToRoot(path: string, root: string): string {
 	if (!root || !path) return path;
-	const base = root.endsWith('/') ? root.slice(0, -1) : root;
-	if (path === base) return '.';
-	return path.startsWith(`${base}/`) ? path.slice(base.length + 1) : path;
+	const base = comparablePath(root).replace(/\/$/, '');
+	const target = comparablePath(path);
+	if (target === base || target === `${base}/`) return '.';
+	return target.startsWith(`${base}/`) ? path.slice(root.replace(/[\\/]$/, '').length + 1) : path;
 }
 
 /**
@@ -34,7 +56,41 @@ export function relativeToRoot(path: string, root: string): string {
  * another's name. A root is inside itself, the way `git -C` treats it.
  */
 export function isWithin(path: string, root: string): boolean {
-	if (path === root) return true;
-	const base = root.endsWith('/') ? root : `${root}/`;
-	return path.startsWith(base);
+	const target = comparablePath(path);
+	const base = comparablePath(root).replace(/\/$/, '');
+	return target === base || target.startsWith(`${base}/`);
+}
+
+/** Collapse `.` and `..` segments and duplicate separators. Purely textual —
+ *  symlinks are the filesystem's business, and `path_kinds` asks it. */
+export function normalizePosix(path: string): string {
+	const absolute = path.startsWith('/');
+	const out: string[] = [];
+	for (const segment of path.split('/')) {
+		if (!segment || segment === '.') continue;
+		if (segment === '..') {
+			// A `..` that would climb past the root is dropped, not kept: `/..`
+			// is `/` on every filesystem we target.
+			if (out.length && out[out.length - 1] !== '..') out.pop();
+			else if (!absolute) out.push('..');
+			continue;
+		}
+		out.push(segment);
+	}
+	const joined = out.join('/');
+	return absolute ? `/${joined}` : joined;
+}
+
+/** Resolve a link against a directory. Keep a Windows drive or UNC share
+ *  outside the segments that '..' is allowed to pop. */
+export function resolvePath(base: string, link: string): string {
+	const volume = (WINDOWS_ROOT.exec(link) ?? WINDOWS_ROOT.exec(base))?.[0];
+	if (!volume) return normalizePosix(link.startsWith('/') ? link : `${base}/${link}`);
+	const root = volume.replace(/[\\/]$/, '');
+	const tail = isWindowsPath(link)
+		? link.slice(root.length)
+		: /^[\\/]/.test(link)
+			? link
+			: `${base.slice(root.length)}/${link}`;
+	return root + normalizePosix('/' + tail.replaceAll('\\', '/')).replaceAll('/', '\\');
 }

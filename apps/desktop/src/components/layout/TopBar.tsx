@@ -1,3 +1,5 @@
+import { WindowsHost } from '@components/layout/WindowsHost';
+import { isWindows } from '@lib/platform';
 import { Brand } from '@components/brand/Brand';
 import { DevBadge } from '@components/layout/DevBadge';
 import { SessionTabs } from '@components/layout/SessionTabs';
@@ -25,6 +27,7 @@ export function TopBar() {
 		<header className="flex h-10.5 shrink-0 items-center gap-2 border-b border-border bg-card px-3">
 			<Brand />
 			<DevBadge />
+			{isWindows() && <WindowsHost />}
 
 			{/* Tabs take the middle. They render nothing when no session is live, so
 			    the bar looks exactly as it did before the first one starts. Window

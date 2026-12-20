@@ -8,7 +8,7 @@ import {
 	mergeKeymap,
 	tabDigitOf,
 } from '@lib/keymap';
-import { isMacOS } from '@lib/platform';
+import { platform as currentPlatform } from '@lib/platform';
 import { paletteClaims, useActionRunnerStore } from '@store/actionRunnerStore';
 import { usePrefsStore } from '@store/prefsStore';
 import { useRecordingStore } from '@store/recordingStore';
@@ -50,7 +50,7 @@ interface ShortcutOptions {
  */
 export function useShortcuts(handlers: ShortcutHandlers, options: ShortcutOptions = {}): void {
 	const keymap = useKeymap();
-	const mac = isMacOS();
+	const platform = currentPlatform();
 	const { target, enabled } = options;
 	// Nothing fires while the settings section is capturing a chord: the
 	// recorder needs the raw keystroke, and `Mod+W` on its way into a row must
@@ -71,7 +71,7 @@ export function useShortcuts(handlers: ShortcutHandlers, options: ShortcutOption
 		for (const spec of SHORTCUT_SPECS) {
 			if (!owned.has(spec.action)) continue;
 			// macOS takes Quit from the app menu, before the webview sees the key.
-			if (spec.linuxOnly === true && mac) continue;
+			if (spec.macMenu === true && platform === 'mac') continue;
 			// A digit row is matched by physical key below, not by the library.
 			if (spec.digits === true) continue;
 			const hotkey = keymap[spec.action];
@@ -83,7 +83,7 @@ export function useShortcuts(handlers: ShortcutHandlers, options: ShortcutOption
 			});
 		}
 		return defs;
-	}, [claimed, keymap, mac]);
+	}, [claimed, keymap, platform]);
 
 	useHotkeys(definitions, {
 		conflictBehavior: 'error',
@@ -118,7 +118,6 @@ export function useShortcuts(handlers: ShortcutHandlers, options: ShortcutOption
 	const live = enabled !== false && !recording && target === undefined;
 	useEffect(() => {
 		if (!digitAction || !digitHotkey || !live) return;
-		const platform = mac ? 'mac' : 'linux';
 		const onKeyDown = (event: KeyboardEvent) => {
 			const digit = tabDigitOf(digitHotkey, event, platform);
 			if (digit === null) return;
@@ -128,7 +127,7 @@ export function useShortcuts(handlers: ShortcutHandlers, options: ShortcutOption
 		};
 		document.addEventListener('keydown', onKeyDown);
 		return () => document.removeEventListener('keydown', onKeyDown);
-	}, [digitAction, digitHotkey, live, mac]);
+	}, [digitAction, digitHotkey, live, platform]);
 }
 
 /**
@@ -141,10 +140,10 @@ export function useShortcuts(handlers: ShortcutHandlers, options: ShortcutOption
  */
 export function useChordTitle(title: string, action: ShortcutAction): string {
 	const keymap = useKeymap();
-	const mac = isMacOS();
+	const platform = currentPlatform();
 	const hotkey = keymap[action];
 	if (!hotkey) return title;
-	return `${title} (${displayChord(action, hotkey, mac ? 'mac' : 'linux')})`;
+	return `${title} (${displayChord(action, hotkey, platform)})`;
 }
 
 /**
@@ -156,5 +155,5 @@ export function useChord(action: ShortcutAction): string | null {
 	const keymap = useKeymap();
 	const hotkey = keymap[action];
 	if (!hotkey) return null;
-	return displayChord(action, hotkey, isMacOS() ? 'mac' : 'linux');
+	return displayChord(action, hotkey, currentPlatform());
 }

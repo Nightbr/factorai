@@ -45,6 +45,7 @@ import {
 	type SettingsValues,
 } from '@lib/settingsDraft';
 import { cmd } from '@lib/tauri';
+import { distro } from '@lib/wsl';
 import { THEME_PREFS, themePrefOf } from '@lib/theme';
 import { currentPrefs, type Prefs, usePrefsStore } from '@store/prefsStore';
 import { useUpdater } from '@hooks/useUpdater';
@@ -622,39 +623,48 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 
 						{section === 'advanced' && (
 							<div className="divide-y divide-border">
-								<SettingRow
-									label="Update channel"
-									htmlFor="settings-update-channel"
-									description={
-										draft.updateChannel === 'alpha'
-											? 'Alpha builds from every commit that passes the checks on main, often several a day. Expect rough edges.'
-											: 'Stable is promoted from an alpha by hand. Leaving alpha never downgrades: you move to stable with the next stable release.'
-									}
-								>
-									<Select
-										value={draft.updateChannel}
-										onValueChange={(v) => set('updateChannel', channelOf(v))}
+								{distro ? (
+									<SettingRow
+										label="Update channel"
+										description="Manage updates in the Windows workspace."
 									>
-										<SelectTrigger
-											id="settings-update-channel"
-											data-testid="settings-update-channel"
-											className="w-32"
+										<span className="text-sm text-muted-foreground">Windows</span>
+									</SettingRow>
+								) : (
+									<SettingRow
+										label="Update channel"
+										htmlFor="settings-update-channel"
+										description={
+											draft.updateChannel === 'alpha'
+												? 'Alpha builds from every commit that passes the checks on main, often several a day. Expect rough edges.'
+												: 'Stable is promoted from an alpha by hand. Leaving alpha never downgrades: you move to stable with the next stable release.'
+										}
+									>
+										<Select
+											value={draft.updateChannel}
+											onValueChange={(v) => set('updateChannel', channelOf(v))}
 										>
-											<SelectValue />
-										</SelectTrigger>
-										<SelectContent>
-											{CHANNELS.map(({ id, label }) => (
-												<SelectItem
-													key={id}
-													value={id}
-													data-testid={`settings-update-channel-${id}`}
-												>
-													{label}
-												</SelectItem>
-											))}
-										</SelectContent>
-									</Select>
-								</SettingRow>
+											<SelectTrigger
+												id="settings-update-channel"
+												data-testid="settings-update-channel"
+												className="w-32"
+											>
+												<SelectValue />
+											</SelectTrigger>
+											<SelectContent>
+												{CHANNELS.map(({ id, label }) => (
+													<SelectItem
+														key={id}
+														value={id}
+														data-testid={`settings-update-channel-${id}`}
+													>
+														{label}
+													</SelectItem>
+												))}
+											</SelectContent>
+										</Select>
+									</SettingRow>
+								)}
 							</div>
 						)}
 

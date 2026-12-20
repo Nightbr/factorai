@@ -24,7 +24,7 @@ import { hotkeysOverTerminal, isDigitsOverTerminal, mergeKeymap } from '@lib/key
 import { toastFailure } from '@lib/errorToast';
 import { openOutside } from '@lib/openOutside';
 import { cmd, copyText, newTerminalId, terminalDelivery } from '@lib/tauri';
-import { isMacOS } from '@lib/platform';
+import { isMacOS, platform } from '@lib/platform';
 import { currentTheme, onThemeChange } from '@lib/theme';
 import { usePrefsStore } from '@store/prefsStore';
 import { useTerminalStore } from '@store/terminalStore';
@@ -449,7 +449,7 @@ export function getOrCreateTerm(
 		for (const hotkey of hotkeysOverTerminal(keymap)) {
 			if (matchesKeyboardEvent(event, hotkey)) return false;
 		}
-		if (isDigitsOverTerminal(keymap, event, isMacOS() ? 'mac' : 'linux')) return false;
+		if (isDigitsOverTerminal(keymap, event, platform())) return false;
 		return true;
 	});
 

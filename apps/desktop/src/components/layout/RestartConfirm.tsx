@@ -9,6 +9,7 @@ import {
 } from '@factorai/ui';
 import { AlertTriangle } from 'lucide-react';
 import { restart } from '@hooks/useUpdater';
+import { isWindows } from '@lib/platform';
 import { countsAsWorking, quitConfirmSentence } from '@lib/quitConfirm';
 import { useTerminalStore } from '@store/terminalStore';
 import { useUpdaterStore } from '@store/updaterStore';
@@ -52,8 +53,10 @@ export function RestartConfirm() {
 					</DialogTitle>
 					<DialogDescription>
 						factorai {version} is ready. {quitConfirmSentence({ live, working }, 'Restarting')} This
-						cannot be undone — the update will also apply on its own the next time you quit and
-						reopen.
+						cannot be undone.{' '}
+						{isWindows()
+							? 'Choose Restart to install the update.'
+							: 'The update will also apply on its own the next time you quit and reopen.'}
 					</DialogDescription>
 				</DialogHeader>
 				<DialogFooter>

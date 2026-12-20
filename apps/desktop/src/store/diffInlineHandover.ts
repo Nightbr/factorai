@@ -1,3 +1,4 @@
+import { storageKey } from '@lib/wsl';
 /**
  * The one preference that changes stores when F11 lands: `diffInline`, out of
  * `factorai.panel` and into `factorai.prefs` (ADR-0013).
@@ -16,7 +17,7 @@
  * resetting a choice somebody made is not a small thing.
  */
 
-const PANEL_KEY = 'factorai.panel';
+const PANEL_KEY = storageKey('factorai.panel');
 
 let snapshot: boolean | undefined;
 let taken = false;

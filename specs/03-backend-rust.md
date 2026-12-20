@@ -517,7 +517,11 @@ validate_claude_binary(path: String) -> ClaudeCliStatus
 // updates (F14, ADR-0064). Checks the channel the `updateChannel` setting names
 // and hands back the plugin's own `Update` resource id, so download and install
 // stay the plugin's commands. `update` is None when nothing is newer.
-check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<UpdateMetadata> }
+// installOnRestart is true on Windows, where installing exits the process.
+check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<UpdateMetadata>, installOnRestart: bool }
+// Run before launching NSIS (ADR-0082). Reject if another factorai process
+// could lose its sessions, including a separate WSL workspace.
+ensure_single_instance_for_update() -> ()
 ```
 
 ## Tauri events (Rust → JS only)

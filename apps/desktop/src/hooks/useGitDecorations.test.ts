@@ -71,3 +71,9 @@ describe('buildDecorations', () => {
 		expect(d.size).toBe(0);
 	});
 });
+
+it('decorates Windows parents up through the repository', () => {
+	const d = decorations([change('C:\\repo\\src\\a.ts')], 'C:\\repo');
+	expect(d.get('C:\\repo\\src')).toBe('modified');
+	expect(d.get('C:\\repo')).toBe('modified');
+});

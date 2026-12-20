@@ -26,3 +26,8 @@ describe('ancestorsWithin', () => {
 		expect(ancestorsWithin('/p/src', '')).toEqual([]);
 	});
 });
+
+it('expands Windows parents without turning the drive root into a drive-relative path', () => {
+	expect(ancestorsWithin('C:\\repo\\src\\', 'C:\\')).toEqual(['C:\\', 'C:\\repo', 'C:\\repo\\src']);
+	expect(ancestorsWithin('C:\\repo2\\src', 'C:\\repo')).toEqual([]);
+});

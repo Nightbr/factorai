@@ -1,6 +1,8 @@
 import { RefreshCw } from 'lucide-react';
 import { requestRestart } from '@components/layout/RestartConfirm';
 import { updateLabel, useUpdater } from '@hooks/useUpdater';
+import { distro } from '@lib/wsl';
+import { isWindows } from '@lib/platform';
 import { countsAsWorking, needsQuitConfirm } from '@lib/quitConfirm';
 import { useTerminalStore } from '@store/terminalStore';
 
@@ -28,6 +30,7 @@ export function UpdateBadge() {
 		(s) => Object.values(s.bySession).filter((t) => countsAsWorking(t.status)).length,
 	);
 
+	if (distro) return null;
 	if (state.phase !== 'ready') {
 		return (
 			<button
@@ -61,7 +64,11 @@ export function UpdateBadge() {
 		<button
 			type="button"
 			data-testid="update-badge"
-			title={`Version ${state.version} is installed and starts on the next launch — click to restart`}
+			title={
+				isWindows()
+					? `Version ${state.version} is ready — click to install and restart`
+					: `Version ${state.version} is installed and starts on the next launch — click to restart`
+			}
 			onClick={() => requestRestart(needsQuitConfirm({ live, working }))}
 			className="inline-flex h-6 max-w-full items-center gap-1.5 rounded border border-primary/40 bg-primary/10 px-2 text-primary text-xs transition-colors hover:bg-primary/20"
 		>

@@ -49,6 +49,8 @@ import { basename, extname, join } from 'node:path';
 import type { Page } from '@playwright/test';
 
 export interface TestFixture {
+	wslHosts?: string[];
+	hostError?: string;
 	projects?: Project[];
 	/** The sidebar's tree (F1, ADR-0025). **Optional, and usually omitted**: a
 	 *  fixture that declares only `projects` gets one top-level project row per

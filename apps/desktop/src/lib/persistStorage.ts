@@ -1,3 +1,4 @@
+import { storageKey } from '@lib/wsl';
 import type { PersistStorage, StorageValue } from 'zustand/middleware';
 
 /**
@@ -40,7 +41,7 @@ export function deferredLocalStorage<S>(): PersistStorage<S> {
 		}
 		for (const [name, value] of pending) {
 			try {
-				localStorage.setItem(name, JSON.stringify(value));
+				localStorage.setItem(storageKey(name), JSON.stringify(value));
 			} catch {
 				// A full or blocked store — and, in the unit-test environment, no
 				// storage at all — is not worth taking a panel resize down for. The
@@ -67,7 +68,7 @@ export function deferredLocalStorage<S>(): PersistStorage<S> {
 			const queued = pending.get(name);
 			if (queued) return queued;
 			try {
-				const raw = localStorage.getItem(name);
+				const raw = localStorage.getItem(storageKey(name));
 				if (raw === null) return null;
 				return JSON.parse(raw) as StorageValue<S>;
 			} catch {
@@ -84,7 +85,7 @@ export function deferredLocalStorage<S>(): PersistStorage<S> {
 		removeItem: (name) => {
 			pending.delete(name);
 			try {
-				localStorage.removeItem(name);
+				localStorage.removeItem(storageKey(name));
 			} catch {
 				// See `flush`.
 			}

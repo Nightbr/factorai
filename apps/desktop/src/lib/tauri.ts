@@ -66,6 +66,8 @@ import type {
 	TrackerChoice,
 } from '@factorai/types';
 import { createTerminalDelivery } from './terminalDelivery';
+import { basename } from '@lib/paths';
+import { desktopPath, distro } from '@lib/wsl';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { type Banner, type NotificationTarget, targetOf } from '@lib/notifications';
 import { type UnlistenFn, listen as tauriListen } from '@tauri-apps/api/event';
@@ -105,6 +107,11 @@ function terminalWrite(id: TerminalId, data: string): Promise<void> {
 }
 
 export const cmd = {
+	listWslHosts: () => invoke<string[]>('list_wsl_hosts'),
+	openWslHost: (distro: string, project: string | null) =>
+		invoke<void>('open_wsl_host', { distro, project }),
+	hostError: () => invoke<string | null>('host_error'),
+	reconnectHost: () => invoke<void>('reconnect_host'),
 	/** The workspace: folders you added. Never anything Claude merely touched. */
 	listProjects: () => invoke<Project[]>('list_projects'),
 	resolveProjectPath: (id: string) => invoke<string | null>('resolve_project_path', { id }),
@@ -368,6 +375,7 @@ export const cmd = {
 	/** Look for an update on the channel the setting names (F14, ADR-0064).
 	 *  Never called outside Tauri — `useUpdater` consults the fixture there. */
 	checkUpdate: () => invoke<UpdateCheck>('check_update'),
+	ensureSingleInstanceForUpdate: () => invoke<void>('ensure_single_instance_for_update'),
 	/** Where an agent's binary is and what version it reports, **honouring the
 	 *  override** — so this and the spawn path can never name different binaries
 	 *  (F11, F30). */
@@ -484,7 +492,7 @@ export async function openExternally(path: string): Promise<void> {
 	// plugin-shell 2.3.x calls this `open`; the capability grant is
 	// `shell:allow-open` in capabilities/default.json.
 	const { open } = await import('@tauri-apps/plugin-shell');
-	await open(path);
+	await open(desktopPath(path));
 }
 
 /**
@@ -503,6 +511,7 @@ let homeDirCache: Promise<string | null> | undefined;
 export function homeDir(): Promise<string | null> {
 	homeDirCache ??= (async () => {
 		if (!isTauri()) return null;
+		if (distro) return invoke<string | null>('host_home').catch(() => null);
 		// `core:default` carries `core:path:default`, which is what allows this.
 		const { homeDir: resolve } = await import('@tauri-apps/api/path');
 		// A home directory we can't resolve is one `~` doesn't expand against —
@@ -642,7 +651,12 @@ export async function pickFolder(title = 'Add project folder'): Promise<string |
 	}
 	// plugin-dialog 2.7.x; the capability grant is `dialog:default`.
 	const { open } = await import('@tauri-apps/plugin-dialog');
-	const picked = await open({ directory: true, multiple: false, title });
+	const picked = await open({
+		directory: true,
+		multiple: false,
+		title,
+		defaultPath: distro ? desktopPath('/') : undefined,
+	});
 	// `multiple: false` narrows it to one path, but the union still admits an
 	// array — cancelling gives null either way.
 	return typeof picked === 'string' ? picked : null;
@@ -785,6 +799,7 @@ export function newTerminalId(kind: 'agent' | 'shell'): TerminalId {
 }
 
 export const events = {
+	onHostDisconnected: (cb: (reason: string) => void) => listen<string>('host:disconnected', cb),
 	onIndexerProgress: (cb: (p: IndexerProgressEvent) => void) =>
 		listen<IndexerProgressEvent>('indexer:progress', cb),
 	onSessionsChanged: (cb: (p: SessionsChangedEvent) => void) =>
@@ -883,6 +898,8 @@ type FixturePullRequests = Omit<PullRequests, 'forge' | 'pullRequests'> & {
 };
 
 interface TestFixture {
+	wslHosts?: string[];
+	hostError?: string;
 	projects?: Project[];
 	/** The sidebar's tree (F1, ADR-0025). **Optional, and usually omitted**: when
 	 *  a fixture declares only `projects`, the mock synthesises one top-level
@@ -1126,6 +1143,13 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 	const failure = fx?.commandFails?.[name];
 	if (failure) throw failure;
 	switch (name) {
+		case 'list_wsl_hosts':
+			return (fx?.wslHosts ?? []) as T;
+		case 'host_error':
+			return (fx?.hostError ?? null) as T;
+		case 'open_wsl_host':
+		case 'reconnect_host':
+			return undefined as T;
 		case 'list_projects':
 			// Alphabetical, as the real command is since ADR-0025 — the order the
 			// user arranged lives on the sidebar's rows, not here.
@@ -1238,7 +1262,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			const project: Project = {
 				id: mockUuid(path),
 				realPath: path,
-				displayName: path.split('/').filter(Boolean).pop() ?? path,
+				displayName: basename(path),
 				lastSessionAt: candidate?.lastActivityAt ?? null,
 				// A folder you just added has no profile of its own: it runs under the
 				// default until somebody says otherwise (F25 slice 3).
@@ -1247,9 +1271,6 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				tracker: null,
 				sessionCount: candidate?.sessionCount ?? 0,
 				missing: candidate?.missing ?? false,
-				// The mock bridge never runs inside WSL, so this is the answer the
-				// real command gives on every platform the smoke suite runs on.
-				windowsFilesystem: false,
 			};
 			// Write it back into the fixture so the next `list_projects` returns it,
 			// as the real command's row would.

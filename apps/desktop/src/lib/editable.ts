@@ -1,3 +1,4 @@
+import { comparablePath } from '@lib/paths';
 import type { FileContents } from '@factorai/types';
 import type { DiffMode } from '@hooks/useFileViewer';
 
@@ -15,7 +16,7 @@ import type { DiffMode } from '@hooks/useFileViewer';
  * file is editable" that is a policy rather than a limitation.
  */
 export function isPlanPath(path: string): boolean {
-	return /\/\.claude\/plans\/[^/]+\.md$/.test(path);
+	return /\/\.claude\/plans\/[^/]+\.md$/.test(comparablePath(path));
 }
 
 /**

@@ -1,3 +1,4 @@
+import type { Platform } from '@lib/platform';
 import { type Hotkey, formatForDisplay, parseHotkey } from '@tanstack/react-hotkeys';
 
 /**
@@ -64,9 +65,9 @@ interface ShortcutSpec {
 	 * action rather than a blanket rule.
 	 */
 	overTerminal: boolean;
-	/** Linux only. macOS gets this action from the app menu instead, because
+	/** macOS gets this action from the app menu instead, because
 	 *  AppKit consumes the accelerator before the webview sees it (ADR-0046). */
-	linuxOnly?: true;
+	macMenu?: true;
 	/**
 	 * The binding is a **modifier applied to the digits 1–9**, not one chord
 	 * (ADR-0074). It is stored as the `1` chord — `Mod+1` stands for `Mod+1`
@@ -80,8 +81,7 @@ interface ShortcutSpec {
 /**
  * The shipped bindings, in settings order.
  *
- * `Mod` resolves to Meta on macOS and Control on Linux — and so under WSLg
- * (ADR-0044) — which is what lets one entry cover both targets.
+ * `Mod` resolves to Meta on macOS and Control on Windows and Linux.
  */
 export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 	{
@@ -244,7 +244,7 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		label: 'Quit factorai',
 		defaultHotkey: 'Mod+Q',
 		overTerminal: true,
-		linuxOnly: true,
+		macMenu: true,
 		palette: true,
 	},
 ] as const;
@@ -424,11 +424,11 @@ export function hotkeysOverTerminal(map: Keymap): Hotkey[] {
 	return out;
 }
 
-/** The specs this platform actually has. macOS drops the Linux-only rows, so
+/** The specs this platform actually has. macOS drops rows its menu owns, so
  *  settings never shows a binding that the menu owns and the webview cannot
  *  see. */
-export function specsFor(platform: 'mac' | 'linux'): readonly ShortcutSpec[] {
-	if (platform === 'mac') return SHORTCUT_SPECS.filter((s) => s.linuxOnly !== true);
+export function specsFor(platform: Platform): readonly ShortcutSpec[] {
+	if (platform === 'mac') return SHORTCUT_SPECS.filter((s) => s.macMenu !== true);
 	return SHORTCUT_SPECS;
 }
 
@@ -512,7 +512,7 @@ export type DigitsRefusal = 'noDigit' | 'typing' | 'optionTypes';
 export function digitsBinding(
 	recorded: Hotkey,
 	code: string,
-	platform: 'mac' | 'linux',
+	platform: Platform,
 ): Hotkey | DigitsRefusal {
 	if (digitOfCode(code) === null) return 'noDigit';
 	const parsed = parseHotkey(recorded, platform);
@@ -532,7 +532,7 @@ export function digitsBinding(
 export function tabDigitOf(
 	hotkey: Hotkey,
 	event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>,
-	platform: 'mac' | 'linux',
+	platform: Platform,
 ): number | null {
 	const want = parseHotkey(hotkey, platform);
 	if (event.ctrlKey !== want.ctrl || event.shiftKey !== want.shift) return null;
@@ -546,7 +546,7 @@ export function tabDigitOf(
 export function isDigitsOverTerminal(
 	map: Keymap,
 	event: Pick<KeyboardEvent, 'code' | 'ctrlKey' | 'shiftKey' | 'altKey' | 'metaKey'>,
-	platform: 'mac' | 'linux',
+	platform: Platform,
 ): boolean {
 	return SHORTCUT_SPECS.some((spec) => {
 		const hotkey = map[spec.action];
@@ -561,11 +561,7 @@ export function isDigitsOverTerminal(
 
 /** A binding as a person reads it: `⌘ 1–9` for a digit row, the chord itself
  *  for any other. */
-export function displayChord(
-	action: ShortcutAction,
-	hotkey: Hotkey,
-	platform: 'mac' | 'linux',
-): string {
+export function displayChord(action: ShortcutAction, hotkey: Hotkey, platform: Platform): string {
 	const shown = formatForDisplay(hotkey, { platform });
 	return isDigitsAction(action) ? `${shown}–9` : shown;
 }
