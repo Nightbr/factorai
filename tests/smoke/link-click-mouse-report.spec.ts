@@ -43,7 +43,8 @@ test.describe('a link click while the program reads mouse clicks', () => {
 	/** Hover `path` until xterm underlines it, and return the underlined span. */
 	async function hoverLink(host: Locator, path: string): Promise<Locator> {
 		const span = host.locator('.xterm-rows span', { hasText: path }).first();
-		const text = (await span.textContent()) ?? '';
+		// xterm's DOM renderer writes a space as `&nbsp;`.
+		const text = ((await span.textContent()) ?? '').replaceAll('\u00a0', ' ');
 		const box = await span.boundingBox();
 		if (!box || !text.includes(path)) throw new Error(`no rendered "${path}" to hover`);
 		const cell = box.width / text.length;
@@ -77,6 +78,46 @@ test.describe('a link click while the program reads mouse clicks', () => {
 		await expect(page.getByTestId('file-viewer')).toBeVisible();
 		expect(await written(page)).not.toContain(SGR_REPORT);
 	});
+
+	/**
+	 * The two URL paths, which are what #80 was about. A URL leaves through the
+	 * shell plugin, which this lane does not have, so only the half that
+	 * caused the second tab is asserted: the program is never told.
+	 */
+	const URL_CASES = [
+		{
+			kind: 'a URL found in the text',
+			out: 'see https://example.com/docs for more\r\n',
+			label: 'https://example.com/docs',
+		},
+		{
+			// How Claude Code prints its own links.
+			kind: 'an OSC 8 link the program declared',
+			out: '\x1b]8;;https://example.com/docs\x1b\\open the docs\x1b]8;;\x1b\\\r\n',
+			label: 'open the docs',
+		},
+	];
+
+	for (const { kind, out, label } of URL_CASES) {
+		test(`@smoke a modifier-click on ${kind} is not reported to the program`, async ({ page }) => {
+			const host = await openPane(page);
+			await print(page, `${MOUSE_REPORTING_ON}${out}`);
+
+			const link = await hoverLink(host, label);
+			await link.click({ modifiers: ['ControlOrMeta'] });
+			// Then a plain click on it, which must be reported: proof that
+			// reporting is live, and that the press above was held back rather
+			// than lost.
+			await link.click();
+
+			// One press and one release, both the plain click's. Counted rather
+			// than matched on the modifier bits: xterm encodes Ctrl as 16 but does
+			// not encode Cmd at all, so on macOS a leaked Cmd-click would read like
+			// a plain one.
+			await expect.poll(() => written(page)).toContain(`${SGR_REPORT}0;`);
+			expect((await written(page)).split(SGR_REPORT).length - 1).toBe(2);
+		});
+	}
 
 	test('@smoke a plain click on the same link still reaches the program', async ({ page }) => {
 		// The control: reporting is live in this terminal, so the absence above is
