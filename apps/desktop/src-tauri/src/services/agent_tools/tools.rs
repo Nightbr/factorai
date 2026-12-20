@@ -205,6 +205,8 @@ impl AgentTools {
 			// a draft the agent will nonetheless report as scheduled.
 			enabled: args.get("enabled").and_then(Value::as_bool).unwrap_or(true),
 			catchup_hours: args.get("catchupHours").and_then(Value::as_i64),
+			// Absent inherits the app-wide default, as `catchupHours` does.
+			open_tab: args.get("openTab").and_then(Value::as_bool),
 		};
 		match (self.routines.create)(&input) {
 			Ok(routine) => {
@@ -235,6 +237,9 @@ impl AgentTools {
 			// key is a number. Collapsing the first two would make every partial
 			// update silently reset the window.
 			catchup_hours: args.get("catchupHours").map(|v| v.as_i64()),
+			// The same three states (ADR-0076): absent leaves it, `null` inherits
+			// the app-wide default, a boolean is this routine's own answer.
+			open_tab: args.get("openTab").map(|v| v.as_bool()),
 		};
 		self.write_routine(id, &patch, "Updated")
 	}
@@ -297,6 +302,9 @@ fn describe_routine(routine: &Routine) -> Value {
 		"prompt": routine.prompt,
 		"enabled": routine.enabled,
 		"catchupHours": routine.catchup_hours,
+		// Null is "the app-wide default", which this answer does not resolve:
+		// the agent is reading the routine's configuration, not predicting a fire.
+		"openTab": routine.open_tab,
 		"nextRun": routine.next_run_at.map(stamp),
 		"lastRun": routine.last_run_at.map(stamp),
 		"lastError": routine.last_error,
@@ -440,6 +448,12 @@ fn tools_list() -> Value {
 											Omit to inherit the app-wide default; 0 never \
 											runs late.",
 						},
+						"openTab": {
+							"type": "boolean",
+							"description": "Whether each run's session appears in the \
+											project's tab strip, unselected. Omit to inherit \
+											the app-wide default, which is off.",
+						},
 					},
 					"required": ["name", "cron", "prompt"],
 				},
@@ -472,6 +486,12 @@ fn tools_list() -> Value {
 						"catchupHours": {
 							"type": "number",
 							"description": "Null puts it back on the app-wide default.",
+						},
+						"openTab": {
+							"type": "boolean",
+							"description": "Whether each run's session appears in the \
+											project's tab strip. Null puts it back on the \
+											app-wide default.",
 						},
 					},
 					"required": ["id"],
@@ -539,6 +559,7 @@ mod tests {
 			prompt: "Triage the inbox".into(),
 			enabled: true,
 			catchup_hours: None,
+			open_tab: None,
 			last_fire_at: None,
 			last_run_at: None,
 			last_session_id: None,
@@ -583,6 +604,7 @@ mod tests {
 				routine.prompt = input.prompt.clone();
 				routine.enabled = input.enabled;
 				routine.catchup_hours = input.catchup_hours;
+				routine.open_tab = input.open_tab;
 				routine.created_by_session_id = Some("s-agent".into());
 				create_rows.lock().push(routine.clone());
 				Ok(routine)
@@ -606,6 +628,9 @@ mod tests {
 				}
 				if let Some(hours) = patch.catchup_hours {
 					row.catchup_hours = hours;
+				}
+				if let Some(open_tab) = patch.open_tab {
+					row.open_tab = open_tab;
 				}
 				row.last_modified_by_session_id = Some("s-agent".into());
 				Ok(row.clone())
@@ -870,6 +895,40 @@ mod tests {
 		);
 
 		assert_eq!(f.routines.lock()[0].catchup_hours, None);
+	}
+
+	#[test]
+	fn createroutine_and_updateroutine_read_and_write_open_tab() {
+		let f = fixture();
+		call(
+			&f.tools,
+			"tools/call",
+			json!({ "name": "createRoutine",
+				"arguments": { "name": "Morning", "cron": "0 9 * * *", "prompt": "Triage",
+					"openTab": true } }),
+		);
+		assert_eq!(f.routines.lock()[0].open_tab, Some(true));
+
+		// Absent leaves it alone, like every field updateRoutine is not sent.
+		call(
+			&f.tools,
+			"tools/call",
+			json!({ "name": "updateRoutine", "arguments": { "id": "r-new", "name": "Dawn" } }),
+		);
+		assert_eq!(f.routines.lock()[0].open_tab, Some(true));
+
+		// Null puts it back on the app-wide default.
+		call(
+			&f.tools,
+			"tools/call",
+			json!({ "name": "updateRoutine",
+				"arguments": { "id": "r-new", "openTab": Value::Null } }),
+		);
+		assert_eq!(f.routines.lock()[0].open_tab, None);
+
+		let listed = call(&f.tools, "tools/call", json!({ "name": "listRoutines" }));
+		let rows: Value = serde_json::from_str(&tool_result(&listed).0).unwrap();
+		assert_eq!(rows["routines"][0]["openTab"], Value::Null, "listRoutines reports it");
 	}
 
 	#[test]

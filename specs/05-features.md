@@ -2343,14 +2343,19 @@ most work: a reassignment steals the chord from whichever action held it, and
 that row goes blank in the draft — recoverable by Cancel right up until Save.
 See F28 for the map behind it.
 
-**Routines.** Two numbers, added by F22 and both in the SQLite table because
-**Rust** reads them — `RoutineRunner` does, on every tick. *Run missed routines
+**Routines.** Two numbers and a switch, added by F22 and all in the SQLite table
+because **Rust** reads them — `RoutineRunner` does, on every tick. *Run missed routines
 for up to N hours* is the app-wide catch-up default a routine may override, where
 `0` means never run late; *routine sessions at once* is the concurrency cap, and
 its description says the thing that is not obvious — the rest **queue and run
 late**, they are not skipped. Both are text fields normalised on save the way the
 binary override is: a value that is not a whole number in range is treated as
 unset rather than written, because a cap of `NaN` reaches the scheduler.
+*Open routine sessions in a tab* is the app-wide default for whether a fire puts
+its session on the strip, unselected
+([ADR-0076](adr/0076-a-routine-may-open-its-session-in-a-tab.md)). It is **off by
+default** and stored as no row when off, the way `updates.channel` stores
+stable; a routine may override it.
 
 **Advanced.** Added 2026-09-23, directly above About, with one row: the **update
 channel**, a `Select` of Stable and Alpha (F14, ADR-0064). A SQLite setting,
@@ -2388,8 +2393,9 @@ Advanced section.
 
 `get_setting` / `set_setting`, keyed by a **mirrored `SettingKey` union** — see
 [`03-backend-rust.md`](./03-backend-rust.md) § `settings`. The keys: the claude
-and codex binary paths, the default agent, F22's `routines.catchup_hours` and
-`routines.max_concurrent`, and F14's `updates.channel` (ADR-0064).
+and codex binary paths, the default agent, F22's `routines.catchup_hours`,
+`routines.max_concurrent` and `routines.open_tab`, and F14's `updates.channel`
+(ADR-0064).
 
 The override is read by **`find_claude_binary(override)`** rather than
 `TerminalManager`'s existing `binary_override` field. That field is documented for
@@ -4891,8 +4897,8 @@ item 42.
 
 **A Routine is a per-project object: a name, a schedule, a prompt, an enable
 switch, and a catch-up window.** When it comes due, factorai starts an agent
-session in that project with the prompt as its first message — **and does not
-open a tab**. What it produces is an ordinary session: indexed, resumable,
+session in that project with the prompt as its first message — **and, unless
+the routine says otherwise, does not open a tab** (ADR-0076). What it produces is an ordinary session: indexed, resumable,
 searchable, in the sidebar, and tabbed the moment a human opens it.
 
 **It runs only while factorai is open.** No daemon, no launch agent, no systemd
@@ -4913,7 +4919,13 @@ are not decoration.
    session id, **claims** the occurrence in `routine_claims`, and emits
    `routine:fire`.
 2. The renderer mounts a pooled `Terminal` for that id whose host is **never
-   shown** and which puts **no entry in `tabs`**.
+   shown** and which puts **no entry in `tabs`** — unless the fire carries
+   `openTab: true`, in which case the session gets an ordinary tab on its
+   project's strip as the PTY attaches, **unselected**: nothing navigates and
+   nothing takes focus
+   ([ADR-0076](adr/0076-a-routine-may-open-its-session-in-a-tab.md)). The runner
+   resolves `openTab` against the app-wide default before emitting, so the
+   renderer never reads settings for it, and `Run now` takes the same path.
 3. `claude` starts with the prompt as argv — `--session-id <id> "<prompt>"`, or
    `--resume <id> "<prompt>"` on the other branch of the existing transcript
    probe (`03-backend-rust.md` § "Session ids"). Not typed into the PTY: that is
@@ -5040,11 +5052,16 @@ routines while writing one.
   the point: the question a routine author has is *what can I call from here*,
   not how to save keystrokes. A `/`-triggered autocomplete inside the textarea
   is a later improvement, tracked, and deliberately not the first version.
-- **Two switches**: enabled, and catch-up with its window. Catch-up has an
-  **app-wide default in settings** (a `SettingRow` in F11's modal, stored in the
-  SQLite `settings` table because Rust reads it — ADR-0013) which each routine
-  may override, because a nightly digest is worth running four hours late and a
-  "check CI now" is not worth running at all once missed.
+- **Three switches**: enabled, catch-up with its window, and *Open in a tab*.
+  Catch-up has an **app-wide default in settings** (a `SettingRow` in F11's
+  modal, stored in the SQLite `settings` table because Rust reads it — ADR-0013)
+  which each routine may override, because a nightly digest is worth running
+  four hours late and a "check CI now" is not worth running at all once missed.
+- **Open in a tab works the same way** (ADR-0076). The switch shows the app-wide
+  value as its value; flipping it makes the answer this routine's own, and a
+  *Use app default* button, shown only while it is overridden, puts it back. A
+  morning triage you want waiting in the strip opens there; the default keeps
+  every other routine out of it.
 
 ### The rules that keep it from misbehaving
 

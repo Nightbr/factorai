@@ -901,6 +901,11 @@ pub enum SettingKey {
 	/// order and run late — ten projects firing at `:00` must not become ten
 	/// `claude` processes.
 	RoutinesMaxConcurrent,
+	/// Whether a routine's session opens in a tab when it fires (F22,
+	/// ADR-0076): `true`, or unset for off. The app-wide default; a routine's
+	/// own `open_tab` overrides it. Off is stored as no row, the way
+	/// `updates.channel` stores stable.
+	RoutinesOpenTab,
 	/// Which update channel the updater polls (F14, ADR-0064): `stable` or
 	/// `alpha`. Unset → `stable`. Rust reads it because the check runs there —
 	/// the plugin's JS `check()` cannot be given an endpoint.
@@ -921,6 +926,7 @@ impl SettingKey {
 			SettingKey::AgentDefault => "agent.default",
 			SettingKey::RoutinesCatchupHours => "routines.catchup_hours",
 			SettingKey::RoutinesMaxConcurrent => "routines.max_concurrent",
+			SettingKey::RoutinesOpenTab => "routines.open_tab",
 			SettingKey::UpdateChannel => "updates.channel",
 		}
 	}
@@ -948,6 +954,9 @@ pub struct Routine {
 	/// `None` inherits the app-wide `routines.catchup_hours`; `0` never runs
 	/// late.
 	pub catchup_hours: Option<i64>,
+	/// `None` inherits the app-wide `routines.open_tab`; `Some` is this
+	/// routine's own answer (ADR-0076).
+	pub open_tab: Option<bool>,
 	/// The last occurrence the scheduler consumed, run or skipped. The marker
 	/// due-ness is computed against.
 	pub last_fire_at: Option<i64>,
@@ -987,4 +996,8 @@ pub struct RoutineInput {
 	pub prompt: String,
 	pub enabled: bool,
 	pub catchup_hours: Option<i64>,
+	/// `None` inherits the app-wide default (ADR-0076). Defaulted so a caller
+	/// that predates the field still deserializes.
+	#[serde(default)]
+	pub open_tab: Option<bool>,
 }

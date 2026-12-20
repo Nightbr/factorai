@@ -89,6 +89,10 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	// so not standalone.
 	("0021_incremental_index", include_str!("migrations/0021_incremental_index.sql")),
 	("0022_transcript_path", include_str!("migrations/0022_transcript_path.sql")),
+	// A routine may open its session in a tab when it fires (F22, ADR-0076). NULL
+	// inherits the app-wide setting, so every existing routine keeps running
+	// tabless. One `ADD COLUMN`, so not standalone.
+	("0023_routine_open_tab", include_str!("migrations/0023_routine_open_tab.sql")),
 ];
 
 /// Migrations that need the connection to themselves, with foreign keys off.

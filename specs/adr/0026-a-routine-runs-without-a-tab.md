@@ -83,6 +83,10 @@ Concretely:
    ordinary tab from then on. Every reader of `bySession` is audited in the
    slice that lands this, because "is running" and "is open" were the same
    question until now and several of them assume it.
+   → **Amended 2026-12-20 by
+   [ADR-0076](0076-a-routine-may-open-its-session-in-a-tab.md)**: § 2 and this
+   paragraph are the default rather than the only answer. A routine may say to
+   open its session in a tab, unselected; the invariant above is unchanged.
 
 4. **The prompt is argv, not keystrokes.** `SpawnOpts` gains
    `initial_prompt: Option<String>`, so argv becomes
