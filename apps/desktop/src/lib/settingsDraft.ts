@@ -73,6 +73,10 @@ export interface SettingsValues extends Prefs {
 	 *  parse failure, and normalised on the way out. */
 	routinesCatchupHours: string;
 	routinesMaxConcurrent: string;
+	/** Whether a routine's session opens in a tab unless the routine says
+	 *  otherwise (ADR-0076). SQLite for the same reason: the runner resolves
+	 *  it into each fire. */
+	routinesOpenTab: boolean;
 	/** The update channel (F14, ADR-0064). SQLite for the same reason: the
 	 *  update check runs in Rust and reads it there. */
 	updateChannel: UpdateChannel;
@@ -109,6 +113,7 @@ export const SECTION_FOR: Record<keyof SettingsValues, SettingsSection> = {
 	restoreTabs: 'sessions',
 	routinesCatchupHours: 'routines',
 	routinesMaxConcurrent: 'routines',
+	routinesOpenTab: 'routines',
 	updateChannel: 'advanced',
 	clock24: 'appearance',
 	theme: 'appearance',
@@ -168,6 +173,18 @@ export function dirtySections(
  *  refuse to dismiss. */
 export function isDirty(saved: SettingsValues, draft: SettingsValues): boolean {
 	return dirtySections(saved, draft).length > 0;
+}
+
+/** The routines-open-a-tab row as a switch: only `true` is on, the rule Rust's
+ *  `default_open_tab` applies to the same row. */
+export function openTabOf(value: string | null | undefined): boolean {
+	return value === 'true';
+}
+
+/** The row to write for the switch: off is the absence of one, as stable is
+ *  for the update channel. */
+export function openTabSetting(on: boolean): string | null {
+	return on ? 'true' : null;
 }
 
 /** The two routine settings' bounds, in one place because the modal writes

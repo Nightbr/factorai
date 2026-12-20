@@ -431,7 +431,7 @@ check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<Upda
 | `terminal:exit`        | `{ id, code, killed }`               | TerminalManager     |
 | `session:adopted`      | `{ id, provisional, adopted, projectId }` | TerminalManager — a Codex session took its agent's id (F30, ADR-0062) |
 | `session:worktree`     | `{ sessionId, path, branch }`        | IDE bridge (F21)    |
-| `routine:fire`         | `{ routineId, routineName, projectId, sessionId, prompt, cwd }` | RoutineRunner (F22) |
+| `routine:fire`         | `{ routineId, routineName, projectId, sessionId, prompt, cwd, openTab }` | RoutineRunner (F22). `openTab` is already resolved against the app-wide default (ADR-0076) |
 | `routines:changed`     | `{ projectId }`                      | routines service (F22 slice 3) |
 | `file:changed`         | `{ path }`                           | FileWatch (F7)      |
 

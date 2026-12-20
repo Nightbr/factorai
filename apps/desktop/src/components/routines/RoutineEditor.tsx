@@ -79,6 +79,10 @@ export function RoutineEditor({ projectId, routine, onCancel, onSave, error }: R
 	// Null is "inherit the app-wide default", which is a different thing from 0
 	// ("never run late") — so the switch and the number are separate controls.
 	const [catchup, setCatchup] = useState(routine?.catchupHours ?? null);
+	// Null inherits the app-wide default, as `catchup` does (ADR-0076). The
+	// switch shows the value that will be used; flipping it makes it this
+	// routine's own, and "Use app default" puts it back to null.
+	const [openTab, setOpenTab] = useState(routine?.openTab ?? null);
 	const [saving, setSaving] = useState(false);
 
 	const clock24 = usePrefsStore((s) => s.clock24);
@@ -93,6 +97,14 @@ export function RoutineEditor({ projectId, routine, onCancel, onSave, error }: R
 		retry: false,
 	});
 	const defaultCatchupHours = Number(defaultCatchup.data ?? '') || DEFAULT_CATCHUP_HOURS;
+	// Off when unset or unreadable, which is the runner's answer for both.
+	const defaultOpenTab = useQuery({
+		queryKey: queryKeys.setting('routinesOpenTab'),
+		queryFn: () => cmd.getSetting('routinesOpenTab'),
+		staleTime: Number.POSITIVE_INFINITY,
+		retry: false,
+	});
+	const opensTab = openTab ?? defaultOpenTab.data === 'true';
 	const cron = preset.kind === 'custom' ? customCron : cronFromPreset(preset);
 	const now = new Date();
 	const upcoming = nextRuns(cron, now, 3);
@@ -117,6 +129,7 @@ export function RoutineEditor({ projectId, routine, onCancel, onSave, error }: R
 				prompt: prompt.trim(),
 				enabled,
 				catchupHours: catchup,
+				openTab,
 			});
 		} finally {
 			setSaving(false);
@@ -294,6 +307,32 @@ export function RoutineEditor({ projectId, routine, onCancel, onSave, error }: R
 						</>
 					)}
 				</label>
+				<div className="flex items-center gap-2 text-sm">
+					<label className="flex items-center gap-2" htmlFor="routine-open-tab">
+						<Switch
+							id="routine-open-tab"
+							data-testid="routine-open-tab"
+							checked={opensTab}
+							onCheckedChange={setOpenTab}
+						/>
+						Open in a tab
+					</label>
+					{/* Shown only once the routine has its own answer, the way the
+					    project's agent offers "Project's agent": the value beside it
+					    is always the one that will be used, so there is nothing to
+					    say while it is inherited. */}
+					{openTab !== null && (
+						<Button
+							size="sm"
+							variant="ghost"
+							data-testid="routine-open-tab-default"
+							className="h-6 px-1.5 text-muted-foreground text-xs"
+							onClick={() => setOpenTab(null)}
+						>
+							Use app default
+						</Button>
+					)}
+				</div>
 			</div>
 
 			{error && (

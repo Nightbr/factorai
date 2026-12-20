@@ -195,6 +195,12 @@ impl AgentTools {
 		) else {
 			return tool_error("createRoutine needs a name, a cron and a prompt");
 		};
+		let open_tab = match open_tab_arg("createRoutine", args) {
+			// Absent and `null` both inherit the app-wide default: a routine
+			// that does not exist yet has no answer of its own to leave alone.
+			Ok(open_tab) => open_tab.flatten(),
+			Err(refusal) => return refusal,
+		};
 		let input = RoutineInput {
 			project_id: self.routines.project_id.clone(),
 			name: name.to_string(),
@@ -205,6 +211,7 @@ impl AgentTools {
 			// a draft the agent will nonetheless report as scheduled.
 			enabled: args.get("enabled").and_then(Value::as_bool).unwrap_or(true),
 			catchup_hours: args.get("catchupHours").and_then(Value::as_i64),
+			open_tab,
 		};
 		match (self.routines.create)(&input) {
 			Ok(routine) => {
@@ -225,6 +232,10 @@ impl AgentTools {
 		let Some(id) = args.get("id").and_then(Value::as_str) else {
 			return tool_error("updateRoutine needs an id — call listRoutines for them");
 		};
+		let open_tab = match open_tab_arg("updateRoutine", args) {
+			Ok(open_tab) => open_tab,
+			Err(refusal) => return refusal,
+		};
 		let patch = RoutinePatch {
 			name: args.get("name").and_then(Value::as_str).map(str::to_string),
 			cron: args.get("cron").and_then(Value::as_str).map(str::to_string),
@@ -235,6 +246,9 @@ impl AgentTools {
 			// key is a number. Collapsing the first two would make every partial
 			// update silently reset the window.
 			catchup_hours: args.get("catchupHours").map(|v| v.as_i64()),
+			// The same three states (ADR-0076): absent leaves it, `null` inherits
+			// the app-wide default, a boolean is this routine's own answer.
+			open_tab,
 		};
 		self.write_routine(id, &patch, "Updated")
 	}
@@ -288,6 +302,26 @@ impl AgentTools {
 	}
 }
 
+/// `openTab` as the wire carries it (ADR-0076 § 5): `None` when the key is
+/// absent, `Some(None)` for `null`, `Some(Some(_))` for a boolean. `Err` is the
+/// answer to send back.
+///
+/// **Anything else is refused rather than read as one of the three.** `"true"`
+/// is not `true`, and taking it for `null` would put a routine back on the
+/// app-wide default on the strength of a typo, with an answer that reads like
+/// success. The call was well-formed and the answer is no, so it is a tool
+/// error the model can read and correct, like a missing `id`.
+fn open_tab_arg(tool: &str, args: &Value) -> Result<Option<Option<bool>>, Value> {
+	match args.get("openTab") {
+		None => Ok(None),
+		Some(Value::Null) => Ok(Some(None)),
+		Some(Value::Bool(open)) => Ok(Some(Some(*open))),
+		Some(_) => Err(tool_error(&format!(
+			"{tool} needs openTab to be true, false or null — null is the app-wide default"
+		))),
+	}
+}
+
 /// One routine, as the agent sees it.
 fn describe_routine(routine: &Routine) -> Value {
 	json!({
@@ -297,6 +331,9 @@ fn describe_routine(routine: &Routine) -> Value {
 		"prompt": routine.prompt,
 		"enabled": routine.enabled,
 		"catchupHours": routine.catchup_hours,
+		// Null is "the app-wide default", which this answer does not resolve:
+		// the agent is reading the routine's configuration, not predicting a fire.
+		"openTab": routine.open_tab,
 		"nextRun": routine.next_run_at.map(stamp),
 		"lastRun": routine.last_run_at.map(stamp),
 		"lastError": routine.last_error,
@@ -440,6 +477,12 @@ fn tools_list() -> Value {
 											Omit to inherit the app-wide default; 0 never \
 											runs late.",
 						},
+						"openTab": {
+							"type": "boolean",
+							"description": "Whether each run's session appears in the \
+											project's tab strip, unselected. Omit to inherit \
+											the app-wide default, which is off.",
+						},
 					},
 					"required": ["name", "cron", "prompt"],
 				},
@@ -472,6 +515,12 @@ fn tools_list() -> Value {
 						"catchupHours": {
 							"type": "number",
 							"description": "Null puts it back on the app-wide default.",
+						},
+						"openTab": {
+							"type": ["boolean", "null"],
+							"description": "Whether each run's session appears in the \
+											project's tab strip. Null puts it back on the \
+											app-wide default.",
 						},
 					},
 					"required": ["id"],
@@ -539,6 +588,7 @@ mod tests {
 			prompt: "Triage the inbox".into(),
 			enabled: true,
 			catchup_hours: None,
+			open_tab: None,
 			last_fire_at: None,
 			last_run_at: None,
 			last_session_id: None,
@@ -583,6 +633,7 @@ mod tests {
 				routine.prompt = input.prompt.clone();
 				routine.enabled = input.enabled;
 				routine.catchup_hours = input.catchup_hours;
+				routine.open_tab = input.open_tab;
 				routine.created_by_session_id = Some("s-agent".into());
 				create_rows.lock().push(routine.clone());
 				Ok(routine)
@@ -606,6 +657,9 @@ mod tests {
 				}
 				if let Some(hours) = patch.catchup_hours {
 					row.catchup_hours = hours;
+				}
+				if let Some(open_tab) = patch.open_tab {
+					row.open_tab = open_tab;
 				}
 				row.last_modified_by_session_id = Some("s-agent".into());
 				Ok(row.clone())
@@ -870,6 +924,138 @@ mod tests {
 		);
 
 		assert_eq!(f.routines.lock()[0].catchup_hours, None);
+	}
+
+	#[test]
+	fn createroutine_and_updateroutine_read_and_write_open_tab() {
+		let f = fixture();
+		call(
+			&f.tools,
+			"tools/call",
+			json!({ "name": "createRoutine",
+				"arguments": { "name": "Morning", "cron": "0 9 * * *", "prompt": "Triage",
+					"openTab": true } }),
+		);
+		assert_eq!(f.routines.lock()[0].open_tab, Some(true));
+
+		// Absent leaves it alone, like every field updateRoutine is not sent.
+		call(
+			&f.tools,
+			"tools/call",
+			json!({ "name": "updateRoutine", "arguments": { "id": "r-new", "name": "Dawn" } }),
+		);
+		assert_eq!(f.routines.lock()[0].open_tab, Some(true));
+
+		// Null puts it back on the app-wide default.
+		call(
+			&f.tools,
+			"tools/call",
+			json!({ "name": "updateRoutine",
+				"arguments": { "id": "r-new", "openTab": Value::Null } }),
+		);
+		assert_eq!(f.routines.lock()[0].open_tab, None);
+
+		let listed = call(&f.tools, "tools/call", json!({ "name": "listRoutines" }));
+		let rows: Value = serde_json::from_str(&tool_result(&listed).0).unwrap();
+		assert_eq!(rows["routines"][0]["openTab"], Value::Null, "listRoutines reports it");
+	}
+
+	#[test]
+	fn updateroutine_says_in_its_schema_that_opentab_may_be_null() {
+		// The description promises that null puts it back on the app-wide
+		// default, and a client that validates against the schema can only send
+		// what the schema allows (ADR-0076 § 5).
+		let f = fixture();
+		let reply = call(&f.tools, "tools/list", Value::Null);
+		let tools = reply["result"]["tools"].as_array().unwrap();
+		let update = tools.iter().find(|t| t["name"] == "updateRoutine").expect("updateRoutine");
+		assert_eq!(
+			update["inputSchema"]["properties"]["openTab"]["type"],
+			json!(["boolean", "null"])
+		);
+	}
+
+	#[test]
+	fn updateroutine_refuses_an_opentab_that_is_not_a_boolean_or_null() {
+		// `"true"` is not `true`. Read loosely it became "inherit", which reset
+		// the routine's own answer on the strength of a typo.
+		let f = fixture();
+		let mut existing = a_routine("r1", PROJECT, "Morning");
+		existing.open_tab = Some(true);
+		f.routines.lock().push(existing);
+
+		for wrong in [json!("true"), json!(1), json!({}), json!([true])] {
+			let reply = call(
+				&f.tools,
+				"tools/call",
+				json!({ "name": "updateRoutine",
+					"arguments": { "id": "r1", "name": "Dawn", "openTab": wrong } }),
+			);
+
+			let (text, failed) = tool_result(&reply);
+			assert!(failed, "{wrong}: {text}");
+			assert!(text.contains("openTab"), "{wrong}: {text}");
+			assert!(reply["error"].is_null(), "a refusal is not a JSON-RPC error");
+			let rows = f.routines.lock();
+			assert_eq!(rows[0].open_tab, Some(true), "{wrong}: the stored value is untouched");
+			// The whole call is refused, not only the field it could not read.
+			assert_eq!(rows[0].name, "Morning", "{wrong}");
+		}
+	}
+
+	#[test]
+	fn createroutine_refuses_an_opentab_that_is_not_a_boolean_or_null() {
+		let f = fixture();
+		for wrong in [json!("true"), json!(1), json!({}), json!([true])] {
+			let reply = call(
+				&f.tools,
+				"tools/call",
+				json!({ "name": "createRoutine",
+					"arguments": { "name": "Morning", "cron": "0 9 * * *", "prompt": "Triage",
+						"openTab": wrong } }),
+			);
+
+			let (text, failed) = tool_result(&reply);
+			assert!(failed, "{wrong}: {text}");
+			assert!(text.contains("openTab"), "{wrong}: {text}");
+			assert!(f.routines.lock().is_empty(), "{wrong}: nothing was created");
+		}
+	}
+
+	#[test]
+	fn createroutine_inherits_the_app_default_for_an_absent_or_null_opentab() {
+		let f = fixture();
+		for arguments in [
+			json!({ "name": "Morning", "cron": "0 9 * * *", "prompt": "Triage" }),
+			json!({ "name": "Morning", "cron": "0 9 * * *", "prompt": "Triage",
+				"openTab": Value::Null }),
+		] {
+			let reply = call(
+				&f.tools,
+				"tools/call",
+				json!({ "name": "createRoutine", "arguments": arguments }),
+			);
+			assert!(!tool_result(&reply).1, "{arguments}");
+		}
+		let rows = f.routines.lock();
+		assert_eq!(rows.len(), 2);
+		assert!(rows.iter().all(|r| r.open_tab.is_none()));
+	}
+
+	#[test]
+	fn updateroutine_sets_a_boolean_opentab_either_way() {
+		let f = fixture();
+		f.routines.lock().push(a_routine("r1", PROJECT, "Morning"));
+
+		for open in [true, false] {
+			let reply = call(
+				&f.tools,
+				"tools/call",
+				json!({ "name": "updateRoutine", "arguments": { "id": "r1", "openTab": open } }),
+			);
+			assert!(!tool_result(&reply).1);
+			assert_eq!(f.routines.lock()[0].open_tab, Some(open));
+		}
 	}
 
 	#[test]

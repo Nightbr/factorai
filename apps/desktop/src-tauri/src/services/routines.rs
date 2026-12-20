@@ -209,7 +209,7 @@ fn local(ms: i64) -> Option<chrono::DateTime<Local>> {
 
 const COLUMNS: &str = "id, project_id, name, cron, prompt, enabled, catchup_hours,
 	 last_fire_at, last_run_at, last_session_id, last_skipped_at, last_error, created_at,
-	 created_by_session_id, last_modified_by_session_id";
+	 created_by_session_id, last_modified_by_session_id, open_tab";
 
 fn row_to_routine(row: &rusqlite::Row<'_>, now_ms: i64) -> rusqlite::Result<Routine> {
 	let cron: String = row.get(3)?;
@@ -232,6 +232,7 @@ fn row_to_routine(row: &rusqlite::Row<'_>, now_ms: i64) -> rusqlite::Result<Rout
 		created_at: row.get(12)?,
 		created_by_session_id: row.get(13)?,
 		last_modified_by_session_id: row.get(14)?,
+		open_tab: row.get::<_, Option<i64>>(15)?.map(|v| v != 0),
 		next_run_at,
 	})
 }
@@ -305,6 +306,9 @@ pub struct RoutinePatch {
 	pub prompt: Option<String>,
 	pub enabled: Option<bool>,
 	pub catchup_hours: Option<Option<i64>>,
+	/// The same three states as `catchup_hours`, for the same reason: `None`
+	/// on the row means *inherit*, so it has to be sayable (ADR-0076).
+	pub open_tab: Option<Option<bool>>,
 }
 
 impl RoutinePatch {
@@ -316,6 +320,7 @@ impl RoutinePatch {
 			prompt: Some(input.prompt.clone()),
 			enabled: Some(input.enabled),
 			catchup_hours: Some(input.catchup_hours),
+			open_tab: Some(input.open_tab),
 		}
 	}
 
@@ -330,6 +335,7 @@ impl RoutinePatch {
 			&& self.prompt.is_none()
 			&& self.enabled.is_none()
 			&& self.catchup_hours.is_none()
+			&& self.open_tab.is_none()
 	}
 }
 
@@ -428,8 +434,8 @@ pub fn create(
 	let id = uuid::Uuid::new_v4().to_string();
 	conn.execute(
 		"INSERT INTO routines(id, project_id, name, cron, prompt, enabled, catchup_hours,
-		 created_at, created_by_session_id)
-		 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+		 created_at, created_by_session_id, open_tab)
+		 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
 		params![
 			id,
 			input.project_id,
@@ -439,7 +445,8 @@ pub fn create(
 			i64::from(input.enabled),
 			input.catchup_hours,
 			now_ms,
-			author
+			author,
+			input.open_tab.map(i64::from)
 		],
 	)?;
 	get(conn, &id, now_ms)
@@ -484,11 +491,21 @@ pub fn update_partial(
 	let prompt = patch.prompt.clone().unwrap_or(current.prompt);
 	let enabled = patch.enabled.unwrap_or(current.enabled);
 	let catchup_hours = patch.catchup_hours.unwrap_or(current.catchup_hours);
+	let open_tab = patch.open_tab.unwrap_or(current.open_tab);
 	conn.execute(
 		"UPDATE routines SET name = ?2, cron = ?3, prompt = ?4, enabled = ?5, catchup_hours = ?6,
-		 last_modified_by_session_id = ?7
+		 last_modified_by_session_id = ?7, open_tab = ?8
 		 WHERE id = ?1",
-		params![id, name, cron, prompt, i64::from(enabled), catchup_hours, author],
+		params![
+			id,
+			name,
+			cron,
+			prompt,
+			i64::from(enabled),
+			catchup_hours,
+			author,
+			open_tab.map(i64::from)
+		],
 	)?;
 	get(conn, id, now_ms)
 }
@@ -767,6 +784,28 @@ pub fn numeric_setting(conn: &Connection, key: crate::models::SettingKey, defaul
 		.unwrap_or(default)
 }
 
+/// Whether the app-wide default opens a routine's session in a tab (ADR-0076).
+/// Only `true` turns it on: off is stored as no row, and anything else is a
+/// preference to ignore rather than a reason to change how a fire looks.
+pub fn default_open_tab(conn: &Connection) -> bool {
+	crate::services::settings::get(conn, crate::models::SettingKey::RoutinesOpenTab)
+		.ok()
+		.flatten()
+		.is_some_and(|v| v.trim() == "true")
+}
+
+/// Whether this routine's session opens in a tab when it fires: its own answer
+/// when it has one, the app-wide default when it does not (ADR-0076).
+///
+/// Resolved by the runner and carried on the event, so the renderer never has
+/// to join a fire against settings. Resolved **each time the event is built**,
+/// and nothing about it is kept on the claim: a fire that
+/// [`Runner::pending_fires`] rebuilds follows the routine and the default as
+/// they are then, not as they were at the first emit.
+pub fn opens_tab(routine: &Routine, default_open_tab: bool) -> bool {
+	routine.open_tab.unwrap_or(default_open_tab)
+}
+
 // ------------------------------------------------------------------- runner
 
 /// The tick that starts routine sessions (ADR-0026 § 1).
@@ -804,11 +843,14 @@ pub struct FireEvent {
 	/// The project's folder. Resolved here because the runner already had to
 	/// read the row to know the project exists at all.
 	pub cwd: String,
+	/// Put the session on its project's tab strip, unselected (ADR-0076).
+	/// Already resolved against the app-wide default — see [`opens_tab`].
+	pub open_tab: bool,
 }
 
 /// The event that asks the renderer to start one fire. Built in two places —
 /// the decision and the retry — which is the reason it is a function.
-fn fire_event(routine: &Routine, session_id: &str, cwd: String) -> FireEvent {
+fn fire_event(routine: &Routine, session_id: &str, cwd: String, default_tab: bool) -> FireEvent {
 	FireEvent {
 		routine_id: routine.id.clone(),
 		routine_name: routine.name.clone(),
@@ -816,6 +858,7 @@ fn fire_event(routine: &Routine, session_id: &str, cwd: String) -> FireEvent {
 		session_id: session_id.to_string(),
 		prompt: routine.prompt.clone(),
 		cwd,
+		open_tab: opens_tab(routine, default_tab),
 	}
 }
 
@@ -1049,8 +1092,10 @@ impl Runner {
 			return Err(e.to_string());
 		}
 
+		let default_tab = self.db.with(|conn| Ok(default_open_tab(conn))).unwrap_or(false);
 		use tauri::Emitter;
-		let _ = self.app.emit("routine:fire", fire_event(routine, &session_id, folder));
+		let _ =
+			self.app.emit("routine:fire", fire_event(routine, &session_id, folder, default_tab));
 		Ok(session_id)
 	}
 
@@ -1113,6 +1158,7 @@ impl Runner {
 				))
 			})
 			.unwrap_or(DEFAULT_CATCHUP_HOURS);
+		let default_tab = self.db.with(|conn| Ok(default_open_tab(conn))).unwrap_or(false);
 
 		let mut out = Vec::new();
 		for claim in pending {
@@ -1145,7 +1191,7 @@ impl Runner {
 			if now_ms - claim.claimed_at < min_age_ms {
 				continue;
 			}
-			out.push(fire_event(&routine, &claim.session_id, folder));
+			out.push(fire_event(&routine, &claim.session_id, folder, default_tab));
 		}
 		out
 	}
@@ -1213,6 +1259,7 @@ mod tests {
 			prompt: "Triage the inbox".into(),
 			enabled: true,
 			catchup_hours: None,
+			open_tab: None,
 		}
 	}
 
@@ -1241,6 +1288,7 @@ mod tests {
 			created_at: created,
 			created_by_session_id: None,
 			last_modified_by_session_id: None,
+			open_tab: None,
 			next_run_at: None,
 		}
 	}
@@ -1674,6 +1722,65 @@ mod tests {
 			assert_eq!(numeric_setting(conn, SettingKey::RoutinesMaxConcurrent, 2), 4);
 			crate::services::settings::set(conn, SettingKey::RoutinesMaxConcurrent, Some("lots"))?;
 			assert_eq!(numeric_setting(conn, SettingKey::RoutinesMaxConcurrent, 2), 2);
+			Ok(())
+		})
+		.unwrap();
+	}
+
+	#[test]
+	fn a_routine_without_an_override_opens_a_tab_only_when_the_app_default_does() {
+		let r = routine("0 * * * *", 0);
+		assert!(!opens_tab(&r, false), "inherit, default off: no tab, as before ADR-0076");
+		assert!(opens_tab(&r, true), "inherit, default on: a tab");
+	}
+
+	#[test]
+	fn a_routines_own_answer_beats_the_app_default_in_both_directions() {
+		let mut r = routine("0 * * * *", 0);
+		r.open_tab = Some(true);
+		assert!(opens_tab(&r, false));
+		r.open_tab = Some(false);
+		assert!(!opens_tab(&r, true));
+	}
+
+	#[test]
+	fn the_app_default_is_on_only_when_the_row_says_true() {
+		let (_tmp, db) = db();
+		db.with(|conn| {
+			use crate::models::SettingKey;
+			assert!(!default_open_tab(conn), "no row is off");
+			crate::services::settings::set(conn, SettingKey::RoutinesOpenTab, Some("true"))?;
+			assert!(default_open_tab(conn));
+			crate::services::settings::set(conn, SettingKey::RoutinesOpenTab, Some("yes"))?;
+			assert!(!default_open_tab(conn), "a malformed row is ignored, not guessed at");
+			crate::services::settings::set(conn, SettingKey::RoutinesOpenTab, None)?;
+			assert!(!default_open_tab(conn));
+			Ok(())
+		})
+		.unwrap();
+	}
+
+	#[test]
+	fn open_tab_round_trips_and_a_patch_can_put_it_back_on_the_default() {
+		let (_tmp, db) = db();
+		let now = at(2026, 8, 20, 7, 0);
+		db.with(|conn| {
+			let mut i = input();
+			i.open_tab = Some(true);
+			let r = create(conn, &i, None, now)?;
+			assert_eq!(r.open_tab, Some(true));
+
+			let renamed = RoutinePatch { name: Some("renamed".into()), ..RoutinePatch::default() };
+			let r = update_partial(conn, &r.id, &renamed, None, now)?;
+			assert_eq!(r.open_tab, Some(true), "a patch that does not carry it leaves it alone");
+
+			let off = RoutinePatch { open_tab: Some(Some(false)), ..RoutinePatch::default() };
+			let r = update_partial(conn, &r.id, &off, None, now)?;
+			assert_eq!(r.open_tab, Some(false));
+
+			let inherit = RoutinePatch { open_tab: Some(None), ..RoutinePatch::default() };
+			let r = update_partial(conn, &r.id, &inherit, None, now)?;
+			assert_eq!(r.open_tab, None);
 			Ok(())
 		})
 		.unwrap();

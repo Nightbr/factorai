@@ -489,7 +489,7 @@ nothing else — it exists so a migration runs once.
 
 | col   | type    | notes                                        |
 | ----- | ------- | -------------------------------------------- |
-| key   | TEXT PK | dotted namespace: `claude.binary`, `codex.binary`, `agent.default`, `routines.catchup_hours`, `routines.max_concurrent`. One `SettingKey` variant per key, never a parameterised one (F30 § "Storage") |
+| key   | TEXT PK | dotted namespace: `claude.binary`, `codex.binary`, `agent.default`, `routines.catchup_hours`, `routines.max_concurrent`, `routines.open_tab` (`true`, or no row for off), `updates.channel`. One `SettingKey` variant per key, never a parameterised one (F30 § "Storage") |
 | value | TEXT    | the value itself; **no row means unset**     |
 
 For things that need ACID and queries — and, since F11, **specifically for the
@@ -583,6 +583,7 @@ and conflating the two is how a resume becomes a new conversation — see F21 §
 | prompt         | TEXT    | the session's first message, passed as argv                  |
 | enabled        | INTEGER | 0/1 — stops future fires; never touches a running session    |
 | catchup_hours  | INTEGER | NULL means "use the app-wide default" from `settings`        |
+| open_tab       | INTEGER | 0/1, or NULL to inherit `routines.open_tab` from `settings`: whether a fire puts its session on the strip, unselected (migration 0023, [ADR-0076](adr/0076-a-routine-may-open-its-session-in-a-tab.md)) |
 | agent          | TEXT    | `'claude'` / `'codex'`, or NULL to inherit the project's agent at fire time (F30, migration 0022). The form's select, default *Project's agent* |
 | last_fire_at   | INTEGER | the last occurrence **consumed** — run or skipped            |
 | last_run_at    | INTEGER | epoch ms, written **when the session starts**                |

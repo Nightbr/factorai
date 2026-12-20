@@ -306,6 +306,7 @@ export function routineFixture(over: Partial<Routine> = {}): Routine {
 		prompt: 'Triage anything that failed overnight.',
 		enabled: true,
 		catchupHours: null,
+		openTab: null,
 		lastFireAt: null,
 		lastRunAt: null,
 		lastSessionId: null,

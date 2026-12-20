@@ -13,9 +13,11 @@ import { useEffect } from 'react';
  * pending-session union already covers a session the index has not seen — so
  * this only has to spawn it and nudge the list.
  *
- * **It does not navigate and it does not open a tab.** An agent starting work
- * you scheduled is not a reason to take the window away from what you are
- * doing; the dot is the signal, and opening the session is the human's move.
+ * **It never navigates or takes focus.** An agent starting work you scheduled
+ * is not a reason to take the window away from what you are doing. By default
+ * it opens no tab either: the dot is the signal, and opening the session is the
+ * human's move. A routine set to open in a tab (ADR-0076) gets one on its
+ * project's strip, unselected — `fire.openTab`, already resolved by the runner.
  *
  * **Two ways in, because an event has to be listened for at the moment it is
  * emitted** (ADR-0030). The listener catches every fire while this window is

@@ -268,6 +268,7 @@ test.describe('a fire decided before the window existed', () => {
 					sessionId: 'ffffffff-0000-4000-8000-00000000000f',
 					prompt: NIGHTLY.prompt,
 					cwd: '/home/alice/code/foo',
+					openTab: false,
 				},
 			],
 		});
@@ -280,5 +281,93 @@ test.describe('a fire decided before the window existed', () => {
 		// signal that something is running while you are looking elsewhere.
 		await expect(rows.first()).toContainText(NIGHTLY.name);
 		await expect(rows.first()).toHaveAttribute('title', /Started by routine/);
+	});
+});
+
+/**
+ * A routine set to open in a tab (ADR-0076). The runner resolves the setting
+ * into the fire, so what the renderer has to get right is the shape of the
+ * result: a tab on the routine's project's strip, **unselected**, with the
+ * window still where you left it.
+ */
+test.describe('a routine that opens in a tab', () => {
+	const SESSION = 'ffffffff-0000-4000-8000-00000000001f';
+	const fire = (openTab: boolean) => ({
+		routineId: NIGHTLY.id,
+		routineName: NIGHTLY.name,
+		projectId: FOO_ID,
+		sessionId: SESSION,
+		prompt: NIGHTLY.prompt,
+		cwd: '/home/alice/code/foo',
+		openTab,
+	});
+
+	test('@smoke a fire with openTab adds an unselected tab and leaves the route alone', async ({
+		page,
+	}) => {
+		await installMockBridge(page, { ...fixture(), pendingRoutineFires: [fire(true)] });
+		await page.goto(`/#/projects/${FOO_ID}?tab=routines`);
+
+		const tab = page.getByTestId('session-tabs').getByRole('tab');
+		await expect(tab).toHaveCount(1);
+		await expect(tab).toHaveAttribute('aria-selected', 'false');
+		// The origin icon rides along, as on any routine session with a tab.
+		await expect(tab.getByTestId('routine-origin')).toBeVisible();
+		// Nothing navigated: the Routines tab you were on is still the page.
+		await expect(page).toHaveURL(new RegExp(`/projects/${FOO_ID}\\?tab=routines$`));
+		await expect(page.getByTestId(`routine-${NIGHTLY.id}`)).toBeVisible();
+	});
+
+	test('@smoke a fire without it opens no tab, as before', async ({ page }) => {
+		await installMockBridge(page, { ...fixture(), pendingRoutineFires: [fire(false)] });
+		await page.goto(`/#/projects/${FOO_ID}`);
+
+		await page.getByRole('button', { name: 'Expand foo' }).click();
+		const rows = page.getByTestId(`sidebar-sessions-${FOO_ID}`).getByRole('link');
+		await expect(rows.first()).toContainText(NIGHTLY.name);
+		await expect(page.getByTestId('session-tabs')).toHaveCount(0);
+	});
+
+	test('@smoke the editor shows the app default as its value, and can go back to it', async ({
+		page,
+	}) => {
+		await installMockBridge(page, { ...fixture(), settings: { routinesOpenTab: 'true' } });
+		await page.goto(`/#/projects/${FOO_ID}?tab=routines`);
+		await page.getByRole('button', { name: `Edit ${NIGHTLY.name}` }).click();
+
+		const toggle = page.getByTestId('routine-open-tab');
+		const useDefault = page.getByTestId('routine-open-tab-default');
+		// Inherited: the switch says what will happen, and there is nothing to reset.
+		await expect(toggle).toBeChecked();
+		await expect(useDefault).toHaveCount(0);
+
+		await toggle.click();
+		await expect(toggle).not.toBeChecked();
+		await expect(useDefault).toBeVisible();
+
+		await useDefault.click();
+		await expect(toggle).toBeChecked();
+		await expect(useDefault).toHaveCount(0);
+	});
+
+	test('@smoke Settings → Routines has the app-wide switch, off by default', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.goto(`/#/projects/${FOO_ID}?tab=routines`);
+		await page.getByRole('button', { name: 'Settings', exact: true }).click();
+		await page
+			.getByRole('navigation', { name: 'Settings sections' })
+			.getByRole('button', { name: 'Routines' })
+			.click();
+
+		const toggle = page.getByTestId('settings-routines-open-tab');
+		await expect(toggle).not.toBeChecked();
+		await toggle.click();
+		await page.getByTestId('settings-save').click();
+		await expect(page.getByTestId('settings-modal')).toBeHidden();
+
+		// A routine with no answer of its own now inherits it — read in the
+		// editor without a reload, so the saved value reached the editor's query.
+		await page.getByRole('button', { name: `Edit ${NIGHTLY.name}` }).click();
+		await expect(page.getByTestId('routine-open-tab')).toBeChecked();
 	});
 });

@@ -560,10 +560,12 @@ function attachPty(
 	projectId: string,
 	projectCwd: string | null,
 	initialPrompt?: string,
+	routineOpensTab = false,
 ): void {
 	attachStream(
 		entry,
-		(cols, rows) => ensureTerminal(sessionId, projectId, projectCwd, cols, rows, initialPrompt),
+		(cols, rows) =>
+			ensureTerminal(sessionId, projectId, projectCwd, cols, rows, initialPrompt, routineOpensTab),
 		// Not named after an agent: Rust decides which one runs, and its error
 		// already says which CLI it could not find (F30).
 		'Could not start the session',
@@ -727,6 +729,10 @@ function getRoutinePane(): HTMLDivElement {
  *
  * Idempotent — a fire for a session that already has a terminal does nothing,
  * so a re-emitted event cannot start a second `claude`.
+ *
+ * `fire.openTab` puts the session on its project's strip once the PTY exists
+ * (ADR-0076). The host still starts in the routine pane: a tab is added, never
+ * selected, and clicking it moves the host the way opening from a list does.
  */
 export function startRoutineSession(fire: RoutineFireEvent): void {
 	if (useTerminalStore.getState().bySession[fire.sessionId]) return;
@@ -737,7 +743,7 @@ export function startRoutineSession(fire: RoutineFireEvent): void {
 		agentTerminalId(fire.sessionId),
 	);
 	fitToHost(entry);
-	attachPty(entry, fire.sessionId, fire.projectId, fire.cwd, fire.prompt);
+	attachPty(entry, fire.sessionId, fire.projectId, fire.cwd, fire.prompt, fire.openTab);
 }
 
 function ensureTerminal(
@@ -747,6 +753,7 @@ function ensureTerminal(
 	cols: number,
 	rows: number,
 	initialPrompt?: string,
+	routineOpensTab = false,
 ): Promise<string> {
 	const existing = useTerminalStore.getState().bySession[sessionId];
 	if (existing) return Promise.resolve(existing.terminalId);
@@ -769,10 +776,12 @@ function ensureTerminal(
 			})
 			.then(({ id, agent }) => {
 				// A prompt means a routine fired this (F22), and a routine's session
-				// gets no tab until a human opens it.
-				useTerminalStore
-					.getState()
-					.attach(sessionId, id, projectId, { openTab: initialPrompt === undefined, agent });
+				// gets no tab until a human opens it — unless the routine says to
+				// put it on the strip (ADR-0076). Either way nothing navigates: the
+				// tab is added, not selected, and the host stays in the routine
+				// pane until somebody clicks it.
+				const openTab = initialPrompt === undefined || routineOpensTab;
+				useTerminalStore.getState().attach(sessionId, id, projectId, { openTab, agent });
 				spawnInFlight.delete(sessionId);
 				return id;
 			})

@@ -394,6 +394,9 @@ export type SettingKey =
 	| 'agentDefault'
 	| 'routinesCatchupHours'
 	| 'routinesMaxConcurrent'
+	/** `'true'` opens every routine's session in a tab unless the routine says
+	 *  otherwise (F22, ADR-0076). Off is no row. */
+	| 'routinesOpenTab'
 	| 'updateChannel';
 
 /**
@@ -1003,6 +1006,9 @@ export interface Routine {
 	enabled: boolean;
 	/** Null inherits the app-wide `routinesCatchupHours`; 0 never runs late. */
 	catchupHours: number | null;
+	/** Null inherits the app-wide `routinesOpenTab`; a boolean is this
+	 *  routine's own answer (ADR-0076). */
+	openTab: boolean | null;
 	lastFireAt: number | null;
 	/** Written when the session **starts**, so a run kill-on-quit took still
 	 *  counts as having happened (F22). */
@@ -1031,6 +1037,7 @@ export interface RoutineInput {
 	prompt: string;
 	enabled: boolean;
 	catchupHours: number | null;
+	openTab: boolean | null;
 }
 
 /** What `runRoutineNow` did, and — when it did nothing — why (F22).
@@ -1059,6 +1066,10 @@ export interface RoutineFireEvent {
 	prompt: string;
 	/** The project's folder, resolved by the runner. */
 	cwd: string;
+	/** Put the session on its project's strip, unselected (ADR-0076). Already
+	 *  resolved against the app-wide default, so the renderer never joins a
+	 *  fire against settings. */
+	openTab: boolean;
 }
 
 /** `routines:changed` — a project's routine list is no longer what the renderer
