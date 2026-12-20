@@ -71,7 +71,25 @@ session in a tab instead, with an app-wide default that is off.**
   sidebar names a fresh routine session after its routine; the tab strip does
   not yet. This is the same label a human gets by opening the session from the
   list today, so it is not new, and it is worth fixing for both.
-- **A fire decided under one setting keeps its shape.** The value is resolved
-  when the event is built, so a queued or retried fire follows the setting as it
-  was when the runner emitted it. A fire queued by the concurrency cap is built
-  when it actually starts, so it follows the setting at that moment.
+- **A fire follows the setting as it is each time its event is built.** Nothing
+  about `openTab` is stored on the claim (ADR-0030). A fire that was decided but
+  never started, because it was emitted before a window was listening or a
+  reload interrupted it, is rebuilt from the routine's row and the app-wide
+  default when the tick re-emits it and when the renderer drains
+  `routine_pending_fires` on mount. A switch flipped in between applies to that
+  fire: it follows the routine and the default as they are when the event is
+  rebuilt, not as they were at the first emit. A fire held back by the
+  concurrency cap has no event yet. It is built on the tick that has room for
+  it, so it follows the setting at that moment.
+- **Tabs accumulate, and nothing prunes them.** Every fire mints a new session
+  id, so with the switch on every fire that starts adds one more entry to the
+  persisted `tabs` list, and a session's exit does not remove it (F16). The
+  overlap rule (F22) skips a fire while the routine's previous session is still
+  live, so by the time a fire adds a tab the routine's previous one is already
+  stopped. A routine that fires hourly, each run ending before the next is due,
+  leaves 24 tabs a day on its project's strip until a human closes them. A
+  stopped tab costs a place on the strip and nothing else: restored tabs come
+  back stopped, nothing spawns on launch, and one starts again only when it is
+  clicked. With *Restore open session tabs on launch* off (F11) the strip starts
+  empty at the next launch. No cap and no replace-the-previous-tab rule is part
+  of this decision.

@@ -798,8 +798,10 @@ pub fn default_open_tab(conn: &Connection) -> bool {
 /// when it has one, the app-wide default when it does not (ADR-0076).
 ///
 /// Resolved by the runner and carried on the event, so the renderer never has
-/// to join a fire against settings — and so a fire decided under one setting
-/// does not change shape because the setting moved before a window took it.
+/// to join a fire against settings. Resolved **each time the event is built**,
+/// and nothing about it is kept on the claim: a fire that
+/// [`Runner::pending_fires`] rebuilds follows the routine and the default as
+/// they are then, not as they were at the first emit.
 pub fn opens_tab(routine: &Routine, default_open_tab: bool) -> bool {
 	routine.open_tab.unwrap_or(default_open_tab)
 }
