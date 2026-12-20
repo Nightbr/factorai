@@ -1,6 +1,6 @@
 ---
 name: github-issue-to-pr
-description: Take a GitHub issue from the roadmap Project to a pull request that is ready for review — load and claim the issue, read the spec it touches, plan, branch in a worktree, implement, run the full gate and the real window, open the PR from the template with media attached, mark it ready and watch CI once. Use when asked to implement, pick up, take, work on or ship an issue by number or URL, or when the request says "/github-issue-to-pr".
+description: Take a GitHub issue from the roadmap Project to a pull request that is ready for review — load and claim the issue, read the spec it touches, clarify it with the human, plan, branch in a worktree, implement, run the full gate and the real window, open the PR from the template with media attached, mark it ready and watch CI once. Use when asked to implement, pick up, take, work on or ship an issue by number or URL, or when the request says "/github-issue-to-pr".
 ---
 
 # From an issue to a PR
@@ -27,15 +27,15 @@ gh project item-list 1 --owner Nightbr --limit 200 --format json \
   --jq '.items[] | select(.content.number==<N>) | {id,status}'
 ```
 
-Keep the Project item `id`: steps 2 and 8 edit the item by it.
+Keep the Project item `id`: steps 2 and 9 edit the item by it.
 
 Read for:
 
 - **What and why**, and the acceptance criteria. An issue with a "What you
-  would like" or "Expected" section has them; one without is a **Stop**: ask
-  what done looks like before planning.
+  would like" or "Expected" section has them; one without gets them in the
+  interview of step 4, before any plan.
 - **Labels.** The kind (`bug`, `feature`, `chore`, `docs`, `perf`) picks the
-  prefix in step 5. The `size:*` label sets the pace (step 4). `needs-adr`,
+  prefix in step 6. The `size:*` label sets the pace (step 5). `needs-adr`,
   `blocked` and `size:XL` change the course (step 2).
 - **Project status.** *Todo* and *Qualified* are the work. Anything else
   (*Incoming*, *Needs triage*, no item) has no size and no priority yet:
@@ -51,7 +51,7 @@ Read for:
 | Assigned to someone else | **Stop.** Say who, and ask whether to take it over. |
 | `blocked` | **Stop.** Name what it waits on; the label comes off first. |
 | `size:XL` | **Stop.** An epic never enters *Todo*; it is split into sized sub-issues first. Propose the split and let the human create the issues. |
-| `needs-adr` | Continue, but the plan in step 4 names the ADR (`specs/adr/NNNN-kebab-case-title.md`) and it lands in the same PR as the code. Without a decision to write down there is no plan. |
+| `needs-adr` | Continue, but the plan in step 5 names the ADR (`specs/adr/NNNN-kebab-case-title.md`) and it lands in the same PR as the code. Without a decision to write down there is no plan. |
 | Closed | **Stop.** |
 
 Then claim it. `@me` resolves to the authenticated user:
@@ -81,9 +81,36 @@ The `spec-and-adr-workflow` skill is the rule; this is its application:
    edit. The spec wins by default, and the fix lands in this PR, but the human
    chooses.
 
-## 4. Plan, and decide whether to pause
+## 4. Clarify with the human
 
-Write a short plan against the acceptance criteria:
+Run the `clarify-needs` skill on the issue: an interview, one question at a
+time, each with your recommended answer, until you and the human agree on what
+is built and how. Each question is a **Stop**.
+
+It comes after the spec so that it asks only what the human alone can answer.
+A question the spec, an ADR or the code settles is looked up and cited.
+
+Settle, in this order:
+
+1. **Done.** The acceptance criteria, as a list the PR can be checked against.
+   An issue that came without them gets them here.
+2. **Scope.** What this PR leaves out, and where that goes: a later slice, a
+   new issue, nowhere.
+3. **Behaviour the issue and the spec leave open**: the empty and error
+   states, the edge cases, the keyboard path beside a drag.
+4. **The approach**, where more than one fits the spec: say which you would
+   take and what it costs.
+
+The step is done when each of the four has an answer from the human or a
+citation that settles it. With all four cited there is nothing to ask: say so,
+restate the scope and the approach in a few lines, and continue.
+
+An answer that changes behaviour is a contract change: it goes in the spec in
+this PR (step 7). The rest goes in the plan.
+
+## 5. Plan, and decide whether to pause
+
+Write a short plan against the acceptance criteria step 4 settled:
 
 - the area touched (`apps/desktop/src`, `src-tauri`, `packages/*`, `apps/docs`,
   `tests/smoke`), and the files you expect to change;
@@ -91,7 +118,7 @@ Write a short plan against the acceptance criteria:
   (`.claude/rules/tests.md`);
 - the contract line of the PR template: no change, spec updated, ADR added;
 - whether the app changes, which decides the real-window check and the media
-  in step 7;
+  in step 8;
 - for `size:L`, **the slices**: each one PR, in order, and which one this run
   ships (the first that has not shipped).
 
@@ -102,9 +129,8 @@ Pause for a go when something is unsettled. Proceed without one otherwise.
 | `size:M` or `size:L` | `size:XS` or `size:S` with a clear spec |
 | `needs-adr` (the decision is the human's) | |
 | the spec needed a fix (step 3) | |
-| acceptance criteria had to be inferred | |
 
-## 5. Branch in a worktree
+## 6. Branch in a worktree
 
 Several sessions share the main checkout; never switch its branch. The
 prefix comes from the kind label: `bug` and `perf` give `fix`, `feature` gives
@@ -121,10 +147,10 @@ Run it from the main checkout: every worktree lives in `factorai-worktrees/`,
 the folder beside it, and the path is relative to it.
 
 Push early and open the PR as a **draft** as soon as there is one commit, with
-the body from step 7 as far as it is known. A branch nobody can see is a
+the body from step 8 as far as it is known. A branch nobody can see is a
 conflict accruing interest.
 
-## 6. Implement, in small prefixed commits
+## 7. Implement, in small prefixed commits
 
 - The smallest change that meets the acceptance criteria, in the house style:
   the `frontend-conventions` skill for the renderer, `backend-conventions` for
@@ -138,7 +164,7 @@ conflict accruing interest.
 - Never `--no-verify`, `as any`, `#[allow(...)]`, `// oxlint-disable` or an
   `unwrap()` outside `setup()`. A hook that blocks the commit found a cause.
 
-## 7. Verify, then open or complete the PR
+## 8. Verify, then open or complete the PR
 
 **The gate, exactly as written**, every command of the `quality-gate` skill,
 `pnpm e2e` and the cargo trio included. No scoped stand-in: a filtered run
@@ -173,7 +199,7 @@ gh pr create --draft --title "<type>: <sentence>" --body-file "$SCRATCH/pr.md" \
 # an existing draft: gh pr edit <n> --body-file "$SCRATCH/pr.md" --attach …
 ```
 
-## 8. Ready, watch once, hand over
+## 9. Ready, watch once, hand over
 
 ```bash
 gh pr ready <n>
