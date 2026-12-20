@@ -81,6 +81,23 @@ fn seed_at_0017(data_dir: &Path) {
 			session_id TEXT PRIMARY KEY REFERENCES sessions(id) ON DELETE CASCADE,
 			pinned_at  INTEGER NOT NULL
 		);
+		-- 0013's table, which this database claims to have. A later migration
+		-- alters it (0023), so the fixture has to carry it like a real install.
+		CREATE TABLE routines (
+			id              TEXT PRIMARY KEY,
+			project_id      TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
+			name            TEXT NOT NULL,
+			cron            TEXT NOT NULL,
+			prompt          TEXT NOT NULL,
+			enabled         INTEGER NOT NULL DEFAULT 1,
+			catchup_hours   INTEGER,
+			last_fire_at    INTEGER,
+			last_run_at     INTEGER,
+			last_session_id TEXT,
+			last_skipped_at INTEGER,
+			last_error      TEXT,
+			created_at      INTEGER NOT NULL
+		);
 		CREATE VIRTUAL TABLE messages_fts USING fts5(
 			session_id UNINDEXED,
 			role,
