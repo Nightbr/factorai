@@ -22,7 +22,7 @@ import { usePaletteStore } from '@store/paletteStore';
 import { useTerminalStore } from '@store/terminalStore';
 
 /**
- * The command palette on `Mod+K` (F32, ADR-0080): recent sessions, projects
+ * The command palette on `Mod+K` (F32, ADR-0081): recent sessions, projects
  * and routines, and a way into transcript search.
  *
  * Mounted once, in the shell. Its body mounts only while it is open, so the

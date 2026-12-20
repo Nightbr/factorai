@@ -1035,7 +1035,7 @@ export interface Routine {
 	nextRunAt: number | null;
 }
 
-/** What the command palette searches (F32, ADR-0080): every session and every
+/** What the command palette searches (F32, ADR-0081): every session and every
  *  routine in the workspace, in one read. Thin on purpose — the palette draws
  *  a title and a project; the status dot and project name are already in the
  *  renderer. */

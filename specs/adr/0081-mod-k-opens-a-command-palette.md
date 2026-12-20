@@ -1,4 +1,4 @@
-# ADR-0080 — `Mod+K` opens a command palette, and the sidebar search goes
+# ADR-0081 — `Mod+K` opens a command palette, and the sidebar search goes
 
 **Date.** 2026-12-20
 **Status.** Accepted. Supersedes the `Mod+K` / `Mod+F` resolution in

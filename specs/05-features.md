@@ -836,7 +836,7 @@ search. If that proves to be the wrong trade in use, the fix is small — un-gat
 indexing and drop the `project_id IS NOT NULL` clause in `services/search.rs`.
 
 **UI.** The command palette's last row, *Search transcripts for "…"* (F32,
-ADR-0080), plus a dedicated `/search` route with a field of its own
+ADR-0081), plus a dedicated `/search` route with a field of its own
 that lists hits grouped by session, each with a `snippet()` excerpt and the
 matched role. Click a hit → navigate to that session (opens its terminal).
 
@@ -6732,7 +6732,7 @@ storing any row — otherwise conflict checks would compare `Mod+é` with `Mod+2
 included, so there is one key for search whose meaning never depends on where
 you were looking. `Mod+F` is find, in the viewer only: Monaco's widget through
 the `findHandle` the viewer already provides. Anywhere else it does nothing.
-Both were decided in ADR-0046 and changed in ADR-0080, which took the sidebar's
+Both were decided in ADR-0046 and changed in ADR-0081, which took the sidebar's
 search field away; `Mod+F` used to focus it outside the viewer.
 
 **A focused terminal keeps `Mod+F` and gets no find bar**, which is the honest
@@ -6740,7 +6740,7 @@ state rather than the tidy one: `SearchAddon` is loaded and has no UI, so there
 is nothing for the chord to open. A terminal find bar is its own feature; when
 it exists, this action gains a second place and no binding changes.
 
-**The two actions were renamed** with ADR-0080 — *Focus the sidebar search*
+**The two actions were renamed** with ADR-0081 — *Focus the sidebar search*
 became *Search*, *Find here, or focus the sidebar search* became *Find in the
 viewer* — and an override saved under the old id still applies: the merge
 moves it to the new one.
@@ -7597,7 +7597,7 @@ built").
 
 ## F32 — The command palette
 
-**Decided in ADR-0080**, which supersedes ADR-0046's `Mod+K` / `Mod+F` part.
+**Decided in ADR-0081**, which supersedes ADR-0046's `Mod+K` / `Mod+F` part.
 
 `Mod+K` (`Cmd+K` on macOS, `Ctrl+K` on Linux and WSL) opens a centred dialog
 with one field. Typing matches sessions, projects and routines; arrows move,

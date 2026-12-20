@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 
 /**
- * Whether the command palette is open (F32, ADR-0080).
+ * Whether the command palette is open (F32, ADR-0081).
  *
  * A store rather than component state because three things open it — `Mod+K`,
  * the sidebar's Search trigger and the rail's search icon — and none of them

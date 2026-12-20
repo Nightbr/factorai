@@ -8,7 +8,7 @@ import { DialogOverlay, DialogPortal } from './dialog';
 
 /**
  * A type-to-jump list: one field over grouped rows, with combobox / listbox
- * semantics, arrows to move, Enter to run (ADR-0080).
+ * semantics, arrows to move, Enter to run (ADR-0081).
  *
  * **The list never filters itself.** cmdk's built-in filter is off: it would
  * score and render every row it is given. The caller ranks and caps what it

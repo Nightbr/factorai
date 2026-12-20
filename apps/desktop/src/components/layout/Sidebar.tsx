@@ -501,7 +501,7 @@ export const Sidebar = memo(function Sidebar() {
 	const adding = useAddProjectStore((s) => s.adding);
 	const addError = useAddProjectStore((s) => s.error);
 
-	// The command palette is the search now (F32, ADR-0080). The row shows
+	// The command palette is the search now (F32, ADR-0081). The row shows
 	// its chord, which is how anybody learns the key exists.
 	const showPalette = usePaletteStore((s) => s.show);
 	const searchChord = useChord('openSearch');
@@ -1023,6 +1023,7 @@ function Rail({
 	onAddProject: () => void;
 	adding: boolean;
 }) {
+	const navigate = useNavigate();
 	const { projectId: activeProjectId } = useActiveProject();
 	const projects = useMemo(() => flattenProjects(rows), [rows]);
 	// The rail's search opens the palette, as the expanded row does (F32): it
@@ -1054,8 +1055,8 @@ function Rail({
 				>
 					<Search />
 				</IconButton>
-				{/* The expanded column's `Routines` row, as a glyph: it routes, as the
-				    search icon above it does (DESIGN.md, The Rail Rule). */}
+				{/* The expanded column's `Routines` row, as a glyph: it routes
+				    (DESIGN.md, The Rail Rule). */}
 				<IconButton
 					size="md"
 					aria-label="Routines"
