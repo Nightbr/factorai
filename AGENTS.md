@@ -42,8 +42,10 @@ The site is `mise run docs` (or `pnpm --filter @factorai/docs start`), on port
    a decided ADR — supersede it with a new one.
 3. If a spec is wrong or stale, fix the spec first, then write the code.
 4. Start from an up-to-date `main`, on a branch in its own worktree:
-   `git fetch origin && git worktree add ../factorai-<slug> -b <type>/<slug> origin/main`.
+   `git fetch origin && git worktree add ../factorai-worktrees/<slug> -b <type>/<slug> origin/main`.
    Several sessions share this checkout, so never switch its branch in place.
+   Every worktree of this repo goes in `factorai-worktrees/`, the folder beside
+   this checkout, and nowhere else.
 
 ## Code style
 
