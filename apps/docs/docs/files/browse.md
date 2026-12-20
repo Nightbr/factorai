@@ -1,13 +1,14 @@
 ---
-id: index
-title: Files
+id: browse
+title: Tree, viewer and editing
 ---
 
 import Shot from '@site/src/components/Shot';
 
-# Files
+# Tree, viewer and editing
 
-The right-hand panel has three tabs: **Files**, **Changes** and **Graph**. Toggle it with
+The right-hand panel has three tabs: **Files**, **Changes** and **Graph**. This page covers the
+**Files** tab; [Changes](changes.md) and [Graph](graph.md) have their own. Toggle the panel with
 `Mod+Shift+E` or the panel button at the right of the top bar. It resizes between 256 and 600px.
 
 ## The tree
@@ -49,15 +50,4 @@ right-click a file for **Add to agent context**.
   keep your draft (saving then asks before overwriting).
 - Read-only: binary, truncated and invalid-UTF-8 files, and the agent's plan files; the footer says
   why. Large files offer **Show anyway**.
-
-## Encrypted files
-
-[SOPS](https://github.com/getsops/sops) files open encrypted and read-only.
-
-- **Decrypt** shows the plaintext using your `sops` and keys (disabled, with the reason, if `sops`
-  is unusable).
-- A file encrypted with **AWS KMS** gets an AWS profile picker beside Decrypt. It starts on the
-  profile for the key's account and remembers your choice per file; no other file shows it.
-- **Encrypt & save** re-encrypts with the file's recipients; **Re-lock** discards the plaintext.
-- Plaintext never touches disk, the search index or the database. *Add to agent context* is not
-  offered.
+- [Encrypted files](encrypted.md) open read-only until you decrypt them.

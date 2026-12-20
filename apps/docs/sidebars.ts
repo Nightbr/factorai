@@ -8,15 +8,14 @@ const sidebars: SidebarsConfig = {
 		'agents',
 		'projects',
 		'sessions',
-		'notifications',
 		'routines',
+		'terminal',
+		'notifications',
 		{
 			type: 'category',
 			label: 'Files',
-			link: { type: 'doc', id: 'files/index' },
-			items: ['files/changes', 'files/graph'],
+			items: ['files/browse', 'files/encrypted', 'files/changes', 'files/graph'],
 		},
-		'terminal',
 		{
 			type: 'category',
 			label: 'Advanced',
