@@ -1261,6 +1261,7 @@ dependencies = [
  "dirs 5.0.1",
  "futures-util",
  "git2",
+ "gtk",
  "libc",
  "notify",
  "notify-debouncer-mini",

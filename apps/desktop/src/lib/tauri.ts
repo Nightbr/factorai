@@ -555,14 +555,16 @@ export async function pickFolder(title = 'Add project folder'): Promise<string |
  * **The plugin's command, not its `sendNotification`.** That function builds a
  * `window.Notification` and returns nothing, so a banner the plugin refused
  * would fail in a promise nobody holds. This is the command that wrapper ends
- * in, awaited, which is what lets Settings say a test banner could not be sent
- * rather than showing nothing twice. `notification:allow-notify` in
+ * in, awaited, which is what lets Settings say a test banner was refused rather
+ * than showing nothing twice. `notification:allow-notify` in
  * `capabilities/default.json` permits it.
  *
- * It resolves once the notification is handed to the OS, and that is all it
- * can know: macOS drops a banner the user has declined permission for without
- * telling the sender, and the plugin reports the permission as granted on every
- * desktop.
+ * **It resolves when the plugin has accepted the request, which is before the
+ * banner is delivered.** The plugin hands delivery to a thread of its own and
+ * reports nothing back from it: a desktop with no notification server, and a
+ * macOS that was told "Don't Allow", both resolve here like a banner that
+ * showed. A rejection means the request itself was refused, by the capability
+ * or by the bridge. So "sent" is the most any caller may say (F31).
  */
 export async function sendDesktopNotification(banner: Banner): Promise<void> {
 	if (!isTauri()) {
@@ -604,28 +606,26 @@ export async function onNotificationClick(
 		// else is not ours to answer.
 		if (event.actionId === 'tap') cb(targetOf(event.notification?.extra));
 	});
-	return () => void listener.unregister();
+	// Best effort: a listener the plugin has already dropped has nothing left
+	// to unregister, and a teardown is no place to throw.
+	return () => void listener.unregister().catch(() => undefined);
 }
 
 /**
  * Bring the window to the front, out of the dock or taskbar if it was
  * minimised (F31). What a click on a banner does before anything else.
  *
- * Each step is its own best effort: a compositor may refuse to hand focus to a
- * window that did not ask through a user gesture it recognises, and a window
- * that is merely raised is still better than one left minimised because the
- * step after it threw.
+ * One command rather than the window API's `unminimize`, `show` and
+ * `setFocus`: on GNOME those three leave a minimised window where it is, and
+ * `focus_window` says why. It is best effort end to end and never rejects for
+ * a desktop that refused.
  */
 export async function focusWindow(): Promise<void> {
 	if (!isTauri()) {
 		recordMockCall('window.focus');
 		return;
 	}
-	const { getCurrentWindow } = await import('@tauri-apps/api/window');
-	const win = getCurrentWindow();
-	await win.unminimize().catch(() => undefined);
-	await win.show().catch(() => undefined);
-	await win.setFocus().catch(() => undefined);
+	await tauriInvoke('focus_window');
 }
 
 /**
@@ -854,7 +854,8 @@ interface TestFixture {
 	 *  listed answers `null`: a file with no AWS KMS key, and no picker. */
 	sopsAws?: Record<string, SopsAwsContext>;
 	/** Make sending a desktop notification reject with this message (F31), as a
-	 *  machine with no notification server does. */
+	 *  request the bridge or the capability refused does. Delivery itself never
+	 *  rejects: see `sendDesktopNotification`. */
 	notifyFails?: string;
 }
 

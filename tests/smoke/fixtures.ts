@@ -137,7 +137,8 @@ export interface TestFixture {
 	 *  is not listed rejects, which is how a spec reaches the failure banner. */
 	sopsPlaintext?: Record<string, string>;
 	/** Make sending a desktop notification reject with this message (F31), as a
-	 *  machine with no notification server does. */
+	 *  request the bridge or the capability refused does. Delivery itself never
+	 *  rejects: see `sendDesktopNotification`. */
 	notifyFails?: string;
 }
 

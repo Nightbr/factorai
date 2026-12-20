@@ -83,6 +83,10 @@ tempfile = "3"
 # method wry does not surface.
 [target.'cfg(target_os = "linux")'.dependencies]
 webkit2gtk = "2.0.2"
+# `present` on the window itself, for a click on a desktop notification (F31):
+# the one request mutter honours for a minimised window. The version tao and
+# webkit2gtk already build, since `WebviewWindow::gtk_window` hands us its type.
+gtk = "0.18.2"
 
 [dev-dependencies]
 regex = "1.13.1"

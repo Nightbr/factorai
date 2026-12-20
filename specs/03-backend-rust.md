@@ -34,7 +34,8 @@ commands/
                       #   sops_decrypt, sops_encrypt, sops_aws_context
   updates.rs          # check_update — the channel's manifest (F14, ADR-0064)
   webview.rs          # webview_crash_notice — why this renderer is a fresh one
-                      #   (F17, ADR-0059)
+                      #   (F17, ADR-0059); focus_window — forward on a banner
+                      #   click (F31)
 agents/
   mod.rs              # Discovered, display_name_for_path — the store-agnostic bits
   claude.rs           # Claude's directory encoding, transcript paths, discovery
@@ -352,6 +353,13 @@ unwatch_file(path: String) -> bool
 // after the reload races the listener being registered. Cleared as it is
 // answered, so asking on every boot is safe.
 webview_crash_notice() -> Option<String>
+// Bring the window to the front: un-minimised, raised and focused (F31). What
+// a click on a desktop notification calls. A command and not the window API,
+// because on GNOME `unminimize` is ignored for a minimised window and
+// `set_focus` is skipped while it is minimised; on Linux this also calls GTK's
+// `present`. Every step is best effort and nothing is returned: a desktop that
+// refuses focus is not an error.
+focus_window() -> ()
 // Whether `sops` can be driven at all (F27), for the viewer's Decrypt control:
 // found on the child PATH, what version it reports, and whether that is under
 // the 3.9 floor. Asked before the control is pressed, so a missing or too-old
@@ -1595,9 +1603,6 @@ Conversion from `anyhow::Error`, `rusqlite::Error`, `std::io::Error` via
     "process:allow-restart",
     "core:webview:allow-set-webview-zoom",
     "core:window:allow-close",
-    "core:window:allow-set-focus",
-    "core:window:allow-show",
-    "core:window:allow-unminimize",
     "notification:allow-is-permission-granted",
     "notification:allow-notify",
     "notification:allow-register-listener",
@@ -1610,9 +1615,8 @@ Conversion from `anyhow::Error`, `rusqlite::Error`, `std::io::Error` via
 `default` set** (F31, ADR-0079). `allow-notify` sends a banner;
 `allow-register-listener` and `allow-remove-listener` are the click;
 `allow-is-permission-granted` is called by the plugin's own init script at
-load, and without it every boot logs a refused command. The three
-`core:window` permissions beside them are what a click on a banner uses to
-bring the window forward.
+load, and without it every boot logs a refused command. Bringing the window
+forward on a click needs no grant: it is the app's own `focus_window`.
 
 `fs` is configured to allow `$HOME/.claude/**` (read) and the project's own
 `$APPDATA/**` (read+write). We do **not** grant blanket FS access. Project

@@ -433,6 +433,7 @@ pub fn run() {
 			commands::terminal::shell_name,
 			commands::terminal::app_quit_confirmed,
 			commands::webview::webview_crash_notice,
+			commands::webview::focus_window,
 		])
 		.run(tauri::generate_context!())
 		.expect("error while running factorai");
