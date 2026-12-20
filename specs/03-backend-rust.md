@@ -564,7 +564,12 @@ reap that kills a pane whose own cwd has gone.
    reads `✳`, a per-PTY `term-idle-<id>` thread re-reads the child's process
    tree every 1.5s (`services/proc_tree.rs`) to tell `awaiting_process` from
    `waiting_input`. It holds the handle weakly, ends when the PTY stops, and
-   never reads a working session.
+   never reads a working session. That makes it a second writer of the status,
+   so the reader's titles, this thread and the waiter's `stopped` all go
+   through one helper, `transition_status`, which holds a per-PTY ordering lock
+   from the comparison to the end of the emit: `terminal:status` events leave
+   in the order the status was written, and the tree is read before the lock is
+   taken.
 
 **The child's environment is ours, as a diff** (`services/child_env`). A session
 inherits our env, because `HOME`, `USER`, `SHELL`, `SSH_AUTH_SOCK`, `LANG`, the

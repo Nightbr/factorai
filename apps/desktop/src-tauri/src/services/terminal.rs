@@ -478,6 +478,11 @@ struct TerminalHandle {
 	/// signals the process without touching the waiter's `Child`.
 	killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
 	status: Mutex<TerminalStatus>,
+	/// Held across "compare, write, announce" by every writer of `status`, so
+	/// one PTY's `terminal:status` events leave in the order its status was
+	/// written — see [`transition_status`]. A lock of its own, because
+	/// `working_count` and `list` read `status` and must not wait on an emit.
+	status_order: Mutex<()>,
 	/// The PTY child's pid — the agent itself — for the process-tree half of
 	/// the status (ADR-0077). `None` if the platform did not report one, which
 	/// leaves an idle session `WaitingInput`.
@@ -1632,6 +1637,7 @@ impl TerminalManager {
 				Some(a) if a.id != agents::CLAUDE => TerminalStatus::Unknown,
 				_ => TerminalStatus::Working,
 			}),
+			status_order: Mutex::new(()),
 			pid,
 			servers: Mutex::new(HashSet::new()),
 			killed: AtomicBool::new(false),
@@ -2050,13 +2056,46 @@ fn set_status(
 	next: TerminalStatus,
 	on_status: &StatusCb,
 ) {
-	{
+	transition_status(id, handle, on_status, |_| Some(next));
+}
+
+/// Move one PTY's status and announce it, as a single step. **The only place
+/// `status` is written.**
+///
+/// `decide` is shown the status as it is now and answers the next one, or
+/// `None` to leave it alone. Nothing is written or emitted when the answer is
+/// the status it already has, or when the PTY is `Stopped` — which is what
+/// keeps `Stopped` terminal for every writer, not only for the title.
+///
+/// **Events leave in the order the writes happened** (ADR-0077). A session has
+/// three writers — the reader's titles, the idle watch, the waiter's `Stopped`
+/// — and the renderer keeps its own copy of the status, which is what
+/// `CloseSessionConfirm` asks. Were each to write and then emit with nothing
+/// held, the watch could write `WaitingInput`, a title could then write and
+/// emit `Working`, and only after that would the watch emit: the renderer
+/// would hold `waiting_input` for a working session until the next change.
+/// So `status_order` is held from the comparison to the end of the emit.
+///
+/// `status` itself is released before the emit, so a reader of it never waits
+/// on one. A caller must not hold `status_order` already, and `on_status` must
+/// not come back here for the same PTY: the lock is not reentrant.
+fn transition_status(
+	id: &TerminalId,
+	handle: &TerminalHandle,
+	on_status: &StatusCb,
+	decide: impl FnOnce(TerminalStatus) -> Option<TerminalStatus>,
+) {
+	let _order = handle.status_order.lock();
+	let next = {
 		let mut st = handle.status.lock();
-		if *st == next || *st == TerminalStatus::Stopped {
-			return;
+		match decide(*st) {
+			Some(next) if *st != next && *st != TerminalStatus::Stopped => {
+				*st = next;
+				next
+			}
+			_ => return,
 		}
-		*st = next;
-	}
+	};
 	let last_activity = handle.last_activity.load(Ordering::Relaxed);
 	(on_status)(TerminalStatusEvent { id: id.clone(), status: next, last_activity });
 }
@@ -2101,18 +2140,12 @@ fn spawn_idle_watch(id: TerminalId, handle: Weak<TerminalHandle>, on_status: Sta
 			if !is_idle(now) {
 				continue;
 			}
+			// Read with nothing held: on macOS this can spawn `lsof`, and the
+			// reader must not wait on that to announce a title.
 			let next = idle_status(&handle);
 			// Only from one idle to the other: the title may have said working
 			// while the tree was being read, and the title wins.
-			{
-				let mut st = handle.status.lock();
-				if !is_idle(*st) || *st == next {
-					continue;
-				}
-				*st = next;
-			}
-			let last_activity = handle.last_activity.load(Ordering::Relaxed);
-			(on_status)(TerminalStatusEvent { id: id.clone(), status: next, last_activity });
+			transition_status(&id, &handle, &on_status, |now| is_idle(now).then_some(next));
 		})
 		.expect("spawn term-idle thread");
 }
@@ -2140,16 +2173,7 @@ fn spawn_waiter(
 			// This thread exclusively owns `child`; nothing else can touch it,
 			// so blocking here for the process's whole life holds no shared lock.
 			let exit_code = child.wait().ok().and_then(|s| s.exit_code().try_into().ok());
-			{
-				let mut st = handle.status.lock();
-				*st = TerminalStatus::Stopped;
-			}
-			let last_activity = handle.last_activity.load(Ordering::Relaxed);
-			(on_status)(TerminalStatusEvent {
-				id: id.clone(),
-				status: TerminalStatus::Stopped,
-				last_activity,
-			});
+			transition_status(&id, &handle, &on_status, |_| Some(TerminalStatus::Stopped));
 			(on_exit)(TerminalExitEvent {
 				id: id.clone(),
 				code: exit_code,
@@ -2702,6 +2726,88 @@ mod tests {
 		let first_amber = order.iter().position(|s| *s == TerminalStatus::WaitingInput);
 		let first_await = order.iter().position(|s| *s == TerminalStatus::AwaitingProcess);
 		assert!(first_await < first_amber, "amber came before the background mark: {order:?}");
+	}
+
+	/// One PTY's status events leave in the order its status was written, and
+	/// none follows `Stopped` (ADR-0077) — with a writer shaped like each of the
+	/// real three running at once: the reader's titles, the idle watch, and the
+	/// waiter.
+	///
+	/// Asserted as the invariant the ordering lock gives, not by racing for the
+	/// bad interleaving: while an event is leaving, the handle still holds that
+	/// event's status, so no later write has been announced ahead of it. That
+	/// holds on every schedule, so this cannot flake, and the writers stop on a
+	/// condition rather than on a clock.
+	#[test]
+	fn status_events_leave_in_the_order_the_status_was_written() {
+		let (mgr, _d, _e) = make_manager();
+		// A shell: no idle watch and nobody reading its titles, so until it is
+		// killed the only writers of this handle are the three below.
+		let id = mgr
+			.spawn_inner(
+				shell_req("11111111-aaaa-4bbb-8ccc-dddddddddddd"),
+				Some(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]),
+			)
+			.expect("spawn");
+		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
+
+		// What each event said, beside what the handle held as it left.
+		type Seen = Arc<StdMutex<Vec<(TerminalStatus, TerminalStatus)>>>;
+		let seen: Seen = Arc::new(StdMutex::new(Vec::new()));
+		let (sc, hc) = (seen.clone(), handle.clone());
+		let on_status: StatusCb = Arc::new(move |e| {
+			// The gap a second writer would need, held open for it.
+			std::thread::yield_now();
+			let held = *hc.status.lock();
+			sc.lock().unwrap().push((e.status, held));
+		});
+		let stopped = |h: &TerminalHandle| *h.status.lock() == TerminalStatus::Stopped;
+
+		std::thread::scope(|s| {
+			s.spawn(|| {
+				let mut next = TerminalStatus::Working;
+				while !stopped(&handle) {
+					set_status(&id, &handle, next, &on_status);
+					next = match next {
+						TerminalStatus::Working => TerminalStatus::WaitingInput,
+						_ => TerminalStatus::Working,
+					};
+				}
+			});
+			s.spawn(|| {
+				let mut next = TerminalStatus::AwaitingProcess;
+				while !stopped(&handle) {
+					transition_status(&id, &handle, &on_status, |now| is_idle(now).then_some(next));
+					next = match next {
+						TerminalStatus::AwaitingProcess => TerminalStatus::WaitingInput,
+						_ => TerminalStatus::AwaitingProcess,
+					};
+				}
+			});
+			s.spawn(|| {
+				while seen.lock().unwrap().len() < 500 {
+					std::thread::yield_now();
+				}
+				transition_status(&id, &handle, &on_status, |_| Some(TerminalStatus::Stopped));
+			});
+		});
+		// Every shape of writer, once more, now that it is stopped.
+		set_status(&id, &handle, TerminalStatus::Working, &on_status);
+		transition_status(&id, &handle, &on_status, |now| {
+			is_idle(now).then_some(TerminalStatus::AwaitingProcess)
+		});
+		let held = *handle.status.lock();
+		let _ = mgr.kill(&id);
+
+		let seen = seen.lock().unwrap();
+		let overtaken: Vec<_> = seen.iter().filter(|(said, held)| said != held).collect();
+		assert!(overtaken.is_empty(), "an event left after a later write: {overtaken:?}");
+		assert_eq!(held, TerminalStatus::Stopped);
+		assert_eq!(
+			seen.iter().position(|(said, _)| *said == TerminalStatus::Stopped),
+			Some(seen.len() - 1),
+			"`Stopped` is announced once, and nothing is announced after it"
+		);
 	}
 
 	/// A shell's spawn request: a project, a pane key, and **no session id at
