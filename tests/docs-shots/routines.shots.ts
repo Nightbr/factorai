@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { installMockBridge, routineFixture } from '../smoke/fixtures';
+import { installMockBridge, routineFixture, routineRunFixture } from '../smoke/fixtures';
 import { around, expandProjects, Gif, shot, windowShot } from './capture';
 import { IDS, world } from './world';
 
@@ -112,4 +112,47 @@ test('routines: choosing a preset updates the next runs', async ({ page }) => {
 	await page.mouse.move(-10, -10);
 	await gif.frame(2600);
 	gif.save('routines-editor');
+});
+
+test('routines: the Runs tab of the Routines page', async ({ page }) => {
+	const f = fixture();
+	const now = Date.now();
+	const [nightly, deps] = f.routinesByProject[IDS.billing];
+	const runs = [
+		routineRunFixture(
+			'run-billing-1',
+			IDS.billing,
+			nightly,
+			now - 9 * HOUR,
+			'Opened two issues for flaky CI',
+		),
+		routineRunFixture(
+			'run-billing-2',
+			IDS.billing,
+			nightly,
+			now - 33 * HOUR,
+			'CI was green, nothing to triage',
+		),
+		routineRunFixture(
+			'run-billing-3',
+			IDS.billing,
+			deps,
+			now - 4 * DAY,
+			'Bumped 14 dependencies, tests pass',
+		),
+	];
+	await installMockBridge(page, {
+		...f,
+		sessionsByProject: {
+			...f.sessionsByProject,
+			[IDS.billing]: [...f.sessionsByProject[IDS.billing], ...runs],
+		},
+	});
+	await page.goto('/#/routines?tab=runs');
+	await expect(page.getByText('Bumped 14 dependencies, tests pass')).toBeVisible();
+	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+	const heading = page.getByRole('heading', { name: 'Routines' });
+	const last = page.getByText('Bumped 14 dependencies, tests pass');
+	const box = await around([heading, page.getByTestId('new-routine'), last], 20);
+	await shot(page, 'routines-runs', { ...box, height: box.height + 24 });
 });

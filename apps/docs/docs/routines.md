@@ -24,8 +24,8 @@ project with the prompt as its first message.
 />
 
 Open a project's **Routines** tab and press **New routine**, or choose **New routine** from the
-project's right-click menu. Fields: **Name**, **Schedule**, **Prompt**, **Enabled**, **Run if
-missed**.
+project's right-click menu, or press it on the [Routines page](#the-routines-page). Fields:
+**Name**, **Schedule**, **Prompt**, **Enabled**, **Run if missed**, **Open in a tab**.
 
 - **Schedule**: **Every hour** (a minute past), **Daily at**, **Weekly on**, **Monthly on day**,
   or **Custom…** (five-field cron, local time). The next few runs are previewed below it. Times
@@ -37,11 +37,38 @@ missed**.
 
 - Starts an ordinary session, marked with the routine's icon, without opening a tab (blue dot).
 - Skipped if the previous run is still going.
+- Sends no notification. The session stopping to wait for you, or ending by itself, does: see
+  [Notifications](notifications).
+
+### Opening the session in a tab
+
+Switch **Open in a tab** on for a routine you want to watch, such as a morning triage you want
+waiting in the tab strip. Each run's session is then added to its project's tabs, unselected: it
+never takes the window from what you are doing.
+
+- The app-wide default is **Settings → Routines → Open routine sessions in a tab** (off).
+- A routine follows that default until you flip its own switch; **Use app default** puts it back.
 
 **Run now** fires immediately under the same rules. If it declines, the row says *Did not run —*
 and why.
 
 The limit is **Settings → Routines → Routine sessions at once** (default 2). Runs past it queue.
+
+## The Routines page
+
+<Shot
+  src={require('../../../assets/images/guide/routines-runs@2x.png').default}
+  alt="The Routines page on its Runs tab: three runs in billing-api, two by Nightly triage and one by Weekly dependency bump, each with its session title and when it ran, filtered by All projects and All routines"
+/>
+
+**Routines** at the top of the sidebar, above **PROJECTS**, opens the page for every project at
+once.
+
+- **Routines** tab: one section per project with routines, the same list as the project's tab.
+  **New routine** asks for the **Project**, starting on the one you came from.
+- **Runs** tab: every session a routine started, live runs first, then newest. Filter by project
+  and routine. Click a run to open its session.
+- A run whose routine was deleted stays, marked *Deleted routine*.
 
 ## When factorai is closed
 

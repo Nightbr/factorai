@@ -33,7 +33,8 @@ Free, open source, community-driven: no company, no paid tier.
 
 Each session is the real `claude` or `codex` CLI in a real terminal, and keeps
 running when you look away. A dot says whether it is *working*, *waiting for
-you* or *stopped*.
+you* or *stopped*, and a desktop notification reaches you when one waits while
+you are elsewhere.
 
 ![Three sessions open as tabs, one agent mid-task in its terminal, and the sidebar's dots saying which is working, waiting or stopped](assets/images/factorai-sessions.png)
 
