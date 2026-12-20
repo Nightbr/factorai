@@ -45,6 +45,40 @@ export function groupSessions(sessions: SessionSummary[]): SessionGroup[] {
 }
 
 /**
+ * The order both session lists use: pinned first, then a live PTY, then most
+ * recently active (F2). The sidebar and the project page sort with this one
+ * comparator, so a running session sits at the same rank in both.
+ *
+ * **Why the renderer re-sorts at all.** `list_sessions` orders by pin and
+ * `updated_at`, but only the terminal store knows which PTYs are live, so the
+ * middle key cannot be in the SQL. Ties keep the backend's order, because
+ * `Array.prototype.sort` is stable.
+ *
+ * `open` is the marks record (`useSessionMarks`): a key is a session with a
+ * live PTY or a tab, the same set the sidebar has always ranked by.
+ */
+export function compareSessions(
+	open: Record<string, unknown>,
+): (a: SessionSummary, b: SessionSummary) => number {
+	return (a, b) => {
+		if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+		const aOpen = a.id in open ? 1 : 0;
+		const bOpen = b.id in open ? 1 : 0;
+		if (aOpen !== bOpen) return bOpen - aOpen;
+		return b.updatedAt - a.updatedAt;
+	};
+}
+
+/**
+ * Groups ranked by their leading row with `compareSessions` (F2). Sub-agents
+ * stay in their parent's group, in the order they came in.
+ */
+export function orderGroups(groups: SessionGroup[], open: Record<string, unknown>): SessionGroup[] {
+	const compare = compareSessions(open);
+	return [...groups].sort((a, b) => compare(a.session, b.session));
+}
+
+/**
  * Precedence for rolling several sessions up into one dot (F10). Lower wins.
  *
  * **Attention first, not activity first.** `waiting_input` beats `working`

@@ -35,7 +35,7 @@ import { useStartSession } from '@hooks/useStartSession';
 import { queryKeys } from '@lib/queryKeys';
 import { formatStamp, routineSessionLabel } from '@lib/cron';
 import { formatError } from '@lib/errors';
-import { type SessionMark, pendingSessions } from '@lib/sessionGroups';
+import { type SessionMark, compareSessions, pendingSessions } from '@lib/sessionGroups';
 import { cmd, copyText } from '@lib/tauri';
 import type { DropIndicator } from '@lib/sidebarTree';
 import { useSidebarStore } from '@store/sidebarStore';
@@ -66,7 +66,9 @@ import { Fragment, type ReactNode, useMemo, useState } from 'react';
 export const SIDEBAR_SESSION_LIMIT = 10;
 
 /**
- * Pinned first, then anything with a live PTY, then newest-first (F2).
+ * Pinned first, then anything with a live PTY, then newest-first (F2). The
+ * comparator is `compareSessions`, shared with the project page so the two lists
+ * agree; the cap and the sub-agent filter are the sidebar's own.
  *
  * **Three keys, and the pin is the outermost one.** A pin says "exempt this row
  * from recency", so a live session cannot displace it — the status dot still
@@ -91,15 +93,7 @@ export function orderSessions(
 	open: Record<string, unknown>,
 	limit = SIDEBAR_SESSION_LIMIT,
 ): SessionSummary[] {
-	const ordered = sessions
-		.filter((s) => s.subagentOf === null)
-		.sort((a, b) => {
-			if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-			const aOpen = a.id in open ? 1 : 0;
-			const bOpen = b.id in open ? 1 : 0;
-			if (aOpen !== bOpen) return bOpen - aOpen;
-			return b.updatedAt - a.updatedAt;
-		});
+	const ordered = sessions.filter((s) => s.subagentOf === null).sort(compareSessions(open));
 	const pinnedCount = ordered.filter((s) => s.pinned).length;
 	return ordered.slice(0, Math.max(limit, pinnedCount));
 }
