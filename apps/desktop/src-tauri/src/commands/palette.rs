@@ -1,7 +1,7 @@
 //! The command palette's one read (F32, ADR-0081).
 
+use crate::runtime::State;
 use rusqlite::Connection;
-use tauri::State;
 
 use crate::commands::off_main;
 use crate::error::AppResult;
@@ -14,7 +14,7 @@ use crate::state::AppState;
 /// searches the whole workspace, and a fan-out of per-project polls would cost
 /// one round trip per project each time it opens. Off the main thread: a
 /// workspace can hold thousands of sessions.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_palette_items(state: State<'_, AppState>) -> AppResult<PaletteItems> {
 	let db = state.db.clone();
 	off_main(move || db.read(list_palette_items_in)).await

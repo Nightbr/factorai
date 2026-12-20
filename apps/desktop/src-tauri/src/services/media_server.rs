@@ -84,7 +84,7 @@ impl MediaServer {
 
 		let accept_token = token.clone();
 		let accept_files = files.clone();
-		tauri::async_runtime::spawn(async move {
+		crate::runtime::async_runtime::spawn(async move {
 			let listener = match TcpListener::from_std(std_listener) {
 				Ok(l) => l,
 				Err(e) => {
@@ -105,7 +105,7 @@ impl MediaServer {
 				// One task per connection, and a failure in it is that
 				// connection's alone: a request we could not answer must not
 				// take the listener down with it.
-				tauri::async_runtime::spawn(async move {
+				crate::runtime::async_runtime::spawn(async move {
 					if let Err(e) = serve(stream, &token, &files).await {
 						debug!(error = %e, "media request ended early");
 					}

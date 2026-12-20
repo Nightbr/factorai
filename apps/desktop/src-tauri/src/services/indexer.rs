@@ -2,8 +2,8 @@ use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::runtime::{AppHandle, Emitter};
 use rusqlite::{params, Connection, OptionalExtension};
-use tauri::{AppHandle, Emitter};
 use tracing::{debug, info, warn};
 
 use crate::agents::{claude, codex};

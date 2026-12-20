@@ -45,7 +45,7 @@ const BEARER: &str = "bearer ";
 pub struct AgentToolsServer {
 	addr: SocketAddr,
 	token: String,
-	task: tauri::async_runtime::JoinHandle<()>,
+	task: crate::runtime::async_runtime::JoinHandle<()>,
 }
 
 impl AgentToolsServer {
@@ -71,7 +71,7 @@ impl AgentToolsServer {
 		let token = uuid::Uuid::new_v4().simple().to_string();
 		let accept_token = token.clone();
 
-		let task = tauri::async_runtime::spawn(async move {
+		let task = crate::runtime::async_runtime::spawn(async move {
 			let listener = match TcpListener::from_std(std_listener) {
 				Ok(l) => l,
 				Err(e) => {
@@ -83,7 +83,7 @@ impl AgentToolsServer {
 				let Ok((stream, peer)) = listener.accept().await else { return };
 				let token = accept_token.clone();
 				let handler = handler.clone();
-				tauri::async_runtime::spawn(async move {
+				crate::runtime::async_runtime::spawn(async move {
 					if let Err(e) = serve(stream, token, handler).await {
 						debug!(%peer, error = %e, "agent tool connection ended");
 					}

@@ -9,15 +9,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::runtime::State;
 use rusqlite::{params, Connection, OptionalExtension};
-use tauri::State;
 
 use crate::agents::{self, claude, codex};
 use crate::commands::off_main;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::models::{ImportCandidate, Project, TrackerChoice};
-use crate::services::{git, wsl};
+use crate::services::git;
 use crate::state::AppState;
 
 /// Columns and aggregates for one workspace row, shared by every query that
@@ -42,14 +42,9 @@ const PROJECT_SELECT: &str = "SELECT p.id, p.real_path, p.display_name, p.missin
 	LEFT JOIN profiles pr ON pr.id = pp.profile_id";
 
 fn map_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
-	let real_path: String = row.get(1)?;
 	Ok(Project {
 		id: row.get(0)?,
-		// Computed here rather than stored, so it covers every project that was
-		// ever added — including the ones added before this existed, and the
-		// ones added on a machine that was not WSL (ADR-0044).
-		windows_filesystem: wsl::is_windows_filesystem(Path::new(&real_path)),
-		real_path,
+		real_path: row.get(1)?,
 		display_name: row.get(2)?,
 		missing: row.get::<_, i64>(3)? != 0,
 		session_count: row.get(4)?,
@@ -60,7 +55,7 @@ fn map_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
 	})
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn list_projects(state: State<'_, AppState>) -> AppResult<Vec<Project>> {
 	state.db.read(list_projects_in)
 }
@@ -92,7 +87,7 @@ pub fn list_projects_in(conn: &Connection) -> AppResult<Vec<Project>> {
 /// `display_name` is left alone on conflict, and the project keeps the sidebar
 /// row it already has — re-adding a folder must not silently rename it or move
 /// it back to the top.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn add_project(state: State<'_, AppState>, path: String) -> AppResult<Project> {
 	let project = add_project_in(&state.db, &path)?;
 	// Indexing is gated on the workspace, so a folder with history is unsearchable
@@ -134,7 +129,7 @@ pub fn add_project_in(db: &Db, path: &str) -> AppResult<Project> {
 	// folder is admissible **only if an agent already has history for it**.
 	// That is exactly the set the import list can offer, and it excludes a
 	// mistyped path, which no store has ever heard of.
-	let (dir, missing) = match raw.canonicalize() {
+	let (dir, missing) = match dunce::canonicalize(&raw) {
 		Ok(d) => {
 			if !d.is_dir() {
 				return Err(AppError::InvalidInput(format!("not a directory: {path}")));
@@ -194,7 +189,7 @@ pub fn add_project_in(db: &Db, path: &str) -> AppResult<Project> {
 /// in the index: search is scoped to the workspace, so keeping the rows would
 /// mean carrying an index no query can read. Adding the folder back re-parses
 /// it, with progress, from the transcripts that never moved.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn remove_project(state: State<'_, AppState>, id: String) -> AppResult<()> {
 	remove_project_in(&state.db, &id)
 }
@@ -231,7 +226,7 @@ pub fn remove_project_in(db: &Db, id: &str) -> AppResult<()> {
 /// Off the main thread (PERF-07): this reads every directory in the agent's
 /// store twice — once to discover each one's folder, which parses transcripts
 /// until one yields a `cwd`, and again for the per-directory counts.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_import_candidates(
 	state: State<'_, AppState>,
 	agent: Option<String>,
@@ -307,7 +302,7 @@ fn import_candidates(
 	Ok(out)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn resolve_project_path(state: State<'_, AppState>, id: String) -> AppResult<Option<String>> {
 	state.db.with(|conn| {
 		Ok(conn
@@ -435,7 +430,7 @@ fn link_worktrees(conn: &Connection, owner: &CheckoutOwners) -> AppResult<()> {
 	let mut stmt = conn.prepare("UPDATE discovered_projects SET project_id = ?2 WHERE id = ?1")?;
 	for (id, real_path) in unlinked {
 		let canonical =
-			std::fs::canonicalize(&real_path).unwrap_or_else(|_| PathBuf::from(&real_path));
+			dunce::canonicalize(&real_path).unwrap_or_else(|_| PathBuf::from(&real_path));
 		if let Some(project_id) = owner.get(&canonical) {
 			stmt.execute(params![id, project_id])?;
 		}

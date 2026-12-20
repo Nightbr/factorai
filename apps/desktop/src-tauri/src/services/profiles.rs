@@ -21,8 +21,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::runtime::Emitter;
 use rusqlite::{params, Connection, OptionalExtension};
-use tauri::Emitter;
 use tracing::{info, warn};
 
 use crate::db::Db;
@@ -45,7 +45,7 @@ const SEEDED_NAME: &str = "Default";
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct ProfilesChangedEvent {}
 
-pub(crate) fn announce(app: &tauri::AppHandle) {
+pub(crate) fn announce(app: &crate::runtime::AppHandle) {
 	let _ = app.emit("profiles:changed", ProfilesChangedEvent {});
 }
 
@@ -123,7 +123,7 @@ pub fn set_app_default(conn: &mut Connection, id: &str) -> AppResult<Profile> {
 
 pub fn set_app_default_and_announce(
 	db: &Db,
-	app: &tauri::AppHandle,
+	app: &crate::runtime::AppHandle,
 	id: &str,
 ) -> AppResult<Profile> {
 	let profile = db.with_mut(|conn| set_app_default(conn, id))?;
@@ -671,7 +671,7 @@ fn clean(path: &Path) -> PathBuf {
 
 pub fn create_and_announce(
 	db: &Db,
-	app: &tauri::AppHandle,
+	app: &crate::runtime::AppHandle,
 	input: &ProfileInput,
 	now_ms: i64,
 ) -> AppResult<Profile> {
@@ -682,7 +682,7 @@ pub fn create_and_announce(
 
 pub fn rename_and_announce(
 	db: &Db,
-	app: &tauri::AppHandle,
+	app: &crate::runtime::AppHandle,
 	id: &str,
 	name: &str,
 ) -> AppResult<Profile> {
@@ -691,13 +691,17 @@ pub fn rename_and_announce(
 	Ok(profile)
 }
 
-pub fn set_default_and_announce(db: &Db, app: &tauri::AppHandle, id: &str) -> AppResult<Profile> {
+pub fn set_default_and_announce(
+	db: &Db,
+	app: &crate::runtime::AppHandle,
+	id: &str,
+) -> AppResult<Profile> {
 	let profile = db.with_mut(|conn| set_default(conn, id))?;
 	announce(app);
 	Ok(profile)
 }
 
-pub fn delete_and_announce(db: &Db, app: &tauri::AppHandle, id: &str) -> AppResult<()> {
+pub fn delete_and_announce(db: &Db, app: &crate::runtime::AppHandle, id: &str) -> AppResult<()> {
 	db.with(|conn| delete(conn, id))?;
 	announce(app);
 	Ok(())

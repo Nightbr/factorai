@@ -16,9 +16,9 @@
 
 use std::collections::HashSet;
 
+use crate::runtime::State;
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::Deserialize;
-use tauri::State;
 
 use crate::commands::projects::list_projects_in;
 use crate::db::Db;
@@ -56,7 +56,7 @@ pub enum SidebarOrder {
 
 // ── Reading ─────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn list_sidebar(state: State<'_, AppState>) -> AppResult<Vec<SidebarRow>> {
 	// `read`, not `with`: this is polled while the app is open, and on the writer
 	// connection it waited for whatever transaction the indexer was in the middle
@@ -172,7 +172,7 @@ impl RawRow {
 
 // ── Writing the order ───────────────────────────────────────────────────────
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn reorder_sidebar(state: State<'_, AppState>, rows: Vec<SidebarOrder>) -> AppResult<()> {
 	reorder_sidebar_in(&state.db, &rows)
 }
@@ -278,7 +278,7 @@ pub fn reorder_sidebar_in(db: &Db, rows: &[SidebarOrder]) -> AppResult<()> {
 
 // ── Groups ──────────────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn create_group(state: State<'_, AppState>, name: Option<String>) -> AppResult<SidebarRow> {
 	create_group_in(&state.db, name.as_deref())
 }
@@ -306,7 +306,7 @@ pub fn create_group_in(db: &Db, name: Option<&str>) -> AppResult<SidebarRow> {
 	Ok(SidebarRow::Group { row_id: id, name, children: Vec::new() })
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn rename_group(state: State<'_, AppState>, row_id: String, name: String) -> AppResult<()> {
 	rename_group_in(&state.db, &row_id, &name)
 }
@@ -325,7 +325,7 @@ pub fn rename_group_in(db: &Db, row_id: &str, name: &str) -> AppResult<()> {
 	})
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn remove_group(state: State<'_, AppState>, row_id: String) -> AppResult<()> {
 	remove_group_in(&state.db, &row_id)
 }

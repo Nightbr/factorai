@@ -25,7 +25,9 @@ pub mod settings;
 pub mod sidebar;
 pub mod sops;
 pub mod terminal;
+#[cfg(feature = "desktop")]
 pub mod updates;
+#[cfg(feature = "desktop")]
 pub mod webview;
 
 /// Run one piece of blocking work off the main thread and wait for it.
@@ -47,7 +49,7 @@ where
 	F: FnOnce() -> AppResult<T> + Send + 'static,
 	T: Send + 'static,
 {
-	tauri::async_runtime::spawn_blocking(work)
+	crate::runtime::async_runtime::spawn_blocking(work)
 		.await
 		.map_err(|e| AppError::Process(format!("background task failed: {e}")))?
 }

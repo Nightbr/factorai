@@ -14,7 +14,7 @@
 //! editor. A bridge write passes its session id instead, and that difference is
 //! the whole of a routine's provenance.
 
-use tauri::State;
+use crate::runtime::State;
 
 use crate::error::AppResult;
 use crate::models::{Routine, RoutineInput};
@@ -22,7 +22,7 @@ use crate::services::routines::{self, FireEvent, RoutinePatch, RunNowResult};
 use crate::state::AppState;
 
 /// A project's routines, oldest first.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn list_routines(state: State<'_, AppState>, project_id: String) -> AppResult<Vec<Routine>> {
 	let now = crate::epoch_ms();
 	state.db.with(|conn| routines::list(conn, &project_id, now))
@@ -31,10 +31,10 @@ pub fn list_routines(state: State<'_, AppState>, project_id: String) -> AppResul
 /// Create a routine. Rejects a cron expression that cannot be parsed or can
 /// never fire again, so a schedule that would silently do nothing cannot be
 /// saved — and refuses past the per-project cap.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn create_routine(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	input: RoutineInput,
 ) -> AppResult<Routine> {
 	let now = crate::epoch_ms();
@@ -46,10 +46,10 @@ pub fn create_routine(
 /// **Full replacement**, and the editor is why: it is a form holding every
 /// field, so sending all of them is the honest write. It reaches the shared
 /// patch path as a patch with nothing left out.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn update_routine(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	id: String,
 	input: RoutineInput,
 ) -> AppResult<Routine> {
@@ -60,10 +60,10 @@ pub fn update_routine(
 /// Delete a routine. **Leaves a running session alone** (F22): the caller
 /// confirms first, and killing an agent is never a side effect of editing a
 /// schedule.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn delete_routine(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	id: String,
 ) -> AppResult<()> {
 	let now = crate::epoch_ms();
@@ -71,10 +71,10 @@ pub fn delete_routine(
 }
 
 /// Stop, or resume, future fires. Never touches a live session.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn set_routine_enabled(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	id: String,
 	enabled: bool,
 ) -> AppResult<()> {
@@ -97,7 +97,7 @@ pub fn set_routine_enabled(
 /// **Always answers.** It returns what happened — `started` with the session id,
 /// or `skipped` / `capped` / `failed` with the reason in the words the row will
 /// show. A manual run that quietly did nothing was the first thing a user hit.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn run_routine_now(state: State<'_, AppState>, id: String) -> AppResult<RunNowResult> {
 	let now = crate::epoch_ms();
 	let routine = state.db.with(|conn| routines::get(conn, &id, now))?;
@@ -115,7 +115,7 @@ pub fn run_routine_now(state: State<'_, AppState>, id: String) -> AppResult<RunN
 ///
 /// Sweeps as it reads: a claim past its grace period or its catch-up window is
 /// dropped here, with the reason on the routine's row.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn routine_pending_fires(state: State<'_, AppState>) -> Vec<FireEvent> {
 	state.routines.pending_fires(crate::epoch_ms(), 0)
 }

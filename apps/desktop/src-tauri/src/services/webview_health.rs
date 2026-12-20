@@ -106,6 +106,7 @@ impl Health {
 /// widget, so the handler it installs is already on the GTK main thread when it
 /// fires and can reload in place.
 #[cfg(target_os = "linux")]
+#[cfg(feature = "desktop")]
 pub fn install<R: tauri::Runtime>(
 	window: &tauri::WebviewWindow<R>,
 	health: std::sync::Arc<Health>,
@@ -146,6 +147,7 @@ pub fn install<R: tauri::Runtime>(
 /// has anything to report, which is the honest answer rather than a second
 /// shape for the renderer to handle.
 #[cfg(not(target_os = "linux"))]
+#[cfg(feature = "desktop")]
 pub fn install<R: tauri::Runtime>(
 	_window: &tauri::WebviewWindow<R>,
 	_health: std::sync::Arc<Health>,

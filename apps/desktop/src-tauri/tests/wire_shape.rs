@@ -39,7 +39,6 @@ fn project() -> Project {
 		last_session_at: Some(900),
 		session_count: 2,
 		missing: false,
-		windows_filesystem: false,
 		profile_id: Some("prof-work".into()),
 		profile_name: Some("Work".into()),
 		tracker: Some(TrackerChoice::Linear),
@@ -75,8 +74,7 @@ fn a_project_row_matches_the_typescript_type() {
 	// The Windows-drive warning (ADR-0044). Two words on the wire, and the
 	// snake_case spelling would be the same silent `undefined` this file exists
 	// to catch.
-	assert_eq!(json["project"]["windowsFilesystem"], false);
-	assert!(json["project"].get("windows_filesystem").is_none());
+	assert!(json["project"].get("windowsFilesystem").is_none());
 }
 
 #[test]

@@ -1,4 +1,6 @@
-use tauri::{AppHandle, Manager, State};
+use crate::runtime::State;
+#[cfg(feature = "desktop")]
+use tauri::{AppHandle, Manager};
 
 use crate::commands::off_main;
 use crate::commands::projects::project_path;
@@ -19,7 +21,7 @@ use crate::state::AppState;
 ///
 /// `agent` is the launch override (F30): the `+` menu naming an agent other
 /// than the project's. `None` resolves the project's agent.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn start_session(
 	state: State<'_, AppState>,
 	project_id: String,
@@ -47,7 +49,7 @@ pub fn start_session(
 /// **Returns the agent beside the id** (F30). Which agent a session runs is
 /// resolved here, from the profile and the settings, and the renderer's
 /// header mark should not re-derive that from a second copy of the rules.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn terminal_spawn(state: State<'_, AppState>, opts: SpawnOpts) -> AppResult<Spawned> {
 	let terminals = state.terminals.clone();
 	let routines = state.routines.clone();
@@ -80,7 +82,7 @@ pub struct Spawned {
 ///
 /// Off the main thread for the same reasons as `terminal_spawn`, minus the
 /// binary lookup and the two servers.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn shell_spawn(state: State<'_, AppState>, opts: ShellSpawnOpts) -> AppResult<String> {
 	let terminals = state.terminals.clone();
 	off_main(move || terminals.spawn_shell(opts)).await
@@ -93,7 +95,7 @@ pub async fn shell_spawn(state: State<'_, AppState>, opts: ShellSpawnOpts) -> Ap
 /// shells under it — that was F23's rule and the rescope removed it. Killing a
 /// session's agent is still the caller's own `terminal_kill`, on the id it
 /// already holds.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn shell_kill_for_project(state: State<'_, AppState>, project_id: String) -> AppResult<()> {
 	state.terminals.kill_shells_for_project(&project_id);
 	Ok(())
@@ -102,35 +104,35 @@ pub fn shell_kill_for_project(state: State<'_, AppState>, project_id: String) ->
 /// The basename of the shell `shell_spawn` runs — `zsh`, `bash`, `fish` — so a
 /// chip can be labelled before its process exists and after it is gone (F23 as
 /// amended by F24). One value per app: `$SHELL`, else `/bin/zsh`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn shell_name() -> String {
 	crate::services::shell_path::shell_name()
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn terminal_output_ack(state: State<'_, AppState>, acks: Vec<TerminalOutputAck>) {
 	state.terminals.output.acknowledge(&acks);
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn terminal_output_resume(state: State<'_, AppState>, ids: Vec<String>, epoch: String) {
 	state.terminals.output.resume(&ids, &epoch);
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn terminal_output_focus(state: State<'_, AppState>, id: String) {
 	state.terminals.output.focus(id);
 }
 
 /// A large paste into a blocked child must never block the UI thread
 /// responsible for returning that child's output credit (ADR-0086).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn terminal_write(state: State<'_, AppState>, id: String, data: String) -> AppResult<()> {
 	let terminals = state.terminals.clone();
 	off_main(move || terminals.write(&id, data.as_bytes())).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn terminal_resize(
 	state: State<'_, AppState>,
 	id: String,
@@ -140,19 +142,20 @@ pub fn terminal_resize(
 	state.terminals.resize(&id, cols, rows)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn terminal_kill(state: State<'_, AppState>, id: String) -> AppResult<()> {
 	state.terminals.kill(&id)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn terminal_list(state: State<'_, AppState>) -> Vec<TerminalStatusDto> {
 	state.terminals.list()
 }
 
 /// User confirmed the quit dialog after the close-requested intercept.
 /// Kill every live PTY and tell Tauri to exit. See ADR-0005.
-#[tauri::command]
+#[cfg(feature = "desktop")]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn app_quit_confirmed(app: AppHandle) -> AppResult<()> {
 	if let Some(state) = app.try_state::<AppState>() {
 		state.terminals.kill_all();

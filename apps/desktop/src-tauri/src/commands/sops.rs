@@ -13,7 +13,7 @@ use crate::services::sops;
 /// Resolved once per run and cached in the service — the probe spawns a process
 /// and reads a `PATH` that cost a login shell, and installing `sops` while the
 /// app is open is a restart either way.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn sops_status() -> SopsStatus {
 	sops::status().clone()
 }
@@ -30,7 +30,7 @@ pub fn sops_status() -> SopsStatus {
 ///
 /// `async` and off the main thread (PERF-07): `sops` is a child process this
 /// waits for, and with a KMS or a hardware key behind it that wait is seconds.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn sops_decrypt(path: String, aws_profile: Option<String>) -> AppResult<String> {
 	off_main(move || sops::decrypt(&path, aws_profile.as_deref())).await
 }
@@ -48,7 +48,7 @@ pub async fn sops_decrypt(path: String, aws_profile: Option<String>) -> AppResul
 ///
 /// Off the main thread for the same reason as `sops_decrypt`, and this one
 /// spawns `sops` twice.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn sops_encrypt(
 	path: String,
 	plaintext: String,
@@ -63,7 +63,7 @@ pub async fn sops_encrypt(
 ///
 /// Profile names and account ids only: the shared credentials file is read past,
 /// never kept, and the credentials stay for `sops` to find in its own process.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn sops_aws_context(path: String) -> AppResult<Option<SopsAwsContext>> {
 	off_main(move || sops::aws_context(&path)).await
 }

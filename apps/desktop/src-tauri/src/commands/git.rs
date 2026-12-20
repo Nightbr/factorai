@@ -10,7 +10,7 @@ use crate::services::git;
 /// toasting an error at someone whose project simply isn't versioned.
 ///
 /// Read-only, like everything else we do on disk (ADR-0004, ADR-0009).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_status(project_path: String) -> AppResult<GitStatus> {
 	off_main(move || git::status(&project_path)).await
 }
@@ -20,7 +20,7 @@ pub async fn git_status(project_path: String) -> AppResult<GitStatus> {
 /// `None` when the path doesn't exist at that revision: an added file has no
 /// HEAD side, a deleted one has no worktree side. Both are ordinary rows in the
 /// Changes list, so neither is an error.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_blob(
 	path: String,
 	rev: GitRev,
@@ -37,7 +37,7 @@ pub async fn git_blob(
 ///
 /// `offset` pages through a full re-walk rather than resuming a cursor, so lanes
 /// are deterministic across pages. See `03-backend-rust.md` § `git`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_graph(project_path: String, offset: usize, limit: usize) -> AppResult<GitGraph> {
 	off_main(move || git::graph(&project_path, offset, limit)).await
 }
@@ -47,7 +47,7 @@ pub async fn git_graph(project_path: String, offset: usize, limit: usize) -> App
 ///
 /// `None` when the SHA doesn't resolve — a row clicked after the branch it was on
 /// was force-pushed is stale, not an error worth a toast.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_commit(project_path: String, sha: String) -> AppResult<Option<GitCommitDetail>> {
 	off_main(move || git::commit_detail(&project_path, &sha)).await
 }
@@ -56,7 +56,7 @@ pub async fn git_commit(project_path: String, sha: String) -> AppResult<Option<G
 ///
 /// Separate from `git_blob` rather than widening `GitRev` to carry a SHA, which
 /// would churn every existing caller of a hand-mirrored type for one new consumer.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_blob_at(
 	path: String,
 	commit: String,
@@ -72,7 +72,7 @@ pub async fn git_blob_at(
 /// flags set, because a checkout hidden from the list is one the human cannot
 /// reason about when a session resolves to it. An empty vector means "not a
 /// repository", the same success `git_status` reports as `repoRoot: None`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn git_worktrees(project_path: String) -> AppResult<Vec<GitWorktree>> {
 	off_main(move || git::worktrees(&project_path)).await
 }

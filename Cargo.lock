@@ -1320,6 +1320,7 @@ dependencies = [
  "croner",
  "dashmap",
  "dirs 5.0.1",
+ "dunce",
  "futures-util",
  "git2",
  "gtk",
@@ -1355,6 +1356,7 @@ dependencies = [
  "tungstenite",
  "uuid",
  "webkit2gtk",
+ "windows-sys 0.61.2",
  "zbus 6.6.0",
 ]
 

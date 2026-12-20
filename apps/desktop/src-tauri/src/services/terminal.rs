@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use crate::runtime::{AppHandle, Emitter};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use dashmap::DashMap;
@@ -22,7 +23,6 @@ use futures_util::future::BoxFuture;
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager as _};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
@@ -612,7 +612,12 @@ pub struct TerminalManager {
 }
 
 impl TerminalManager {
-	pub fn for_app(app: AppHandle, claude_dir: PathBuf, ui: Arc<UiState>) -> Self {
+	pub fn for_app(
+		app: AppHandle,
+		claude_dir: PathBuf,
+		ui: Arc<UiState>,
+		db: crate::db::Db,
+	) -> Self {
 		let output = Arc::new(OutputWindow::default());
 		let delivery = output.clone();
 		let app_data = app.clone();
@@ -637,13 +642,10 @@ impl TerminalManager {
 			on_adopted: Arc::new(move |e| {
 				// Before the event, which is what makes the renderer read them
 				// under the new id.
-				if let Some(state) = app_adopted.try_state::<crate::state::AppState>() {
-					let moved = state.db.with(|conn| {
-						crate::services::issues::adopt(conn, &e.provisional, &e.adopted)
-					});
-					if let Err(error) = moved {
-						warn!(%error, "could not move a session's linked issues to its new id");
-					}
+				let moved = db
+					.with(|conn| crate::services::issues::adopt(conn, &e.provisional, &e.adopted));
+				if let Err(error) = moved {
+					warn!(%error, "could not move a session's linked issues to its new id");
 				}
 				let _ = app_adopted.emit("session:adopted", e);
 			}),
@@ -971,6 +973,8 @@ impl TerminalManager {
 			}
 		};
 		let mut cmd = std::process::Command::new(bin);
+		#[cfg(windows)]
+		super::child_env::changes_for_current_env().apply_to_command(&mut cmd);
 		cmd.args(codex::queue_argv(thread, message))
 			.current_dir(&handle.cwd)
 			.stdin(std::process::Stdio::null());
@@ -1219,7 +1223,7 @@ impl TerminalManager {
 				path: checkout.to_string_lossy().into_owned(),
 				branch: crate::services::git::worktrees(&checkout.to_string_lossy()).ok().and_then(
 					|wts| {
-						let target = std::fs::canonicalize(checkout)
+						let target = dunce::canonicalize(checkout)
 							.unwrap_or_else(|_| checkout.to_path_buf());
 						wts.into_iter()
 							.find(|w| Path::new(&w.path) == target)
@@ -3245,7 +3249,11 @@ mod tests {
 		});
 		let ask = |tools: &agent_tools::Handler, method: &str, params: serde_json::Value| {
 			let body = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-			tauri::async_runtime::block_on(tools(body.to_string())).expect("a reply")
+			tokio::runtime::Builder::new_current_thread()
+				.build()
+				.expect("test runtime")
+				.block_on(tools(body.to_string()))
+				.expect("a reply")
 		};
 		let list = |project: &str| {
 			let tools = mgr.agent_tools("s1", project, Path::new("/")).into_handler();

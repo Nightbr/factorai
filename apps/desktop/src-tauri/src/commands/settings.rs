@@ -1,4 +1,4 @@
-use tauri::State;
+use crate::runtime::State;
 
 use crate::agents;
 use crate::commands::off_main;
@@ -10,7 +10,7 @@ use crate::services::{profiles, settings};
 use crate::state::AppState;
 
 /// One setting's value, or `null` when it has never been set (F11).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn get_setting(state: State<'_, AppState>, key: SettingKey) -> AppResult<Option<String>> {
 	state.db.with(|conn| settings::get(conn, key))
 }
@@ -18,7 +18,7 @@ pub fn get_setting(state: State<'_, AppState>, key: SettingKey) -> AppResult<Opt
 /// Write one setting. `null` deletes the row, which is how the Claude section
 /// clears an override and goes back to auto-detection — an empty string would
 /// be a *set* value that happens to be empty, and would break the probe.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn set_setting(
 	state: State<'_, AppState>,
 	key: SettingKey,
@@ -36,10 +36,10 @@ pub fn set_setting(
 ///
 /// Off the main thread (PERF-07): the probe runs `<bin> --version` with a
 /// two-second timeout, and may first ask a login shell for a `PATH`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn check_agent_cli(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	agent: String,
 ) -> AppResult<ClaudeCliStatus> {
 	let desc = descriptor(&agent)?;
@@ -72,10 +72,10 @@ pub async fn check_agent_cli(
 
 /// `check_agent_cli` for Claude — kept one release for the renderer that
 /// predates F30.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn check_claude_cli(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 ) -> AppResult<ClaudeCliStatus> {
 	check_agent_cli(state, app, agents::CLAUDE.into()).await
 }
@@ -95,7 +95,7 @@ fn descriptor(agent: &str) -> AppResult<&'static agents::AgentDescriptor> {
 ///
 /// Off the main thread for the same reason as `check_claude_cli`: it is the
 /// same probe, and it runs on every blur of the override field.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn validate_agent_binary(agent: String, path: String) -> AppResult<ClaudeCliStatus> {
 	let desc = descriptor(&agent)?;
 	off_main(move || Ok(agent_cli::check_agent_cli(desc, Some(std::path::Path::new(&path))))).await
@@ -103,7 +103,7 @@ pub async fn validate_agent_binary(agent: String, path: String) -> AppResult<Cla
 
 /// `validate_agent_binary` for Claude — kept one release for the renderer that
 /// predates F30.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn validate_claude_binary(path: String) -> AppResult<ClaudeCliStatus> {
 	validate_agent_binary(agents::CLAUDE.into(), path).await
 }

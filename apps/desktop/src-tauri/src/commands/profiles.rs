@@ -9,7 +9,7 @@
 //! profile makes an empty directory; the CLI fills it and asks the user to log
 //! in on first run.
 
-use tauri::State;
+use crate::runtime::State;
 
 use crate::error::AppResult;
 use crate::models::{Profile, ProfileInput};
@@ -17,7 +17,7 @@ use crate::services::profiles;
 use crate::state::AppState;
 
 /// Every profile, default first.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn list_profiles(state: State<'_, AppState>) -> AppResult<Vec<Profile>> {
 	state.db.with(profiles::list)
 }
@@ -29,10 +29,10 @@ pub fn list_profiles(state: State<'_, AppState>) -> AppResult<Vec<Profile>> {
 /// a scan reads whatever is already in it. A profile pointed at an existing
 /// `~/.claude-work` has history from the first moment, and waiting for a restart
 /// to see it would look like the import silently failed.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn create_profile(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	input: ProfileInput,
 ) -> AppResult<Profile> {
 	let profile = profiles::create_and_announce(&state.db, &app, &input, crate::epoch_ms())?;
@@ -40,10 +40,10 @@ pub fn create_profile(
 	Ok(profile)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn rename_profile(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	id: String,
 	name: String,
 ) -> AppResult<Profile> {
@@ -51,10 +51,10 @@ pub fn rename_profile(
 }
 
 /// Promote a profile to its agent's default, demoting the previous one.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn set_default_profile(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	id: String,
 ) -> AppResult<Profile> {
 	profiles::set_default_and_announce(&state.db, &app, &id)
@@ -62,10 +62,10 @@ pub fn set_default_profile(
 
 /// Make a profile the app default (F30): its agent's default, and its agent
 /// the one a project with no profile runs. The star in the Profiles section.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn set_app_default_profile(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	id: String,
 ) -> AppResult<Profile> {
 	profiles::set_app_default_and_announce(&state.db, &app, &id)
@@ -77,10 +77,10 @@ pub fn set_app_default_profile(
 /// The watcher is told so it lets go of a directory nothing indexes any more.
 /// No scan: the profile's discoveries and their sessions went with the row, and
 /// there is nothing left to read.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn delete_profile(
 	state: State<'_, AppState>,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	id: String,
 ) -> AppResult<()> {
 	profiles::delete_and_announce(&state.db, &app, &id)?;
@@ -98,7 +98,7 @@ pub fn delete_profile(
 ///
 /// Announces on `projects` rather than `profiles:changed`: what changed is a
 /// project's setting, and the sidebar is what draws it.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn set_project_profile(
 	state: State<'_, AppState>,
 	project_id: String,
@@ -112,7 +112,7 @@ pub fn set_project_profile(
 /// A command rather than a string built in the renderer, because the answer
 /// starts at `$HOME` and the renderer has no honest way to know it — under
 /// Tauri it would have to ask a plugin for the same thing.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn suggest_profile_dir(name: String) -> String {
 	profiles::suggested_dir(&name).to_string_lossy().into_owned()
 }

@@ -43,6 +43,8 @@ pub struct UpdateCheck {
 	/// the comparator is the plugin's default `update > current`, never a
 	/// downgrade (ADR-0064 consequence 1).
 	update: Option<UpdateMetadata>,
+	/// Launching NSIS exits the app. Download until the user chooses Restart (F14).
+	install_on_restart: bool,
 }
 
 /// Look for an update on the channel the setting names.
@@ -73,5 +75,67 @@ pub async fn check_update(webview: Webview, state: State<'_, AppState>) -> AppRe
 		}
 	});
 
-	Ok(UpdateCheck { channel: channel.as_str(), update })
+	Ok(UpdateCheck { channel: channel.as_str(), update, install_on_restart: cfg!(windows) })
+}
+
+/// A WSL workspace has its own process and quit confirmation (ADR-0082).
+/// Starting NSIS while another window is open risks bypassing that guard.
+#[tauri::command]
+pub async fn ensure_single_instance_for_update() -> AppResult<()> {
+	#[cfg(windows)]
+	super::off_main(|| {
+		if other_instance()? {
+			return Err(AppError::Process(
+				"Close the other factorai windows before restarting to update.".into(),
+			));
+		}
+		Ok(())
+	})
+	.await?;
+	Ok(())
+}
+
+#[cfg(windows)]
+fn other_instance() -> std::io::Result<bool> {
+	use std::io::Error;
+	use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
+	use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE};
+	use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+		CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+		TH32CS_SNAPPROCESS,
+	};
+
+	let exe = std::env::current_exe()?;
+	let name = exe.file_name().ok_or_else(|| Error::other("Missing executable name"))?;
+	// SAFETY: the snapshot is owned until enumeration finishes. The API fills the
+	// correctly sized entry, and the executable name is read within its fixed array.
+	unsafe {
+		let raw = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+		if raw == INVALID_HANDLE_VALUE {
+			return Err(Error::last_os_error());
+		}
+		let snapshot = OwnedHandle::from_raw_handle(raw);
+		let mut entry =
+			PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+		if Process32FirstW(snapshot.as_raw_handle(), &mut entry) == 0 {
+			return Err(Error::last_os_error());
+		}
+		loop {
+			let end = entry.szExeFile.iter().position(|&n| n == 0).unwrap_or(entry.szExeFile.len());
+			if entry.th32ProcessID != std::process::id()
+				&& String::from_utf16_lossy(&entry.szExeFile[..end])
+					.eq_ignore_ascii_case(&name.to_string_lossy())
+			{
+				return Ok(true);
+			}
+			if Process32NextW(snapshot.as_raw_handle(), &mut entry) == 0 {
+				let error = Error::last_os_error();
+				return if error.raw_os_error() == Some(ERROR_NO_MORE_FILES as i32) {
+					Ok(false)
+				} else {
+					Err(error)
+				};
+			}
+		}
+	}
 }
