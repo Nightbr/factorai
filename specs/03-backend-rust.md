@@ -1322,6 +1322,12 @@ side as empty, which is what "added" and "deleted" look like. Returning
 `NotFound` here would turn the two most ordinary rows in the list into error
 toasts.
 
+A path outside the checkout, and **the checkout root itself**, are `None` too:
+the root (a main checkout's or a linked worktree's, the viewer may hold either)
+is a directory with an empty repo-relative path, and git2's
+`Index::get_path` unwraps libgit2's error for an empty path, which aborted the
+app (#79). `git_blob_at` applies the same guard.
+
 The worktree side of a diff is not served here — it's `read_file`, which already
 exists and already handles binaries, caps and lossy UTF-8.
 

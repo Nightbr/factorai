@@ -135,7 +135,7 @@ pub fn blob(path: &str, rev: GitRev, max_bytes: Option<usize>) -> AppResult<Opti
 	let Some(workdir) = repo.workdir().map(Path::to_path_buf) else {
 		return Ok(None);
 	};
-	let Ok(rel) = canonical(path).strip_prefix(&workdir).map(Path::to_path_buf) else {
+	let Some(rel) = repo_relative(path, &workdir) else {
 		return Ok(None);
 	};
 
@@ -465,7 +465,7 @@ pub fn blob_at(
 	let Some(workdir) = repo.workdir().map(Path::to_path_buf) else {
 		return Ok(None);
 	};
-	let Ok(rel) = canonical(path).strip_prefix(&workdir).map(Path::to_path_buf) else {
+	let Some(rel) = repo_relative(path, &workdir) else {
 		return Ok(None);
 	};
 	let Ok(commit) = repo.revparse_single(commit).and_then(|obj| obj.peel_to_commit()) else {
@@ -1230,6 +1230,15 @@ fn canonical(path: &str) -> PathBuf {
 /// edits a sibling package: the path is relative to the *project*, so a change
 /// above it is visibly not yours (F13). Always `/`-separated — it's display
 /// text, not a path we hand back to the filesystem.
+/// `path` relative to the checkout's `workdir`, or `None` when it is outside
+/// it or is the checkout root itself. The root's relative path is empty, and
+/// git2's `Index::get_path` unwraps the error libgit2 returns for an empty
+/// path, which aborts the app (#79). A directory has no blob either way.
+fn repo_relative(path: &str, workdir: &Path) -> Option<PathBuf> {
+	let rel = canonical(path).strip_prefix(workdir).ok()?.to_path_buf();
+	(!rel.as_os_str().is_empty()).then_some(rel)
+}
+
 fn relative_from(base: &Path, target: &Path) -> String {
 	let base: Vec<Component<'_>> = base.components().collect();
 	let target: Vec<Component<'_>> = target.components().collect();
@@ -1662,6 +1671,22 @@ mod tests {
 		write(dir.path(), "brand-new.txt", "x\n");
 		let missing = blob(dir.path().join("brand-new.txt").to_str().unwrap(), GitRev::Head, None);
 		assert!(matches!(missing, Ok(None)));
+	}
+
+	/// A checkout's root is a directory with an empty repo-relative path, and
+	/// git2's `Index::get_path` unwraps the error libgit2 gives for one: asking
+	/// for it once aborted the whole app (#79). Every revision answers `None`.
+	#[test]
+	fn blobs_of_a_checkout_root_are_absent_rather_than_a_panic() {
+		let (main, wt_home, _repo) = repo_with_worktree();
+		let main_root = format!("{}/", main.path().to_str().unwrap());
+		let wt_root = format!("{}/", wt_home.path().join("feature-x").to_str().unwrap());
+
+		for root in [&main_root, &wt_root] {
+			assert!(matches!(blob(root, GitRev::Index, None), Ok(None)), "index side of {root}");
+			assert!(matches!(blob(root, GitRev::Head, None), Ok(None)), "head side of {root}");
+			assert!(matches!(blob_at(root, "HEAD", None), Ok(None)), "HEAD commit of {root}");
+		}
 	}
 
 	#[test]
