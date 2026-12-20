@@ -1035,6 +1035,32 @@ export interface Routine {
 	nextRunAt: number | null;
 }
 
+/** What the command palette searches (F31, ADR-0079): every session and every
+ *  routine in the workspace, in one read. Thin on purpose — the palette draws
+ *  a title and a project; the status dot and project name are already in the
+ *  renderer. */
+export interface PaletteItems {
+	/** Newest first. Sub-agent transcripts are not included. */
+	sessions: PaletteSession[];
+	/** By name. */
+	routines: PaletteRoutine[];
+}
+
+export interface PaletteSession {
+	id: string;
+	projectId: string;
+	/** Empty when the agent has not titled it yet. */
+	title: string;
+	updatedAt: number;
+}
+
+export interface PaletteRoutine {
+	id: string;
+	projectId: string;
+	name: string;
+	enabled: boolean;
+}
+
 /** What `createRoutine` and `updateRoutine` accept. Run state is the runner's
  *  to write, so it is not part of this. */
 export interface RoutineInput {

@@ -13,6 +13,7 @@ use crate::error::{AppError, AppResult};
 pub mod files;
 pub mod git;
 pub mod ide;
+pub mod palette;
 pub mod profiles;
 pub mod projects;
 pub mod routines;

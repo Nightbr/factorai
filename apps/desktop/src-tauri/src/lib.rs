@@ -377,6 +377,7 @@ pub fn run() {
 			commands::sidebar::create_group,
 			commands::sidebar::rename_group,
 			commands::sidebar::remove_group,
+			commands::palette::list_palette_items,
 			commands::routines::list_routines,
 			commands::routines::create_routine,
 			commands::routines::update_routine,

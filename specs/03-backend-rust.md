@@ -16,6 +16,7 @@ commands/
   sessions.rs         # list_sessions, get_session_tail, search_sessions,
                       #   session_transcript_path, set_session_pinned,
                       #   delete_session
+  palette.rs          # list_palette_items
   terminal.rs         # terminal_spawn, terminal_write, terminal_resize, terminal_kill, shell_spawn, shell_name
   files.rs            # read_file, read_image, read_pdf, probe_media, list_dir,
                       #   path_kinds, watch_file, unwatch_file,
@@ -118,7 +119,7 @@ it does rather than of its contract; the ones that are, as of 2026-09-20:
   `sops_decrypt`, `sops_encrypt`, `sops_aws_context`, `check_claude_cli`, `validate_claude_binary`,
   `reveal_in_file_manager`.
 - **Walks the filesystem, or reads something large**: `list_import_candidates`,
-  `get_session_tail`, `read_image`, `read_pdf`, `probe_media`, `delete_session`
+  `get_session_tail`, `list_palette_items`, `read_image`, `read_pdf`, `probe_media`, `delete_session`
   (the trash).
 - **Opens a repository**: the six `git_*` commands, `set_session_worktree`,
   `ide_mention`.
@@ -231,6 +232,18 @@ search_sessions(query: String, project_id: Option<String>, limit: usize) -> Vec<
 // `title` is JOINed from sessions and the two project fields from projects, so
 // a row can say which codebase a hit came from and draw the same name-hashed
 // icon the sidebar does.
+
+// palette (F31, ADR-0079)
+// Every session and every routine in the workspace, for the command palette to
+// match, in one read rather than a `list_sessions` per project. Sessions newest
+// first, sub-agent transcripts left out (they open under their parent);
+// routines by name. Scoped to the workspace by inner joins, as search is (F4).
+// Async, off the main thread: a workspace can hold thousands of sessions.
+list_palette_items() -> PaletteItems
+// PaletteItems = { sessions: [{ id, projectId, title, updatedAt }],
+//                  routines: [{ id, projectId, name, enabled }] }
+// Thin on purpose: the project's name and the status dot are already in the
+// renderer, so neither crosses the bridge again here.
 
 // routines (F22, ADR-0026, ADR-0028)
 // A project's scheduled prompts. `create` and `update` take the cron string —
