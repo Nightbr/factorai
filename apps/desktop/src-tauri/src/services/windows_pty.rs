@@ -15,7 +15,7 @@ use std::ptr::{null, null_mut};
 
 use portable_pty::{CommandBuilder, ExitStatus, PtySize};
 use windows_sys::Win32::{
-	Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0},
+	Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE, WAIT_OBJECT_0},
 	System::{
 		Console::{ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON},
 		JobObjects::{
@@ -27,7 +27,7 @@ use windows_sys::Win32::{
 			InitializeProcThreadAttributeList, UpdateProcThreadAttribute, WaitForSingleObject,
 			CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT, INFINITE,
 			PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_JOB_LIST,
-			PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTUPINFOEXW,
+			PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 		},
 	},
 };
@@ -194,6 +194,12 @@ fn launch(cmd: &CommandBuilder, console: &Console, job: &OwnedHandle) -> io::Res
 		}
 		let mut startup = STARTUPINFOEXW::default();
 		startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
+		// Without explicit invalid handles a redirected parent (CLI, log
+		// file, CI) can capture the child's I/O instead of ConPTY (ADR-0082).
+		startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
+		startup.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
+		startup.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;
+		startup.StartupInfo.hStdError = INVALID_HANDLE_VALUE;
 		startup.lpAttributeList = list;
 		let mut pi = PROCESS_INFORMATION::default();
 		if CreateProcessW(

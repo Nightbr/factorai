@@ -230,6 +230,10 @@ pub fn transcript_path(codex_dir: &Path, session_id: &str) -> Option<PathBuf> {
 /// `cwd` — the adoption probe (ADR-0062). Newest first, so two sessions in one
 /// folder that somehow share a prefix resolve to the one just started.
 pub fn find_by_prefix(codex_dir: &Path, prefix: &str, cwd: &Path) -> Option<(String, PathBuf)> {
+	// Windows can supply an 8.3 alias for the launch directory even when
+	// the rollout records its long path. Resolve both sides identically.
+	#[cfg(windows)]
+	let cwd = PathBuf::from(super::workspace_path(cwd.to_string_lossy().into_owned()));
 	let prefix = prefix.to_ascii_lowercase();
 	let mut hits: Vec<(String, PathBuf)> = rollouts(codex_dir)
 		.into_iter()

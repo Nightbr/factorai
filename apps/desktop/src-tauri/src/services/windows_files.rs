@@ -91,11 +91,11 @@ pub(crate) fn replace(target: &Path, temp: tempfile::NamedTempFile) -> io::Resul
 mod tests {
 	use super::*;
 
-	fn permissions(file: &Path) -> Vec<u8> {
+	fn permissions(file: &Path) -> String {
 		let icacls = crate::services::shell_path::windows_dir().join(r"System32\icacls.exe");
 		let output = std::process::Command::new(icacls).arg(file).output().expect("icacls");
 		assert!(output.status.success());
-		output.stdout
+		String::from_utf8_lossy(&output.stdout).into_owned()
 	}
 
 	#[test]
@@ -103,16 +103,22 @@ mod tests {
 		let root = tempfile::tempdir().expect("scratch");
 		let path = root.path().join("file with spaces.txt");
 		fs::write(&path, "before").expect("save");
+		// icacls /reset makes this a genuinely inherited DACL. A fresh file
+		// in an older directory can start with explicit copies of the parent
+		// grants, then gain inherited copies on the first ACL operation.
+		let icacls = crate::services::shell_path::windows_dir().join(r"System32\icacls.exe");
+		let reset =
+			std::process::Command::new(icacls).arg(&path).arg("/reset").output().expect("icacls");
+		assert!(reset.status.success());
 		let acl = permissions(&path);
 		let private = private_tempfile(root.path()).expect("create private file").into_temp_path();
 		let protection = permissions(&private);
-		assert!(
-			!String::from_utf8_lossy(&protection).contains("(I)"),
-			"private file inherited an ACL"
-		);
-		crate::services::files::write_file(path.to_str().expect("path"), "after")
-			.expect("atomic save");
-		assert_eq!(permissions(&path), acl);
-		assert_eq!(fs::read_to_string(path).expect("read"), "after");
+		assert!(!protection.contains("(I)"), "private file inherited an ACL");
+		for (file, before) in [(path.as_path(), acl), (private.as_ref(), protection)] {
+			crate::services::files::write_file(file.to_str().expect("path"), "after")
+				.expect("atomic save");
+			assert_eq!(permissions(file), before);
+			assert_eq!(fs::read_to_string(file).expect("read"), "after");
+		}
 	}
 }
