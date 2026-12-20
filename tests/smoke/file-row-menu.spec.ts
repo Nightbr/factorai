@@ -157,8 +157,10 @@ test.describe('file tree row menu', () => {
 
 		expect(await prevented('[data-testid="file-tree-panel"] header')).toBe(true);
 		// A real text field keeps its menu — paste is worth more there than
-		// consistency is.
-		expect(await prevented('input')).toBe(false);
+		// consistency is. The palette's field is the one a fresh window has
+		// (F31), since the sidebar no longer carries one.
+		await page.getByTestId('sidebar-search').click();
+		expect(await prevented('[data-testid="palette-input"]')).toBe(false);
 	});
 
 	test('@smoke Open sends the file to the viewer, not the OS', async ({ page }) => {

@@ -78,5 +78,10 @@ stops the session, and moves the transcript to the system trash, where you can r
   alt="Search results for retry: four hits across billing-api, homelab and docs-site, each with its project, session title, a matching snippet and whether the user or the assistant said it"
 />
 
-`Mod+K` focuses the sidebar search. It full-text searches every added project; every word must
+`Mod+K`, or **Search** at the top of the sidebar, opens the command palette. Type a few letters
+of a session, a project or a routine and press Enter to go there; with nothing typed it lists the
+sessions waiting on you, then your most recent ones. Arrows move, Escape closes.
+
+The palette matches titles and names. To search what was said, type your words and pick its last
+row, **Search transcripts for "…"**. That full-text searches every added project; every word must
 match. Click a result to open the session.

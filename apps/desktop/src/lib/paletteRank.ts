@@ -19,7 +19,7 @@ const TYPED_PROJECTS = 10;
 const TYPED_ROUTINES = 10;
 
 /** The project fields the palette reads. A `Project` fits. */
-export type PaletteProject = Pick<Project, 'id' | 'displayName' | 'lastSessionAt'>;
+type PaletteProject = Pick<Project, 'id' | 'displayName' | 'lastSessionAt'>;
 
 export interface PaletteInput {
 	query: string;
@@ -41,7 +41,7 @@ export interface PaletteEntry {
 	enabled: boolean;
 }
 
-export interface PaletteResult {
+interface PaletteResult {
 	sessions: PaletteEntry[];
 	projects: PaletteEntry[];
 	routines: PaletteEntry[];
