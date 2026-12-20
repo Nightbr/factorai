@@ -138,3 +138,54 @@ jobs:
       - name: Tests
         working-directory: apps/desktop/src-tauri
         run: cargo test
+
+  windows:
+    name: Windows x64 — clippy and native tests
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      # Shell fixtures using Unix tools run in the Linux job. These tests
+      # exercise the Windows implementations on the actual MSVC target.
+      - run: cargo test --locked --lib -- windows
+
+  wsl-server:
+    uses: ./.github/workflows/wsl-server.yml
+    with:
+      sha: ${{ github.sha }}
+
+  windows-installer:
+    name: Windows x64 — test installer
+    needs: wsl-server
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-installer
+      - uses: actions/download-artifact@v8
+        with:
+          name: factorai-wsl-server
+          path: apps/desktop/src-tauri
+      # No signing credentials in a PR. Keep the same package and resources
+      # as release.yml, including the per-user WebView2 installer.
+      - name: Build NSIS
+        working-directory: apps/desktop
+        run: pnpm tauri build --bundles nsis --config src-tauri/tauri.wsl.conf.json --no-sign
+      - name: Install and launch the bundle
+        run: ./scripts/release/test-installer.ps1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: factorai-windows-x64
+          path: target/release/bundle/nsis/*-setup.exe
+          if-no-files-found: error
+          retention-days: 14
