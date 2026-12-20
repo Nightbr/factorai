@@ -1,7 +1,7 @@
 # `scripts/qa/` — agent-driven verification
 
-Shell wrappers for driving the running app from an agent session, on
-Linux/X11 + GNOME.
+Desktop verification tools, including Linux/X11 shell wrappers and the
+[macOS and Linux terminal benchmark](#terminal-benchmark-on-macos-and-linux).
 
 ## What works
 
@@ -20,10 +20,9 @@ Linux/X11 + GNOME.
 | `osc-probe.sh` | Boots a real `claude` in a PTY and prints the OSC sequences it writes — the re-check for F10's status rule | ✓ both modes, macOS 2026-08-18 |
 | `f19-links.sh` | Prints one line per file-link case — run it *inside* a footer shell pane and the agent's terminal and click what it says should link (F19) | ✓ both surfaces, macOS 2026-09-16 |
 
-## `f19-links.sh` — the one script that needs no X11
+## `f19-links.sh` — manual checks without X11
 
-It drives nothing and only prints, so it is the same on macOS and Linux and is
-the way to verify F19 on a machine where the rest of this directory cannot run.
+It drives nothing and only prints, so it is the same on macOS and Linux.
 Paste it into a terminal **in the app**:
 
 ```bash
@@ -79,12 +78,80 @@ bypass-permissions mode changes what a turn does, and `CLAUDE_CODE_CHILD_SESSION
 switches transcript saving off, so a probe that inherits this machine's agent
 environment is measuring something other than what the app does.
 
-Unlike its neighbours it needs no X11, so it is the only script here that works
-on macOS and under Wayland.
+This probe also works on macOS and under Wayland without X11.
 
-## Never the release app
+## Terminal benchmark on macOS and Linux
 
-Every script here targets the **dev** build specifically, never "a thing called factorai". A release factorai is usually open on the same desktop — it is where the user actually works, and the `claude --resume` PTYs under it are live agent sessions, quite possibly the one driving this loop. It has the same process name and its children have the same argv, so name matching alone would put the wrong window under the cursor and the wrong process under `kill -9`.
+Use the usual desktop build prerequisites, Python 3.9+, Git, `ps` and
+`/usr/bin/seq`. From a clean checkout, leave the window visible and
+unobstructed, with no keyboard input or competing builds.
+
+```bash
+pnpm install --frozen-lockfile
+python3 scripts/qa/terminal-bench.py
+```
+
+This builds an unbundled release executable under Cargo's `target/release`
+with the `terminal-bench` feature and a QA-only renderer. It launches that
+executable by path with the identifier `dev.factorai.bench`. Each repetition
+gets a fresh home, XDG directories, agent configuration, database and empty
+Git checkout. A local Python producer stands in for Claude. No agent turns,
+telemetry, screenshots or installation are involved. Use a normal Tauri
+build for packaging afterward.
+
+The default is three repetitions, roughly 20 seconds each after the build.
+Set `--runs N --out PATH` to change the count and destination. The runner
+overwrites `target/terminal-bench.json` by default, saving after each run.
+It exits nonzero on incomplete output. Inspect `runs[].rejected` and keep
+the failed capture. Run `python3 scripts/qa/terminal-bench.test.py` for the
+offline validator checks.
+
+For Linux without a desktop, install Xvfb, xauth, D-Bus and a monospace font
+alongside the WebKitGTK development packages. Run as an ordinary user.
+
+```bash
+dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/qa/terminal-bench.py
+```
+
+### Reading the report
+
+Compare clean revisions on the same host, display and WebKit version. Keep
+the JSON for each revision. See [P9](../../specs/10-performance.md#p9--repeatable-terminal-workload-126)
+for the first baseline. Each run records the viewport, grid, raw samples,
+cumulative Rust delivery counts and a nearest-rank summary.
+
+1. The short producer prints one line and exits. Listeners attach before
+   spawn to record the order of the spawn response, data and exit events.
+2. Nine pooled tabs and one tabless routine share a checkout. Count Rust
+   flusher wake-ups across the ten quiet PTYs for two seconds.
+3. Inject 30 keys through xterm, waiting 50 ms after each observed frame.
+   The three times per key start at synthetic input, excluding OS dispatch.
+   They end at entry to `xterm.write` after IPC and decoding, its consumption
+   callback, and a frame with the expected marker in the terminal DOM.
+   The last uses `requestAnimationFrame` followed by a zero-delay timer.
+   It estimates an opportunity to display the glyph, not physical paint.
+4. Switch through the nine tabs twice. Time navigation until the target
+   header and visible pooled host match at a frame opportunity.
+5. Repeat typing while the other nine PTYs each produce a numbered 1,024-byte
+   block every 20 ms. Reject any stream below 70% of that rate during typing.
+   Drain the streams, then time the foreground trigger through the last
+   xterm callback for `seq -f %.0f 1 1000000`, including process startup.
+   Fixed formatting avoids scientific notation on macOS. The million lines
+   occupy 7,888,896 bytes with CRLF.
+6. Check lengths, ordered byte hashes, event and write counts, pending bytes
+   and pool identity. The hash and DOM checks add overhead. Compare runs
+   with the same instrumentation.
+
+`readerPeakBytes` is the largest single Rust reader buffer. `xtermPeakBytes`
+counts bytes awaiting xterm callbacks across the pool. Neither measures
+WebKit's internal IPC queue. RSS samples cover the app PID every 500 ms,
+excluding WebKit helpers and child processes. Delay beyond a 16 ms interval
+is a stall proxy and includes scheduling effects. Use a profiler to attribute
+long delays. The proposed targets are informational.
+
+## Window automation targets the dev build
+
+The launch, input, screenshot and kill scripts target the **dev** build specifically. A release factorai is usually open on the same desktop — it is where the user actually works, and the `claude --resume` PTYs under it are live agent sessions, quite possibly the one driving this loop. It has the same process name and its children have the same argv, so name matching alone would put the wrong window under the cursor and the wrong process under `kill -9`.
 
 Two markers keep them apart, and both are set by the build itself rather than configured here:
 

@@ -1,0 +1,57 @@
+"""Offline checks for the native workload's acceptance rules."""
+
+import runpy
+import unittest
+from pathlib import Path
+
+bench = runpy.run_path(str(Path(__file__).with_name("terminal-bench.py")))
+
+
+class TerminalBenchTests(unittest.TestCase):
+    def test_nearest_rank_keeps_the_worst_sample(self):
+        self.assertEqual(
+            bench["distribution"](range(100, 0, -1)), {"p50": 50, "p95": 95, "p99": 99, "max": 100}
+        )
+        for invalid in ([], [1, float("nan")], [-1, 0]):
+            with self.assertRaises(ValueError):
+                bench["distribution"](invalid)
+
+    def test_decode_ignores_app_logs_and_preserves_counters(self):
+        rows = list(
+            bench["decode"](
+                [
+                    "other log line",
+                    'QA_TERMINAL 5 64 128 2 {"phase":"idle","drift":[1, 2]}',
+                ]
+            )
+        )
+        self.assertEqual(
+            rows,
+            [
+                {
+                    "wakes": 5,
+                    "readerPeak": 64,
+                    "emittedBytes": 128,
+                    "events": 2,
+                    "phase": "idle",
+                    "drift": [1, 2],
+                }
+            ],
+        )
+
+    def test_output_must_be_consumed_in_order(self):
+        feed = {"bytes": 4, "consumed": 4, "hash": bench["digest"](b"OK\r\n")}
+        bench["check_feed"](feed, b"OK\r\n")
+        with self.assertRaises(ValueError):
+            bench["check_feed"](feed, b"KO\r\n")
+        with self.assertRaises(ValueError):
+            bench["check_feed"](dict(feed, consumed=3), b"OK\r\n")
+
+    def test_early_exit_with_success_code_is_incomplete(self):
+        run = {"exit": 0, "rssKiB": [100], "records": [{"phase": "short"}, {"phase": "complete"}]}
+        with self.assertRaisesRegex(ValueError, "incomplete phases"):
+            bench["summarize"](run)
+
+
+if __name__ == "__main__":
+    unittest.main()

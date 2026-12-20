@@ -214,6 +214,11 @@ export interface PooledTerm {
  *  what keeps them from ever colliding. */
 const pool = new Map<string, PooledTerm>();
 
+/** Observe existing xterms without creating or moving them (specs/10-performance.md P9). */
+export function pooledTerminal(sessionId: string): PooledTerm | undefined {
+	return pool.get(sessionId);
+}
+
 // A theme switch repaints every pooled terminal, hidden ones included: they are
 // kept alive across session switches, so a terminal skipped now would show the
 // old palette the next time its tab is picked. Module-lifetime, like the pool.

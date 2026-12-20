@@ -56,3 +56,8 @@ export function App() {
 		</ErrorBoundary>
 	);
 }
+
+// specs/10-performance.md P9. Vite removes the import from ordinary builds.
+if (import.meta.env.VITE_TERMINAL_BENCH === '1') {
+	void import('@lib/terminalBench').then(({ run }) => run(router, queryClient));
+}

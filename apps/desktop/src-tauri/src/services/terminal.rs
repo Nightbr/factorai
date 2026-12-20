@@ -1934,7 +1934,10 @@ fn spawn_reader(
 							}
 							_ => {}
 						}
-						buf_r.lock().extend_from_slice(&tmp[..n]);
+						let mut buffer = buf_r.lock();
+						buffer.extend_from_slice(&tmp[..n]);
+						#[cfg(feature = "terminal-bench")]
+						crate::terminal_bench::buffered(buffer.len());
 					}
 					Err(e) => {
 						warn!(id = %id_r, error = %e, "terminal read error");
@@ -1956,6 +1959,8 @@ fn spawn_reader(
 				// background when it started is the common case for the one you
 				// switch to (PERF-14).
 				std::thread::sleep(flush_window(&ui, handle_f.session_id.as_deref()));
+				#[cfg(feature = "terminal-bench")]
+				crate::terminal_bench::wakeup();
 				let chunk = {
 					let mut buf = buffer.lock();
 					if buf.is_empty() {
@@ -2154,6 +2159,8 @@ fn emit_data(id: &TerminalId, bytes: &[u8], on_data: &DataCb) {
 	// Split very large chunks into FLUSH_BYTES-sized pieces so a single
 	// emit doesn't pin the renderer with a multi-MB base64 string.
 	for piece in bytes.chunks(FLUSH_BYTES) {
+		#[cfg(feature = "terminal-bench")]
+		crate::terminal_bench::delivered(piece.len());
 		let payload = TerminalDataEvent { id: id.clone(), bytes_b64: B64.encode(piece) };
 		(on_data)(payload);
 	}

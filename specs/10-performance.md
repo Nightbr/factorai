@@ -20,7 +20,8 @@ now; their roadmap entries are pointers.
 backend (`apps/desktop/src-tauri`), and the build and packaging that produce
 what ships (`Cargo.toml`, `tauri.conf.json`, `vite.config.ts`,
 `.github/workflows/release.yml`). Both engines, WebKitGTK and WKWebView, are
-the target; the numbers in P7 are Linux only, and P8 says what that leaves.
+the target. P7 records the original Linux audit, P8 the open questions and
+P9 the two-engine terminal baseline.
 
 **Out of scope.** The site (`apps/docs`, item 39), Windows under WSL 2
 (ADR-0044, its own runtime branch), and anything that is a rewrite, a
@@ -1096,14 +1097,13 @@ and is what P8 owes.
 starting and GTK making a window; nothing in P1 touches it, and it was inside
 budget to begin with.
 
-Everything else in P3 is unmeasured on this platform, and the macOS column does
-not exist. The per-finding numbers — the ones that show what each change bought
+This audit left the other P3 budgets and macOS unmeasured. The per-finding numbers — the ones that show what each change bought
 — are in each P5 entry.
 
 ## P8 — What this spec leaves open
 
-- **macOS numbers.** Every budget in P3 applies to WKWebView too and none is
-  measured there. PERF-04 and PERF-19 must be verified on a Mac before they
+- **macOS numbers.** P9 covers terminal timing on WKWebView. The other P3
+  budgets remain open. PERF-04 and PERF-19 must be verified on a Mac before they
   land, and the `manual-qa` lane on that platform is what does it. This is a
   roadmap item, not a footnote, and it is item 59's remaining checklist line.
 - **The first-paint signal.** One log line on the first `list_sidebar`
@@ -1113,3 +1113,87 @@ not exist. The per-finding numbers — the ones that show what each change bough
   pool and a streaming parser the code does not have; both are corrected
   when PERF-02 and PERF-03 land, and until then this spec is the one that is
   right about them.
+
+## P9 — Repeatable terminal workload (#126)
+
+Run `python3 scripts/qa/terminal-bench.py` from the repository root in an
+unobscured graphical session. This opt-in release build uses an isolated
+identifier, home, database, checkout and local CLI stand-in. Neither the
+driver nor the counters are enabled in normal builds. Nothing is uploaded.
+Keep the same fixture, machine and display when comparing revisions.
+
+Use ten live PTYs in one checkout, one a routine with no tab. Measure quiet
+typing, typing while the other nine stream, pooled switches, a million lines
+from `seq`, and flusher wake-ups during a quiet interval. Also collect output
+and exit order from a short-lived producer. Require the complete workload
+and matching output before comparing timings. Save raw samples alongside
+the machine, build, revision and repetitions, including for rejected runs.
+
+Report injection to returned PTY data, xterm write callback and the first
+frame opportunity after a DOM update separately. Synthetic xterm input
+excludes keyboard dispatch. A frame opportunity is a proxy for visibility,
+never a measurement of screen presentation. Timer drift similarly estimates
+renderer stalls. Compare against P3 as proposals only. The targets are not
+CI thresholds. Reuse this workload for #127, #128 and #129, changing one
+part of delivery at a time.
+
+### Baseline, 2026-12-20
+
+[Rerun instructions and metric definitions](../scripts/qa/README.md#terminal-benchmark-on-macos-and-linux)
+· [Raw samples in PR #130](https://github.com/Nightbr/factorai/pull/130)
+· [Measured revision](https://github.com/Nightbr/factorai/commit/78642e8b1b6371e0e225a273c033dded6e193d7f)
+
+Three clean release runs per engine, Rust 1.100.1, on one 14-core Apple M4
+Max. WKWebView ran on macOS 26.6.2 (1400×868 at 2×, 139×46 cells).
+WebKitGTK 2.54.3 ran in Debian trixie arm64 on OrbStack, with Xvfb at
+1600×1000 (1400×900 at 1×, 140×51 cells). The Linux display was virtual.
+Use each column as a baseline for that environment. The two display paths
+and scheduling conditions differ.
+
+Nearest ranks across the raw samples, with 90 keys per condition, 54
+switches and three million-line timings per engine. With fewer than 100
+observations p99 is the maximum. Equal echo and callback times can fall
+within the same clock tick.
+
+| Elapsed ms, p50 / p95 / p99 / max | WKWebView | WebKitGTK |
+| --- | ---: | ---: |
+| Quiet, PTY echo at xterm | 12 / 23 / 26 / 26 | 16 / 27 / 30 / 30 |
+| Quiet, xterm consumed | 13 / 24 / 27 / 27 | 16 / 27 / 30 / 30 |
+| Quiet, frame proxy | 34 / 50 / 53 / 53 | 46 / 59 / 68 / 68 |
+| Loaded, PTY echo at xterm | 10 / 21 / 26 / 26 | 15 / 25 / 31 / 31 |
+| Loaded, xterm consumed | 10 / 21 / 26 / 26 | 15 / 25 / 31 / 31 |
+| Loaded, frame proxy | 36 / 51 / 58 / 58 | 49 / 72 / 152 / 152 |
+| Pooled switch, frame proxy | 12 / 18 / 20 / 20 | 14 / 24 / 31 / 31 |
+| 16 ms timer drift | 4 / 6 / 10 / 16 | 4 / 8 / 13 / 99 |
+| Million lines, last callback | 672 / 690 / 690 / 690 | 797 / 811 / 811 / 811 |
+
+| Exceedances, per-run ranges and peaks | WKWebView | WebKitGTK |
+| --- | ---: | ---: |
+| Quiet frame over 33 ms | 50/90 | 85/90 |
+| Loaded frame over 50 ms | 9/90 | 32/90 |
+| Switch frame over 33 ms | 0/54 | 0/54 |
+| Timer drift over 100 ms | 0/1509 | 0/1603 |
+| Million lines over 3 s | 0/3 | 0/3 |
+| Idle flusher wake-ups/s | 130.4–131.3 | 140.3–143.9 |
+| Emitted bytes | 8,906,348–8,940,140 | 9,299,564–9,334,380 |
+| Data events | 579–587 | 638–648 |
+| Largest reader buffer (bytes) | 314,032 | 335,900 |
+| Most pending at xterm (bytes) | 314,032 | 314,270 |
+| Peak app RSS (KiB) | 120,720 | 213,756 |
+
+The proposed 50 ms loaded target was exceeded at the frame proxy on both
+engines. Every xterm callback arrived within 31 ms of injection during
+loaded typing. Investigate scheduling and rendering after consumption
+alongside transport costs. A late proxy alone cannot identify the cause.
+Switches and busy output stayed within the proposed times. No sampled timer
+drift exceeded 100 ms. This cannot exclude a main-thread stall.
+
+All six captures matched the expected output, with zero outstanding writes.
+Totals include the short probe and vary because streams continue during
+typing. The short probe received exit before data once on macOS and three
+times on Linux. Its listeners were already attached and received the entire
+line. For #127, test that the dispatcher preserves final output even when
+exit arrives first.
+
+RSS is sampled for the app process only. The P3 process-tree memory budget
+and actual keystroke-to-screen presentation remain unverified.
