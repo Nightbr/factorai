@@ -1113,3 +1113,26 @@ not exist. The per-finding numbers — the ones that show what each change bough
   pool and a streaming parser the code does not have; both are corrected
   when PERF-02 and PERF-03 land, and until then this spec is the one that is
   right about them.
+
+## P9 — Repeatable terminal workload (#126)
+
+Run `python3 scripts/qa/terminal-bench.py` from the repository root in an
+unobscured graphical session. This opt-in release build uses an isolated
+identifier, home, database, checkout and local CLI stand-in. Neither the
+driver nor the counters are enabled in normal builds. Nothing is uploaded.
+Keep the same fixture, machine and display when comparing revisions.
+
+Use ten live PTYs in one checkout, one a routine with no tab. Measure quiet
+typing, typing while the other nine stream, pooled switches, a million lines
+from `seq`, and flusher wake-ups during a quiet interval. Also collect output
+and exit order from a short-lived producer. Require the complete workload
+and matching output before comparing timings. Save raw samples alongside
+the machine, build, revision and repetitions, including for rejected runs.
+
+Report injection to returned PTY data, xterm write callback and the first
+frame opportunity after a DOM update separately. Synthetic xterm input
+excludes keyboard dispatch. A frame opportunity is a proxy for visibility,
+never a measurement of screen presentation. Timer drift similarly estimates
+renderer stalls. Compare against P3 as proposals only. The targets are not
+CI thresholds. Reuse this workload for #127, #128 and #129, changing one
+part of delivery at a time.
