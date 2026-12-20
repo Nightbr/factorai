@@ -8,6 +8,8 @@ import {
 	dirtySections,
 	isDirty,
 	isSettingsSection,
+	openTabOf,
+	openTabSetting,
 	settingsSectionOf,
 	SECTION_FOR,
 	SETTINGS_SECTIONS,
@@ -19,6 +21,7 @@ const SAVED: SettingsValues = {
 	codexBinary: '',
 	routinesCatchupHours: '',
 	routinesMaxConcurrent: '',
+	routinesOpenTab: false,
 	updateChannel: 'stable',
 	clock24: true,
 	theme: 'system',
@@ -149,6 +152,16 @@ describe('the routine settings', () => {
 		const saved: SettingsValues = { ...SAVED, routinesMaxConcurrent: '3' };
 		expect(isDirty(saved, { ...saved, routinesMaxConcurrent: ' 3 ' })).toBe(false);
 		expect(isDirty(saved, { ...saved, routinesMaxConcurrent: '4' })).toBe(true);
+	});
+
+	it('stores opening routine sessions in a tab as a row only when it is on', () => {
+		// Off is the absence of a row, so an install that switches back leaves the
+		// table as it was — and the runner reads anything but `true` as off.
+		expect(openTabSetting(true)).toBe('true');
+		expect(openTabSetting(false)).toBeNull();
+		expect(openTabOf('true')).toBe(true);
+		expect(openTabOf(null)).toBe(false);
+		expect(openTabOf('yes')).toBe(false);
 	});
 });
 

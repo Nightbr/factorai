@@ -32,6 +32,8 @@ import {
 	channelOf,
 	channelSetting,
 	dirtySections,
+	openTabOf,
+	openTabSetting,
 	SETTINGS_SECTIONS,
 	CATCHUP,
 	CONCURRENT,
@@ -99,6 +101,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 			codexBinary: (await cmd.getSetting('codexBinaryPath')) ?? '',
 			routinesCatchupHours: (await cmd.getSetting('routinesCatchupHours')) ?? '',
 			routinesMaxConcurrent: (await cmd.getSetting('routinesMaxConcurrent')) ?? '',
+			routinesOpenTab: openTabOf(await cmd.getSetting('routinesOpenTab')),
 			updateChannel: channelOf(await cmd.getSetting('updateChannel')),
 		}),
 		staleTime: Number.POSITIVE_INFINITY,
@@ -154,6 +157,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 								codexBinary: '',
 								routinesCatchupHours: '',
 								routinesMaxConcurrent: '',
+								routinesOpenTab: false,
 								updateChannel: 'stable',
 							}
 						}
@@ -175,6 +179,7 @@ interface SettingsFormProps {
 		| 'codexBinary'
 		| 'routinesCatchupHours'
 		| 'routinesMaxConcurrent'
+		| 'routinesOpenTab'
 		| 'updateChannel'
 	>;
 	/** Where the shell reads "is there an edit" from, for its click-outside
@@ -260,6 +265,14 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 			if (concurrent !== CONCURRENT(saved.routinesMaxConcurrent)) {
 				await cmd.setSetting('routinesMaxConcurrent', concurrent);
 			}
+			if (draft.routinesOpenTab !== saved.routinesOpenTab) {
+				await cmd.setSetting('routinesOpenTab', openTabSetting(draft.routinesOpenTab));
+				// The routine editor reads the default under its own key.
+				queryClient.setQueryData(
+					queryKeys.setting('routinesOpenTab'),
+					openTabSetting(draft.routinesOpenTab),
+				);
+			}
 			// The channel the updater polls (ADR-0064). Checked straight away once
 			// saved, so switching to alpha finds the newest alpha now rather than
 			// in up to six hours — and the dev build's updater, which never runs,
@@ -275,6 +288,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				codexBinary: paths.codex ?? '',
 				routinesCatchupHours: catchup ?? '',
 				routinesMaxConcurrent: concurrent ?? '',
+				routinesOpenTab: draft.routinesOpenTab,
 				updateChannel: draft.updateChannel,
 			});
 			applyPrefs(prefsOf(draft));
@@ -485,6 +499,18 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 									onChange={(e) => set('routinesMaxConcurrent', e.target.value)}
 								/>
 							</SettingRow>
+							<SettingRow
+								label="Open routine sessions in a tab"
+								htmlFor="settings-routines-open-tab"
+								description="Each run's session appears in its project's tab strip, unselected, so it never takes the window from what you are doing. Off, a run shows only as a blue dot until you open it. A routine can override this."
+							>
+								<Switch
+									id="settings-routines-open-tab"
+									data-testid="settings-routines-open-tab"
+									checked={draft.routinesOpenTab}
+									onCheckedChange={(v) => set('routinesOpenTab', v)}
+								/>
+							</SettingRow>
 						</div>
 					)}
 
@@ -579,6 +605,7 @@ function prefsOf(values: SettingsValues): Prefs {
 		codexBinary: _codex,
 		routinesCatchupHours: _catchup,
 		routinesMaxConcurrent: _concurrent,
+		routinesOpenTab: _openTab,
 		updateChannel: _channel,
 		...prefs
 	} = values;

@@ -1433,6 +1433,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				prompt: input.prompt,
 				enabled: input.enabled,
 				catchupHours: input.catchupHours,
+				openTab: input.openTab,
 				lastFireAt: null,
 				lastRunAt: null,
 				lastSessionId: null,
