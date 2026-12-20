@@ -1,6 +1,7 @@
 # ADR-0082 — Native Windows with a backend in each WSL workspace
 
-**Date.** 2026-12-20  
+**Date.** 2026-12-20
+
 **Status.** Accepted. Supersedes [ADR-0044](0044-windows-is-wsl2-not-a-second-port.md).
 
 ## Context

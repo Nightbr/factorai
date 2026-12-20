@@ -31,7 +31,8 @@ homebrew on macOS hit "command not found" 100% of the time when launching
 factorai from the dock. This is the single most important pattern here.
 
 **In factorai.** Wired into `03-backend-rust.md`
-§ `find_claude_binary()`, no Windows entries (Q1).
+§ `find_claude_binary()`. Windows looks up native executables on its own
+PATH (ADR-0082).
 
 ---
 
@@ -234,7 +235,7 @@ loads is a rule that does not exist; the rules files carry its reasoning.
 
 ## The five that matter most
 
-1. **`find_claude_binary` three-tier discovery** — no Windows entries
+1. **`find_claude_binary` three-tier discovery on Unix**
    (Annex A.1).
 2. **`#[serde(tag = "kind")]` event enum shape** — for our
    `TerminalEvent` (A.2).

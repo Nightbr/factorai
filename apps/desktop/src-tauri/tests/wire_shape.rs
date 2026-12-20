@@ -71,9 +71,7 @@ fn a_project_row_matches_the_typescript_type() {
 	assert_eq!(json["project"]["profileName"], "Work");
 	assert!(json["project"].get("profile_id").is_none());
 	assert_eq!(json["project"]["tracker"], "linear");
-	// The Windows-drive warning (ADR-0044). Two words on the wire, and the
-	// snake_case spelling would be the same silent `undefined` this file exists
-	// to catch.
+	// Each host now watches its own filesystem (ADR-0089).
 	assert!(json["project"].get("windowsFilesystem").is_none());
 }
 
