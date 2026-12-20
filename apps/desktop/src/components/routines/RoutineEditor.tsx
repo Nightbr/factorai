@@ -47,7 +47,14 @@ import { useState } from 'react';
  * defence against a schedule that silently never fires is seeing when it will.
  */
 interface RoutineEditorProps {
+	/** The project a new routine goes in — the starting choice when
+	 *  `projectChoices` is given, the only one otherwise. */
 	projectId: string;
+	/** The projects a new routine may go in, for the global Routines page (F22).
+	 *  Absent on a project's own tab, where the project is the page. **Locked
+	 *  when editing**: a prompt is written against one project's files, and a
+	 *  routine that moved would keep running it somewhere it means nothing. */
+	projectChoices?: Array<{ id: string; name: string }>;
 	/** The routine being edited, or null for a new one. */
 	routine: Routine | null;
 	onCancel: () => void;
@@ -65,7 +72,15 @@ const KINDS: Array<{ value: PresetKind; label: string }> = [
 	{ value: 'custom', label: 'Custom…' },
 ];
 
-export function RoutineEditor({ projectId, routine, onCancel, onSave, error }: RoutineEditorProps) {
+export function RoutineEditor({
+	projectId: initialProjectId,
+	projectChoices,
+	routine,
+	onCancel,
+	onSave,
+	error,
+}: RoutineEditorProps) {
+	const [projectId, setProjectId] = useState(routine?.projectId ?? initialProjectId);
 	const [name, setName] = useState(routine?.name ?? '');
 	const [prompt, setPrompt] = useState(routine?.prompt ?? '');
 	const [enabled, setEnabled] = useState(routine?.enabled ?? true);
@@ -147,6 +162,24 @@ export function RoutineEditor({ projectId, routine, onCancel, onSave, error }: R
 					<X />
 				</IconButton>
 			</div>
+
+			{projectChoices && (
+				<div className="flex flex-col gap-1.5">
+					<Label htmlFor="routine-project">Project</Label>
+					<Select value={projectId} onValueChange={setProjectId} disabled={routine !== null}>
+						<SelectTrigger id="routine-project" data-testid="routine-project" className="w-64">
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							{projectChoices.map((p) => (
+								<SelectItem key={p.id} value={p.id}>
+									{p.name}
+								</SelectItem>
+							))}
+						</SelectContent>
+					</Select>
+				</div>
+			)}
 
 			<div className="flex flex-col gap-1.5">
 				<Label htmlFor="routine-name">Name</Label>

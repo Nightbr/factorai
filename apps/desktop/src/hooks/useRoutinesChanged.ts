@@ -24,6 +24,8 @@ export function useRoutinesChanged(): void {
 	useEffect(() => {
 		const pending = events.onRoutinesChanged(({ projectId }) => {
 			void queryClient.invalidateQueries({ queryKey: queryKeys.routines(projectId) });
+			// A renamed or deleted routine changes how its runs are labelled.
+			void queryClient.invalidateQueries({ queryKey: queryKeys.routineRuns() });
 		});
 		return () => {
 			void pending.then((un) => un());

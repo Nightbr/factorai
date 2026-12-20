@@ -26,6 +26,7 @@ import type {
 	RoutineFireEvent,
 	RoutinesChangedEvent,
 	RoutineInput,
+	RoutineRunsFilter,
 	RunNowResult,
 	SearchHit,
 	SessionPage,
@@ -321,6 +322,12 @@ export const cmd = {
 	 *  A command because the answer starts at `$HOME`, which the renderer has no
 	 *  honest way to know. */
 	suggestProfileDir: (name: string) => invoke<string>('suggest_profile_dir', { name }),
+	/** The sessions routines started, across every project, newest start
+	 *  first (F22, the Runs tab). Indexed sessions only: a live run with no
+	 *  transcript yet comes from the store, and a deleted session or a removed
+	 *  project's run has nothing left to open. */
+	listRoutineRuns: (filter: RoutineRunsFilter) =>
+		invoke<SessionSummary[]>('list_routine_runs', { filter }),
 	/** A project's routines, oldest first (F22). */
 	listRoutines: (projectId: string) => invoke<Routine[]>('list_routines', { projectId }),
 	/** Create one. Rejects a cron expression that cannot be parsed, so a
@@ -997,6 +1004,23 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'list_sessions': {
 			const projectId = String(args?.projectId ?? '');
 			return (fx?.sessionsByProject?.[projectId] ?? []) as unknown as T;
+		}
+		case 'list_routine_runs': {
+			// Derived from the fixture's sessions rather than a fixture of its own,
+			// so a test that seeds a routine's session sees it in both lists, the
+			// same way the real query joins the one table.
+			const filter = args?.filter as RoutineRunsFilter;
+			const runs = Object.values(fx?.sessionsByProject ?? {})
+				.flat()
+				.filter((s) => s.routineStartedAt !== null)
+				.filter((s) => filter.projectId === null || s.projectId === filter.projectId)
+				.filter((s) =>
+					filter.deletedRoutines
+						? s.routineId === null
+						: filter.routineId === null || s.routineId === filter.routineId,
+				)
+				.sort((a, b) => (b.routineStartedAt ?? 0) - (a.routineStartedAt ?? 0));
+			return runs.slice(filter.offset, filter.offset + filter.limit) as unknown as T;
 		}
 		case 'get_session_tail': {
 			const sessionId = String(args?.sessionId ?? '');

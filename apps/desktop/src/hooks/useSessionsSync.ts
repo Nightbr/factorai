@@ -54,6 +54,9 @@ export function useSessionsSync(): void {
 			.onSessionsChanged(({ projectId }) => {
 				void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(projectId) });
 				void queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
+				// A routine's session got indexed, renamed or deleted: the Runs tab
+				// (F22) lists across projects, so the prefix.
+				void queryClient.invalidateQueries({ queryKey: queryKeys.routineRuns() });
 				// Prefix, not one project's key: the checkout list is keyed by
 				// *path* and this event carries a project id, and the two cannot be
 				// joined here without a lookup this hook has no business doing.
