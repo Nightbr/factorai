@@ -1326,7 +1326,11 @@ A path outside the checkout, and **the checkout root itself**, are `None` too:
 the root (a main checkout's or a linked worktree's, the viewer may hold either)
 is a directory with an empty repo-relative path, and git2's
 `Index::get_path` unwraps libgit2's error for an empty path, which aborted the
-app (#79). `git_blob_at` applies the same guard.
+app (#79). **Any other directory is `None` as well**, at either revision: the
+index has no entry for a directory, and in a commit's tree a directory is a
+tree entry, not a blob, so reading it as one is an error from libgit2 rather
+than an absence. The entry's kind is checked before the lookup. `git_blob_at`
+applies both guards.
 
 The worktree side of a diff is not served here — it's `read_file`, which already
 exists and already handles binaries, caps and lossy UTF-8.
