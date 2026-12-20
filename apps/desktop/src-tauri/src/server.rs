@@ -3,8 +3,10 @@
 use std::io::{self, BufRead, Read, Write};
 use std::sync::Arc;
 
+use base64::{engine::general_purpose::STANDARD, Engine};
 use serde::Serialize;
 use serde_json::{json, to_value, Value};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 
 use crate::commands::*;
 use crate::error::{AppError, AppResult};
@@ -171,7 +173,36 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		"read_file" => to_value(files::read_file(arg!("path"), arg!("maxBytes"))?)?,
 		"write_file" => to_value(files::write_file(arg!("path"), arg!("contents"))?)?,
 		"read_image" => to_value(files::read_image(arg!("path"), arg!("maxBytes")).await?)?,
-		"probe_media" => to_value(files::probe_media(s, arg!("path")).await?)?,
+		"probe_media" => {
+			let path: String = arg!("path");
+			let mut probe = off_main(move || crate::services::files::probe_media(&path)).await?;
+			let id = s
+				.published_media
+				.iter()
+				.find(|f| f.value() == &probe.path)
+				.map(|f| f.key().clone())
+				.unwrap_or_else(|| uuid::Uuid::new_v4().to_string());
+			s.published_media.insert(id.clone(), probe.path.clone());
+			probe.url = id;
+			to_value(probe)?
+		}
+		"media_read" => {
+			let id: String = arg!("id");
+			let size: usize = arg!("size");
+			let path = s
+				.published_media
+				.get(&id)
+				.ok_or_else(|| AppError::NotFound("unpublished media".into()))?
+				.clone();
+			if size > 65536 {
+				return Err(AppError::InvalidInput("oversized media request".into()));
+			}
+			let mut file = tokio::fs::File::open(path).await?;
+			file.seek(std::io::SeekFrom::Start(arg!("offset"))).await?;
+			let mut buf = vec![0; size];
+			file.read_exact(&mut buf).await?;
+			Value::String(STANDARD.encode(buf))
+		}
 		"read_pdf" => to_value(files::read_pdf(arg!("path"), arg!("maxBytes")).await?)?,
 		"path_kinds" => to_value(files::path_kinds(arg!("paths")))?,
 		"watch_file" => to_value(files::watch_file(app, s, arg!("path"))?)?,

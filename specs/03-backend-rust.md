@@ -134,7 +134,12 @@ One long-lived child runs the packaged `factorai-server`. Protocol 1
 uses LF-terminated JSON, with a version handshake, multiplexed request IDs,
 tagged command errors and unsolicited events. Payloads and command argument
 names match the desktop contract. Terminal bytes stay base64. Logs go to
-stderr. The server owns the entire host state, including the scheduler,
+stderr. Media previews retain their authenticated HTTP Range URL in the
+native window. The Linux probe returns an opaque handle only. The Windows
+media server reads chunks of at most 64 KiB with internal `media_read`
+requests over stdio. No connection to Linux loopback is needed.
+
+The server owns the entire host state, including the scheduler,
 watchers and both loopback bridges. A disconnect rejects outstanding calls
 and ends the server and its terminals. Never replay a command automatically.
 

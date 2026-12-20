@@ -151,3 +151,18 @@ fn shell_streams_bytes_and_quit_reaps_the_child() {
 	host.quit();
 	assert!(!std::path::Path::new("/proc").join(pid.trim()).exists());
 }
+
+#[test]
+fn media_reads_require_a_published_handle_and_enforce_the_range_limit() {
+	let home = tempfile::tempdir().expect("home");
+	let clip = home.path().join("clip.mp4");
+	std::fs::write(&clip, b"\0\0\0\x10ftypisom1234").expect("write fixture");
+	let mut host = Host::start(home.path());
+	let body = |id: &Value, size: usize| json!({"id": id, "size": size, "offset": 4});
+	assert_eq!(host.send("media_read", body(&json!(clip), 4))["Err"]["kind"], "NotFound");
+	let probe = host.call("probe_media", json!({"path":clip}));
+	let id = &probe["url"];
+	assert_eq!(host.send("media_read", body(id, 65537))["Err"]["kind"], "InvalidInput");
+	assert_eq!(host.call("media_read", body(id, 4)), STANDARD.encode(b"ftyp"));
+	host.quit();
+}

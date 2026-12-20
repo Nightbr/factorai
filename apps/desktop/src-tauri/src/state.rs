@@ -43,6 +43,9 @@ pub struct AppState {
 	pub secrets: Arc<SecretStore>,
 	/// Linear's API (F34). Opens no connection until the first request.
 	pub linear: Arc<linear::Client>,
+	/// Opaque media handles for the Windows shell's Range requests (ADR-0089).
+	#[cfg(not(feature = "desktop"))]
+	pub published_media: dashmap::DashMap<String, String>,
 	/// What the window's own web process has done to us (F7, ADR-0059). Filled
 	/// by the crash handler installed in `setup()` and drained by the renderer on
 	/// boot, which is the only pair of things that ever touch it.

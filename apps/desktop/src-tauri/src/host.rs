@@ -5,10 +5,14 @@ use std::path::PathBuf;
 use std::process::Stdio;
 use std::time::Duration;
 
+use crate::models::MediaProbe;
+use crate::services::media_server::MediaServer;
 use anyhow::{anyhow, ensure, Context};
+use base64::{engine::general_purpose::STANDARD, Engine};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
+use std::sync::{Arc, OnceLock};
 use tauri::ipc::{Invoke, InvokeBody, InvokeError};
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
@@ -106,6 +110,7 @@ struct Call {
 type Sender = mpsc::Sender<Call>;
 
 struct Remote {
+	media: OnceLock<MediaServer>,
 	distro: String,
 	connection: Mutex<Result<Sender, String>>,
 	connecting: tokio::sync::Mutex<()>,
@@ -116,6 +121,47 @@ fn error(message: impl Into<String>) -> Value {
 }
 
 impl Remote {
+	// Never expose a distribution's loopback URL to WebView2. Keep the token
+	// and HTTP Range handling on Windows, with only the bytes crossing stdio.
+	fn publish(&self, mut probe: MediaProbe) -> AppResult<MediaProbe> {
+		if !probe.mime.starts_with("audio/") && !probe.mime.starts_with("video/")
+			|| probe.mime.contains(['\n', '\r'])
+		{
+			return Err(AppError::InvalidInput("invalid media type".into()));
+		}
+		if self.media.get().is_none() {
+			let _ = self.media.set(MediaServer::start()?);
+		}
+		let server = self.media.get().expect("media server initialized");
+		let tx =
+			self.connection.lock().as_ref().map_err(|e| AppError::Process(e.clone()))?.downgrade();
+		let id = probe.url;
+		probe.url = server.publish_remote(
+			std::path::Path::new(&probe.path),
+			&probe.mime,
+			probe.size,
+			Arc::new(move |offset, size| {
+				let tx = tx.upgrade();
+				let args = json!({"id":id, "offset":offset, "size":size});
+				Box::pin(async move {
+					let (answer, response) = oneshot::channel();
+					let tx = tx.ok_or_else(|| std::io::Error::other("WSL disconnected"))?;
+					tx.send(Call { command: "media_read".into(), args, answer })
+						.await
+						.map_err(std::io::Error::other)?;
+					let bytes = response
+						.await
+						.map_err(std::io::Error::other)?
+						.map_err(|e| std::io::Error::other(e.to_string()))?;
+					STANDARD
+						.decode(bytes.as_str().unwrap_or_default())
+						.map_err(std::io::Error::other)
+				})
+			}),
+		);
+		Ok(probe)
+	}
+
 	async fn connect(&self, app: AppHandle) -> AppResult<()> {
 		let _guard = self.connecting.lock().await;
 		if self.connection.lock().is_ok() {
@@ -348,6 +394,7 @@ pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::W
 		json!(project)
 	);
 	builder.append_invoke_initialization_script(script).manage(Remote {
+		media: OnceLock::new(),
 		distro,
 		connection: Mutex::new(Err("Waiting for WSL".into())),
 		connecting: tokio::sync::Mutex::new(()),
@@ -376,6 +423,17 @@ pub fn route(local: impl Fn(Invoke) -> bool) -> impl Fn(Invoke) -> bool {
 		match command {
 			"app_quit_confirmed" | "focus_window" => return local(invoke),
 			"webview_crash_notice" => invoke.resolver.resolve(Value::Null),
+			"probe_media" => {
+				let InvokeBody::Json(args) = invoke.message.payload() else { return false };
+				let response = host.request(command, args.clone());
+				let app = webview.app_handle().clone();
+				invoke.resolver.respond_async(async move {
+					let probe = serde_json::from_value(response.await.map_err(InvokeError)?)
+						.map_err(AppError::from)?;
+					app.state::<Remote>().publish(probe).map_err(Into::into)
+				});
+			}
+			"media_read" | "quit_counts" => return false,
 			"reveal_in_file_manager" => {
 				let InvokeBody::Json(args) = invoke.message.payload() else { return false };
 				let Some(path) = args["path"].as_str().filter(|p| p.starts_with('/')) else {
