@@ -646,6 +646,11 @@ too loud for a mark repeated once per expanded project.
 - **Rows:** the menu row's metrics (28px, 14px text, `secondary` ground when
   selected), a 16px project icon or glyph first, and the project's name at the
   end in the 12px label voice. Group headings are the `PROJECTS` voice.
+- **Footer:** a hairline above, then the keys that drive the list —
+  `↑↓ Navigate`, `↵ Open`, `Esc Close` — in the 12px label voice, each key in
+  a 4px-radius hairline box. Every type-to-jump surface carries the same strip.
+- **A session found by what was said** takes a second line under its title:
+  the matching excerpt, 12px, `muted-foreground`, truncated.
 - **The sidebar trigger** is an outline button dressed as the field it
   replaced: search glyph, "Search" in `muted-foreground`, and the chord in force
   at the end in the 12px voice. It is how the key gets learned.

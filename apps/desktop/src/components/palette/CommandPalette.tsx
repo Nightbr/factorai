@@ -1,7 +1,9 @@
 import {
 	Command,
 	CommandDialog,
+	CommandFooter,
 	CommandGroup,
+	CommandHint,
 	CommandInput,
 	CommandItem,
 	CommandList,
@@ -9,8 +11,8 @@ import {
 } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
-import { ClockFading, TextSearch } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { ClockFading } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ProjectIcon } from '@components/layout/ProjectIcon';
 import { StatusDot } from '@components/layout/StatusDot';
 import { restartSession } from '@components/terminal/Terminal';
@@ -21,9 +23,13 @@ import { cmd } from '@lib/tauri';
 import { usePaletteStore } from '@store/paletteStore';
 import { useTerminalStore } from '@store/terminalStore';
 
+/** How long typing must pause before the full-text index is asked. The title
+ *  match runs on every keystroke; this is the slower half. */
+const CONTENT_DEBOUNCE_MS = 200;
+
 /**
- * The command palette on `Mod+K` (F32, ADR-0081): recent sessions, projects
- * and routines, and a way into transcript search.
+ * The command palette on `Mod+K` (F32, ADR-0081): sessions, projects and
+ * routines. A session is found by its title or by what was said in it.
  *
  * Mounted once, in the shell. Its body mounts only while it is open, so the
  * workspace-wide read happens when somebody asks for it and is fresh each time.
@@ -78,6 +84,21 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 	});
 	const marks = useSessionMarks();
 
+	// What was said, through the same full-text index the search page reads
+	// (F4). Its hits are sessions in the Sessions group, not a separate kind
+	// of result: there is one thing to find, a session (ADR-0081).
+	const trimmed = query.trim();
+	const [settled, setSettled] = useState('');
+	useEffect(() => {
+		const t = setTimeout(() => setSettled(trimmed), CONTENT_DEBOUNCE_MS);
+		return () => clearTimeout(t);
+	}, [trimmed]);
+	const contentQ = useQuery({
+		queryKey: queryKeys.search(settled, null),
+		queryFn: () => cmd.searchSessions(settled),
+		enabled: settled !== '',
+	});
+
 	const result = useMemo(() => {
 		const needsYou = new Set(
 			Object.entries(marks)
@@ -90,12 +111,20 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 			projects: projectsQ.data ?? [],
 			routines: itemsQ.data?.routines ?? [],
 			needsYou,
+			// Only once they answer the query on screen: hits for the previous
+			// words would rank against the new ones.
+			contentHits: settled === trimmed && settled !== '' ? (contentQ.data ?? []) : [],
 		});
-	}, [query, itemsQ.data, projectsQ.data, marks]);
+	}, [query, trimmed, settled, itemsQ.data, projectsQ.data, contentQ.data, marks]);
 
-	const trimmed = query.trim();
+	// Said only once the content search has answered, so a query that matches
+	// nothing by title does not flash "no match" before its content hits land.
 	const nothing =
-		result.sessions.length === 0 && result.projects.length === 0 && result.routines.length === 0;
+		result.sessions.length === 0 &&
+		result.projects.length === 0 &&
+		result.routines.length === 0 &&
+		settled === trimmed &&
+		!contentQ.isFetching;
 
 	// cmdk's selection is controlled, so a new query starts on its best row
 	// rather than wherever the highlight was in the last list.
@@ -105,7 +134,7 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 			? `project:${result.projects[0].id}`
 			: result.routines[0]
 				? `routine:${result.routines[0].id}`
-				: 'transcripts';
+				: '';
 	const [selected, setSelected] = useState(firstValue);
 	const [selectedFor, setSelectedFor] = useState(firstValue);
 	if (selectedFor !== firstValue) {
@@ -153,7 +182,19 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 								data-testid={`palette-session-${entry.id}`}
 							>
 								<ProjectIcon name={entry.detail} size={16} />
-								<span className="min-w-0 flex-1 truncate">{entry.label}</span>
+								<span className="min-w-0 flex-1">
+									<span className="block truncate">{entry.label}</span>
+									{/* Found by what was said rather than by its title:
+									    the excerpt is why it is here. */}
+									{entry.snippet && (
+										<span
+											className="block truncate text-muted-foreground text-xs"
+											data-testid={`palette-snippet-${entry.id}`}
+										>
+											{entry.snippet}
+										</span>
+									)}
+								</span>
 								<CommandShortcut className="max-w-[40%] truncate">{entry.detail}</CommandShortcut>
 								<SessionMarkDot mark={marks[entry.id]} />
 							</CommandItem>
@@ -203,25 +244,12 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 						))}
 					</CommandGroup>
 				)}
-				{/* Transcript search keeps its page (F4): the palette matches
-				    titles and names, and this row hands the same words to the
-				    full-text index. Last, so it never outranks a title match. */}
-				{trimmed && (
-					<CommandGroup heading="Transcripts">
-						<CommandItem
-							value="transcripts"
-							onSelect={() => {
-								onRan();
-								void navigate({ to: '/search', search: { q: trimmed } });
-							}}
-							data-testid="palette-transcripts"
-						>
-							<TextSearch aria-hidden className="size-4 shrink-0 text-muted-foreground" />
-							<span className="min-w-0 flex-1 truncate">Search transcripts for “{trimmed}”</span>
-						</CommandItem>
-					</CommandGroup>
-				)}
 			</CommandList>
+			<CommandFooter data-testid="palette-footer">
+				<CommandHint keys="↑↓">Navigate</CommandHint>
+				<CommandHint keys="↵">Open</CommandHint>
+				<CommandHint keys="Esc">Close</CommandHint>
+			</CommandFooter>
 		</Command>
 	);
 }

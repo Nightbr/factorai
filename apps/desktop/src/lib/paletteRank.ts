@@ -15,6 +15,8 @@ const EMPTY_PROJECTS = 8;
 /** The most rows a group draws while typing. A query that matches more is a
  *  query to make longer, not a list to scroll. */
 const TYPED_SESSIONS = 50;
+/** Of those, the most found only by what was said in them. */
+const CONTENT_SESSIONS = 20;
 const TYPED_PROJECTS = 10;
 const TYPED_ROUTINES = 10;
 
@@ -28,6 +30,18 @@ export interface PaletteInput {
 	routines: readonly PaletteRoutine[];
 	/** Sessions whose agent is waiting on the human: they lead the empty state. */
 	needsYou: ReadonlySet<string>;
+	/**
+	 * What the full-text index found for the query, best first (F4): sessions
+	 * whose conversation matches. Shown as sessions — the palette finds a
+	 * session whether its title or what was said in it matched (ADR-0081).
+	 */
+	contentHits: readonly PaletteContentHit[];
+}
+
+/** One full-text hit: the session and the excerpt that matched. */
+interface PaletteContentHit {
+	sessionId: string;
+	snippet: string;
 }
 
 export interface PaletteEntry {
@@ -39,6 +53,9 @@ export interface PaletteEntry {
 	needsYou: boolean;
 	/** False only for a routine that is switched off. */
 	enabled: boolean;
+	/** What was said that matched, for a session found by its conversation
+	 *  rather than its title. */
+	snippet?: string;
 }
 
 interface PaletteResult {
@@ -205,8 +222,23 @@ export function rankPalette(input: PaletteInput): PaletteResult {
 			return s === null ? [] : [{ ...item, score: s }];
 		});
 
+	// Title matches first: a name you typed is a stronger signal than a word
+	// somebody said. Then the sessions the index found and the titles did not,
+	// in the index's own order (bm25), each once.
+	const byTitle = best(score(sessions), TYPED_SESSIONS);
+	const shown = new Set(byTitle.map((e) => e.id));
+	const placed = new Map(sessions.map((s) => [s.entry.id, s.entry]));
+	const bySaid: PaletteEntry[] = [];
+	for (const hit of input.contentHits) {
+		if (bySaid.length >= CONTENT_SESSIONS) break;
+		const entry = placed.get(hit.sessionId);
+		if (!entry || shown.has(hit.sessionId)) continue;
+		shown.add(hit.sessionId);
+		bySaid.push({ ...entry, snippet: hit.snippet });
+	}
+
 	return {
-		sessions: best(score(sessions), TYPED_SESSIONS),
+		sessions: [...byTitle, ...bySaid].slice(0, TYPED_SESSIONS),
 		projects: best(score(projects), TYPED_PROJECTS),
 		routines: best(score(routines), TYPED_ROUTINES),
 	};

@@ -80,8 +80,9 @@ stops the session, and moves the transcript to the system trash, where you can r
 
 `Mod+K`, or **Search** at the top of the sidebar, opens the command palette. Type a few letters
 of a session, a project or a routine and press Enter to go there; with nothing typed it lists the
-sessions waiting on you, then your most recent ones. Arrows move, Escape closes.
+sessions waiting on you, then your most recent ones. Arrows move, Enter opens, Escape closes, as
+the strip under the list reminds you.
 
-The palette matches titles and names. To search what was said, type your words and pick its last
-row, **Search transcripts for "…"**. That full-text searches every added project; every word must
-match. Click a result to open the session.
+A session is found by its title or by what was said in it. Sessions that match only by their
+conversation come after the title matches, with the line that matched under the title. Every
+added project is searched; every word must match.

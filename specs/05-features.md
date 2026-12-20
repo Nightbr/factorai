@@ -835,9 +835,10 @@ recovery path is to add the folder, which re-parses it with progress, and then
 search. If that proves to be the wrong trade in use, the fix is small — un-gate
 indexing and drop the `project_id IS NOT NULL` clause in `services/search.rs`.
 
-**UI.** The command palette's last row, *Search transcripts for "…"* (F32,
-ADR-0081), plus a dedicated `/search` route with a field of its own
-that lists hits grouped by session, each with a `snippet()` excerpt and the
+**UI.** The command palette (F32, ADR-0081): while you type, its Sessions
+group takes the sessions this index finds, under the title matches, each with
+its excerpt. The `/search` route stays, with a field of its own, for a link
+that carries a query; it lists hits grouped by session, each with a `snippet()` excerpt and the
 matched role. Click a hit → navigate to that session (opens its terminal).
 
 **A hit names its project, not just its session.** Results are workspace-wide,
@@ -7613,12 +7614,10 @@ and the collapsed rail's search icon. None of them expands the rail.
 - **Sessions**: title (or the short id while untitled, as the sidebar row
   shows), the project's icon and name, and the status dot when the session is
   open or running. Sub-agent transcripts are not listed: they open under their
-  parent.
+  parent. **A session is found by its title or by what was said in it**: there
+  is one kind of result, a session, never a separate "transcript" one.
 - **Projects**: icon and name.
 - **Routines**: name and project, with "off" when the routine is switched off.
-- **Transcripts**: with a query, one last row, *Search transcripts for "…"*,
-  that opens `/search?q=…` (F4). The palette matches titles and names; this row
-  is the way into what was said.
 
 **An empty field** shows the sessions whose agent is waiting on you first, then
 the eight most recently active, then up to eight projects by recent activity.
@@ -7632,7 +7631,19 @@ name instead, at half weight, so "site fix" finds *Fix the header* in
 `website`. Each group is capped (50 sessions, 10 projects, 10 routines): a
 query that matches more needs another word.
 
-**No match** says so, and the transcripts row is still there, selected.
+**What was said** comes from the full-text index (F4, `search_sessions`), asked
+once typing pauses for 200ms. The sessions it finds that the title match did
+not join the Sessions group under the title matches, in the index's order, at
+most 20 of them, each once. Such a row carries a second line, the excerpt that
+matched, which is why it is there. A hit whose session the palette cannot
+place (a sub-agent's, or one in a project no longer in the workspace) is left
+out.
+
+**No match** says so, once the full-text answer is in, so a query that matches
+only by what was said does not flash "no match" first.
+
+**A footer names the keys**: `↑↓` Navigate, `↵` Open, `Esc` Close. It is part
+of the primitive, so every type-to-jump surface carries the same strip.
 
 ### What Enter does
 
@@ -7642,7 +7653,6 @@ query that matches more needs another word.
 - **A project** opens its page.
 - **A routine** opens its project's Routines tab with the routine in the editor
   (`?tab=routines&routine=<id>`, cleared once the editor is open, as `new` is).
-- **Transcripts** opens the search page with the query.
 
 Focus goes where the row took you; only Escape hands it back.
 

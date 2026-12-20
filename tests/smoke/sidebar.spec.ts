@@ -968,7 +968,9 @@ test.describe('sidebar header', () => {
 		const header = page.locator('aside').getByText('Projects', { exact: true });
 		const before = await header.boundingBox();
 
-		const scroller = page.locator('aside nav');
+		// The project tree's scroller: the sidebar also has the `Workspace` nav
+		// above it (F22, the global Routines page), which does not scroll.
+		const scroller = page.locator('aside nav:not([aria-label="Workspace"])');
 		await scroller.evaluate((el) => el.scrollBy(0, 400));
 		await expect.poll(async () => (await scroller.evaluate((el) => el.scrollTop)) > 0).toBe(true);
 

@@ -166,8 +166,37 @@ function CommandShortcut({ className, ...props }: React.HTMLAttributes<HTMLSpanE
 	return <span className={cn('ml-auto text-muted-foreground text-xs', className)} {...props} />;
 }
 
+/**
+ * The strip under the list that says which keys drive it. Every type-to-jump
+ * surface carries one: the keys are the same everywhere, and a dialog that
+ * opens from a chord is used by people who want to stay on the keyboard.
+ */
+function CommandFooter({ className, ...props }: React.HTMLAttributes<HTMLDivElement>) {
+	return (
+		<div
+			className={cn(
+				'flex items-center gap-4 border-border border-t px-3 py-1.5 text-muted-foreground text-xs',
+				className,
+			)}
+			{...props}
+		/>
+	);
+}
+
+/** One hint in a `CommandFooter`: the key, then what it does. */
+function CommandHint({ keys, children }: { keys: string; children: React.ReactNode }) {
+	return (
+		<span className="flex items-center gap-1.5">
+			<kbd className="rounded-sm border border-border px-1 font-sans text-xs">{keys}</kbd>
+			{children}
+		</span>
+	);
+}
+
 export {
 	Command,
+	CommandFooter,
+	CommandHint,
 	CommandDialog,
 	CommandInput,
 	CommandList,

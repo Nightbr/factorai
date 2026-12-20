@@ -3,6 +3,7 @@ import {
 	ALPHA_ID,
 	ZULU_ID,
 	fixtureTwoProjectsManySessions,
+	fixtureWithSearchHits,
 	installMockBridge,
 	routineFixture,
 } from './fixtures';
@@ -37,6 +38,11 @@ test.describe('the command palette', () => {
 
 		await expect(page.getByTestId('palette-input')).toBeFocused();
 		await expect(page.getByRole('dialog')).toBeVisible();
+		// The keys that drive it, under the list.
+		const footer = page.getByTestId('palette-footer');
+		await expect(footer).toContainText('Navigate');
+		await expect(footer).toContainText('Open');
+		await expect(footer).toContainText('Close');
 	});
 
 	test('@smoke Mod+K opens it from anywhere', async ({ page }) => {
@@ -101,15 +107,29 @@ test.describe('the command palette', () => {
 		await expect(page).not.toHaveURL(/routine=/);
 	});
 
-	test('@smoke a query with no title match still offers the transcripts', async ({ page }) => {
+	test('@smoke a session is found by what was said in it, with the excerpt', async ({ page }) => {
+		await installMockBridge(page, fixtureWithSearchHits());
+		await page.goto('/');
+		await page.getByTestId('sidebar-search').click();
+		// "jwt" is nowhere in the title: only the conversation says it.
+		await page.getByTestId('palette-input').fill('jwt');
+
+		const row = page.getByTestId('palette-session-session-uuid-001');
+		await expect(row).toContainText('Refactor the auth middleware');
+		await expect(page.getByTestId('palette-snippet-session-uuid-001')).toContainText('to use jwt');
+		// No second kind of result: a session is a session.
+		await expect(page.getByText(/transcripts/i)).toHaveCount(0);
+
+		await page.keyboard.press('Enter');
+		await expect(page).toHaveURL(/\/sessions\/session-uuid-001/);
+	});
+
+	test('@smoke a query that matches nothing says so', async ({ page }) => {
 		await installMockBridge(page, fixture());
 		await page.goto('/');
 		await page.getByTestId('sidebar-search').click();
 		await page.getByTestId('palette-input').fill('qqqq');
-
 		await expect(page.getByTestId('palette-empty')).toBeVisible();
-		await page.keyboard.press('Enter');
-		await expect(page).toHaveURL(/\/search\?q=qqqq/);
 	});
 
 	test('@smoke Escape closes it and gives focus back', async ({ page }) => {

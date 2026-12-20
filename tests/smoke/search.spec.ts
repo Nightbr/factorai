@@ -2,16 +2,11 @@ import { expect, test } from '@playwright/test';
 import { fixtureWithSearchHits, installMockBridge } from './fixtures';
 
 test.describe('full-text search', () => {
-	test('@smoke the palette hands a query to transcript search, which opens a session', async ({
-		page,
-	}) => {
+	test('@smoke the search page shows hits and opens a session', async ({ page }) => {
 		await installMockBridge(page, fixtureWithSearchHits());
-		await page.goto('/');
-
-		// The palette's last row hands the words to the full-text index (F32).
-		await page.getByTestId('sidebar-search').click();
-		await page.getByTestId('palette-input').fill('auth');
-		await page.getByTestId('palette-transcripts').click();
+		// Reached by its URL: the palette finds sessions by what was said
+		// itself (F32), and this page stays for a link that carries a query.
+		await page.goto('/#/search?q=auth');
 
 		// The hit's title and snippet render on the search route. (Exact match
 		// for the title — it's a substring of the snippet text below.)
@@ -35,7 +30,7 @@ test.describe('full-text search', () => {
 		await installMockBridge(page, fixtureWithSearchHits());
 		await page.goto('/#/search?q=');
 		// The prompt points at this page's own field: the sidebar has no field
-		// (F32), and this route is reached from the palette's transcripts row.
+		// (F32).
 		await expect(page.getByText(/Type above to search/i)).toBeVisible();
 		await expect(page.getByTestId('search-field')).toBeVisible();
 	});

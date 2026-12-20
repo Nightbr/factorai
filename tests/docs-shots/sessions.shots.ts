@@ -174,10 +174,7 @@ test('sessions: search results', async ({ page }) => {
 			hit(1, 0, 'user', 'mention that the updater retries a failed download on the next launch …'),
 		],
 	});
-	await page.goto('/');
-	await page.getByTestId('sidebar-search').click();
-	await page.getByTestId('palette-input').fill('retry');
-	await page.getByTestId('palette-transcripts').click();
+	await page.goto('/#/search?q=retry');
 	await expect(page.getByText(/wakes the NAS/)).toBeVisible();
 	await rest(page);
 	const results = await around([page.getByText(/updater retries a failed download/)], 0);

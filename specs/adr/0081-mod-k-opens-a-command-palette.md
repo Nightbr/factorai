@@ -17,7 +17,7 @@ tab strip and the sidebar.
 Issue #94 asks for a command palette on `Mod+K`. Four things had to be decided:
 what happens to the chord and to the sidebar field, whether the palette is one
 surface for every "type to jump" feature to come (#20 files, #21 content, #22
-symbols), where transcript search goes, and what the palette is built on.
+symbols), where searching what was said goes, and what the palette is built on.
 
 ## Decision
 
@@ -54,11 +54,17 @@ dialog's empty state stand for several jobs. Separate surfaces keep each one's
 empty state about one thing, and the shared primitive keeps them looking and
 behaving alike.
 
-### Transcript search keeps its page
+### A session is found by its title or by what was said in it
 
-The palette matches titles and names. When the field holds a query, its last
-row hands the same words to the full-text index: *Search transcripts for "…"*
-opens `/search?q=…` (F4). The page is unchanged.
+The sidebar field this replaces found **sessions**, by what was said in them.
+The palette keeps that model: there is one kind of result, a session, and no
+separate "transcript" one for the user to tell apart from it.
+
+While you type, the palette asks the full-text index (F4) as well, once typing
+pauses. The sessions it finds that the title match did not join the Sessions
+group, under the title matches, each with the excerpt that matched. Enter opens
+the session, whichever way it was found. The `/search` page stays, unchanged,
+for a link that carries a query; nothing in the palette leads to it.
 
 ### `cmdk`, with its filter off, and our own ranking
 
@@ -85,8 +91,10 @@ project each time the palette opens.
   the sidebar field now uses `Mod+K`.
 - `Mod+K` takes the chord from the terminal, as it did under ADR-0046.
 - The sidebar loses its only text field, and with it the debounce into
-  `/search`. Transcript search is one row further away: open the palette, type,
-  pick the last row.
+  `/search`. Searching what was said is the same gesture as finding a title:
+  open the palette and type.
+- Every keystroke that pauses costs one FTS query, the one the sidebar field
+  already ran.
 - An Actions group (every keymap action with its chord, and actions that have
   none today) is not part of this decision. It is a later slice on the same
   palette.

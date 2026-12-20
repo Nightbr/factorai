@@ -14,6 +14,7 @@ function input(overrides: Partial<PaletteInput> = {}): PaletteInput {
 		projects: [],
 		routines: [],
 		needsYou: new Set(),
+		contentHits: [],
 		...overrides,
 	};
 }
@@ -183,5 +184,72 @@ describe('rankPalette, typing', () => {
 	it('treats a whitespace query as empty', () => {
 		const result = rankPalette(input({ query: '   ', projects, sessions: [session('a', 'A', 1)] }));
 		expect(result.sessions.map((e) => e.id)).toEqual(['a']);
+	});
+
+	it('adds sessions whose conversation matches, after the title matches', () => {
+		const result = rankPalette(
+			input({
+				query: 'webhook',
+				projects,
+				sessions: [
+					session('title', 'Webhook retries', 1),
+					session('said', 'Fix checkout', 2),
+					session('both', 'Webhook signature', 3),
+				],
+				contentHits: [
+					{ sessionId: 'said', snippet: '…the webhook fires twice…' },
+					{ sessionId: 'both', snippet: '…webhook secret…' },
+				],
+			}),
+		);
+		expect(result.sessions.map((e) => e.id)).toEqual(['both', 'title', 'said']);
+		// A title match shows no snippet; a session found only by what was said does.
+		expect(result.sessions[0]?.snippet).toBeUndefined();
+		expect(result.sessions[2]?.snippet).toBe('…the webhook fires twice…');
+	});
+
+	it('keeps the search order of content matches and takes each session once', () => {
+		const result = rankPalette(
+			input({
+				query: 'zzz',
+				projects,
+				sessions: [session('a', 'A', 9), session('b', 'B', 1)],
+				contentHits: [
+					{ sessionId: 'b', snippet: 'first' },
+					{ sessionId: 'a', snippet: 'second' },
+					{ sessionId: 'b', snippet: 'again' },
+				],
+			}),
+		);
+		expect(result.sessions.map((e) => [e.id, e.snippet])).toEqual([
+			['b', 'first'],
+			['a', 'second'],
+		]);
+	});
+
+	it('drops a content match it cannot place: a sub-agent, or a removed project', () => {
+		const result = rankPalette(
+			input({
+				query: 'zzz',
+				projects,
+				sessions: [session('gone', 'G', 1, 'p-removed')],
+				contentHits: [
+					{ sessionId: 'unknown', snippet: 'x' },
+					{ sessionId: 'gone', snippet: 'y' },
+				],
+			}),
+		);
+		expect(result.sessions).toEqual([]);
+	});
+
+	it('ignores content matches with an empty field', () => {
+		const result = rankPalette(
+			input({
+				projects,
+				sessions: [session('a', 'A', 1)],
+				contentHits: [{ sessionId: 'a', snippet: 'x' }],
+			}),
+		);
+		expect(result.sessions[0]?.snippet).toBeUndefined();
 	});
 });
