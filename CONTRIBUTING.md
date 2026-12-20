@@ -39,12 +39,10 @@ Some things are out of scope on purpose. Read
 [What this project does not do](AGENTS.md#what-this-project-does-not-do) before
 starting on anything large. In short:
 
-- **No native Windows port.** Windows runs the Linux build inside WSL 2
-  ([ADR-0044](specs/adr/0044-windows-is-wsl2-not-a-second-port.md)), so a
-  Windows-only fix is a runtime branch, not a new target.
+- **No ARM64 Windows yet.** The first native Windows target is x64
+  ([ADR-0082](specs/adr/0082-native-windows-and-wsl-hosts.md)).
 - **No telemetry, analytics or crash reporting** in the app.
 - **No localization**, and no code generation for the Tauri bindings.
-- **macOS and Linux only** for v1.
 
 ## Setting up
 
@@ -61,7 +59,8 @@ You need:
     That is the list CI uses (`.github/workflows/quality.yml`). For other
     distributions, see [Tauri's prerequisites](https://tauri.app/start/prerequisites/).
   - **macOS:** the Xcode command line tools, `xcode-select --install`.
-  - **Windows:** work inside WSL 2 and follow the Linux steps.
+  - On **Windows x64**, use the MSVC Rust toolchain, Visual Studio C++ Build
+    Tools and WebView2. WSL 2 is optional for native projects.
 - The [Claude Code CLI](https://claude.com/claude-code) or Codex, signed in, if
   you want to run sessions rather than only look at them.
 
@@ -78,6 +77,24 @@ pnpm dev            # the full app
 `pnpm --filter @factorai/desktop vite:dev` runs the renderer alone in a browser
 against a mocked backend. It is quicker for UI work, and it is what the
 Playwright tests use.
+
+### Testing a WSL workspace on Windows
+
+The Windows installer includes a Linux executable built from the same
+commit. To exercise that path locally, build it on x64 Linux, including
+inside WSL, from the repository root.
+
+```bash
+cargo build --locked --release --no-default-features --features server --bin factorai
+```
+
+Copy `target/release/factorai` to `apps/desktop/src-tauri/factorai-server`
+on Windows. From `apps/desktop` run
+`pnpm tauri build --bundles nsis --config src-tauri/tauri.wsl.conf.json --no-sign`.
+The Windows installer job in Quality builds and uploads the same test bundle.
+In the installed app, choose a distribution from the Windows menu and check
+the project list, agent login, terminal, git changes and file viewer in the
+new window. Confirm that quitting ends that window's sessions.
 
 ## Checks
 
