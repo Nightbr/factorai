@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -34,6 +34,7 @@ use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
 use crate::services::ide::ui_state::UiState;
 use crate::services::osc_title::TitleScanner;
+use crate::services::proc_tree;
 
 pub type TerminalId = String;
 
@@ -64,11 +65,13 @@ pub enum TerminalKind {
 }
 
 /// What a session is doing, derived from Claude's own terminal title — see
-/// `services::osc_title`, `specs/05-features.md` § F10 and ADR-0015.
+/// `services::osc_title`, `specs/05-features.md` § F10 and ADR-0015 — and, for
+/// the one split the title cannot make, from its process tree (ADR-0077).
 ///
-/// Three variants because three is what the source honestly supports. There is
-/// no `Idle`: nothing distinguishes "alive with nothing pending" from "stopped
-/// and waiting for you". `Running` was renamed `Working` in the same change,
+/// There is no `Idle`: the title cannot distinguish "alive with nothing
+/// pending" from "stopped and waiting for you". `AwaitingProcess` is not that
+/// state either — it is idle *with a background shell the agent will wake for*,
+/// which the process tree can see. `Running` was renamed `Working` in the same change,
 /// because its meaning narrowed rather than stayed put — a live PTY sitting at
 /// the prompt used to be `Running` and is now `WaitingInput`, and a silent
 /// redefinition would have left every existing reader subtly wrong.
@@ -79,6 +82,12 @@ pub enum TerminalStatus {
 	Working,
 	/// Claude has stopped; it is the human's turn.
 	WaitingInput,
+	/// The title says idle, but Claude ended its turn with a background shell
+	/// still running, and will wake itself when that shell exits (F10,
+	/// ADR-0077). Not the human's turn yet. Read from the process tree, not the
+	/// title — see `services::proc_tree`. Counted by `working_count`, because
+	/// closing or quitting kills the script.
+	AwaitingProcess,
 	/// The process is gone.
 	Stopped,
 	/// The PTY is live and its agent has said nothing factorai can read (F30,
@@ -469,6 +478,13 @@ struct TerminalHandle {
 	/// signals the process without touching the waiter's `Child`.
 	killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
 	status: Mutex<TerminalStatus>,
+	/// The PTY child's pid — the agent itself — for the process-tree half of
+	/// the status (ADR-0077). `None` if the platform did not report one, which
+	/// leaves an idle session `WaitingInput`.
+	pid: Option<u32>,
+	/// Background shells already found to be servers, so one is classified
+	/// once rather than on every re-check (`proc_tree::awaiting_background`).
+	servers: Mutex<HashSet<u32>>,
 	/// Set by [`TerminalManager::kill`] before it signals, and read by the
 	/// waiter when it reports the exit. See `TerminalExitEvent::killed`.
 	killed: AtomicBool,
@@ -760,7 +776,9 @@ impl TerminalManager {
 		self.terminals.len()
 	}
 
-	/// How many live PTYs have Claude *working* in them right now.
+	/// How many live PTYs have Claude *working* in them right now — or waiting
+	/// on a background script of its own, which quitting would kill just the
+	/// same (ADR-0077).
 	///
 	/// This is the count the quit guard asks about, and it is deliberately
 	/// narrower than `live_count` (ADR-0020): a session parked at its prompt has
@@ -770,7 +788,12 @@ impl TerminalManager {
 		self.terminals
 			.iter()
 			.filter(|e| e.value().kind == TerminalKind::Agent)
-			.filter(|e| *e.value().status.lock() == TerminalStatus::Working)
+			.filter(|e| {
+				matches!(
+					*e.value().status.lock(),
+					TerminalStatus::Working | TerminalStatus::AwaitingProcess
+				)
+			})
 			.count()
 	}
 
@@ -1565,6 +1588,7 @@ impl TerminalManager {
 		// Clone a killer now, before the child is moved into the waiter thread.
 		// See `TerminalHandle::killer` for why the child isn't shared.
 		let killer = child.clone_killer();
+		let pid = child.process_id();
 		drop(pair.slave); // close slave end in the parent so EOF works
 		let writer = pair
 			.master
@@ -1608,6 +1632,8 @@ impl TerminalManager {
 				Some(a) if a.id != agents::CLAUDE => TerminalStatus::Unknown,
 				_ => TerminalStatus::Working,
 			}),
+			pid,
+			servers: Mutex::new(HashSet::new()),
 			killed: AtomicBool::new(false),
 			last_activity: AtomicI64::new(now_ms()),
 			cwd: cwd_path.clone(),
@@ -1644,6 +1670,12 @@ impl TerminalManager {
 			self.on_adopted.clone(),
 			self.ui.clone(),
 		);
+		// Idle watch: while Claude's title reads idle, whether it is waiting on
+		// a background shell of its own (F10, ADR-0077). Claude only — the
+		// Bash-tool shell it recognises is Claude's.
+		if kind == TerminalKind::Agent && req.agent.map(|a| a.id) == Some(agents::CLAUDE) {
+			spawn_idle_watch(id.clone(), Arc::downgrade(&handle), self.on_status.clone());
+		}
 		// Wait thread: owns the child and blocks on `wait()`; emits on_exit
 		// when it terminates. Owning (not sharing) the child is what keeps
 		// `kill()` from blocking — see `TerminalHandle::killer`.
@@ -1877,7 +1909,20 @@ fn spawn_reader(
 								}
 							}
 							Some(_) if handle_r.kind == TerminalKind::Agent => {
-								if let Some(next) = titles.push(&tmp[..n]) {
+								if let Some(next) = titles.push(&tmp[..n]).and_then(|next| {
+									// `✳` says idle; *which* idle is the process
+									// tree's to say (ADR-0077), and only on the way
+									// in from working. Once idle, the idle watch
+									// owns the choice, and a repeated `✳` changes
+									// nothing.
+									if next != TerminalStatus::WaitingInput {
+										Some(next)
+									} else if is_idle(*handle_r.status.lock()) {
+										None
+									} else {
+										Some(idle_status(&handle_r))
+									}
+								}) {
 									set_status(&id_r, &handle_r, next, &on_status);
 								}
 							}
@@ -2014,6 +2059,62 @@ fn set_status(
 	}
 	let last_activity = handle.last_activity.load(Ordering::Relaxed);
 	(on_status)(TerminalStatusEvent { id: id.clone(), status: next, last_activity });
+}
+
+/// How often an idle Claude session's process tree is re-read (ADR-0077). Slow
+/// on purpose: the mark it moves is a calm one, and a session that is working
+/// is not read at all.
+const IDLE_RECHECK: Duration = Duration::from_millis(1500);
+
+/// Both of the states the title's `✳` can mean.
+fn is_idle(status: TerminalStatus) -> bool {
+	matches!(status, TerminalStatus::WaitingInput | TerminalStatus::AwaitingProcess)
+}
+
+/// Which idle a session is in now: waiting on a background shell it started,
+/// or waiting for you (F10, ADR-0077). Every doubt answers `WaitingInput`.
+fn idle_status(handle: &TerminalHandle) -> TerminalStatus {
+	match handle.pid {
+		Some(pid) if proc_tree::awaiting_background_now(pid, &mut handle.servers.lock()) => {
+			TerminalStatus::AwaitingProcess
+		}
+		_ => TerminalStatus::WaitingInput,
+	}
+}
+
+/// Re-read an idle session's process tree every [`IDLE_RECHECK`], so the dot
+/// turns amber when the background shell exits (ADR-0077).
+///
+/// Holds the handle weakly: the PTY's teardown — the IDE bridge, the tool
+/// server — must not wait on this thread's next tick. It ends when the handle
+/// is gone or stopped.
+fn spawn_idle_watch(id: TerminalId, handle: Weak<TerminalHandle>, on_status: StatusCb) {
+	std::thread::Builder::new()
+		.name(format!("term-idle-{id}"))
+		.spawn(move || loop {
+			std::thread::sleep(IDLE_RECHECK);
+			let Some(handle) = handle.upgrade() else { break };
+			let now = *handle.status.lock();
+			if now == TerminalStatus::Stopped {
+				break;
+			}
+			if !is_idle(now) {
+				continue;
+			}
+			let next = idle_status(&handle);
+			// Only from one idle to the other: the title may have said working
+			// while the tree was being read, and the title wins.
+			{
+				let mut st = handle.status.lock();
+				if !is_idle(*st) || *st == next {
+					continue;
+				}
+				*st = next;
+			}
+			let last_activity = handle.last_activity.load(Ordering::Relaxed);
+			(on_status)(TerminalStatusEvent { id: id.clone(), status: next, last_activity });
+		})
+		.expect("spawn term-idle thread");
 }
 
 fn emit_data(id: &TerminalId, bytes: &[u8], on_data: &DataCb) {
@@ -2542,6 +2643,65 @@ mod tests {
 
 		let _ = mgr.kill(&id);
 		assert_eq!(got.as_deref(), Some(id.as_str()), "no waiting_input event for the title");
+	}
+
+	/// An idle title over a live Bash-tool shell reads `awaiting_process`, and
+	/// turns `waiting_input` when the shell exits (F10, ADR-0077) — the
+	/// acceptance case "a session that runs `sleep` in the background and ends
+	/// its turn", through a real PTY, a real child and the idle watch.
+	///
+	/// The fake `claude` starts the shell before it writes the idle title, which
+	/// is the order the CLI does it in: the tool call returns, then the turn
+	/// ends. `; true` keeps `sh` from exec'ing `sleep` over the marker.
+	#[test]
+	fn an_idle_title_over_a_background_shell_waits_on_it_then_turns_amber() {
+		let statuses: Arc<StdMutex<Vec<TerminalStatusEvent>>> = Arc::new(StdMutex::new(Vec::new()));
+		let sc = statuses.clone();
+		let mgr = TerminalManager::with_callbacks(
+			PathBuf::from("/nonexistent-claude-dir"),
+			Arc::new(|_| {}),
+			Arc::new(move |e| sc.lock().unwrap().push(e)),
+			Arc::new(|_| {}),
+		);
+		let id = mgr
+			.spawn_with_argv(
+				opts(80, 24),
+				Some(vec![
+					"/bin/sh".into(),
+					"-c".into(),
+					"/bin/sh -c 'sleep 2; true # /u/.claude/shell-snapshots/snapshot-sh-t.sh' & \
+					 sleep 0.2; printf '\\033]0;\\342\\234\\263 Claude Code\\007'; sleep 30"
+						.into(),
+				]),
+			)
+			.unwrap();
+
+		let wait_for = |status: TerminalStatus, secs: u64| {
+			let deadline = std::time::Instant::now() + Duration::from_secs(secs);
+			loop {
+				if statuses.lock().unwrap().iter().any(|e| e.status == status) {
+					return true;
+				}
+				if std::time::Instant::now() > deadline {
+					return false;
+				}
+				std::thread::sleep(Duration::from_millis(25));
+			}
+		};
+
+		let awaiting = wait_for(TerminalStatus::AwaitingProcess, 5);
+		// Busy for the quit guard while the script runs: quitting would kill it.
+		let counted = mgr.working_count();
+		let amber = wait_for(TerminalStatus::WaitingInput, 8);
+		let _ = mgr.kill(&id);
+
+		assert!(awaiting, "no awaiting_process event: {:?}", statuses.lock().unwrap());
+		assert_eq!(counted, 1, "a session waiting on its own script counts as working");
+		assert!(amber, "never turned waiting_input after the shell exited");
+		let order: Vec<_> = statuses.lock().unwrap().iter().map(|e| e.status).collect();
+		let first_amber = order.iter().position(|s| *s == TerminalStatus::WaitingInput);
+		let first_await = order.iter().position(|s| *s == TerminalStatus::AwaitingProcess);
+		assert!(first_await < first_amber, "amber came before the background mark: {order:?}");
 	}
 
 	/// A shell's spawn request: a project, a pane key, and **no session id at
