@@ -233,7 +233,7 @@ search_sessions(query: String, project_id: Option<String>, limit: usize) -> Vec<
 // a row can say which codebase a hit came from and draw the same name-hashed
 // icon the sidebar does.
 
-// palette (F31, ADR-0079)
+// palette (F32, ADR-0080)
 // Every session and every routine in the workspace, for the command palette to
 // match, in one read rather than a `list_sessions` per project. Sessions newest
 // first, sub-agent transcripts left out (they open under their parent);

@@ -1,10 +1,10 @@
-# ADR-0079 — `Mod+K` opens a command palette, and the sidebar search goes
+# ADR-0080 — `Mod+K` opens a command palette, and the sidebar search goes
 
 **Date.** 2026-12-20
 **Status.** Accepted. Supersedes the `Mod+K` / `Mod+F` resolution in
 [ADR-0046](./0046-a-rebindable-keymap-and-a-menu-that-gives-up-cmd-w.md) § "The
 two collisions, resolved". The rest of ADR-0046 stands. Arises from
-[`05-features.md` § F31](../05-features.md) and issue #94.
+[`05-features.md` § F32](../05-features.md) and issue #94.
 
 ## Context
 

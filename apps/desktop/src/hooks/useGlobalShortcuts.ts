@@ -29,8 +29,8 @@ export function useGlobalShortcuts(): void {
 			newSession: () => {
 				if (projectId) void startSession(projectId);
 			},
-			// The command palette (F31). `find` is not here: it is the viewer's
-			// alone, and registers where the viewer is (ADR-0079).
+			// The command palette (F32). `find` is not here: it is the viewer's
+			// alone, and registers where the viewer is (ADR-0080).
 			openSearch: showPalette,
 			toggleFilePanel: togglePanel,
 			// Q24: opens and focuses, and does nothing when settings is already

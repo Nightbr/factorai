@@ -1140,7 +1140,7 @@ test.describe('sidebar rail', () => {
 
 		await page.getByTestId('rail-search').click();
 
-		// The palette, as the expanded row's Search opens (F31). The rail does
+		// The palette, as the expanded row's Search opens (F32). The rail does
 		// not expand.
 		await expect(page.getByTestId('palette-input')).toBeFocused();
 		await expect(page.getByTestId('sidebar')).toHaveCSS('width', '48px');

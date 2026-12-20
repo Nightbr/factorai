@@ -145,7 +145,7 @@ export function ViewerPane() {
 	 *
 	 *  **The chord comes from the keymap** (F28): this is where `find` lives,
 	 *  so rebinding it in settings moves it here. It has no other half since
-	 *  ADR-0079 — outside the viewer the chord does nothing. */
+	 *  ADR-0080 — outside the viewer the chord does nothing. */
 	function onKeyDown(event: KeyboardEvent<HTMLDivElement>) {
 		if (event.key === 'Escape') {
 			onEscape(event);

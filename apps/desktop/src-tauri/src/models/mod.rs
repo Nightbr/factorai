@@ -983,7 +983,7 @@ pub struct Routine {
 	pub next_run_at: Option<i64>,
 }
 
-/// What the command palette searches (F31, ADR-0079): every session and every
+/// What the command palette searches (F32, ADR-0080): every session and every
 /// routine in the workspace, in one read.
 ///
 /// **Thin on purpose.** The palette matches titles and names and draws one row

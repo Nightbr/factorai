@@ -501,7 +501,7 @@ export const Sidebar = memo(function Sidebar() {
 	const adding = useAddProjectStore((s) => s.adding);
 	const addError = useAddProjectStore((s) => s.error);
 
-	// The command palette is the search now (F31, ADR-0079). The row shows
+	// The command palette is the search now (F32, ADR-0080). The row shows
 	// its chord, which is how anybody learns the key exists.
 	const showPalette = usePaletteStore((s) => s.show);
 	const searchChord = useChord('openSearch');
@@ -1025,7 +1025,7 @@ function Rail({
 }) {
 	const { projectId: activeProjectId } = useActiveProject();
 	const projects = useMemo(() => flattenProjects(rows), [rows]);
-	// The rail's search opens the palette, as the expanded row does (F31): it
+	// The rail's search opens the palette, as the expanded row does (F32): it
 	// is a dialog over the window, so a 48px column costs it nothing.
 	const showPalette = usePaletteStore((s) => s.show);
 	const railSearchTitle = useChordTitle('Search', 'openSearch');
@@ -1043,7 +1043,7 @@ function Rail({
 			    different kind of thing (DESIGN.md, The Rail Rule). */}
 			<div className="flex flex-col items-center gap-2 pt-3 pb-2">
 				{toggle}
-				{/* **It opens the palette rather than expanding** (F31), as the
+				{/* **It opens the palette rather than expanding** (F32), as the
 				    expanded row's Search does — the rail does not expand. */}
 				<IconButton
 					size="md"

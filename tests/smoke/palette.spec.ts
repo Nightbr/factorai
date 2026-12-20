@@ -8,7 +8,7 @@ import {
 } from './fixtures';
 
 /**
- * The command palette on `Mod+K` (specs/05-features.md F31, ADR-0079).
+ * The command palette on `Mod+K` (specs/05-features.md F32, ADR-0080).
  *
  * Opened by the sidebar's Search trigger in most of these: CDP keystrokes are
  * not a reliable way to press `Mod` chords (ADR-0046), and the trigger is the

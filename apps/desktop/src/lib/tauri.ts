@@ -333,7 +333,7 @@ export const cmd = {
 	/** A project's routines, oldest first (F22). */
 	listRoutines: (projectId: string) => invoke<Routine[]>('list_routines', { projectId }),
 	/** Every session and routine in the workspace, for the command palette
-	 *  (F31). One read rather than a `list_sessions` per project. */
+	 *  (F32). One read rather than a `list_sessions` per project. */
 	listPaletteItems: () => invoke<PaletteItems>('list_palette_items'),
 	/** Create one. Rejects a cron expression that cannot be parsed, so a
 	 *  schedule that could never fire cannot be saved. */

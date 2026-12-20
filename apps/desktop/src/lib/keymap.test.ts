@@ -56,8 +56,8 @@ describe('merging overrides', () => {
 		expect(merged.openSearch).toBeNull();
 	});
 
-	// F31 renamed two actions. Their ids are the override keys, so a rename
-	// without this would drop a binding the user chose (ADR-0079).
+	// F32 renamed two actions. Their ids are the override keys, so a rename
+	// without this would drop a binding the user chose (ADR-0080).
 	it('carries an override saved under an action id that was renamed', () => {
 		const merged = mergeKeymap({ focusSidebarSearch: 'Mod+Shift+K', findOrSearch: null } as never);
 		expect(merged.openSearch).toBe('Mod+Shift+K');

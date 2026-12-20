@@ -135,7 +135,7 @@ export function useChordTitle(title: string, action: ShortcutAction): string {
 /**
  * An action's chord as the platform writes it — "⌘K", "Ctrl+K" — or `null`
  * while it is unbound. For a control that shows its key beside its label
- * rather than in a tooltip, as the sidebar's Search does (F31).
+ * rather than in a tooltip, as the sidebar's Search does (F32).
  */
 export function useChord(action: ShortcutAction): string | null {
 	const keymap = useKeymap();

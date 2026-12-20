@@ -1,4 +1,4 @@
-//! What the command palette can reach (F31, ADR-0079): every session and
+//! What the command palette can reach (F32, ADR-0080): every session and
 //! routine in the workspace, newest session first, with sub-agent transcripts
 //! and folders that were never added left out.
 

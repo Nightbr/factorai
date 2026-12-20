@@ -31,7 +31,7 @@ interface RoutinesViewProps {
 	 *  browser-back does not reopen an editor you cancelled. */
 	onCreatingOpened: () => void;
 	/** A routine to open in the editor once the list has loaded — the command
-	 *  palette's way in (F31). `null` for none. */
+	 *  palette's way in (F32). `null` for none. */
 	openRoutineId: string | null;
 	/** Clear the URL's `routine` once its editor is open. */
 	onRoutineOpened: () => void;

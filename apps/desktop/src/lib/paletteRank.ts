@@ -1,7 +1,7 @@
 import type { PaletteRoutine, PaletteSession, Project } from '@factorai/types';
 
 /**
- * What the command palette shows for a query (F31, ADR-0079).
+ * What the command palette shows for a query (F32, ADR-0080).
  *
  * Pure, so the ranking is tested here rather than through cmdk, whose own
  * filter is switched off: it would score every session in the workspace and

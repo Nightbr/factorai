@@ -75,7 +75,7 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		overTerminal: true,
 	},
 	{
-		// The command palette (F31, ADR-0079). Over the terminal: it is how you
+		// The command palette (F32, ADR-0080). Over the terminal: it is how you
 		// reach a session, a project or a routine from the one you are typing in.
 		action: 'openSearch',
 		label: 'Search',
@@ -83,7 +83,7 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		overTerminal: true,
 	},
 	{
-		// **Find only** (ADR-0079). It used to focus the sidebar search outside
+		// **Find only** (ADR-0080). It used to focus the sidebar search outside
 		// the viewer; that field is gone, and `Mod+K` is the one key for search.
 		//
 		// **Not over the terminal**: there is no terminal find bar to open —
@@ -187,7 +187,7 @@ function isShortcutAction(value: string): value is ShortcutAction {
 }
 
 /**
- * Action ids that were renamed, old to new (ADR-0079).
+ * Action ids that were renamed, old to new (ADR-0080).
  *
  * The id is the key an override is saved under, so renaming an action would
  * otherwise drop a binding the user chose: `mergeKeymap` discards keys it does

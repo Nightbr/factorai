@@ -1,4 +1,4 @@
-//! The command palette's one read (F31, ADR-0079).
+//! The command palette's one read (F32, ADR-0080).
 
 use rusqlite::Connection;
 use tauri::State;

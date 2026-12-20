@@ -555,7 +555,7 @@ export const projectRoute = createRoute({
 	// The route clears it as soon as the editor is open, so a reload or a
 	// browser-back does not reopen an editor you cancelled.
 	// `routine` opens that routine's editor on the Routines tab: how the command
-	// palette lands on one (F31).
+	// palette lands on one (F32).
 	validateSearch: (
 		search: Record<string, unknown>,
 	): { tab?: ProjectTab; new?: true; routine?: string } => ({
