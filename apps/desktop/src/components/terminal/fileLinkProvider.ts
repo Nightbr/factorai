@@ -1,4 +1,5 @@
 import type { IBufferLine, ILink, ILinkProvider, Terminal as XTerm } from '@xterm/xterm';
+import type { LinkHover } from '@components/terminal/linkClickGuard';
 import { type ResolveContext, type ResolvedLink, resolveLinks } from '@lib/fileLinks';
 
 /**
@@ -133,11 +134,13 @@ type ActivateFileLink = (event: MouseEvent, link: ResolvedLink) => void;
  * Build the provider. `context` is read at call time rather than captured, so a
  * terminal whose cwd or project changes under it — a session resumed elsewhere,
  * a pane respawned after its shell died — resolves against the current one.
+ * `hover` tells the click guard the pointer is on a link (`linkClickGuard.ts`).
  */
 export function createFileLinkProvider(
 	term: XTerm,
 	context: () => ResolveContext,
 	activate: ActivateFileLink,
+	hover?: LinkHover,
 ): ILinkProvider {
 	return {
 		provideLinks(bufferLineNumber, callback) {
@@ -166,6 +169,8 @@ export function createFileLinkProvider(
 							},
 							text: link.path,
 							activate: (event) => activate(event, link),
+							hover: hover?.hover,
+							leave: hover?.leave,
 						});
 					}
 					callback(links.length ? links : undefined);

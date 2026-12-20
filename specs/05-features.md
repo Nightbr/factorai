@@ -1035,6 +1035,18 @@ browser on one would be an ambush — and then out through the shell plugin, nev
 terminal disagreeing about what a click means is worse than either rule alone,
 and the ambush argument does not weaken because the program marked the text.
 
+**One click, one open.** A program with mouse reporting on (Claude Code turns
+on SGR `?1006h`) receives every click xterm sees unless the selection is being
+forced, which is Shift on Linux and Alt on macOS. Ctrl and Cmd do not hold the
+click back, so a Ctrl-click on a link reached the program as well as
+`onLinkActivated`, and Claude Code opened the link a second time: two browser
+tabs (#80). So while the program reads clicks, a Ctrl/Cmd-press **on a link**
+is stopped before xterm reports it (`linkClickGuard.ts`): the link opens once,
+through us, and the program never sees that press or its release. Every other
+click, a plain click on a link included, still goes to the program. "On a
+link" comes from the `hover` / `leave` callbacks of all three link paths:
+regex URLs, OSC 8 and F19's file paths.
+
 **Leaving `linkHandler` unset was a crash, not a gap.** xterm's own default for
 OSC 8 calls `window.confirm` — and `tauri-plugin-dialog`'s injected init script
 unconditionally replaces `window.confirm` with
