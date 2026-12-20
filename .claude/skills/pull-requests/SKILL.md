@@ -29,14 +29,22 @@ tree out from under whoever else is in it. Give each task its own worktree:
 
 ```bash
 git fetch origin
-git worktree add ../factorai-<slug> -b <type>/<slug> origin/main
-cd ../factorai-<slug> && pnpm install
+git worktree add ../factorai-worktrees/<slug> -b <type>/<slug> origin/main
+cd ../factorai-worktrees/<slug> && pnpm install
 ```
+
+Every worktree of this repo goes in `factorai-worktrees/`, the folder beside the
+main checkout, whatever it is for: a task, a review of someone's PR, a throwaway
+experiment. One folder holds them all, so the directory above the checkout stays
+clean and a stale worktree is easy to spot. Never create one loose beside the
+checkout, as `../factorai-<slug>`. The path is relative to the main checkout, so
+run the command there, not from inside another worktree. `git worktree add`
+creates the folder the first time.
 
 `<type>` is the commit prefix: `feat`, `fix`, `refactor`, `test`, `docs` or
 `chore`. When there is an issue, put its number in the slug, as in
 `fix/123-resume-hang`. When the PR has merged, run
-`git worktree remove ../factorai-<slug>`.
+`git worktree remove ../factorai-worktrees/<slug>` from the main checkout.
 
 ## While working
 

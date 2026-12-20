@@ -113,9 +113,12 @@ slug is the title, shortened to a few words, kebab-case.
 
 ```bash
 git fetch origin
-git worktree add ../factorai-<N>-<slug> -b <type>/<N>-<slug> origin/main
-cd ../factorai-<N>-<slug> && pnpm install --frozen-lockfile
+git worktree add ../factorai-worktrees/<N>-<slug> -b <type>/<N>-<slug> origin/main
+cd ../factorai-worktrees/<N>-<slug> && pnpm install --frozen-lockfile
 ```
+
+Run it from the main checkout: every worktree lives in `factorai-worktrees/`,
+the folder beside it, and the path is relative to it.
 
 Push early and open the PR as a **draft** as soon as there is one commit, with
 the body from step 7 as far as it is known. A branch nobody can see is a
@@ -187,4 +190,4 @@ Move the Project item to *In review* (option `55972ad9`, same command as step
 slices left for a `size:L`.
 
 After the merge, in the main checkout: `git pull`, then
-`git worktree remove ../factorai-<N>-<slug>`.
+`git worktree remove ../factorai-worktrees/<N>-<slug>`.
