@@ -5,6 +5,28 @@ release adds (ADR-0064); alphas are listed only on their GitHub prereleases.
 
 Releases before 0.49.0 are on [GitHub](https://github.com/Nightbr/factorai/releases).
 
+## 0.57.0 — 2026-12-20
+
+Desktop notifications when a session needs you, a Routines page for every project, and a command palette on Mod+K.
+
+### Features
+
+- switch to session tab 1–9 with Mod+digit, configurable as one row (#73)
+- a routine can open its session in a tab (#83)
+- a session waiting on its own background script gets a calm hollow-amber mark instead of amber (#85)
+- a desktop notification when a session you are not looking at needs you (#112)
+- a Routines page for every project, reached from the sidebar, with the sessions routines started (#114)
+- Mod+K opens a command palette for sessions, projects and routines (#115)
+
+### Fixes
+
+- Option alone cannot bind the tab digits on macOS (#74)
+- a checkout switch does not carry another checkout's open file (#76)
+- load Codex session titles on first detection (#78)
+- list a project's sessions in the same order in the sidebar and on the project page (#84)
+- stop a checkout root open in the viewer from aborting the app (#82)
+- a Ctrl/Cmd-click on a link opens it once, not twice, in Claude Code (#81)
+
 ## 0.56.0 — 2026-11-02
 
 ### Features
