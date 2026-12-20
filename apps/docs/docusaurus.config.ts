@@ -163,6 +163,7 @@ const config: Config = {
 					activeBaseRegex: '^$',
 				},
 				{ to: '/docs/installation', label: 'Docs', position: 'right' },
+				{ to: '/docs/changelog', label: 'Changelog', position: 'right' },
 				{
 					href: 'https://github.com/Nightbr/factorai',
 					label: 'Star on GitHub',
@@ -178,6 +179,7 @@ const config: Config = {
 					items: [
 						{ label: 'Download', to: '/?modal=download', className: 'open-download' },
 						{ label: 'Docs', to: '/docs/installation' },
+						{ label: 'Changelog', to: '/docs/changelog' },
 						{ label: 'All releases', href: 'https://github.com/Nightbr/factorai/releases' },
 					],
 				},

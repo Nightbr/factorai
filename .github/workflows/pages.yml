@@ -14,6 +14,8 @@ on:
     paths:
       - 'apps/docs/**'
       - 'assets/brand/**'
+      # The Changelog page imports it; promote.yml writes it on every stable release.
+      - 'CHANGELOG.md'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
       - '.github/workflows/pages.yml'
