@@ -109,7 +109,7 @@ export function AppMock() {
 
 				<div className={styles.body}>
 					<aside className={styles.sidebar}>
-						<div className={styles.search}>Search sessions…</div>
+						<div className={styles.search}>Search</div>
 						{['Pro', 'Side projects'].map((group) => (
 							<div key={group} className={styles.group}>
 								<small>{group}</small>

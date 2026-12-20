@@ -31,6 +31,9 @@ export const queryKeys = {
 		filter
 			? (['routine-runs', filter.projectId, filter.routineId, filter.deleted] as const)
 			: (['routine-runs'] as const),
+	/** Every session and routine in the workspace, for the command palette
+	 *  (F32). Fetched when the palette opens, not polled. */
+	paletteItems: () => ['palette-items'] as const,
 	session: (sessionId: string, offset: number, limit: number) =>
 		['session', sessionId, offset, limit] as const,
 	sessionTail: (sessionId: string, limit: number) => ['session-tail', sessionId, limit] as const,

@@ -174,8 +174,7 @@ test('sessions: search results', async ({ page }) => {
 			hit(1, 0, 'user', 'mention that the updater retries a failed download on the next launch …'),
 		],
 	});
-	await page.goto('/');
-	await page.getByPlaceholder('Search sessions…').fill('retry');
+	await page.goto('/#/search?q=retry');
 	await expect(page.getByText(/wakes the NAS/)).toBeVisible();
 	await rest(page);
 	const results = await around([page.getByText(/updater retries a failed download/)], 0);

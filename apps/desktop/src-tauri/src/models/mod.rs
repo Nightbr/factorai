@@ -983,6 +983,42 @@ pub struct Routine {
 	pub next_run_at: Option<i64>,
 }
 
+/// What the command palette searches (F32, ADR-0081): every session and every
+/// routine in the workspace, in one read.
+///
+/// **Thin on purpose.** The palette matches titles and names and draws one row
+/// per hit; everything else a row needs — the project's name, the status dot —
+/// the renderer already holds. Shipping `SessionSummary` for every session in
+/// the workspace would carry touched paths and worktrees nobody here reads.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteItems {
+	pub sessions: Vec<PaletteSession>,
+	pub routines: Vec<PaletteRoutine>,
+}
+
+/// One session the palette can jump to. Sub-agent transcripts are left out:
+/// they open read-only, under their parent, and are not somewhere you go.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteSession {
+	pub id: String,
+	pub project_id: String,
+	/// Empty when the agent has not titled it yet, as in `SessionSummary`.
+	pub title: String,
+	pub updated_at: i64,
+}
+
+/// One routine the palette can open in its project's Routines tab.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PaletteRoutine {
+	pub id: String,
+	pub project_id: String,
+	pub name: String,
+	pub enabled: bool,
+}
+
 /// What `create_routine` and `update_routine` accept.
 ///
 /// Separate from [`Routine`] because the run state is the runner's to write:

@@ -13,8 +13,8 @@ import Shot from '@site/src/components/Shot';
 | Shortcut | Action |
 | --- | --- |
 | `Mod + N` | New session in the active project |
-| `Mod + K` | Focus the sidebar search, from anywhere |
-| `Mod + F` | Find in the focused viewer; focus the sidebar search anywhere else |
+| `Mod + K` | Search: open the command palette, from anywhere |
+| `Mod + F` | Find in the focused viewer |
 | `Mod + Shift + E` | Toggle the file panel |
 | `Mod + W` | Close the focused tab: the session, or the file while the viewer has focus |
 | `Mod + PageDown` | Next tab |

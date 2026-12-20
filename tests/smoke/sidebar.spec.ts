@@ -968,7 +968,9 @@ test.describe('sidebar header', () => {
 		const header = page.locator('aside').getByText('Projects', { exact: true });
 		const before = await header.boundingBox();
 
-		const scroller = page.locator('aside nav');
+		// The project tree's scroller: the sidebar also has the `Workspace` nav
+		// above it (F22, the global Routines page), which does not scroll.
+		const scroller = page.locator('aside nav:not([aria-label="Workspace"])');
 		await scroller.evaluate((el) => el.scrollBy(0, 400));
 		await expect.poll(async () => (await scroller.evaluate((el) => el.scrollTop)) > 0).toBe(true);
 
@@ -1133,19 +1135,17 @@ test.describe('sidebar rail', () => {
 		await expect(page.getByTestId(`sidebar-sessions-${ZULU_ID}`)).toHaveCount(0);
 	});
 
-	test('@smoke the search glyph routes to /search and focuses its field', async ({ page }) => {
+	test('@smoke the search glyph opens the palette without expanding', async ({ page }) => {
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/');
 		await page.getByTestId('sidebar-collapse').click();
 
 		await page.getByTestId('rail-search').click();
 
-		await expect(page).toHaveURL(/\/search/);
-		await expect(page.getByTestId('search-field')).toBeFocused();
-		// It routed rather than expanding: a 48px input is not a degraded input.
+		// The palette, as the expanded row's Search opens (F32). The rail does
+		// not expand.
+		await expect(page.getByTestId('palette-input')).toBeFocused();
 		await expect(page.getByTestId('sidebar')).toHaveCSS('width', '48px');
-		// The flag is spent on arrival, so a reload of this URL does not re-focus.
-		await expect(page).not.toHaveURL(/focus/);
 	});
 
 	test('@smoke the collapsed state survives a reload', async ({ page }) => {

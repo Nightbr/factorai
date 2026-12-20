@@ -1,4 +1,5 @@
 import { Toaster } from '@factorai/ui';
+import { CommandPalette } from '@components/palette/CommandPalette';
 import type { ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 import { ImportProjects } from '@components/dialog/ImportProjects';
@@ -304,6 +305,7 @@ export function AppShell({ children }: AppShellProps) {
 			<ImportDialog />
 			{/* The one place a toast appears (ADR-0065). Here rather than at the
 			    root so it is only ever mounted with the app around it. */}
+			<CommandPalette />
 			<Toaster />
 		</div>
 	);

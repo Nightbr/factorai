@@ -15,6 +15,7 @@ import type {
 	IndexerProgressEvent,
 	MediaProbe,
 	Mention,
+	PaletteItems,
 	PathKind,
 	PdfContents,
 	Profile,
@@ -331,6 +332,9 @@ export const cmd = {
 		invoke<SessionSummary[]>('list_routine_runs', { filter }),
 	/** A project's routines, oldest first (F22). */
 	listRoutines: (projectId: string) => invoke<Routine[]>('list_routines', { projectId }),
+	/** Every session and routine in the workspace, for the command palette
+	 *  (F32). One read rather than a `list_sessions` per project. */
+	listPaletteItems: () => invoke<PaletteItems>('list_palette_items'),
 	/** Create one. Rejects a cron expression that cannot be parsed, so a
 	 *  schedule that could never fire cannot be saved. */
 	createRoutine: (input: RoutineInput) => invoke<Routine>('create_routine', { input }),
@@ -1525,6 +1529,21 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				.replace(/[^a-z0-9]+/g, '-')
 				.replace(/^-|-$/g, '');
 			return `/home/mock/.factorai/profiles/${slug}` as unknown as T;
+		}
+		case 'list_palette_items': {
+			// Derived from the per-project fixtures, so a scenario that has
+			// sessions and routines has them in the palette too without a second
+			// copy to keep in step.
+			const sessions = Object.values(fx?.sessionsByProject ?? {})
+				.flat()
+				.filter((s) => s.subagentOf === null)
+				.sort((a, b) => b.updatedAt - a.updatedAt)
+				.map((s) => ({ id: s.id, projectId: s.projectId, title: s.title, updatedAt: s.updatedAt }));
+			const routines = Object.values(fx?.routinesByProject ?? {})
+				.flat()
+				.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: 'base' }))
+				.map((r) => ({ id: r.id, projectId: r.projectId, name: r.name, enabled: r.enabled }));
+			return { sessions, routines } satisfies PaletteItems as unknown as T;
 		}
 		case 'list_routines': {
 			const projectId = String(args?.projectId ?? '');

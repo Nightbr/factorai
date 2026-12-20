@@ -43,7 +43,7 @@ scan a sidebar for.
 **It collapses to a 48px rail rather than to nothing** ([ADR-0038](adr/0038-the-sidebar-collapses-to-a-flat-rail.md)),
 because it is the app's navigation and a navigation column you dismissed is an
 app with no way to change what you are looking at. The toggle sits in the
-sidebar's own search row, left of the field — this column's state, not window
+sidebar's own search row, left of the Search trigger — this column's state, not window
 chrome, which is what the file-tree toggle in `TopBar` is. The two are
 deliberately asymmetric for that reason.
 
@@ -60,8 +60,8 @@ F10 already puts there; and one overflow menu carrying what `h-9` cannot —
 indexing, the updater and the zoom controls.
 
 **The rail routes. It does not expand.** Clicking a glyph goes to that project
-and leaves the sidebar at 48px; the search icon goes to `/search`, which has a
-field of its own and takes the caret on arrival. What a 48px column cannot show
+and leaves the sidebar at 48px; the search icon opens the command palette
+(F32), the same dialog the expanded row's Search opens. What a 48px column cannot show
 — a project's sessions — a **hover card** shows: the same list the expanded row
 draws, from the same component, plus that row's `+`. Right-click gives the same
 project menu minus the reordering, which is off while collapsed along with its
@@ -835,8 +835,10 @@ recovery path is to add the folder, which re-parses it with progress, and then
 search. If that proves to be the wrong trade in use, the fix is small — un-gate
 indexing and drop the `project_id IS NOT NULL` clause in `services/search.rs`.
 
-**UI.** Sidebar search input (debounced) plus a dedicated `/search` route
-that lists hits grouped by session, each with a `snippet()` excerpt and the
+**UI.** The command palette (F32, ADR-0081): while you type, its Sessions
+group takes the sessions this index finds, under the title matches, each with
+its excerpt. The `/search` route stays, with a field of its own, for a link
+that carries a query; it lists hits grouped by session, each with a `snippet()` excerpt and the
 matched role. Click a hit → navigate to that session (opens its terminal).
 
 **A hit names its project, not just its session.** Results are workspace-wide,
@@ -3865,8 +3867,8 @@ section that edits them.
 
 | Shortcut             | Action                                    |
 | -------------------- | ----------------------------------------- |
-| `Mod + K`            | Focus sidebar search — from anywhere      |
-| `Mod + F`            | Find, in a focused viewer or terminal; focus sidebar search anywhere else |
+| `Mod + K`            | Search: the command palette — from anywhere |
+| `Mod + F`            | Find, in a focused viewer                 |
 | `Mod + N`            | New session in the active project         |
 | `Mod + W`            | Close the focused tab                     |
 | `Mod + PageDown`     | Next tab                                  |
@@ -6621,8 +6623,8 @@ pure module. Three properties come out of that shape and each is load-bearing:
 ### The terminal keeps everything it binds, unless the action says otherwise
 
 xterm's focus target is a real hidden `<textarea>`, so the library's default
-`ignoreInputs` already suppresses hotkeys while the terminal — or Monaco, or the
-sidebar's search field — has focus. That is the default, and it is the one that
+`ignoreInputs` already suppresses hotkeys while the terminal — or Monaco, or a
+text field — has focus. That is the default, and it is the one that
 cannot break typing to Claude.
 
 Each action declares whether it fires anyway. `Mod+,`, `Mod+K`, `Mod+N` and
@@ -6725,22 +6727,24 @@ are `Mod+1`, `Mod+2` and `Mod+9` without Shift. The recorder reads the
 character, so the settings section rewrites a digit key to its digit before
 storing any row — otherwise conflict checks would compare `Mod+é` with `Mod+2`.
 
-### `Mod+F` is context-dependent, `Mod+K` is not
+### `Mod+K` is search, `Mod+F` is find
 
-Viewer focused, `Mod+F` opens find — Monaco's widget through the `findHandle` the
-viewer already provides. Anywhere else it focuses the sidebar search, which is
-what was asked for. `Mod+K` focuses the sidebar search regardless of focus, so
-there is one key whose meaning never depends on where you were looking.
+`Mod+K` opens the command palette (F32) regardless of focus, the terminal
+included, so there is one key for search whose meaning never depends on where
+you were looking. `Mod+F` is find, in the viewer only: Monaco's widget through
+the `findHandle` the viewer already provides. Anywhere else it does nothing.
+Both were decided in ADR-0046 and changed in ADR-0081, which took the sidebar's
+search field away; `Mod+F` used to focus it outside the viewer.
 
 **A focused terminal keeps `Mod+F` and gets no find bar**, which is the honest
 state rather than the tidy one: `SearchAddon` is loaded and has no UI, so there
-is nothing for the chord to open. Taking the key to focus the sidebar instead
-would pull focus out from under somebody typing to Claude, which is worse than
-doing nothing. A terminal find bar is its own feature; when it exists, this
-action gains a third meaning and no binding changes.
+is nothing for the chord to open. A terminal find bar is its own feature; when
+it exists, this action gains a second place and no binding changes.
 
-Today that bar searches transcripts; it becomes "sessions and files" when items 12
-and 13 land, and neither binding changes when it does.
+**The two actions were renamed** with ADR-0081 — *Focus the sidebar search*
+became *Search*, *Find here, or focus the sidebar search* became *Find in the
+viewer* — and an override saved under the old id still applies: the merge
+moves it to the new one.
 
 ### Quit, and the menu that gives up `Mod+W`
 
@@ -7589,3 +7593,78 @@ with `focus_window`. See [`03-backend-rust.md`](./03-backend-rust.md)
 Sound, muting per project, a dock or taskbar badge, an in-app history of what
 was sent, and `needs_permission` as its own state (F10 § "Considered and not
 built").
+
+---
+
+## F32 — The command palette
+
+**Decided in ADR-0081**, which supersedes ADR-0046's `Mod+K` / `Mod+F` part.
+
+`Mod+K` (`Cmd+K` on macOS, `Ctrl+K` on Linux and WSL) opens a centred dialog
+with one field. Typing matches sessions, projects and routines; arrows move,
+Enter runs, Escape closes and gives focus back to what had it, the terminal
+included. The chord fires over a focused terminal, which gives it up (F28).
+
+**Three ways in, one dialog.** The chord; the **Search** button at the top of
+the sidebar, where the search field used to be, showing the chord in force;
+and the collapsed rail's search icon. None of them expands the rail.
+
+### What it lists
+
+- **Sessions**: title (or the short id while untitled, as the sidebar row
+  shows), the project's icon and name, and the status dot when the session is
+  open or running. Sub-agent transcripts are not listed: they open under their
+  parent. **A session is found by its title or by what was said in it**: there
+  is one kind of result, a session, never a separate "transcript" one.
+- **Projects**: icon and name.
+- **Routines**: name and project, with "off" when the routine is switched off.
+
+**An empty field** shows the sessions whose agent is waiting on you first, then
+the eight most recently active, then up to eight projects by recent activity.
+Routines appear only for a query.
+
+**Typing** matches every session in the workspace, not only the recent ones,
+and every project and routine. The match is fuzzy: every character in order,
+ignoring case, contiguous runs and word starts ranked higher, recency breaking
+ties. Every word of the query must match; a word may match the row's project
+name instead, at half weight, so "site fix" finds *Fix the header* in
+`website`. Each group is capped (50 sessions, 10 projects, 10 routines): a
+query that matches more needs another word.
+
+**What was said** comes from the full-text index (F4, `search_sessions`), asked
+once typing pauses for 200ms. The sessions it finds that the title match did
+not join the Sessions group under the title matches, in the index's order, at
+most 20 of them, each once. Such a row carries a second line, the excerpt that
+matched, which is why it is there. A hit whose session the palette cannot
+place (a sub-agent's, or one in a project no longer in the workspace) is left
+out.
+
+**No match** says so, once the full-text answer is in, so a query that matches
+only by what was said does not flash "no match" first.
+
+**A footer names the keys**: `↑↓` Navigate, `↵` Open, `Esc` Close. It is part
+of the primitive, so every type-to-jump surface carries the same strip.
+
+### What Enter does
+
+- **A session** switches to it. A session with a stopped tab is restarted
+  first, as next / previous tab do (F16); a session with no tab opens as a
+  sidebar click opens it.
+- **A project** opens its page.
+- **A routine** opens its project's Routines tab with the routine in the editor
+  (`?tab=routines&routine=<id>`, cleared once the editor is open, as `new` is).
+
+Focus goes where the row took you; only Escape hands it back.
+
+### Built from
+
+- `@factorai/ui`'s `Command` primitives, on `cmdk` with its filter off. The
+  next type-to-jump surfaces (#20 files, #21 content, #22 symbols) are separate
+  dialogs on the same primitive, not modes of this one.
+- `lib/paletteRank.ts`: the ranking, pure and tested.
+- `list_palette_items` (`03-backend-rust.md`): every session and routine in the
+  workspace in one read, fetched each time the palette opens. Projects come
+  from `list_projects`, already cached; status from the terminal store.
+
+**Not yet:** an Actions group — every keymap action with its chord, and actions
+with none today. A later slice on this palette.

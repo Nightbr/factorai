@@ -41,12 +41,12 @@ import {
 	DropdownMenuTrigger,
 	IconButton,
 	InlineEdit,
-	Input,
 } from '@factorai/ui';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { useAddProject } from '@hooks/useAddProject';
 import { useDragDwell } from '@hooks/useDragDwell';
 import { useSessionMarks } from '@hooks/useSessionMarks';
+import { useChord, useChordTitle } from '@hooks/useShortcuts';
 import { queryKeys } from '@lib/queryKeys';
 import { projectStatus } from '@lib/sessionGroups';
 import {
@@ -69,6 +69,7 @@ import {
 import { cmd } from '@lib/tauri';
 import { useAddProjectStore } from '@store/addProjectStore';
 import { useIndexerStore } from '@store/indexerStore';
+import { usePaletteStore } from '@store/paletteStore';
 import { type ProjectSort, useSidebarStore } from '@store/sidebarStore';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate } from '@tanstack/react-router';
@@ -82,7 +83,7 @@ import {
 	PanelLeftOpen,
 	Search,
 } from 'lucide-react';
-import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, type ReactNode, useCallback, useMemo, useRef, useState } from 'react';
 
 /** A group row, narrowed once so the dialog and the handlers can name it. */
 type GroupRow = Extract<SidebarRow, { kind: 'group' }>;
@@ -181,7 +182,6 @@ const DRAG_START_PX = 4;
  * whole project tree used to come with it.
  */
 export const Sidebar = memo(function Sidebar() {
-	const navigate = useNavigate();
 	// **The poll stops while you are dragging.** A refetch landing mid-gesture
 	// re-renders the list under the pointer, and a row that moves, appears or
 	// vanishes while it is being dropped on is a whole class of bug that simply
@@ -501,28 +501,10 @@ export const Sidebar = memo(function Sidebar() {
 	const adding = useAddProjectStore((s) => s.adding);
 	const addError = useAddProjectStore((s) => s.error);
 
-	// Debounced search: typing navigates to /search?q=… (the route runs the
-	// query). Empty input doesn't navigate, so clearing the box is harmless.
-	const [term, setTerm] = useState('');
-
-	// `Mod+K` and `Mod+F` land here (F28). The store bumps a counter rather than
-	// setting a flag, so pressing the key while the field already has focus
-	// selects its text again instead of doing nothing. The rail has already been
-	// expanded by the time this runs — `focusSearch` does that — but the input
-	// only exists after that render, so the select happens in an effect.
-	const searchRef = useRef<HTMLInputElement>(null);
-	const searchFocusRequest = useSidebarStore((s) => s.searchFocusRequest);
-	useEffect(() => {
-		if (searchFocusRequest === 0) return;
-		searchRef.current?.focus();
-		searchRef.current?.select();
-	}, [searchFocusRequest]);
-	useEffect(() => {
-		const q = term.trim();
-		if (!q) return;
-		const t = setTimeout(() => navigate({ to: '/search', search: { q } }), 250);
-		return () => clearTimeout(t);
-	}, [term, navigate]);
+	// The command palette is the search now (F32, ADR-0081). The row shows
+	// its chord, which is how anybody learns the key exists.
+	const showPalette = usePaletteStore((s) => s.show);
+	const searchChord = useChord('openSearch');
 
 	// **Focus must not be left inside a subtree that just changed shape** (F1,
 	// ADR-0038). Collapsing removes the rows focus may be sitting on — nothing
@@ -584,17 +566,19 @@ export const Sidebar = memo(function Sidebar() {
 			    reading as window chrome beside the file-tree button. */}
 			<div className="flex items-center gap-1.5 border-b border-border py-2.5 pr-3 pl-1.5">
 				{toggleButton}
-				<div className="relative min-w-0 flex-1">
-					<Search className="-translate-y-1/2 pointer-events-none absolute top-1/2 left-2 size-3.5 text-muted-foreground" />
-					<Input
-						ref={searchRef}
-						type="search"
-						value={term}
-						onChange={(e) => setTerm(e.target.value)}
-						placeholder="Search sessions…"
-						className="pl-7"
-					/>
-				</div>
+				{/* A button dressed as the field it replaced: the sidebar's top row
+				    is still where you look for search. It opens the palette and
+				    takes no text itself. */}
+				<Button
+					variant="outline"
+					data-testid="sidebar-search"
+					onClick={showPalette}
+					className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal text-muted-foreground"
+				>
+					<Search className="size-3.5 shrink-0" />
+					<span className="flex-1 truncate text-left">Search</span>
+					{searchChord && <span className="shrink-0 text-xs">{searchChord}</span>}
+				</Button>
 			</div>
 
 			{/* **Routines is a place, not a row of the tree** (F22, the global
@@ -1042,6 +1026,10 @@ function Rail({
 	const navigate = useNavigate();
 	const { projectId: activeProjectId } = useActiveProject();
 	const projects = useMemo(() => flattenProjects(rows), [rows]);
+	// The rail's search opens the palette, as the expanded row does (F32): it
+	// is a dialog over the window, so a 48px column costs it nothing.
+	const showPalette = usePaletteStore((s) => s.show);
+	const railSearchTitle = useChordTitle('Search', 'openSearch');
 	// **At most one hover card, and switching between two is instant.** Radix
 	// gives each card its own timers and no notion of a group, so the 400ms
 	// close that makes a card reachable would also keep the *previous* one up
@@ -1056,22 +1044,19 @@ function Rail({
 			    different kind of thing (DESIGN.md, The Rail Rule). */}
 			<div className="flex flex-col items-center gap-2 pt-3 pb-2">
 				{toggle}
-				{/* **It routes to the search page rather than expanding.** The
-				    expanded field only debounces into this same navigation, so the
-				    icon goes straight there and you type in a full-width view — the
-				    rail routes, it does not expand. A 48px input is not a degraded
-				    input, it is a broken one. */}
+				{/* **It opens the palette rather than expanding** (F32), as the
+				    expanded row's Search does — the rail does not expand. */}
 				<IconButton
 					size="md"
-					aria-label="Search sessions"
-					title="Search sessions"
+					aria-label="Search"
+					title={railSearchTitle}
 					data-testid="rail-search"
-					onClick={() => void navigate({ to: '/search', search: { focus: true } })}
+					onClick={showPalette}
 				>
 					<Search />
 				</IconButton>
-				{/* The expanded column's `Routines` row, as a glyph: it routes, as the
-				    search icon above it does (DESIGN.md, The Rail Rule). */}
+				{/* The expanded column's `Routines` row, as a glyph: it routes
+				    (DESIGN.md, The Rail Rule). */}
 				<IconButton
 					size="md"
 					aria-label="Routines"
