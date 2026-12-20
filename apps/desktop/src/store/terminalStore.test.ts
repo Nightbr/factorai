@@ -57,6 +57,9 @@ describe('adoptLive', () => {
 			status: 'waiting_input',
 			// Carried from the DTO (F30): the header mark reads it after a reload.
 			agent: 'claude',
+			// Found running, not spawned here: its status is Rust's, so the
+			// notification tracker does not take its next change for a boot (F31).
+			adopted: true,
 		});
 	});
 
