@@ -218,9 +218,16 @@ jobs:
           node-version: 24
           cache: pnpm
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: ${{ matrix.rust-targets }}
+      # The version comes from rust-toolchain.toml (ADR-0078); the targets a
+      # universal macOS build needs are added on top of it.
+      - name: Install the pinned Rust toolchain
+        env:
+          RUST_TARGETS: ${{ matrix.rust-targets }}
+        run: |
+          rustup toolchain install
+          if [ -n "$RUST_TARGETS" ]; then
+            rustup target add ${RUST_TARGETS//,/ }
+          fi
 
       - uses: Swatinem/rust-cache@v2
         with:

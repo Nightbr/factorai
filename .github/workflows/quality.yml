@@ -110,9 +110,10 @@ jobs:
             patchelf \
             file
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+      # The version, rustfmt and clippy come from rust-toolchain.toml, so CI
+      # formats and lints with exactly what a contributor runs (ADR-0078).
+      - name: Install the pinned Rust toolchain
+        run: rustup toolchain install
 
       - uses: Swatinem/rust-cache@v2
         with:

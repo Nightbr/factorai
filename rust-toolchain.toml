@@ -1,0 +1,8 @@
+# The one Rust version this repo builds, formats and lints with (ADR-0078).
+# CI installs exactly this, and rustup picks it up in every checkout. Bump it
+# on purpose, in its own PR, together with the `rust` line in `.mise.toml`,
+# and run `cargo fmt` and `cargo clippy` with the new version in that PR.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy"]
+profile = "minimal"

@@ -1,7 +1,7 @@
 [tools]
 node = "24"
 pnpm = "10"
-rust = "stable"
+rust = "1.100.1" # same as rust-toolchain.toml, which it overrides (ADR-0078)
 
 [env]
 NODE_ENV = "development"
