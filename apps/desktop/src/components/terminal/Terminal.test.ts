@@ -6,6 +6,7 @@ import {
 	proposeGeometry,
 	SHIFT_ENTER_INPUT,
 } from '@components/terminal/Terminal';
+import { createLinkHover } from '@components/terminal/linkClickGuard';
 
 function key(mods: Partial<KeyboardEvent> = {}): KeyboardEvent {
 	return {
@@ -93,6 +94,18 @@ describe('createOscLinkHandler', () => {
 		createOscLinkHandler(open).activate(click(), 'https://claude.ai/login');
 
 		expect(open).not.toHaveBeenCalled();
+	});
+
+	it('tells the click guard when the pointer is on an OSC 8 link', () => {
+		// Without it a Ctrl-click on Claude Code's own OSC 8 link reached its mouse
+		// reporting too, and it opened a second tab (#80).
+		const hover = createLinkHover();
+		const handler = createOscLinkHandler(vi.fn(), hover);
+
+		handler.hover?.();
+		expect(hover.over).toBe(true);
+		handler.leave?.();
+		expect(hover.over).toBe(false);
 	});
 
 	it('never reaches window.confirm — the bug it exists to fix', () => {

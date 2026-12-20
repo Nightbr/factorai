@@ -5,6 +5,11 @@ import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
 import { useEffect, useRef } from 'react';
 import { createFileLinkProvider } from '@components/terminal/fileLinkProvider';
+import {
+	createLinkHover,
+	guardLinkClicks,
+	type LinkHover,
+} from '@components/terminal/linkClickGuard';
 import { documentXtermTheme } from '@components/terminal/themes';
 import { activateFileLink, fileLinkContext } from '@components/terminal/fileLinkWiring';
 import { useFileLinks } from '@hooks/useFileLinks';
@@ -58,12 +63,22 @@ export function onLinkActivated(
  * terminal behaving differently would be worse than either rule on its own, and
  * the ambush argument does not weaken just because the program marked the text.
  *
- * A factory so a test can inject `open`, matching `onLinkActivated`.
+ * A factory so a test can inject `open`, matching `onLinkActivated`. `hover`
+ * tells the click guard the pointer is on a link (`linkClickGuard.ts`).
  */
-export function createOscLinkHandler(open: (uri: string) => void = openExternally): {
+export function createOscLinkHandler(
+	open: (uri: string) => void = openExternally,
+	hover?: LinkHover,
+): {
 	activate: (event: MouseEvent, uri: string) => void;
+	hover?: () => void;
+	leave?: () => void;
 } {
-	return { activate: (event, uri) => onLinkActivated(event, uri, open) };
+	return {
+		activate: (event, uri) => onLinkActivated(event, uri, open),
+		hover: hover?.hover,
+		leave: hover?.leave,
+	};
 }
 
 // ── Sizing the grid ────────────────────────────────────────────────────────
@@ -365,6 +380,9 @@ export function getOrCreateTerm(
 	// on the first `fitToHost`.
 	container.appendChild(host);
 
+	// One per terminal, fed by all three link paths, read by the click guard
+	// below (`linkClickGuard.ts`).
+	const linkHover = createLinkHover();
 	const term = new XTerm({
 		fontFamily: '"JetBrains Mono", "Fira Code", ui-monospace, monospace',
 		fontSize: 13,
@@ -386,7 +404,7 @@ export function getOrCreateTerm(
 		// Claude Code emits OSC 8 for its login URL — which is how this was found,
 		// and which answers the question roadmap item 15 had left open about
 		// whether the CLI emits them at all. It does.
-		linkHandler: createOscLinkHandler(),
+		linkHandler: createOscLinkHandler(openExternally, linkHover),
 	});
 	term.loadAddon(new SearchAddon());
 
@@ -454,16 +472,33 @@ export function getOrCreateTerm(
 					t,
 					() => fileLinkContext(key),
 					(event, link) => activateFileLink(key, event, link),
+					linkHover,
 				),
 			),
 		dispose: () => undefined,
 	});
-	term.loadAddon(new WebLinksAddon(onLinkActivated));
+	term.loadAddon(
+		new WebLinksAddon(onLinkActivated, { hover: linkHover.hover, leave: linkHover.leave }),
+	);
 	term.loadAddon(new UnicodeGraphemesAddon());
 	// WebGL addon is deliberately not loaded: it crashes WebKitGTK on some
 	// Linux setups (the user's Zorin OS being one). DOM rendering is slower
 	// but reliable.
 	term.open(host);
+
+	// **One click, one open** (F5). A program with mouse reporting on — Claude
+	// Code — would otherwise get the Ctrl/Cmd-click on a link too, and open it a
+	// second time. On the screen element and added after `open`, so it runs after
+	// xterm's link layer has seen the press and before the report goes out.
+	const screen = term.element?.querySelector('.xterm-screen');
+	const unguard = screen
+		? guardLinkClicks(
+				screen,
+				linkHover,
+				() => term.modes.mouseTrackingMode,
+				() => term.focus(),
+			)
+		: undefined;
 
 	const entry: PooledTerm = {
 		host,
@@ -474,6 +509,7 @@ export function getOrCreateTerm(
 		terminalId,
 	};
 	pool.set(key, entry);
+	if (unguard) entry.cleanup.push(unguard);
 
 	// Forward keystrokes to the live PTY. Reads the terminal id from the store
 	// at call time so it follows the current PTY even after a restart.
