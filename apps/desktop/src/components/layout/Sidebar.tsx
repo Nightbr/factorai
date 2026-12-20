@@ -71,10 +71,11 @@ import { useAddProjectStore } from '@store/addProjectStore';
 import { useIndexerStore } from '@store/indexerStore';
 import { type ProjectSort, useSidebarStore } from '@store/sidebarStore';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Link, useNavigate } from '@tanstack/react-router';
 import {
 	AlertTriangle,
 	ArrowUpDown,
+	ClockFading,
 	EllipsisVertical,
 	FolderPlus,
 	PanelLeftClose,
@@ -596,6 +597,24 @@ export const Sidebar = memo(function Sidebar() {
 				</div>
 			</div>
 
+			{/* **Routines is a place, not a row of the tree** (F22, the global
+			    Routines page). It sits above PROJECTS because it is about every
+			    project at once; the tree below stays one kind of row, which is
+			    what F22's "the sidebar does not list routines" protects. 28px,
+			    one fact (DESIGN.md, The One-Fact Row Rule); the icon at the size
+			    the rail draws it (The Rail Rule). */}
+			<nav aria-label="Workspace" className="shrink-0 px-1.5 pt-2">
+				<Link
+					to="/routines"
+					data-testid="sidebar-routines"
+					className="flex h-7 items-center gap-2 rounded-md px-1.5 text-muted-foreground text-sm transition-colors hover:bg-secondary/50 hover:text-foreground"
+					activeProps={{ className: 'bg-secondary text-foreground' }}
+				>
+					<ClockFading className="size-4 shrink-0" />
+					Routines
+				</Link>
+			</nav>
+
 			{/* Outside the scroll container, not `position: sticky` inside it: the
 			    header then needs an opaque background and a z-index to stop rows
 			    showing through as they pass under, and it still scrolls a pixel
@@ -1046,6 +1065,17 @@ function Rail({
 					onClick={() => void navigate({ to: '/search', search: { focus: true } })}
 				>
 					<Search />
+				</IconButton>
+				{/* The expanded column's `Routines` row, as a glyph: it routes, as the
+				    search icon above it does (DESIGN.md, The Rail Rule). */}
+				<IconButton
+					size="md"
+					aria-label="Routines"
+					title="Routines"
+					data-testid="rail-routines"
+					onClick={() => void navigate({ to: '/routines' })}
+				>
+					<ClockFading />
 				</IconButton>
 			</div>
 

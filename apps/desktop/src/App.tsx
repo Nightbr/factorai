@@ -5,10 +5,17 @@ import { ErrorBoundary } from './components/layout/ErrorBoundary';
 import { indexRoute } from './routes/index';
 import { projectRoute } from './routes/project';
 import { rootRoute } from './routes/__root';
+import { routinesRoute } from './routes/routines';
 import { searchRoute } from './routes/search';
 import { sessionRoute } from './routes/session';
 
-const routeTree = rootRoute.addChildren([indexRoute, projectRoute, sessionRoute, searchRoute]);
+const routeTree = rootRoute.addChildren([
+	indexRoute,
+	projectRoute,
+	sessionRoute,
+	searchRoute,
+	routinesRoute,
+]);
 
 const router = createRouter({ routeTree, history: createHashHistory() });
 

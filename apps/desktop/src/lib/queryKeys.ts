@@ -23,7 +23,11 @@ export const queryKeys = {
 	/** The Runs tab's list (F22, the global Routines page). Without a filter it
 	 *  is the prefix: a session appearing, a fire, or a routine renamed or
 	 *  deleted can change any filtered view, so every one is invalidated. */
-	routineRuns: (filter?: { projectId: string | null; routineId: string | null; deleted: boolean }) =>
+	routineRuns: (filter?: {
+		projectId: string | null;
+		routineId: string | null;
+		deleted: boolean;
+	}) =>
 		filter
 			? (['routine-runs', filter.projectId, filter.routineId, filter.deleted] as const)
 			: (['routine-runs'] as const),
