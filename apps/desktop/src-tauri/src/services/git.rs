@@ -1224,12 +1224,6 @@ fn canonical(path: &str) -> PathBuf {
 	std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
 }
 
-/// `target` expressed relative to `base`, with `../` for each level it escapes.
-///
-/// This is what puts `../packages/types/index.ts` in the list when the agent
-/// edits a sibling package: the path is relative to the *project*, so a change
-/// above it is visibly not yours (F13). Always `/`-separated — it's display
-/// text, not a path we hand back to the filesystem.
 /// `path` relative to the checkout's `workdir`, or `None` when it is outside
 /// it or is the checkout root itself. The root's relative path is empty, and
 /// git2's `Index::get_path` unwraps the error libgit2 returns for an empty
@@ -1239,6 +1233,12 @@ fn repo_relative(path: &str, workdir: &Path) -> Option<PathBuf> {
 	(!rel.as_os_str().is_empty()).then_some(rel)
 }
 
+/// `target` expressed relative to `base`, with `../` for each level it escapes.
+///
+/// This is what puts `../packages/types/index.ts` in the list when the agent
+/// edits a sibling package: the path is relative to the *project*, so a change
+/// above it is visibly not yours (F13). Always `/`-separated — it's display
+/// text, not a path we hand back to the filesystem.
 fn relative_from(base: &Path, target: &Path) -> String {
 	let base: Vec<Component<'_>> = base.components().collect();
 	let target: Vec<Component<'_>> = target.components().collect();
