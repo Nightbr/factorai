@@ -81,7 +81,8 @@ function setVersion(version) {
 	// version already there is a legitimate no-op.
 	if (!line.test(cargo)) throw new Error(`${CARGO_TOML} has no [package] version line`);
 	write(CARGO_TOML, cargo.replace(line, `version = "${version}"`));
-	const lock = read(CARGO_LOCK);
+	// A Windows checkout may have Git's automatic CRLF conversion enabled.
+	const lock = read(CARGO_LOCK).replaceAll('\r\n', '\n');
 	const entry = /(\[\[package\]\]\nname = "factorai"\nversion = )"[^"]*"/;
 	if (!entry.test(lock)) throw new Error(`${CARGO_LOCK} has no factorai package entry`);
 	write(CARGO_LOCK, lock.replace(entry, `$1"${version}"`));

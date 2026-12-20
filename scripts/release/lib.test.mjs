@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
 	alphasToPrune,
+	assertWindowsUpdate,
 	baseOf,
 	compareVersions,
 	newest,
@@ -142,5 +143,45 @@ describe('alphasToPrune', () => {
 			alphasToPrune(['v0.48.0-alpha.1', 'v0.49.0-alpha.1', 'v0.50.0-alpha.1'], '0.49.0'),
 			[],
 		);
+	});
+});
+
+describe('the Windows updater release gate', () => {
+	function draft(version = '0.58.0-alpha.3') {
+		const installer = `factorai_${version}_x64-setup.exe`;
+		const signature = 'signed';
+		const update = { signature, url: `https://example.org/download/${installer}` };
+		return {
+			version,
+			signature,
+			names: [installer, `${installer}.sig`],
+			manifest: {
+				version,
+				platforms: {
+					'windows-x86_64': { ...update },
+					'windows-x86_64-nsis': { ...update },
+				},
+			},
+		};
+	}
+
+	it('accepts a consistent installer and manifest for either channel', () => {
+		for (const version of ['0.58.0-alpha.3', '0.58.0']) {
+			assert.doesNotThrow(() => assertWindowsUpdate(draft(version)));
+		}
+	});
+
+	it('rejects a bootstrapper, a missing signature or a missing platform', () => {
+		const release = draft();
+		assert.throws(() => assertWindowsUpdate({ ...release, names: ['factorai-setup.exe'] }));
+		assert.throws(() => assertWindowsUpdate({ ...release, signature: '' }));
+		delete release.manifest.platforms['windows-x86_64'];
+		assert.throws(() => assertWindowsUpdate(release));
+	});
+
+	it('refuses to publish a stale NSIS entry even when the generic key is right', () => {
+		const release = draft();
+		release.manifest.platforms['windows-x86_64-nsis'].signature = 'previous signature';
+		assert.throws(() => assertWindowsUpdate(release));
 	});
 });

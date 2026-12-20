@@ -84,7 +84,7 @@ pub async fn check_update(webview: Webview, state: State<'_, AppState>) -> AppRe
 pub async fn ensure_single_instance_for_update() -> AppResult<()> {
 	#[cfg(windows)]
 	super::off_main(|| {
-		if other_instance()? {
+		if other_instance(std::process::id())? {
 			return Err(AppError::Process(
 				"Close the other factorai windows before restarting to update.".into(),
 			));
@@ -96,7 +96,7 @@ pub async fn ensure_single_instance_for_update() -> AppResult<()> {
 }
 
 #[cfg(windows)]
-fn other_instance() -> std::io::Result<bool> {
+fn other_instance(ignore_pid: u32) -> std::io::Result<bool> {
 	use std::io::Error;
 	use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 	use windows_sys::Win32::Foundation::{ERROR_NO_MORE_FILES, INVALID_HANDLE_VALUE};
@@ -122,7 +122,7 @@ fn other_instance() -> std::io::Result<bool> {
 		}
 		loop {
 			let end = entry.szExeFile.iter().position(|&n| n == 0).unwrap_or(entry.szExeFile.len());
-			if entry.th32ProcessID != std::process::id()
+			if entry.th32ProcessID != ignore_pid
 				&& String::from_utf16_lossy(&entry.szExeFile[..end])
 					.eq_ignore_ascii_case(&name.to_string_lossy())
 			{
@@ -138,4 +138,11 @@ fn other_instance() -> std::io::Result<bool> {
 			}
 		}
 	}
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_updater_recognizes_the_current_binary_and_can_exclude_it() {
+	assert!(other_instance(0).expect("process snapshot"));
+	assert!(!other_instance(std::process::id()).expect("process snapshot"));
 }

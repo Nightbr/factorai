@@ -160,3 +160,23 @@ export function alphasToPrune(tags, promoted) {
 	const kept = new Set(bases.slice(-2));
 	return candidates.filter((tag) => !kept.has(baseOf(tag)));
 }
+
+/** ADR-0082. The updater can choose either key, so a valid generic key
+ * cannot compensate for a broken installer-specific one. */
+export function assertWindowsUpdate({ manifest, names, version, signature }) {
+	const installer = `factorai_${version}_x64-setup.exe`;
+	if (
+		manifest.version !== version ||
+		!names.includes(installer) ||
+		!names.includes(`${installer}.sig`) ||
+		!signature.trim()
+	) {
+		throw new Error(`Missing signed Windows installer for ${version}`);
+	}
+	for (const key of ['windows-x86_64', 'windows-x86_64-nsis']) {
+		const item = manifest.platforms[key];
+		if (!item?.url?.endsWith(`/${installer}`) || item.signature !== signature) {
+			throw new Error(`latest.json entry ${key} must name ${installer} and its signature`);
+		}
+	}
+}
