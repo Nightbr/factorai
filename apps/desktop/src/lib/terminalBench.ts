@@ -1,0 +1,271 @@
+/** Native release workload (specs/10-performance.md P9). Only the QA build imports this. */
+import { pooledTerminal, type PooledTerm } from '@components/terminal/Terminal';
+import { useTerminalStore } from '@store/terminalStore';
+import type { QueryClient } from '@tanstack/react-query';
+import type { RegisteredRouter } from '@tanstack/react-router';
+import { emit } from '@tauri-apps/api/event';
+import { getIdentifier } from '@tauri-apps/api/app';
+import { cmd, events, homeDir } from './tauri';
+import { queryKeys } from './queryKeys';
+
+const now = () => performance.now();
+const sleep = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const frame = () => new Promise<void>((done) => requestAnimationFrame(() => done()));
+
+async function until(test: () => boolean, label: string) {
+	const deadline = now() + 15000;
+	while (!test()) {
+		if (now() > deadline) throw new Error(`Timeout: ${label}`);
+		await sleep(10);
+	}
+}
+
+// Time the first rendering opportunity with the expected DOM, not physical presentation.
+async function rendered(test: () => boolean) {
+	const deadline = now() + 5000;
+	do {
+		await frame();
+		if (test()) {
+			await sleep(0);
+			return now();
+		}
+	} while (now() < deadline);
+	throw new Error('No matching frame');
+}
+
+let pending = 0;
+let peak = 0;
+let phase = 'setup';
+let drift: number[] = [];
+const sample = (name: string, data: Record<string, unknown> = {}) => {
+	const result = emit('qa:terminal-sample', { phase: name, at: now(), drift, peak, ...data });
+	drift = [];
+	peak = pending;
+	phase = name;
+	return result;
+};
+
+class Feed {
+	bytes = 0;
+	writes = 0;
+	consumed = 0;
+	hash = 2166136261;
+	tail = '';
+	receivedAt = 0;
+	consumedAt = 0;
+
+	constructor(
+		readonly sessionId: string,
+		readonly entry: PooledTerm,
+	) {
+		// Observe the existing delivery path, including the per-terminal listener filter.
+		const write = entry.term.write.bind(entry.term);
+		entry.term.write = (data, callback) => {
+			if (typeof data === 'string') return write(data, callback);
+			this.receivedAt = now();
+			this.writes++;
+			this.bytes += data.length;
+			pending += data.length;
+			peak = Math.max(peak, pending);
+			for (let i = 0; i < data.length; i++)
+				this.hash = Math.imul(this.hash ^ data[i], 16777619) >>> 0;
+			const suffix = String.fromCharCode(...data.subarray(-32));
+			write(data, () => {
+				this.consumedAt = now();
+				this.consumed += data.length;
+				this.tail = (this.tail + suffix).slice(-32);
+				pending -= data.length;
+				callback?.();
+			});
+		};
+	}
+	input(text: string) {
+		this.entry.term.input(text, true);
+	}
+	totals() {
+		return {
+			bytes: this.bytes,
+			writes: this.writes,
+			consumed: this.consumed,
+			hash: this.hash,
+			tail: this.tail,
+		};
+	}
+}
+
+async function observe(id: string) {
+	await until(() => Boolean(pooledTerminal(id)?.terminalId()), 'PTY attach');
+	const entry = pooledTerminal(id);
+	if (!entry) throw new Error('Missing pooled terminal');
+	const feed = new Feed(id, entry);
+	// Allow the local CLI to set raw mode and attachStream to register both listeners.
+	await sleep(300);
+	feed.input('?');
+	await until(() => feed.tail.endsWith('OK\r\n'), 'producer handshake');
+	return feed;
+}
+
+async function typeSamples(active: Feed) {
+	const samples = [];
+	for (let i = 0; i < 30; i++) {
+		const key = String.fromCharCode(97 + (i % 26));
+		const marker = `#${active.bytes}=${key}`;
+		const start = now();
+		active.input(key);
+		const visible = await rendered(
+			() =>
+				active.tail.endsWith(`${marker}\r\n`) &&
+				Boolean(active.entry.host.querySelector('.xterm-rows')?.textContent?.includes(marker)),
+		);
+		samples.push([active.receivedAt - start, active.consumedAt - start, visible - start]);
+		await sleep(50);
+	}
+	return samples;
+}
+
+async function shortProcess(projectId: string, cwd: string) {
+	// No other PTYs exist yet. Subscribe before spawn to include both sides of the race.
+	const order: string[] = [];
+	let text = '';
+	const data = await events.onTerminalData((e) => {
+		text += atob(e.bytesB64);
+		order.push('data');
+	});
+	const exit = await events.onTerminalExit((e) => order.push(`exit:${String(e.code)}`));
+	try {
+		await cmd.terminalSpawn({
+			sessionId: crypto.randomUUID(),
+			projectId,
+			cwd,
+			cols: 80,
+			rows: 24,
+			initialPrompt: 'short',
+		});
+		order.push('spawn');
+		await until(() => text.length > 0 && order.some((s) => s.startsWith('exit:')), 'short process');
+		await sample('short', { order, text });
+	} finally {
+		data();
+		exit();
+	}
+}
+
+async function workload(router: RegisteredRouter, query: QueryClient) {
+	const home = await homeDir();
+	if (!home || !home.includes('factorai-bench-'))
+		throw new Error('Expected isolated benchmark home');
+	const root = home.replace(/\/$/, '');
+	await cmd.setSetting('claudeBinaryPath', `${root}/producer`);
+	const project = await cmd.addProject(`${root}/checkout`);
+	const projectId = project.id;
+	await query.invalidateQueries({ queryKey: queryKeys.projects() });
+	await shortProcess(projectId, project.realPath);
+	const open = (sessionId: string) =>
+		router.navigate({
+			to: '/projects/$projectId/sessions/$sessionId',
+			params: { projectId, sessionId },
+			search: (prev) => prev,
+		});
+	const tabs: Feed[] = [];
+	for (let i = 0; i < 9; i++) {
+		const id = crypto.randomUUID();
+		await open(id);
+		tabs.push(await observe(id));
+	}
+	const routine = await cmd.createRoutine({
+		projectId,
+		name: 'Benchmark',
+		cron: '0 0 1 1 *',
+		prompt: 'routine',
+		enabled: false,
+		catchupHours: null,
+		openTab: false,
+	});
+	const fire = await cmd.runRoutineNow(routine.id);
+	if (!fire.sessionId) throw new Error(fire.message ?? 'Routine failed');
+	const background = [...tabs.slice(0, 8), await observe(fire.sessionId)];
+	const active = tabs[8];
+	const check = async () => {
+		const live = await cmd.terminalList();
+		if (
+			live.length !== 10 ||
+			useTerminalStore.getState().tabs.length !== 9 ||
+			live.some((t) => t.cwd !== project.realPath || t.status === 'stopped') ||
+			useTerminalStore.getState().tabs.some((t) => t.sessionId === fire.sessionId) ||
+			![active, ...background].every(
+				(f) =>
+					f.entry.host.isConnected &&
+					pooledTerminal(f.sessionId) === f.entry &&
+					live.some((t) => t.id === f.entry.terminalId()),
+			)
+		)
+			throw new Error('Expected nine pooled tabs and one live tabless routine in one checkout');
+	};
+	await check();
+	await sample('ready', {
+		viewport: [innerWidth, innerHeight, devicePixelRatio],
+		grid: [active.entry.term.cols, active.entry.term.rows],
+		engine: navigator.userAgent,
+	});
+	await sleep(2000);
+	await sample('idle');
+	const quiet = await typeSamples(active);
+	await sample('quiet', { samples: quiet });
+	const switches = [];
+	for (let i = 0; i < 18; i++) {
+		const target = tabs[i % tabs.length];
+		const start = now();
+		await open(target.sessionId);
+		const shown = await rendered(
+			() =>
+				target.entry.host.isConnected &&
+				target.entry.host.style.visibility !== 'hidden' &&
+				Boolean(document.querySelector(`header [title="${target.sessionId}"]`)),
+		);
+		switches.push(shown - start);
+		await sleep(80);
+	}
+	await sample('switches', { switches });
+	for (const feed of background) feed.input('>');
+	await until(() => background.every((f) => f.consumed > 4096), 'nine streams');
+	const before = background.map((f) => f.consumed);
+	const loadStart = now();
+	const loaded = await typeSamples(active);
+	const loadMs = now() - loadStart;
+	const during = background.map((f, i) => f.consumed - before[i]);
+	for (const feed of background) feed.input('<');
+	await until(() => background.every((f) => f.tail.endsWith('END\r\n')), 'stream drain');
+	await sample('loaded', {
+		samples: loaded,
+		loadMs,
+		during,
+		streams: background.map((f) => f.totals()),
+		foreground: active.totals(),
+	});
+	const start = now();
+	active.input('!');
+	await until(() => active.tail.endsWith('1000000\r\n'), 'seq');
+	const busyMs = active.consumedAt - start;
+	await check();
+	await sample('busy', { busyMs, foreground: active.totals(), pending });
+}
+
+export async function run(router: RegisteredRouter, query: QueryClient) {
+	if ((await getIdentifier()) !== 'dev.factorai.bench') return;
+	let previous = now();
+	const timer = setInterval(() => {
+		const t = now();
+		drift.push(Math.max(0, t - previous - 16));
+		previous = t;
+	}, 16);
+	try {
+		await sleep(800);
+		await workload(router, query);
+		await sample('complete');
+	} catch (e) {
+		await sample('error', { after: phase, message: String(e) });
+	} finally {
+		clearInterval(timer);
+		await cmd.appQuitConfirmed();
+	}
+}

@@ -5,6 +5,8 @@ pub mod error;
 pub mod models;
 pub mod services;
 pub mod state;
+#[cfg(feature = "terminal-bench")]
+mod terminal_bench;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -78,6 +80,8 @@ pub fn run() {
 		.plugin(tauri_plugin_notification::init())
 		.setup(|app| {
 			let data_dir = app.path().app_data_dir().expect("failed to resolve app_data_dir");
+			#[cfg(feature = "terminal-bench")]
+			terminal_bench::install(app, &data_dir)?;
 			let db = Db::open(&data_dir).expect("failed to open db");
 
 			let cd = claude_dir();
