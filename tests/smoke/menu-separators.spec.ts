@@ -12,7 +12,7 @@ test.describe('menu separators', () => {
 		await page.goto('/');
 		await page.locator('aside').getByText('foo').click({ button: 'right' });
 		const menu = page.getByRole('menu');
-		await expect(menu.getByText('Reveal in file manager')).toBeVisible();
+		await expect(menu.getByRole('menuitem', { name: /^Reveal in / })).toBeVisible();
 
 		const shown = await menu.evaluate((el) =>
 			Array.from(el.children)

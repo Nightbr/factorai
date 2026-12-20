@@ -103,7 +103,7 @@ test.describe('remove project', () => {
 		// complete answer to a gesture only a mouse can otherwise reach.
 		await expect(page.getByRole('menuitem', { name: 'Move up' })).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: 'Move down' })).toBeVisible();
-		await expect(page.getByRole('menuitem', { name: 'Reveal in file manager' })).toBeVisible();
+		await expect(page.getByRole('menuitem', { name: /^Reveal in / })).toBeVisible();
 		await expect(page.getByRole('menuitem', { name: 'Remove Project' })).toBeVisible();
 	});
 });
