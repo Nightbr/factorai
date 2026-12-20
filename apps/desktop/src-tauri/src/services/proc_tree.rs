@@ -238,7 +238,7 @@ impl ProcFs {
 	}
 
 	#[cfg(target_os = "linux")]
-	fn system() -> Self {
+	pub(crate) fn system() -> Self {
 		// SAFETY: `sysconf` reads a constant and has no preconditions.
 		let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
 		Self::new("/proc", if hz > 0 { hz as f64 } else { 100.0 })

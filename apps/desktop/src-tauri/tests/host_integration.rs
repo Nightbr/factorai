@@ -197,3 +197,32 @@ fn a_blocked_paste_does_not_prevent_quitting_the_host() {
 	host.quit();
 	assert!(!std::path::Path::new("/proc").join(pid.trim()).exists());
 }
+
+#[test]
+fn quitting_reaps_a_background_process_that_ignores_hangup() {
+	let home = tempfile::tempdir().expect("home");
+	let mut host = Host::start(home.path());
+	let id = host.call(
+		"shell_spawn",
+		json!({"opts":{
+			"clientKey":"shell:3","projectId":"project","cwd":home.path(),"cols":80,"rows":24
+		}}),
+	);
+	host.call(
+		"terminal_write",
+		json!({"id":id,"data":"trap '' HUP TERM; sleep 12 & echo $$ $! > pids; wait\r"}),
+	);
+	let path = home.path().join("pids");
+	for _ in 0..100 {
+		if path.exists() {
+			break;
+		}
+		std::thread::sleep(Duration::from_millis(20));
+	}
+	let pids = std::fs::read_to_string(path).expect("shell ready");
+	assert_eq!(pids.split_whitespace().count(), 2);
+	host.quit();
+	for pid in pids.split_whitespace() {
+		assert!(!std::path::Path::new("/proc").join(pid).exists(), "left pid {pid} behind");
+	}
+}

@@ -116,7 +116,9 @@ stale one sends the work to the wrong file.
 When a folder picker yields a WSL share, connect to its distribution before
 adding the project. Reject `\\wsl.localhost` and `\\wsl$` as native project
 or profile roots. Skip those paths during Windows store reconciliation to
-avoid starting a distribution in the background.
+avoid starting a distribution in the background. Exclude WSL shares from
+Windows agent directory and executable discovery, including inherited
+environment settings.
 
 Windows shell commands are local. `list_wsl_hosts()` returns distribution
 names without starting them. `open_wsl_host({ distro, project })` opens a
@@ -133,7 +135,10 @@ carries the failure message and `reconnect_host()` retries and reloads.
 One long-lived child runs the packaged `factorai-server`. Protocol 1
 uses LF-terminated JSON, with a version handshake, multiplexed request IDs,
 tagged command errors and unsolicited events. Payloads and command argument
-names match the desktop contract. Terminal bytes stay base64. Logs go to
+names match the desktop contract. Each frame, including its delimiter,
+is limited to 96 MiB. Oversized requests or replies fail individually.
+Terminal input and resizes are ordered per PTY. A blocked paste leaves
+Stop, quit and other terminals responsive. Terminal bytes stay base64. Logs go to
 stderr. Media previews retain their authenticated HTTP Range URL in the
 native window. The Linux probe returns an opaque handle only. The Windows
 media server reads chunks of at most 64 KiB with internal `media_read`
@@ -141,7 +146,9 @@ requests over stdio. No connection to Linux loopback is needed.
 
 The server owns the entire host state, including the scheduler,
 watchers and both loopback bridges. A disconnect rejects outstanding calls
-and ends the server and its terminals. Never replay a command automatically.
+and ends the server and its terminals. On EOF the Linux server adopts and
+reaps remaining descendants, including background jobs that ignore hangup.
+Never replay a command automatically.
 
 ## Tauri commands (the full surface for MVP)
 
