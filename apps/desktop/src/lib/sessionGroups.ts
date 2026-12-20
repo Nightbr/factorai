@@ -93,7 +93,14 @@ export function orderGroups(groups: SessionGroup[], open: Record<string, unknown
  * children — but note "worst" means a different thing here. For a changed file
  * it is severity; for a session it is who is blocked, and the answer is you.
  */
-const STATUS_RANK: readonly TerminalStatus[] = ['waiting_input', 'working', 'stopped'];
+const STATUS_RANK: readonly TerminalStatus[] = [
+	'waiting_input',
+	// Below "your move" and above working (ADR-0077): nothing to do yet, but it
+	// becomes your move by itself, which a working session may not.
+	'awaiting_process',
+	'working',
+	'stopped',
+];
 
 /**
  * The single status to show for a project, from its live sessions.

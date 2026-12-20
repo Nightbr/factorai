@@ -2015,16 +2015,22 @@ finished ten minutes ago still warns you that "any work in progress is lost".
 
 ### Behaviour
 
-Three states, for sessions with a live PTY only:
+Four states, for sessions with a live PTY only:
 
-| State           | Means                                        | Colour |
-| --------------- | -------------------------------------------- | ------ |
-| `working`       | Claude is doing something                    | green  |
-| `waiting_input` | Claude has stopped; it is your turn          | amber  |
-| `stopped`       | the process is gone                          | grey   |
+| State              | Means                                                   | Colour            |
+| ------------------ | ------------------------------------------------------- | ----------------- |
+| `working`          | Claude is doing something                               | green             |
+| `awaiting_process` | Claude has stopped, but a background script it started is still running | hollow amber ring |
+| `waiting_input`    | Claude has stopped; it is your turn                     | amber             |
+| `stopped`          | the process is gone                                     | grey              |
 
-There is no `idle`: nothing distinguishes "alive with nothing pending" from
-"stopped and waiting for you", so the enum does not pretend otherwise. There is
+There is no `idle`: the title cannot distinguish "alive with nothing pending"
+from "stopped and waiting for you", so the enum does not pretend otherwise.
+`awaiting_process` (added 2026-12-20, issue #75,
+[ADR-0077](adr/0077-session-status-reads-the-process-tree-when-the-title-is-idle.md))
+is not that state either. It is the one split the title cannot make and the
+process tree can: Claude ended its turn with a `run_in_background` command
+still running, and it will wake itself when the command exits. There is
 no `running` either — the name is now `working`, because its *meaning* changed
 and a silent redefinition is worse than a rename. A live PTY sitting at the
 prompt used to be `running`; it is `waiting_input`.
@@ -2062,6 +2068,40 @@ so it has to be the one that cannot go stale.
 in the body set, so a rule written against the body spinner would read idle
 mid-spin. This rule reads the title and nothing else.
 
+### Backend — the process tree, when the title is idle
+
+Added 2026-12-20 (issue #75,
+[ADR-0077](adr/0077-session-status-reads-the-process-tree-when-the-title-is-idle.md)).
+`✳` means idle, and *which* idle is the process tree's call. `services/proc_tree.rs`
+reads the PTY child's tree, and the session is `awaiting_process` when all of
+these hold for at least one child of `claude`:
+
+- it is the **Bash tool's shell**: a shell whose arguments source
+  `…/shell-snapshots/snapshot-…`. Any other child does not count: MCP servers,
+  LSPs, and a shell an MCP server started itself;
+- it is a **direct child** of `claude`;
+- **no process in its subtree listens** on a TCP socket. A dev server the agent
+  started in the background is not something it waits on;
+- it is **younger than 30 minutes**. Watchers have no socket, so the age cap is
+  the backstop.
+
+Otherwise the session is `waiting_input`. **Every doubt answers
+`waiting_input`**: a false calm mark hides a session that is blocked on you.
+
+**Known limit: a session blocked on you can still read `awaiting_process`.**
+The title reads `✳` while a permission prompt is open, and when Claude ends
+its turn with a question. If a background shell that passes the four tests
+above is alive then, the session shows the calm ring while it waits on you,
+for as long as the shell lives, up to the 30 minute cap. Neither the title nor
+the process tree can tell the two apart, and nothing mitigates it yet: see
+ADR-0077 § Consequences, Negative.
+
+When it is read: on the title's change from working to idle, then every 1.5s
+while the title stays idle, so the dot turns amber when the script exits.
+Never while working. Linux and WSL read `/proc`; macOS reads libproc and
+`sysctl`, with `lsof` for listening sockets. **Claude only**: Codex sessions
+(F30) are not read.
+
 **Nothing has to be configured, and nothing is written anywhere.** No hooks, no
 settings file, no environment changes, no cooperation from the CLI beyond what it
 already does — which is what makes this safe under
@@ -2070,7 +2110,7 @@ already does — which is what makes this safe under
 ### UI
 
 - Sidebar session rows, and sidebar project rows aggregating their sessions
-  **attention first** — `waiting_input > working > stopped`. Same
+  **attention first** — `waiting_input > awaiting_process > working > stopped`. Same
   precomputed-lookup shape as F13's folder dots, but "worst" means a different
   thing here: for a changed file it is severity, for a session it is who is
   blocked, and the answer is you. A project row ranked `working` first — which
@@ -2095,7 +2135,9 @@ ago`.
 
 ### What it unblocks
 
-`CloseSessionConfirm` is shown **only** when the session is `working`.
+`CloseSessionConfirm` is shown **only** when the session is `working` or
+`awaiting_process`: closing the second kills its background script (ADR-0077),
+and `working_count` counts it for the quit guard on the same grounds.
 `waiting_input` and `stopped` close without a dialog, which is the ask this
 feature came from. `QuitConfirm` is untouched and stays mandatory — losing every
 live session at once is a different act, and ADR-0005 decided it.

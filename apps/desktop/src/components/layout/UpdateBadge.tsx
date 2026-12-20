@@ -1,7 +1,7 @@
 import { RefreshCw } from 'lucide-react';
 import { requestRestart } from '@components/layout/RestartConfirm';
 import { updateLabel, useUpdater } from '@hooks/useUpdater';
-import { needsQuitConfirm } from '@lib/quitConfirm';
+import { countsAsWorking, needsQuitConfirm } from '@lib/quitConfirm';
 import { useTerminalStore } from '@store/terminalStore';
 
 /**
@@ -25,7 +25,7 @@ export function UpdateBadge() {
 	// so neither re-renders the footer on an unrelated store write.
 	const live = useTerminalStore((s) => Object.keys(s.bySession).length);
 	const working = useTerminalStore(
-		(s) => Object.values(s.bySession).filter((t) => t.status === 'working').length,
+		(s) => Object.values(s.bySession).filter((t) => countsAsWorking(t.status)).length,
 	);
 
 	if (state.phase !== 'ready') {

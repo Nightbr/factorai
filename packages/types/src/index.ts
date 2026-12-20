@@ -256,12 +256,19 @@ export type TerminalId = string;
  * What a session is doing, derived from Claude's own terminal title (F10,
  * ADR-0015). Mirrors `services::terminal::TerminalStatus`.
  *
- * Three values because three is what the source honestly supports. There is no
- * `idle` — nothing distinguishes "alive with nothing pending" from "stopped and
- * waiting for you" — and `running` was renamed `working` because its meaning
- * narrowed: a live PTY sitting at the prompt is `waiting_input` now.
+ * There is no `idle` — the title cannot distinguish "alive with nothing
+ * pending" from "stopped and waiting for you" — and `running` was renamed
+ * `working` because its meaning narrowed: a live PTY sitting at the prompt is
+ * `waiting_input` now. `awaiting_process` is the one split the title cannot
+ * make and the process tree can: idle, but with a background shell the agent
+ * will wake itself for (ADR-0077).
  */
-export type TerminalStatus = 'working' | 'waiting_input' | 'stopped' | 'unknown';
+export type TerminalStatus =
+	| 'working'
+	| 'awaiting_process'
+	| 'waiting_input'
+	| 'stopped'
+	| 'unknown';
 
 /**
  * Which CLI a session runs (F30, ADR-0060). The value of every `agent` column.

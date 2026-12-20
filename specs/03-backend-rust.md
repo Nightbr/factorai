@@ -299,9 +299,11 @@ check_claude_cli() -> ClaudeCliStatus
 app_quit_confirmed() -> ()
 // TerminalStatusDto = { id, sessionId, projectId, status, lastActivity }.
 // sessionId is never null: every PTY runs a named session (ADR-0008).
-// status is `working | waiting_input | stopped` (F10). There is no `idle`, and
-// `running` was renamed `working` when its meaning narrowed — a live PTY at the
-// prompt is `waiting_input`, not `working`.
+// status is `working | awaiting_process | waiting_input | stopped | unknown`
+// (F10, F30). There is no `idle`, and `running` was renamed `working` when its
+// meaning narrowed — a live PTY at the prompt is `waiting_input`, not `working`.
+// `awaiting_process` is idle with a background shell of the agent's own still
+// running (ADR-0077).
 
 // files
 read_file(path: String, max_bytes: Option<usize>) -> FileContents     // size, binary + truncated + lossy flags
@@ -557,6 +559,17 @@ reap that kills a pane whose own cwd has gone.
    for why the title. This step used to say "status heuristics run on a separate
    tokio task (200ms tick)"; there was never such a task, and a tick is the wrong
    shape for a signal that arrives as an event.
+
+   **The one exception is an idle Claude session** (ADR-0077). While its title
+   reads `✳`, a per-PTY `term-idle-<id>` thread re-reads the child's process
+   tree every 1.5s (`services/proc_tree.rs`) to tell `awaiting_process` from
+   `waiting_input`. It holds the handle weakly, ends when the PTY stops, and
+   never reads a working session. That makes it a second writer of the status,
+   so the reader's titles, this thread and the waiter's `stopped` all go
+   through one helper, `transition_status`, which holds a per-PTY ordering lock
+   from the comparison to the end of the emit: `terminal:status` events leave
+   in the order the status was written, and the tree is read before the lock is
+   taken.
 
 **The child's environment is ours, as a diff** (`services/child_env`). A session
 inherits our env, because `HOME`, `USER`, `SHELL`, `SSH_AUTH_SOCK`, `LANG`, the

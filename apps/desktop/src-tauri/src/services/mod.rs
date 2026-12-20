@@ -15,6 +15,7 @@ pub mod media_server;
 #[cfg(target_os = "macos")]
 pub mod menu;
 pub mod osc_title;
+pub mod proc_tree;
 pub mod profiles;
 pub mod reveal;
 pub mod routines;

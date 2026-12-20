@@ -6,7 +6,7 @@ import { BrandIcon, BrandWordmark } from '@components/brand/Brand';
 import { requestRestart } from '@components/layout/RestartConfirm';
 import { updateLabel, useUpdater } from '@hooks/useUpdater';
 import { buildLine, displayVersion, fetchBuildInfo, formatBuildDate } from '@lib/buildInfo';
-import { needsQuitConfirm } from '@lib/quitConfirm';
+import { countsAsWorking, needsQuitConfirm } from '@lib/quitConfirm';
 import { queryKeys } from '@lib/queryKeys';
 import { channelOf } from '@lib/settingsDraft';
 import { cmd, copyText, openExternally } from '@lib/tauri';
@@ -36,7 +36,7 @@ export function AboutSection() {
 	const { state, checkNow } = useUpdater();
 	const live = useTerminalStore((s) => Object.keys(s.bySession).length);
 	const working = useTerminalStore(
-		(s) => Object.values(s.bySession).filter((t) => t.status === 'working').length,
+		(s) => Object.values(s.bySession).filter((t) => countsAsWorking(t.status)).length,
 	);
 
 	// Fetched rather than imported, and `null` rather than an error: a build
