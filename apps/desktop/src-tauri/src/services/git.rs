@@ -135,7 +135,7 @@ pub fn blob(path: &str, rev: GitRev, max_bytes: Option<usize>) -> AppResult<Opti
 	let Some(workdir) = repo.workdir().map(Path::to_path_buf) else {
 		return Ok(None);
 	};
-	let Ok(rel) = canonical(path).strip_prefix(&workdir).map(Path::to_path_buf) else {
+	let Some(rel) = repo_relative(path, &workdir) else {
 		return Ok(None);
 	};
 
@@ -145,9 +145,9 @@ pub fn blob(path: &str, rev: GitRev, max_bytes: Option<usize>) -> AppResult<Opti
 			let Ok(tree) = repo.head().and_then(|head| head.peel_to_tree()) else {
 				return Ok(None);
 			};
-			match tree.get_path(&rel) {
-				Ok(entry) => entry.id(),
-				Err(_) => return Ok(None),
+			match tree_blob_id(&tree, &rel) {
+				Some(oid) => oid,
+				None => return Ok(None),
 			}
 		}
 		GitRev::Index => {
@@ -465,7 +465,7 @@ pub fn blob_at(
 	let Some(workdir) = repo.workdir().map(Path::to_path_buf) else {
 		return Ok(None);
 	};
-	let Ok(rel) = canonical(path).strip_prefix(&workdir).map(Path::to_path_buf) else {
+	let Some(rel) = repo_relative(path, &workdir) else {
 		return Ok(None);
 	};
 	let Ok(commit) = repo.revparse_single(commit).and_then(|obj| obj.peel_to_commit()) else {
@@ -477,10 +477,10 @@ pub fn blob_at(
 	};
 	// Absent at this commit is an answer, not an error — the same rule `blob`
 	// follows for a file that was added.
-	let Ok(entry) = tree.get_path(&rel) else {
+	let Some(oid) = tree_blob_id(&tree, &rel) else {
 		return Ok(None);
 	};
-	let blob = repo.find_blob(entry.id()).map_err(git_err)?;
+	let blob = repo.find_blob(oid).map_err(git_err)?;
 	let cap = max_bytes.unwrap_or(files::DEFAULT_MAX_BYTES);
 	Ok(Some(files::contents_from_bytes(path, blob.content(), blob.size() as u64, cap)))
 }
@@ -1224,6 +1224,25 @@ fn canonical(path: &str) -> PathBuf {
 	std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
 }
 
+/// `path` relative to the checkout's `workdir`, or `None` when it is outside
+/// it or is the checkout root itself. The root's relative path is empty, and
+/// git2's `Index::get_path` unwraps the error libgit2 returns for an empty
+/// path, which aborts the app (#79). A directory below the root passes
+/// through here and is answered by `tree_blob_id`.
+fn repo_relative(path: &str, workdir: &Path) -> Option<PathBuf> {
+	let rel = canonical(path).strip_prefix(workdir).ok()?.to_path_buf();
+	(!rel.as_os_str().is_empty()).then_some(rel)
+}
+
+/// The blob `rel` names in `tree`, or `None` when the path is absent there or
+/// names something else. A directory below the root is a tree entry, and
+/// `find_blob` on its id is an error from libgit2 rather than an absence, so
+/// the kind is checked before the lookup.
+fn tree_blob_id(tree: &Tree<'_>, rel: &Path) -> Option<Oid> {
+	let entry = tree.get_path(rel).ok()?;
+	(entry.kind() == Some(git2::ObjectType::Blob)).then(|| entry.id())
+}
+
 /// `target` expressed relative to `base`, with `../` for each level it escapes.
 ///
 /// This is what puts `../packages/types/index.ts` in the list when the agent
@@ -1662,6 +1681,38 @@ mod tests {
 		write(dir.path(), "brand-new.txt", "x\n");
 		let missing = blob(dir.path().join("brand-new.txt").to_str().unwrap(), GitRev::Head, None);
 		assert!(matches!(missing, Ok(None)));
+	}
+
+	/// A checkout's root is a directory with an empty repo-relative path, and
+	/// git2's `Index::get_path` unwraps the error libgit2 gives for one: asking
+	/// for it once aborted the whole app (#79). Every revision answers `None`.
+	#[test]
+	fn blobs_of_a_checkout_root_are_absent_rather_than_a_panic() {
+		let (main, wt_home, _repo) = repo_with_worktree();
+		let main_root = format!("{}/", main.path().to_str().unwrap());
+		let wt_root = format!("{}/", wt_home.path().join("feature-x").to_str().unwrap());
+
+		for root in [&main_root, &wt_root] {
+			assert!(matches!(blob(root, GitRev::Index, None), Ok(None)), "index side of {root}");
+			assert!(matches!(blob(root, GitRev::Head, None), Ok(None)), "head side of {root}");
+			assert!(matches!(blob_at(root, "HEAD", None), Ok(None)), "HEAD commit of {root}");
+		}
+	}
+
+	/// A directory below the root is in a commit's tree as a tree entry, not a
+	/// blob, and it is not in the index at all. Reading it as a blob is an
+	/// error from libgit2; the answer is `None`, the same as the root's.
+	#[test]
+	fn blobs_of_a_tracked_directory_are_absent_rather_than_an_error() {
+		let (dir, repo) = repo_with_commit();
+		write(dir.path(), "nested/inner.txt", "x\n");
+		commit_all(&repo, "a file in a directory");
+		let nested = dir.path().join("nested");
+		let nested = nested.to_str().unwrap();
+
+		assert!(matches!(blob(nested, GitRev::Head, None), Ok(None)), "head side");
+		assert!(matches!(blob(nested, GitRev::Index, None), Ok(None)), "index side");
+		assert!(matches!(blob_at(nested, "HEAD", None), Ok(None)), "HEAD commit");
 	}
 
 	#[test]
