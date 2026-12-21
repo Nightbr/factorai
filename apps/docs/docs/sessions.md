@@ -35,16 +35,16 @@ for your next prompt, and the agent working on proration is still busy.
   alt="Three session rows. Stripe retries has an amber waveform, the checkout test has a solid amber dot and proration has a green dot."
 />
 
-| Mark | Meaning |
-| --- | --- |
-| Amber diamond | The agent needs a decision. Check the label for a permission request, question, sign-in or other input. |
-| Amber dot | The agent is waiting for input. |
-| Amber waveform | A background command started by Claude Code is running. Closing the session stops it. |
-| Green dot | The agent is working. |
-| Blue dot | A [routine](routines) is working without an open tab. |
-| Grey dot | The session has stopped. |
-| Hollow grey circle | The session is live and its status is still unknown. |
-| Ring around a mark | You have an [unread reply](#unread-replies). The mark inside still shows the session’s status. |
+|  | Mark | Meaning |
+| --- | --- | --- |
+| <img src={require('../../../assets/images/guide/sessions-mark-request@2x.png').default} width="24" height="24" alt="" /> | Amber diamond | The agent needs a decision. Check the label for a permission request, question, sign-in or other input. |
+| <img src={require('../../../assets/images/guide/sessions-mark-waiting@2x.png').default} width="24" height="24" alt="" /> | Amber dot | The agent is waiting for input. |
+| <img src={require('../../../assets/images/guide/sessions-mark-awaiting@2x.png').default} width="24" height="24" alt="" /> | Amber waveform | A background command started by Claude Code is running. Closing the session stops it. |
+| <img src={require('../../../assets/images/guide/sessions-mark-working@2x.png').default} width="24" height="24" alt="" /> | Green dot | The agent is working. |
+| <img src={require('../../../assets/images/guide/sessions-mark-background@2x.png').default} width="24" height="24" alt="" /> | Blue dot | A [routine](routines) is working without an open tab. |
+| <img src={require('../../../assets/images/guide/sessions-mark-stopped@2x.png').default} width="24" height="24" alt="" /> | Grey dot | The session has stopped. |
+| <img src={require('../../../assets/images/guide/sessions-mark-unknown@2x.png').default} width="24" height="24" alt="" /> | Hollow grey circle | The session is live and its status is still unknown. |
+| <img src={require('../../../assets/images/guide/sessions-mark-unread@2x.png').default} width="24" height="24" alt="" /> | Ring around a mark | You have an [unread reply](#unread-replies). The mark inside still shows the session’s status. |
 
 The project avatar shows which session needs you most. A request takes
 priority over an ordinary prompt, and both take priority over a background
@@ -109,8 +109,7 @@ leaves the decision to you.
 
 ## Unread replies
 
-A ring pulses around the status mark until you see the latest reply. With
-reduced motion, the ring stays still. Here the Stripe tests are still
+A steady ring surrounds the status mark until you see the latest reply. Here the Stripe tests are still
 running, and the checkout session has closed. Both have a reply to read.
 
 <Shot
@@ -119,12 +118,13 @@ running, and the checkout session has closed. Both have a reply to read.
 />
 
 Select **Unread** in the project list or session header to read the latest
-reply without starting a terminal. Press Esc to return. Reading clears
+reply without starting a terminal. The reply is shown formatted, as the
+agent wrote it in Markdown, and web links open in your browser. Press Esc to return. Reading clears
 that reply’s ring and leaves any running command or pending request alone.
 
 <Shot
   src={require('../../../assets/images/guide/sessions-reply@2x.png').default}
-  alt="The Latest reply dialog for the closed checkout session reports that the test passed in all three browsers."
+  alt="The Latest reply dialog for the closed checkout session, formatted: a bold line says the test passes in all three browsers, followed by a two-item list."
 />
 
 The attention shortcut and the attention rows in Search also open stopped
