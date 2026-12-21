@@ -2300,33 +2300,39 @@ mod tests {
 	}
 
 	#[test]
-	fn spawn_runs_and_streams_output() {
-		let (mgr, data, exit) = make_manager();
+	fn short_shell_flushes_every_byte_before_the_only_exit() {
+		let (tx, rx) = std::sync::mpsc::channel();
+		let data = tx.clone();
+		let mgr = TerminalManager::with_callbacks(
+			PathBuf::from(NO_STORE),
+			Arc::new(move |e| {
+				let bytes = B64.decode(e.bytes_b64).expect("base64");
+				data.send((e.id, Some(bytes))).expect("data");
+			}),
+			Arc::new(|_| {}),
+			Arc::new(move |e| tx.send((e.id, None)).expect("exit")),
+		);
 		let id = mgr
 			.spawn_with_argv(
 				opts(80, 24),
-				Some(vec!["/bin/sh".into(), "-c".into(), "echo HELLO_PTY".into()]),
+				Some(vec!["/bin/sh".into(), "-c".into(), "printf 'first\nlast'".into()]),
 			)
 			.expect("spawn");
-		// Wait for the child to exit.
-		for _ in 0..50 {
-			std::thread::sleep(Duration::from_millis(50));
-			if exit.lock().unwrap().iter().any(|e| e.id == id) {
-				break;
-			}
+		let mut output = Vec::new();
+		loop {
+			let (event_id, chunk) = rx.recv_timeout(Duration::from_secs(3)).expect("event");
+			assert_eq!(event_id, id);
+			let Some(chunk) = chunk else { break };
+			output.extend(chunk);
 		}
-		let chunks: Vec<String> = data
-			.lock()
-			.unwrap()
-			.iter()
-			.filter(|e| e.id == id)
-			.map(|e| {
-				String::from_utf8_lossy(&B64.decode(&e.bytes_b64).unwrap_or_default()).into_owned()
-			})
-			.collect();
-		let merged = chunks.join("");
-		assert!(merged.contains("HELLO_PTY"), "expected HELLO_PTY in stream, got: {merged}");
-		assert!(exit.lock().unwrap().iter().any(|e| e.id == id), "expected exit event");
+		assert_eq!(output, b"first\r\nlast");
+		assert_eq!(mgr.live_count(), 0);
+		drop(mgr);
+		// All producers must disconnect without posting another event.
+		assert_eq!(
+			rx.recv_timeout(Duration::from_secs(1)),
+			Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+		);
 	}
 
 	/// The end of the chain `services::shell_path` starts: a session's `PATH` is
