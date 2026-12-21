@@ -8,7 +8,7 @@ use base64::Engine;
 use serde::Serialize;
 
 use super::osc_title::{classify, TitleScanner};
-use super::proc_tree::Background;
+use super::proc_tree::{is_shell_task_id, Background};
 use super::terminal::TerminalStatus;
 
 const REPLY: &[u8] =
@@ -62,12 +62,11 @@ impl Children {
 
 	fn add(&mut self, id: &str) {
 		let leaf = id.rsplit('/').next().unwrap_or(id);
-		let tail = |prefix: char, len: usize, ok: fn(u8) -> bool| {
-			leaf.strip_prefix(prefix).is_some_and(|t| t.len() == len && t.bytes().all(ok))
-		};
-		if tail('b', 8, |b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
+		if is_shell_task_id(leaf) {
 			self.shell = true;
-		} else if tail('a', 16, |b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+		} else if leaf.strip_prefix('a').is_some_and(|s| {
+			s.len() == 16 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+		}) {
 			self.agent = true;
 		} else {
 			self.other = true;
