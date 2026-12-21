@@ -355,3 +355,75 @@ fn a_prefix_rewritten_to_a_different_length_falls_back_to_a_full_parse() {
 	);
 	assert_eq!(row::<i64>(&db, "turn_count"), 2);
 }
+
+#[test]
+fn unread_replies_survive_restart_and_only_the_version_shown_can_be_read() {
+	use factorai_lib::services::activity;
+
+	let tmp = TempDir::new().expect("tempdir");
+	let (db, indexer, path) = fixture(tmp.path());
+	let history = format!("{}\n", assistant("old", "2020-01-01T10:00:00Z", "archived"));
+	for id in 0..25 {
+		std::fs::write(
+			path.with_file_name(format!("00000000-0000-0000-0000-{id:012}.jsonl")),
+			&history,
+		)
+		.expect("old session");
+	}
+	let ts = "2099-01-01T10:00:00Z";
+	let prefix = format!(
+		"{history}{}\n{}\n{}\n{}\n{}\n",
+		user("user", ts, "question"),
+		assistant("blank", ts, "   "),
+		assistant("undated", "invalid", "no timestamp"),
+		r#"{"type":"assistant","timestamp":"2099-01-01T10:00:00Z","message":{"role":"assistant","content":[{"type":"tool_use","name":"Read"}]}}"#,
+		r#"{"type":"custom-title","timestamp":"2099-01-01T10:00:00Z","customTitle":"renamed"}"#
+	);
+	write(&path, &prefix);
+	indexer.full_scan().expect("initial scan");
+	assert!(db.read(activity::list).expect("no flood").is_empty());
+
+	let first = format!("{prefix}{}\n", assistant("one", ts, "first answer"));
+	write(&path, &first);
+	indexer.full_scan().expect("first reply");
+	let shown = db.read(activity::list).expect("list").pop().expect("first");
+	assert_eq!(shown.session_id, SID);
+	assert_eq!(
+		db.read(|c| activity::reply(c, &shown)).expect("reply").as_deref(),
+		Some("first answer")
+	);
+
+	let next = format!("{first}{}\n", assistant("two", ts, "second answer"));
+	write(&path, &next);
+	indexer.full_scan().expect("second reply in same millisecond");
+	assert!(!db.with(|c| activity::mark_viewed(c, &shown)).expect("stale"));
+	assert!(db.read(|c| activity::reply(c, &shown)).expect("superseded").is_none());
+	drop(indexer);
+	drop(db);
+
+	let db = Db::open(&tmp.path().join("data")).expect("reopen");
+	let latest = db.read(activity::list).expect("list").pop().expect("second");
+	assert_eq!(latest.activity_turn, shown.activity_turn + 1);
+	let indexer = make_indexer(db.clone(), tmp.path().join(".claude"));
+	let reparse = || {
+		db.with(|c| {
+			c.execute("UPDATE sessions SET parse_version = 0 WHERE id = ?1", [SID])?;
+			Ok(())
+		})
+		.expect("force full parse");
+		indexer.full_scan().expect("reparse");
+	};
+	reparse();
+	assert_eq!(
+		db.read(|c| activity::reply(c, &latest)).expect("reply").as_deref(),
+		Some("second answer")
+	);
+	assert!(db.with(|c| activity::mark_viewed(c, &latest)).expect("ack"));
+	assert!(!db.with(|c| activity::mark_viewed(c, &latest)).expect("duplicate"));
+	reparse();
+	assert!(Db::open(&tmp.path().join("data"))
+		.expect("restart")
+		.read(activity::list)
+		.expect("after restart")
+		.is_empty());
+}

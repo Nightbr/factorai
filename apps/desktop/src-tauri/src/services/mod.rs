@@ -1,3 +1,4 @@
+pub mod activity;
 pub mod agent_cli;
 pub mod agent_tools;
 pub mod aws_config;

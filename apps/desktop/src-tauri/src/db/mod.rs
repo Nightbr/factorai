@@ -93,6 +93,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	// inherits the app-wide setting, so every existing routine keeps running
 	// tabless. One `ADD COLUMN`, so not standalone.
 	("0023_routine_open_tab", include_str!("migrations/0023_routine_open_tab.sql")),
+	("0024_session_activity", include_str!("migrations/0024_session_activity.sql")),
 ];
 
 /// Migrations that need the connection to themselves, with foreign keys off.

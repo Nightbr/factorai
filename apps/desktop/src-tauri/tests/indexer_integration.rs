@@ -1360,3 +1360,32 @@ fn a_codex_image_title_uses_the_users_words_and_tracks_index_only_renames() {
 	idx.scan_codex_names(&profile_id).expect("refresh after marker-only title");
 	assert_eq!(title(), ("Reply with exactly the word: pong".into(), "derived".into()));
 }
+
+#[test]
+fn unread_codex_replies_use_the_rollout_id_and_follow_its_lifetime() {
+	use factorai_lib::services::activity;
+	use std::io::Write;
+
+	let tmp = TempDir::new().expect("tempdir");
+	let db = open_db(tmp.path());
+	let (idx, _) = make_indexer(db.clone(), tmp.path().join(".claude"));
+	let (codex, _, id) = fixture_codex_store(tmp.path(), &db);
+	idx.full_scan().expect("scan");
+	let path = factorai_lib::agents::codex::rollouts(&codex).pop().expect("rollout");
+	let mut file = std::fs::OpenOptions::new().append(true).open(&path).expect("open");
+	file.write_all(br#"
+{"type":"response_item","timestamp":"2099-01-01T12:00:00Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"finished the review"}]}}
+"#).expect("append");
+	idx.full_scan().expect("rescan");
+	let a = db.read(activity::list).expect("list").pop().expect("unread");
+	assert_eq!(a.session_id, id);
+	assert_eq!(a.project_id, only_project(&db).id);
+	assert_eq!(
+		db.read(|c| activity::reply(c, &a)).expect("reply").as_deref(),
+		Some("finished the review")
+	);
+	std::fs::remove_file(path).expect("delete");
+	idx.full_scan().expect("reap");
+	assert!(db.read(activity::list).expect("list").is_empty());
+	assert!(!db.with(|c| activity::mark_viewed(c, &a)).expect("gone"));
+}
