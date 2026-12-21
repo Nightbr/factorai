@@ -28,14 +28,14 @@ interface SurfaceBoundaryState {
 }
 
 /**
- * One surface's error boundary (specs/05-features.md F17, ADR-0091).
+ * One surface's error boundary (specs/05-features.md F17, ADR-0093).
  *
  * A render error under it costs that surface and nothing beside it: the box is
  * drawn where the surface was, and a running terminal next door never hears of
  * it. `ErrorBoundary` stays the floor for whatever has no box to fall into.
  *
- * It catches what any React boundary does, which is the render phase and
- * nothing else: an event handler, a timer and a rejected promise all go to
+ * It catches what any React boundary does, which is a throw from a render or an
+ * effect. An event handler, a timer and a rejected promise all go to
  * `lib/globalErrors`.
  */
 export class SurfaceBoundary extends Component<SurfaceBoundaryProps, SurfaceBoundaryState> {

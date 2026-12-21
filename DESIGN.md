@@ -861,7 +861,7 @@ First-Run hero today; a second use should be the same kind of fork in the road.
 
 ### Crash Box
 
-What a surface leaves when it could not draw itself (F17, ADR-0091). It stands
+What a surface leaves when it could not draw itself (F17, ADR-0093). It stands
 where the surface stood, on that surface's own ground: no card, no scrim, nothing
 floating, because the frame round it is still working.
 

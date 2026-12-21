@@ -305,7 +305,7 @@ export function AppShell({ children }: AppShellProps) {
 							style={{ width: appliedViewerWidth }}
 							className="flex shrink-0 flex-col overflow-hidden border-l border-border"
 						>
-							<SurfaceBoundary name="The viewer" resetKey={viewer.path ?? undefined}>
+							<SurfaceBoundary name="The viewer" resetKey={`${viewer.path}:${viewer.diff ?? ''}`}>
 								<ViewerPane />
 							</SurfaceBoundary>
 						</aside>

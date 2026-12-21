@@ -16,8 +16,8 @@
 //!   work.** A dev server the agent started in the background is nothing it is
 //!   waiting on. The whole subtree is walked, because the listener is usually a
 //!   grandchild of `turbo`, `pnpm` or `node`.
-//! - **A shell older than [`AGE_CAP`] stops counting.** Watchers such as
-//!   `tsc --watch` hold no socket; the cap is the backstop.
+//! - At [`AGE_CAP`] only a task Claude still reports by ID can count. A
+//!   listener is still a server regardless of age (ADR-0091).
 //!
 //! **Every doubt resolves to "not waiting on a process"** — an unreadable age,
 //! a process that vanished mid-walk, an unsupported platform — which turns the
@@ -32,9 +32,7 @@ use std::collections::{HashSet, VecDeque};
 use std::path::Path;
 use std::time::Duration;
 
-/// How old a background shell may be and still count (F10, ADR-0077). Past
-/// this the session reads `waiting_input` again: a script that has run for half
-/// an hour is more likely a watcher than something the agent is waiting on.
+/// Age limit without a matching report (F10, ADR-0077 and ADR-0091).
 pub const AGE_CAP: Duration = Duration::from_secs(30 * 60);
 
 /// What the Bash tool's shell sources first. Matched as a substring, because
@@ -53,8 +51,8 @@ pub trait ProcSource {
 	fn children(&self, pid: u32) -> Vec<u32>;
 	/// `pid`'s argument vector, `argv[0]` first.
 	fn argv(&self, pid: u32) -> Vec<String>;
-	/// Whether stdout or stderr is a Claude Bash task output file.
-	fn has_task_output(&self, pid: u32) -> bool;
+	/// The Bash task ID on stdout or stderr, if identifiable.
+	fn task_output(&self, pid: u32) -> Option<ShellTask>;
 	/// How long `pid` has been running. `None` when that cannot be read.
 	fn age(&self, pid: u32) -> Option<Duration>;
 	/// Whether any of `pids` holds a TCP socket in the `LISTEN` state.
@@ -70,28 +68,35 @@ pub fn is_tool_shell(argv: &[String]) -> bool {
 	name.ends_with("sh") && argv[1..].iter().any(|a| a.contains(SNAPSHOT_MARKER))
 }
 
-/// The same Bash task ID appears in reports and output filenames (ADR-0090).
-pub(super) fn is_shell_task_id(id: &str) -> bool {
-	id.strip_prefix('b').is_some_and(|s| {
-		s.len() == 8 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-	})
+/// A bounded Bash task ID. Compare only within this PTY (ADR-0091).
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
+pub struct ShellTask([u8; 9]);
+
+impl ShellTask {
+	pub(super) fn parse(id: &str) -> Option<Self> {
+		let bytes: [u8; 9] = id.as_bytes().try_into().ok()?;
+		(bytes[0] == b'b'
+			&& bytes[1..].iter().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit()))
+		.then_some(Self(bytes))
+	}
 }
 
 /// Match only the observed suffix, since the temporary root varies by
 /// platform. Never open the target or record its path.
-fn is_task_output(path: &Path) -> bool {
+fn task_from_path(path: &Path) -> Option<ShellTask> {
 	let mut parts = path.iter().rev().map(|p| p.to_str().unwrap_or_default());
-	let Some(id) = parts.next().and_then(|s| s.strip_suffix(".output")) else {
-		return false;
-	};
-	is_shell_task_id(id)
-		&& parts.next() == Some("tasks")
-		&& parts.next().is_some_and(|s| s.len() == 36 && uuid::Uuid::try_parse(s).is_ok())
-		&& parts.next().is_some_and(|s| !s.is_empty())
-		&& parts
-			.next()
-			.and_then(|s| s.strip_prefix("claude-"))
-			.is_some_and(|uid| !uid.is_empty() && uid.bytes().all(|b| b.is_ascii_digit()))
+	let task = ShellTask::parse(parts.next()?.strip_suffix(".output")?)?;
+	let dir = parts.next()?;
+	let session = parts.next()?;
+	let project = parts.next()?;
+	let uid = parts.next()?.strip_prefix("claude-")?;
+	(dir == "tasks"
+		&& session.len() == 36
+		&& uuid::Uuid::try_parse(session).is_ok()
+		&& !project.is_empty()
+		&& !uid.is_empty()
+		&& uid.bytes().all(|b| b.is_ascii_digit()))
+	.then_some(task)
 }
 
 /// What the Bash tool's shells under `claude` amount to (F10, ADR-0077,
@@ -102,11 +107,11 @@ pub enum Background {
 	/// No Bash-tool shell, or none whose age could be read.
 	#[default]
 	None,
-	/// Only shells older than the age cap.
+	/// Only expired shells with no matching report.
 	Stale,
 	/// A shell whose subtree listens on a TCP port, and no work beside it.
 	Server,
-	/// A young Bash-tool shell with no listener: work the agent waits on.
+	/// A qualifying Bash task with no listener.
 	Work,
 }
 
@@ -121,12 +126,13 @@ pub fn classify_background(
 	root: u32,
 	cap: Duration,
 	servers: &mut HashSet<u32>,
+	reported: &[ShellTask],
 ) -> Background {
 	let children = src.children(root);
 	servers.retain(|pid| children.contains(pid));
 	let mut found = Background::None;
 	for shell in children {
-		found = found.max(classify(src, shell, cap, servers));
+		found = found.max(classify(src, shell, cap, servers, reported));
 		if found == Background::Work {
 			break;
 		}
@@ -139,19 +145,20 @@ fn classify(
 	shell: u32,
 	cap: Duration,
 	servers: &mut HashSet<u32>,
+	reported: &[ShellTask],
 ) -> Background {
 	if servers.contains(&shell) {
 		return Background::Server;
 	}
-	if !is_tool_shell(&src.argv(shell)) && !src.has_task_output(shell) {
+	// Only query descriptors for a replacement or to corroborate a
+	// reported task past the cap. On macOS this lookup runs lsof.
+	let task = std::cell::LazyCell::new(|| src.task_output(shell));
+	if !is_tool_shell(&src.argv(shell)) && task.is_none() {
 		return Background::None;
 	}
-	// Age before sockets: it is one read, and past the cap the socket walk
-	// would be wasted.
-	match src.age(shell) {
-		Some(age) if age < cap => {}
-		Some(_) => return Background::Stale,
-		None => return Background::None,
+	let Some(age) = src.age(shell) else { return Background::None };
+	if age >= cap && (reported.is_empty() || !task.is_some_and(|id| reported.contains(&id))) {
+		return Background::Stale;
 	}
 	if src.any_listening(&subtree(src, shell)) {
 		servers.insert(shell);
@@ -182,19 +189,31 @@ fn subtree(src: &impl ProcSource, pid: u32) -> Vec<u32> {
 
 /// The check against the live system, for the platform this runs on.
 #[cfg(target_os = "linux")]
-pub fn classify_background_now(root: u32, servers: &mut HashSet<u32>) -> Background {
-	classify_background(&ProcFs::system(), root, AGE_CAP, servers)
+pub fn classify_background_now(
+	root: u32,
+	servers: &mut HashSet<u32>,
+	reported: &[ShellTask],
+) -> Background {
+	classify_background(&ProcFs::system(), root, AGE_CAP, servers, reported)
 }
 
 /// The check against the live system, for the platform this runs on.
 #[cfg(target_os = "macos")]
-pub fn classify_background_now(root: u32, servers: &mut HashSet<u32>) -> Background {
-	classify_background(&mac::Libproc, root, AGE_CAP, servers)
+pub fn classify_background_now(
+	root: u32,
+	servers: &mut HashSet<u32>,
+	reported: &[ShellTask],
+) -> Background {
+	classify_background(&mac::Libproc, root, AGE_CAP, servers, reported)
 }
 
 /// No reader for this platform: never calm, always amber.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn classify_background_now(_root: u32, _servers: &mut HashSet<u32>) -> Background {
+pub fn classify_background_now(
+	_root: u32,
+	_servers: &mut HashSet<u32>,
+	_reported: &[ShellTask],
+) -> Background {
 	Background::None
 }
 
@@ -268,10 +287,11 @@ impl ProcSource for ProcFs {
 			.collect()
 	}
 
-	fn has_task_output(&self, pid: u32) -> bool {
-		[1, 2].into_iter().any(|fd| {
+	fn task_output(&self, pid: u32) -> Option<ShellTask> {
+		[1, 2].into_iter().find_map(|fd| {
 			std::fs::read_link(self.root.join(format!("{pid}/fd/{fd}")))
-				.is_ok_and(|path| is_task_output(&path))
+				.ok()
+				.and_then(|path| task_from_path(&path))
 		})
 	}
 
@@ -362,7 +382,9 @@ fn lsof_names_a_process(out: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 mod mac {
-	use super::{is_task_output, lsof_names_a_process, parse_procargs2, Path, ProcSource};
+	use super::{
+		lsof_names_a_process, parse_procargs2, task_from_path, Path, ProcSource, ShellTask,
+	};
 	use std::mem::size_of;
 	use std::process::{Command, Stdio};
 	use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -431,23 +453,24 @@ mod mac {
 			parse_procargs2(&buf)
 		}
 
-		fn has_task_output(&self, pid: u32) -> bool {
+		fn task_output(&self, pid: u32) -> Option<ShellTask> {
 			// The Bash tool starts a new session. Skip the usual MCP/LSP
 			// helpers before paying for lsof (ADR-0090).
 			// SAFETY: getsid takes only a process ID and returns -1 on failure.
 			if unsafe { libc::getsid(pid as libc::pid_t) } != pid as libc::pid_t {
-				return false;
+				return None;
 			}
 			Command::new("/usr/sbin/lsof")
 				.args(["-nP", "-b", "-w", "-a", "-p", &pid.to_string(), "-d", "1,2", "-Fn0"])
 				.stdin(Stdio::null())
 				.stderr(Stdio::null())
 				.output()
-				.is_ok_and(|out| {
-					out.stdout.split(|b| *b == 0).any(|field| {
-						field.strip_prefix(b"n").is_some_and(|name| {
+				.ok()
+				.and_then(|out| {
+					out.stdout.split(|b| *b == 0).find_map(|field| {
+						field.strip_prefix(b"n").and_then(|name| {
 							use std::os::unix::ffi::OsStrExt;
-							is_task_output(Path::new(std::ffi::OsStr::from_bytes(name)))
+							task_from_path(Path::new(std::ffi::OsStr::from_bytes(name)))
 						})
 					})
 				})
@@ -537,8 +560,8 @@ mod tests {
 		fn argv(&self, pid: u32) -> Vec<String> {
 			self.argv.get(&pid).cloned().unwrap_or_default()
 		}
-		fn has_task_output(&self, _pid: u32) -> bool {
-			false
+		fn task_output(&self, _pid: u32) -> Option<ShellTask> {
+			None
 		}
 		fn age(&self, pid: u32) -> Option<Duration> {
 			self.age.get(&pid).copied()
@@ -552,7 +575,7 @@ mod tests {
 	const CLAUDE: u32 = 100;
 
 	fn check(src: &Fake) -> Background {
-		classify_background(src, CLAUDE, AGE_CAP, &mut HashSet::new())
+		classify_background(src, CLAUDE, AGE_CAP, &mut HashSet::new(), &[])
 	}
 
 	fn argv(words: &[&str]) -> Vec<String> {
@@ -609,10 +632,16 @@ mod tests {
 			.proc(203, 204, argv(&["node", "vite"]), 5)
 			.listens(204);
 		let mut servers = HashSet::new();
-		assert_eq!(classify_background(&src, CLAUDE, AGE_CAP, &mut servers), Background::Server);
+		assert_eq!(
+			classify_background(&src, CLAUDE, AGE_CAP, &mut servers, &[]),
+			Background::Server
+		);
 		assert_eq!(servers, HashSet::from([200]));
 		// The second check trusts the memo and does not walk again.
-		assert_eq!(classify_background(&src, CLAUDE, AGE_CAP, &mut servers), Background::Server);
+		assert_eq!(
+			classify_background(&src, CLAUDE, AGE_CAP, &mut servers, &[]),
+			Background::Server
+		);
 		assert_eq!(src.listen_calls.get(), 1);
 	}
 
@@ -666,7 +695,7 @@ mod tests {
 	fn the_memo_forgets_a_shell_that_exited() {
 		let mut servers = HashSet::from([200, 999]);
 		let src = Fake::default().proc(CLAUDE, 200, tool_shell_argv("pnpm dev"), 5).listens(200);
-		classify_background(&src, CLAUDE, AGE_CAP, &mut servers);
+		classify_background(&src, CLAUDE, AGE_CAP, &mut servers, &[]);
 		assert_eq!(servers, HashSet::from([200]));
 	}
 
@@ -761,7 +790,7 @@ mod tests {
 		assert_eq!(src.age(200), Some(Duration::from_secs(60)));
 		assert_eq!(src.age(4242), None);
 		assert_eq!(
-			classify_background(&src, CLAUDE, AGE_CAP, &mut HashSet::new()),
+			classify_background(&src, CLAUDE, AGE_CAP, &mut HashSet::new(), &[]),
 			Background::Work
 		);
 	}
@@ -771,7 +800,10 @@ mod tests {
 
 	#[test]
 	fn a_task_basename_alone_does_not_identify_a_command() {
-		assert!(is_task_output(Path::new(&format!("/private/tmp/{TASK}"))));
+		assert_eq!(
+			task_from_path(Path::new(&format!("/private/tmp/{TASK}"))),
+			ShellTask::parse("b123abc45")
+		);
 		for invalid in [
 			"/tmp/tasks/b123abc45.output".to_owned(),
 			TASK.replace("501", "other"),
@@ -780,8 +812,57 @@ mod tests {
 			TASK.replace("b123abc45", "a123abc45"),
 			format!("{TASK}.bak"),
 		] {
-			assert!(!is_task_output(Path::new(&invalid)));
+			assert!(task_from_path(Path::new(&invalid)).is_none());
 		}
+	}
+
+	#[test]
+	fn only_the_reported_task_outlives_the_cap_and_a_server_never_does() {
+		use crate::services::osc_status::{ClaudeStatus, Source, State};
+		use crate::services::terminal::TerminalStatus;
+		let fx = FixtureProc::new(2000.0);
+		fx.proc(CLAUDE, &[200], &["claude"], 10);
+		fx.proc(200, &[201], &TOOL_SHELL, 200); // Exactly 30 minutes old.
+		fx.proc(201, &[], &["poll"], 201);
+		let mut reader = ClaudeStatus::default();
+		let mut feed = |s: &str| {
+			reader.push(format!("\x1b]7501;{s}\x1b\\").as_bytes(), |_| true).expect("report")
+		};
+		let classify = |source: &Source| {
+			classify_background(
+				&fx.source(),
+				CLAUDE,
+				AGE_CAP,
+				&mut HashSet::new(),
+				source.reported_shells(),
+			)
+		};
+		assert_eq!(classify(&Source::Title(TerminalStatus::WaitingInput)), Background::Stale);
+		feed("?");
+		feed("state=working:app=claude-code");
+		let unrelated = feed("state=working:app=claude-code:id=b00000000");
+		let matching = feed("state=working:app=claude-code:id=b123abc45");
+		assert_ne!(unrelated, matching);
+		assert_eq!(classify(&matching), Background::Stale); // No matching output.
+		std::os::unix::fs::symlink(format!("/tmp/{TASK}"), fx.0.path().join("200/fd/1"))
+			.expect("stdout");
+		assert_eq!(classify(&unrelated), Background::Stale);
+		assert_eq!(classify(&matching), Background::Work);
+		assert_eq!(matching.execution(classify(&matching), false), TerminalStatus::AwaitingProcess);
+		assert_eq!(matching.execution(classify(&matching), true), TerminalStatus::Working);
+		let blocked = feed("state=blocked:kind=permission:app=claude-code");
+		assert!(matches!(blocked, Source::Reports { root: Some(State::Blocked(_)), .. }));
+		assert_eq!(blocked.execution(classify(&blocked), false), TerminalStatus::AwaitingProcess);
+		assert_eq!(classify(&feed("state=clear:id=b123abc45")), Background::Stale);
+		// The same rule holds after exec, well past the threshold.
+		fx.proc(200, &[201], &["poll"], 100);
+		assert_eq!(classify(&unrelated), Background::Stale);
+		assert_eq!(classify(&matching), Background::Work);
+		// First sample of a listener can itself come after the cap.
+		fx.socket(201, 5, 245);
+		fx.tcp6_row(245, "0A");
+		assert_eq!(classify(&matching), Background::Server);
+		assert_eq!(matching.execution(classify(&matching), false), TerminalStatus::WaitingInput);
 	}
 
 	#[test]
@@ -791,7 +872,8 @@ mod tests {
 		fx.proc(200, &[201], &["python3", "task.py"], 940);
 		fx.proc(201, &[], &["worker"], 944);
 		let target = format!("/tmp/{TASK}");
-		let classify = || classify_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new());
+		let classify =
+			|| classify_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new(), &[]);
 		// The descendant alone is insufficient. Neither a pipe nor an
 		// unrelated log counts. Targets need not exist to be recognised.
 		std::os::unix::fs::symlink(&target, fx.0.path().join("201/fd/1")).expect("worker");
@@ -813,7 +895,8 @@ mod tests {
 		fx.socket(201, 21, 5555);
 		// Established, not listening: still counts.
 		fx.tcp6_row(5555, "01");
-		let classify = || classify_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new());
+		let classify =
+			|| classify_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new(), &[]);
 		assert_eq!(classify(), Background::Work);
 		fx.tcp6_row(5555, "0A");
 		assert_eq!(classify(), Background::Server);
@@ -825,7 +908,7 @@ mod tests {
 		fx.proc(CLAUDE, &[200], &["claude"], 10);
 		fx.proc(200, &[], &TOOL_SHELL, 10);
 		assert_eq!(
-			classify_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new()),
+			classify_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new(), &[]),
 			Background::Stale
 		);
 	}
@@ -897,7 +980,7 @@ mod tests {
 			let mut servers = HashSet::new();
 			let deadline = std::time::Instant::now() + Duration::from_secs(5);
 			let seen = loop {
-				if classify_background_now(me, &mut servers) == Background::Work {
+				if classify_background_now(me, &mut servers, &[]) == Background::Work {
 					break true;
 				}
 				if std::time::Instant::now() >= deadline {
@@ -907,7 +990,7 @@ mod tests {
 			};
 			child.wait().expect("close stdin and reap");
 			assert!(seen, "the live command was never seen");
-			assert_eq!(classify_background_now(me, &mut servers), Background::None);
+			assert_eq!(classify_background_now(me, &mut servers, &[]), Background::None);
 		}
 	}
 }

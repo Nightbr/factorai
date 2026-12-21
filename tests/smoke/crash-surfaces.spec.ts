@@ -1,14 +1,17 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
+	fixtureFileTreeInTwoProjects,
 	fixtureOneProjectOneSession,
 	fixtureWithChanges,
 	fixtureWithFileTree,
+	fixtureWithSubagents,
+	FOO_ID,
 	installMockBridge,
 } from './fixtures';
 
 /**
  * A render crash, at every level that catches one (specs/05-features.md F17,
- * ADR-0091).
+ * ADR-0093).
  *
  * **Nothing in the app can be told to throw**, and nothing should be: a crash
  * switch in the shipped renderer is a feature nobody asked for. So the throw is
@@ -294,9 +297,15 @@ test('@smoke a crashed viewer keeps its file tabs, in the pane and expanded', as
 	// The tree is a different surface and still lists the folder.
 	await expect(page.getByTestId('file-tree-panel').getByText('README.md')).toBeVisible();
 
-	// The next file throws as well: a new crash in the same box, not a retry loop.
-	await page.getByTestId('file-tree-panel').getByText('Cargo.toml').click();
-	await expect(pane.getByRole('tab', { name: /Cargo\.toml/ })).toBeVisible();
+	// A file that draws clears the box by itself.
+	const tree = page.getByTestId('file-tree-panel');
+	await setBroken(page, 'FileView', false);
+	await tree.getByText('Cargo.toml').click();
+	await expect(pane.getByText('name = "foo"')).toBeVisible();
+	await expect(pane.getByTestId('surface-crash')).toHaveCount(0);
+	// And one that throws brings it back, with nothing pressed.
+	await setBroken(page, 'FileView', true);
+	await tree.getByText('README.md').click();
 	await expect(pane.getByTestId('surface-crash')).toHaveCount(1);
 
 	await page.getByTestId('viewer-expand').click();
@@ -305,7 +314,7 @@ test('@smoke a crashed viewer keeps its file tabs, in the pane and expanded', as
 	await modal.getByRole('button', { name: 'Close viewer' }).click();
 
 	// And the file can be closed, which is the way out of one that will not draw.
-	await pane.getByRole('button', { name: 'Close Cargo.toml' }).click();
+	await pane.getByRole('button', { name: 'Close README.md' }).click();
 	await expect(page.getByTestId('surface-crash')).toHaveCount(0);
 });
 
@@ -320,4 +329,97 @@ test('@smoke a crashed settings section keeps the nav, and clears on the next on
 	await page.getByTestId('settings-nav-editor').click();
 	await expect(page.getByTestId('settings-diff-inline')).toBeVisible();
 	await expect(page.getByTestId('surface-crash')).toHaveCount(0);
+});
+
+test('@smoke a crashed file panel clears on another project’s page', async ({ page }) => {
+	await armCrash(page, 'components/files/FileTreePanel.tsx', 'PanelBody');
+	await installMockBridge(page, fixtureFileTreeInTwoProjects());
+	await page.goto('/');
+	await openProject(page);
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await expect(box(page, 'The file panel')).toBeVisible();
+
+	// Both are project pages, whose route calls its param `id`.
+	await setBroken(page, 'PanelBody', false);
+	await page.getByTestId('sidebar').getByText('zulu').click();
+	await expect(page.getByTestId('file-tree-panel').getByText('importer.ts')).toBeVisible();
+	await expect(page.getByTestId('surface-crash')).toHaveCount(0);
+});
+
+test('@smoke a crashed terminal view clears when the session restarts', async ({ page }) => {
+	await armCrash(page, 'components/terminal/Terminal.tsx', 'Terminal', false);
+	await installMockBridge(page, fixtureOneProjectOneSession());
+	await page.goto('/');
+	await openSession(page);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	const id = await page.evaluate(() => {
+		const spawn = window.__FACTORAI_TEST_CALLS__?.find((c) => c.name === 'terminal_spawn');
+		return (spawn?.args?.opts as { terminalId: string }).terminalId;
+	});
+	await openProject(page);
+	await setBroken(page, 'Terminal', true);
+	await page
+		.locator('main')
+		.getByRole('link', { name: /Refactor the auth middleware/ })
+		.first()
+		.click();
+	await expect(box(page, 'The terminal view')).toBeVisible();
+
+	await page.evaluate((id) => window.__FACTORAI_EMIT__?.('terminal:exit', { id, code: 0 }), id);
+	await setBroken(page, 'Terminal', false);
+	await page.getByRole('button', { name: 'Restart' }).click();
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await expect(page.getByTestId('surface-crash')).toHaveCount(0);
+});
+
+for (const [host, width] of [
+	['viewer-column', 1600],
+	['viewer-split', 1180],
+] as const) {
+	test(`@smoke a crash in the viewer pane itself stays in the ${host}`, async ({ page }) => {
+		await page.setViewportSize({ width, height: 900 });
+		await armCrash(page, 'components/viewer/ViewerPane.tsx', 'ViewerPane');
+		await installMockBridge(page, fixtureWithFileTree());
+		await page.goto('/');
+		await openProject(page);
+		await page.getByRole('button', { name: 'Toggle file tree' }).click();
+		const tree = page.getByTestId('file-tree-panel');
+		await tree.getByText('README.md').click();
+
+		await expect(page.getByTestId(host).getByTestId('surface-crash')).toBeVisible();
+		await expect(page.getByTestId('surface-crash')).toHaveCount(1);
+
+		await setBroken(page, 'ViewerPane', false);
+		await tree.getByText('Cargo.toml').click();
+		await expect(page.getByTestId(host).getByText('name = "foo"')).toBeVisible();
+		await expect(page.getByTestId('surface-crash')).toHaveCount(0);
+	});
+}
+
+test('@smoke a crashed settings form closes on a click outside, edits and all', async ({
+	page,
+}) => {
+	await armCrash(page, 'components/settings/SettingsModal.tsx', 'SettingsForm', false);
+	await installMockBridge(page, fixtureOneProjectOneSession());
+	await page.goto('/?settings=editor');
+	const modal = page.getByTestId('settings-modal');
+	await modal.getByTestId('settings-diff-inline').click();
+	// With an edit pending, a click outside is refused.
+	await page.mouse.click(5, 5);
+	await expect(modal).toBeVisible();
+
+	await setBroken(page, 'SettingsForm', true);
+	await modal.getByTestId('settings-nav-about').click();
+	await expect(box(page, 'Settings')).toContainText('Unsaved changes are lost');
+	// Nothing left to guard.
+	await page.mouse.click(5, 5);
+	await expect(modal).toHaveCount(0);
+});
+
+test('@smoke a crashed transcript leaves its header', async ({ page }) => {
+	await armCrash(page, 'components/session/SubAgentTranscript.tsx', 'SubAgentTranscript');
+	await installMockBridge(page, fixtureWithSubagents());
+	await page.goto(`/#/projects/${FOO_ID}/sessions/agent-1111`);
+	await expect(box(page, 'The transcript')).toBeVisible();
+	await expect(page.getByText('sub-agent', { exact: true })).toBeVisible();
 });

@@ -65,6 +65,8 @@ export function ShellDock() {
 							name="The shell"
 							survived="Any shell that was running still is."
 							resetKey={activeChip}
+							// The pane draws its own ground and hairline, so its box does too.
+							className="border-border border-t bg-terminal"
 						>
 							<ShellPane projectId={projectId} projectRoot={projectRoot} />
 						</SurfaceBoundary>
