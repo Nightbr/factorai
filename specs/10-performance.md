@@ -808,22 +808,21 @@ PTYs is a shape worth revisiting, and it is not what this finding was about.
 ### P2 — after the tag, each measured first
 
 **PERF-15 — `terminal:data` is base64 inside JSON inside a JavaScript string, evaluated on the main thread, then decoded again.**
-Impact M to H under load, cost M (supersedes ADR-0002's event choice),
-needs a profile.
-One emit is one `webview.eval()` per webview carrying the payload once
-(verified in tauri 2.11.2); a busy session is up to 60 evaluations a second
-of up to 43 KB of source, then `JSON.parse`, then `atob` and a char-code loop
-(`ts/lib/base64.ts:5-10`) before `term.write`. The original per-terminal listeners invoked N
-callbacks on every chunk. #127 replaces them with one dispatcher per renderer
-(ADR-0085). Tauri 2's `ipc::Channel` with
-`InvokeResponseBody::Raw` delivers bytes over the custom protocol with no
-base64, no JSON and no script evaluation.
-*Fix.* `terminal_subscribe(id, Channel)` per pooled terminal, one listener
-each; keep the event for the mock lane; a spec change in `03-backend-rust.md`
-§ "Tauri events", the `packages/types` mirror, and an ADR superseding
-ADR-0002's transport.
-*Measure.* Main-thread time per chunk on WebKitGTK with `cat` of a large
-file, and the keystroke-to-glyph budget under load, before and after.
+Impact M to H under load, cost M. ADR-0002 specifies base64 events.
+One renderer listener now routes by terminal ID (ADR-0085), with raw-byte
+credit through the xterm callback (ADR-0086).
+
+The pinned Tauri 2.12.7 `ipc/channel.rs` has **two** raw paths. Below
+1,024 bytes it evaluates a JavaScript `Uint8Array` built from an array
+of decimal numbers. At 1,024 bytes and above it queues the body and
+evaluates a script to fetch it by ID. Both deliver an `ArrayBuffer` to
+the channel callback. Sending a serializable `Vec<u8>` would use JSON.
+
+**Experiment (#129).** Alternate transports in the P9 release workload.
+Keep one route lookup, the same credit rules and the same pooled xterms.
+Measure small echoes separately from large bursts. A production change
+would require a superseding ADR and updates to the IPC spec and shared
+types. The benchmark alone changes none of those contracts.
 
 **PERF-30 — Dragging a panel edge re-rendered the document, the tree and the sidebar every frame, and resized the PTY on each one.**
 Impact H while dragging the viewer column with a markdown file open, cost L.
