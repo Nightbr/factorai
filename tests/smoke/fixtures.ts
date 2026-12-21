@@ -371,6 +371,7 @@ export function zuluProject(): Project {
 		missing: false,
 		profileId: null,
 		profileName: null,
+		tracker: null,
 		agent: 'claude',
 	};
 }
@@ -419,6 +420,7 @@ export function fixtureOneProjectOneSession(): TestFixture {
 		// every install starts as (F25 slice 3).
 		profileId: null,
 		profileName: null,
+		tracker: null,
 		agent: 'claude',
 	};
 	const session: SessionSummary = {
@@ -1160,6 +1162,7 @@ export function fixtureFileTreeInTwoProjects(): TestFixture {
 		missing: false,
 		profileId: null,
 		profileName: null,
+		tracker: null,
 		agent: 'claude',
 	};
 	const zuluRoot = zulu.realPath;

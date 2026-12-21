@@ -76,11 +76,19 @@ export function LinearCard() {
 		}
 	}
 
+	/** What else depends on there being a connection: the Issues tab, and whether
+	 *  a project that chose no tracker has one (F34). */
+	function connectionChanged() {
+		void queryClient.invalidateQueries({ queryKey: queryKeys.defaultTracker() });
+		void queryClient.invalidateQueries({ queryKey: queryKeys.issues() });
+	}
+
 	/** The answer to a click, over any read still on its way: that one was asked
 	 *  before the click changed what it reports. */
 	async function settle(answer: LinearStatus) {
 		await queryClient.cancelQueries({ queryKey: queryKeys.linear() });
 		queryClient.setQueryData(queryKeys.linear(), answer);
+		connectionChanged();
 		// The control that had focus is gone with the state it belonged to.
 		document.getElementById('settings-integration-linear-toggle')?.focus();
 	}
@@ -108,7 +116,9 @@ export function LinearCard() {
 		// A refusal from before says nothing about what is found now.
 		setFailure(null);
 		const { data } = await query.refetch();
-		if (data?.state === 'connected') setKey('');
+		if (data?.state !== 'connected') return;
+		setKey('');
+		connectionChanged();
 	}
 
 	return (

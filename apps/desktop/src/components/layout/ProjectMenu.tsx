@@ -1,4 +1,4 @@
-import type { Project } from '@factorai/types';
+import type { Project, TrackerChoice } from '@factorai/types';
 import {
 	Button,
 	ContextMenuContent,
@@ -20,6 +20,7 @@ import {
 	DialogHeader,
 	DialogTitle,
 } from '@factorai/ui';
+import { useDefaultTracker } from '@hooks/useIssueTracker';
 import { liveSessionsIn, useRemoveProject } from '@hooks/useRemoveProject';
 import { useInstalledAgents } from '@hooks/useInstalledAgents';
 import { useStartSession } from '@hooks/useStartSession';
@@ -35,6 +36,7 @@ import { useNavigate } from '@tanstack/react-router';
 import {
 	AlertTriangle,
 	ChevronDown,
+	CircleDot,
 	ClockFading,
 	FolderOpen,
 	IdCard,
@@ -42,6 +44,7 @@ import {
 	Trash2,
 } from 'lucide-react';
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
+import IconLinear from '~icons/simple-icons/linear';
 
 /**
  * What right-clicking a project offers, in both places a project is drawn.
@@ -116,6 +119,7 @@ export function ProjectMenu({ project, arrange }: { project: Project; arrange?: 
 				<ContextMenuSeparator />
 				{arrange}
 				<ProfileSubmenu project={project} />
+				<TrackerSubmenu project={project} />
 				<ContextMenuSeparator />
 				<ContextMenuItem
 					disabled={project.missing}
@@ -174,6 +178,58 @@ export function ProjectMenu({ project, arrange }: { project: Project; arrange?: 
 				</DialogContent>
 			</Dialog>
 		</>
+	);
+}
+
+const TRACKER_NAME: Record<TrackerChoice, string> = { linear: 'Linear', none: 'None' };
+
+/** Which issue tracker this project's sessions are linked in (F34). None takes
+ *  the Issues tab away. */
+function TrackerSubmenu({ project }: { project: Project }) {
+	const queryClient = useQueryClient();
+	const { data: appDefault } = useDefaultTracker();
+	const choose = useMutation({
+		mutationFn: (tracker: TrackerChoice | null) => cmd.setProjectTracker(project.id, tracker),
+		// Read off the project, as the profile is.
+		onSuccess: () => {
+			void queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
+			void queryClient.invalidateQueries({ queryKey: queryKeys.sidebar() });
+		},
+	});
+	const entries: { value: TrackerChoice | null; name: string }[] = [
+		{ value: null, name: 'Default' },
+		{ value: 'linear', name: TRACKER_NAME.linear },
+		{ value: 'none', name: TRACKER_NAME.none },
+	];
+
+	return (
+		<ContextMenuSub>
+			<ContextMenuSubTrigger data-testid={`project-tracker-${project.id}`}>
+				<CircleDot />
+				Issue tracker
+				<span className="ml-auto pl-2 text-muted-foreground text-xs">
+					{project.tracker ? TRACKER_NAME[project.tracker] : 'Default'}
+				</span>
+			</ContextMenuSubTrigger>
+			<ContextMenuSubContent className="w-48">
+				{entries.map(({ value, name }) => (
+					<ContextMenuItem
+						key={name}
+						data-testid={`project-tracker-${value ?? 'default'}-${project.id}`}
+						disabled={project.tracker === value}
+						onSelect={() => choose.mutate(value)}
+					>
+						{value === 'linear' ? <IconLinear aria-hidden /> : <span className="size-4" />}
+						{name}
+						{value === null && appDefault && (
+							<span className="ml-auto pl-2 text-muted-foreground text-xs">
+								{TRACKER_NAME[appDefault]}
+							</span>
+						)}
+					</ContextMenuItem>
+				))}
+			</ContextMenuSubContent>
+		</ContextMenuSub>
 	);
 }
 

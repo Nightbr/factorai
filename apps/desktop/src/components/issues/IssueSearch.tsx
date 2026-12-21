@@ -1,0 +1,154 @@
+import type { Issue } from '@factorai/types';
+import { Input } from '@factorai/ui';
+import { keepPreviousData, useQuery } from '@tanstack/react-query';
+import { Check, Plus } from 'lucide-react';
+import { type KeyboardEvent, useEffect, useState } from 'react';
+import { IssueLine } from '@components/issues/IssueState';
+import { formatError } from '@lib/errors';
+import { queryKeys } from '@lib/queryKeys';
+import { cmd } from '@lib/tauri';
+
+/** How long typing must pause before Linear is asked. */
+const SEARCH_DEBOUNCE_MS = 250;
+
+/**
+ * The field that links an issue (F34), and what it finds in place of the cards.
+ *
+ * Empty, it offers your own open issues; a key or a Linear URL finds that issue;
+ * anything else searches the workspace. A combobox: the arrows move and Enter
+ * links, and the focus never leaves the field, so several can be linked in a row.
+ */
+export function IssueSearch({
+	open,
+	onOpen,
+	linkedIds,
+	onLink,
+}: {
+	open: boolean;
+	onOpen: (open: boolean) => void;
+	linkedIds: ReadonlySet<string>;
+	onLink: (issue: Issue) => void;
+}) {
+	const [text, setText] = useState('');
+	const [asked, setAsked] = useState('');
+	const [active, setActive] = useState(0);
+	useEffect(() => {
+		const timer = setTimeout(() => setAsked(text.trim()), SEARCH_DEBOUNCE_MS);
+		return () => clearTimeout(timer);
+	}, [text]);
+
+	const search = useQuery({
+		queryKey: queryKeys.issueSearch(asked),
+		queryFn: () => cmd.searchIssues(asked),
+		enabled: open,
+		staleTime: 30_000,
+		placeholderData: keepPreviousData,
+		retry: false,
+	});
+	const issues = search.data?.issues ?? [];
+	const at = Math.min(active, issues.length - 1);
+	const waiting = search.isPending || search.isPlaceholderData || asked !== text.trim();
+	const said = search.error ? formatError(search.error) : search.data?.message;
+
+	function close() {
+		setText('');
+		setAsked('');
+		setActive(0);
+		onOpen(false);
+	}
+
+	function onKeyDown(e: KeyboardEvent) {
+		if (e.key === 'Escape' && open) {
+			e.preventDefault();
+			close();
+		} else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			if (!open) return onOpen(true);
+			const step = e.key === 'ArrowDown' ? 1 : -1;
+			setActive(Math.max(0, Math.min(issues.length - 1, at + step)));
+		} else if (e.key === 'Enter' && open && !waiting) {
+			const issue = issues[at];
+			if (issue && !linkedIds.has(issue.id)) onLink(issue);
+		}
+	}
+
+	return (
+		<div className="py-1 pl-2">
+			<Input
+				role="combobox"
+				aria-label="Link an issue"
+				aria-expanded={open}
+				aria-controls="issue-results"
+				aria-autocomplete="list"
+				aria-activedescendant={open && issues[at] ? `issue-option-${issues[at].id}` : undefined}
+				data-testid="issue-search"
+				placeholder="Link an issue: search, key or URL"
+				spellCheck={false}
+				autoComplete="off"
+				className="px-2"
+				value={text}
+				onChange={(e) => {
+					setText(e.target.value);
+					setActive(0);
+					onOpen(true);
+				}}
+				onFocus={() => onOpen(true)}
+				onBlur={close}
+				onKeyDown={onKeyDown}
+			/>
+			{open && (
+				<div className="pt-2">
+					<p
+						id="issue-results-heading"
+						className="px-1 text-muted-foreground text-xs uppercase tracking-wide"
+					>
+						{asked === '' ? 'Assigned to you' : 'Results'}
+					</p>
+					{said && <p className="px-1 py-1 text-muted-foreground text-xs">{said}</p>}
+					{!said && issues.length === 0 && (
+						<p className="px-1 py-1 text-muted-foreground text-xs">
+							{waiting ? 'Asking Linear…' : asked === '' ? 'No open issue.' : 'No issue found.'}
+						</p>
+					)}
+					<div
+						id="issue-results"
+						role="listbox"
+						aria-labelledby="issue-results-heading"
+						data-testid="issue-results"
+						className={waiting ? 'opacity-60' : undefined}
+					>
+						{issues.map((issue, i) => {
+							const linked = linkedIds.has(issue.id);
+							const Mark = linked ? Check : Plus;
+							return (
+								<button
+									key={issue.id}
+									type="button"
+									tabIndex={-1}
+									id={`issue-option-${issue.id}`}
+									role="option"
+									aria-selected={i === at}
+									aria-label={`${issue.key} ${issue.title}${linked ? ', linked' : ''}`}
+									data-testid={`issue-option-${issue.key}`}
+									className={`flex w-full items-center gap-1.5 rounded px-1 py-1 text-left ${
+										i === at ? 'bg-secondary' : ''
+									}`}
+									// The press would take the focus, and with it the results.
+									onMouseDown={(e) => e.preventDefault()}
+									onMouseMove={() => setActive(i)}
+									onClick={() => !linked && onLink(issue)}
+								>
+									<IssueLine issue={issue} />
+									<Mark
+										className={`size-3.5 shrink-0 ${linked ? 'text-foreground' : 'text-muted-foreground'}`}
+										aria-hidden
+									/>
+								</button>
+							);
+						})}
+					</div>
+				</div>
+			)}
+		</div>
+	);
+}

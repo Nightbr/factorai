@@ -1,0 +1,262 @@
+import { type Page, expect, test } from '@playwright/test';
+import { FOO_ID, fixtureWithChanges, installMockBridge, type TestFixture } from './fixtures';
+
+type Issue = Required<TestFixture>['issues'][number];
+
+/**
+ * The panel's Issues tab (specs/05-features.md F34).
+ *
+ * The mock bridge answers from the fixture; what Linear returns and how a link
+ * is kept is tested in Rust against a stub. What is here is what only the panel
+ * decides: whether there is a tab, what the field offers, which card opens, what
+ * is typed into the session, and the ways out of a Linear that cannot answer.
+ */
+
+const SESSION_ID = 'session-uuid-001';
+const PROJECT = `/#/projects/${FOO_ID}`;
+const SESSION = `${PROJECT}/sessions/${SESSION_ID}`;
+
+function issue(key: string, title: string, overrides: Partial<Issue> = {}): Issue {
+	return {
+		workspaceId: 'w-acme',
+		id: `id-${key}`,
+		key,
+		title,
+		url: `https://linear.app/acme/issue/${key}/x`,
+		stateName: 'Todo',
+		stateKind: 'unstarted',
+		priority: null,
+		assignee: null,
+		assignedToMe: false,
+		excerpt: '',
+		fetchedAt: Date.now() - 12 * 60_000,
+		missing: false,
+		...overrides,
+	};
+}
+
+const RETRIES = issue('BIL-142', 'Retries are doubling invoices', {
+	stateName: 'In Progress',
+	stateKind: 'started',
+	priority: 'High',
+	assignee: 'ada',
+	assignedToMe: true,
+	excerpt: 'A webhook delivery that is retried writes a second invoice.',
+});
+const QUEUE = issue('BIL-96', 'Retry queue has no dead letter', {
+	stateName: 'Done',
+	stateKind: 'completed',
+});
+const FLAKY = issue('BIL-147', 'Checkout times out on CI', { assignedToMe: true });
+
+function connected(extra: Partial<TestFixture> = {}): TestFixture {
+	return {
+		...fixtureWithChanges(),
+		linearStatus: {
+			state: 'connected',
+			workspaceName: 'Acme',
+			workspaceKey: 'acme',
+			userName: 'Ada Lovelace',
+			storage: 'keychain',
+			message: null,
+		},
+		issues: [RETRIES, QUEUE, FLAKY],
+		...extra,
+	};
+}
+
+async function openIssues(page: Page, at = SESSION) {
+	await page.goto(at);
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await page.getByRole('tab', { name: 'Issues' }).click();
+	await expect(page.getByTestId('issues-view')).toBeVisible();
+}
+
+test.describe('issues tab', () => {
+	test('@smoke finds an issue, links it from the keyboard, and unlinks it', async ({ page }) => {
+		await installMockBridge(page, connected());
+		await openIssues(page);
+		await expect(page.getByTestId('issues-view')).toContainText(
+			'No issue is linked to this session.',
+		);
+
+		const field = page.getByRole('combobox', { name: 'Link an issue' });
+		await field.click();
+		await expect(page.getByTestId('issue-results').getByRole('option')).toHaveText([
+			/BIL-142/,
+			/BIL-147/,
+		]);
+		await field.fill('retr');
+		await expect(page.getByText('Results')).toBeVisible();
+		await expect(page.getByTestId('issue-results').getByRole('option')).toHaveText([
+			/BIL-142/,
+			/BIL-96/,
+		]);
+		await field.press('ArrowDown');
+		await field.press('Enter');
+		await expect(page.getByRole('option', { name: /BIL-96.*linked/ })).toBeVisible();
+		// The focus stayed, so a second one is a pasted URL away.
+		await field.fill(RETRIES.url);
+		await page.getByRole('option', { name: /BIL-142/ }).click();
+		await expect(page.getByRole('option', { name: /BIL-142.*linked/ })).toBeVisible();
+		await field.press('Escape');
+		await expect(field).toHaveValue('');
+
+		// Open ones first, whichever was linked last, and that one unfolded.
+		await expect(page.getByTestId('issue-list').getByRole('listitem')).toHaveCount(2);
+		const card = page.getByTestId('issue-list').locator('> li').first();
+		await expect(card).toContainText('In Progress·High·You');
+		await expect(card).toContainText('writes a second invoice');
+		await expect(card).toContainText('Linked by hand');
+		await expect(
+			page
+				.getByTestId('issue-BIL-96')
+				.getByRole('button', { name: /BIL-96/ })
+				.first(),
+		).toHaveAttribute('aria-expanded', 'false');
+
+		await card.getByRole('button', { name: 'Unlink BIL-142' }).click();
+		await expect(page.getByTestId('issue-BIL-142')).toHaveCount(0);
+		await expect(page.getByTestId('issue-BIL-96')).toBeVisible();
+	});
+
+	test('@smoke Add to prompt types one line and does not send it', async ({ page }) => {
+		const nasty = { ...RETRIES, title: 'Retries\r\nare doubling\u001b invoices' };
+		await installMockBridge(
+			page,
+			connected({
+				terminalSpawnId: 't-1',
+				issues: [nasty],
+				issueLinks: { [SESSION_ID]: [{ issueId: nasty.id, source: 'branch', linkedAt: 1 }] },
+			}),
+		);
+		await openIssues(page);
+		await expect(page.getByTestId('issue-BIL-142')).toContainText('Linked from the branch name');
+		await page.getByRole('button', { name: 'Add to prompt' }).click();
+		const typed = `BIL-142 Retries are doubling invoices ${RETRIES.url} `;
+		const writes = () =>
+			page.evaluate(() =>
+				(window.__FACTORAI_TEST_CALLS__ ?? [])
+					.filter((c) => c.name === 'terminal_write')
+					.map((c) => String(c.args?.data))
+					.join(''),
+			);
+		await expect.poll(writes).toContain(typed);
+		expect(await writes()).not.toMatch(/[\r\n]/);
+	});
+
+	test('@smoke a project page lists its sessions’ issues, each with its sessions', async ({
+		page,
+	}) => {
+		await installMockBridge(
+			page,
+			connected({
+				issueLinks: { [SESSION_ID]: [{ issueId: RETRIES.id, source: 'prompt', linkedAt: 1 }] },
+			}),
+		);
+		await openIssues(page, PROJECT);
+		// Nothing to link to without a session in front.
+		await expect(page.getByTestId('issue-search')).toHaveCount(0);
+		const card = page.getByTestId('issue-BIL-142');
+		await expect(card).toContainText('1 session');
+		await expect(card.getByRole('button', { name: 'Add to prompt' })).toHaveCount(0);
+		await page.getByTestId('issue-sessions').getByRole('button').click();
+		await expect(page).toHaveURL(new RegExp(`/sessions/${SESSION_ID}`));
+		await expect(card).toContainText('Linked from your prompt');
+	});
+
+	test('@smoke offline it shows the last answer and its age, and with no key the way to one', async ({
+		page,
+	}) => {
+		const links = { [SESSION_ID]: [{ issueId: RETRIES.id, source: 'hand' as const, linkedAt: 1 }] };
+		await installMockBridge(
+			page,
+			connected({
+				issueLinks: links,
+				issueRefresh: { state: 'unreachable', message: 'Linear did not answer.' },
+			}),
+		);
+		await openIssues(page);
+		await expect(page.getByTestId('issues-problem')).toHaveText(
+			'Linear did not answer. Showing what it said 12m ago.',
+		);
+		await expect(page.getByTestId('issue-BIL-142')).toBeVisible();
+
+		// Chosen by hand with nothing connected, so there is a tab and nothing in it.
+		await installMockBridge(page, {
+			...fixtureWithChanges(),
+			settings: { issuesDefaultTracker: 'linear' },
+		});
+		await page.reload();
+		await page.getByRole('tab', { name: 'Issues' }).click();
+		await expect(page.getByTestId('issues-not-connected')).toBeVisible();
+		await page.getByRole('button', { name: 'Open Settings › Integrations' }).click();
+		await expect(page.getByTestId('settings-nav-integrations')).toHaveAttribute(
+			'aria-current',
+			'page',
+		);
+	});
+
+	test('@smoke a project can choose no tracker, and the app a default', async ({ page }) => {
+		await installMockBridge(page, connected());
+		await openIssues(page);
+		const tabs = page.getByRole('tablist', { name: 'Panel' }).getByRole('tab');
+		await expect(tabs).toHaveCount(4);
+
+		const row = page.getByTestId(`project-row-${FOO_ID}`);
+		const choose = async (what: string) => {
+			await row.click({ button: 'right' });
+			await page.getByTestId(`project-tracker-${FOO_ID}`).hover();
+			await page.getByTestId(`project-tracker-${what}-${FOO_ID}`).click();
+		};
+		await choose('none');
+		await expect(tabs).toHaveCount(3);
+		// The tab that was in front is gone, so Files is, not an empty panel.
+		await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
+		await choose('default');
+		await expect(tabs).toHaveCount(4);
+
+		await page.getByTestId('open-settings').click();
+		await page.getByTestId('settings-nav-integrations').click();
+		const select = page.getByTestId('settings-default-tracker');
+		await expect(select).toHaveText('Linear');
+		await select.click();
+		await page.getByRole('option', { name: 'None' }).click();
+		await page.getByTestId('settings-save').click();
+		await expect(tabs).toHaveCount(3);
+	});
+
+	test('@smoke five tabs fit the default panel, and the narrowest drops the name', async ({
+		page,
+	}) => {
+		const base = connected();
+		const root = base.projects?.[0]?.realPath ?? '';
+		await installMockBridge(page, {
+			...base,
+			pullRequests: {
+				[root]: { status: 'ready', branch: 'main', message: null, pullRequests: [] },
+			},
+		});
+		await openIssues(page);
+		const strip = page.getByRole('tablist', { name: 'Panel' });
+		const fits = () => strip.evaluate((el) => el.scrollWidth <= el.clientWidth);
+		for (const name of ['Files', 'Changes', 'Graph', 'Issues', 'Pull requests']) {
+			await page.getByRole('tab', { name }).click();
+			expect(await fits(), `${name} at the default width`).toBe(true);
+			const drawn = name === 'Pull requests' ? 'PR' : name;
+			await expect(page.getByRole('tab', { name }).getByText(drawn, { exact: true })).toBeVisible();
+		}
+		const handle = page.getByRole('separator', { name: 'Resize file tree' });
+		const box = await handle.boundingBox();
+		if (!box) throw new Error('no handle');
+		await page.mouse.move(box.x + box.width / 2, box.y + 200);
+		await page.mouse.down();
+		await page.mouse.move(box.x + 200, box.y + 200, { steps: 5 });
+		await page.mouse.up();
+		for (const name of ['Files', 'Changes', 'Graph', 'Issues', 'Pull requests']) {
+			await page.getByRole('tab', { name }).click();
+			expect(await fits(), `${name} at the narrowest`).toBe(true);
+		}
+		await expect(page.getByRole('tab', { name: 'Issues' }).getByText('Issues')).toBeHidden();
+	});
+});

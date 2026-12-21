@@ -10,7 +10,12 @@ import type {
 	GitWorktree,
 	Forge,
 	ForgeCliStatus,
+	Issue,
+	IssueAnswer,
+	IssueScope,
+	IssueSource,
 	LinearStatus,
+	LinkedIssue,
 	MergeStatus,
 	PullRequest,
 	PullRequests,
@@ -58,6 +63,7 @@ import type {
 	AgentId,
 	SessionAdoptedEvent,
 	Spawned,
+	TrackerChoice,
 } from '@factorai/types';
 import { createTerminalDelivery } from './terminalDelivery';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
@@ -308,6 +314,29 @@ export const cmd = {
 	/** Forget the workspace and delete the key. `message` says so when the key
 	 *  could not be deleted. */
 	linearDisconnect: () => invoke<LinearStatus>('linear_disconnect'),
+	/** The issues linked in a scope, as Linear last described them (F34). Reads
+	 *  the store, so it answers offline. */
+	linkedIssues: (scope: IssueScope) => invoke<LinkedIssue[]>('linked_issues', { scope }),
+	/** Ask Linear about those issues again. `byHand` may make the keychain ask
+	 *  the human to unlock it; the poll never does. */
+	refreshIssues: (scope: IssueScope, byHand: boolean) =>
+		invoke<IssueAnswer>('refresh_issues', { scope, byHand }),
+	/** Nothing typed is the open issues assigned to you; a key or a Linear URL is
+	 *  that issue; anything else is searched for. */
+	searchIssues: (text: string) => invoke<IssueAnswer>('search_issues', { text }),
+	/** Link by hand, which is also what undoes an unlink. */
+	linkIssue: (sessionId: string, issue: Issue) => invoke<void>('link_issue', { sessionId, issue }),
+	unlinkIssue: (sessionId: string, issue: Issue) =>
+		invoke<void>('unlink_issue', {
+			sessionId,
+			workspaceId: issue.workspaceId,
+			issueId: issue.id,
+		}),
+	/** The tracker of a project that does not choose its own. */
+	defaultTracker: () => invoke<TrackerChoice>('default_tracker'),
+	/** Null goes back to the app's default. */
+	setProjectTracker: (projectId: string, tracker: TrackerChoice | null) =>
+		invoke<void>('set_project_tracker', { projectId, tracker }),
 	/** Every PR (or GitLab MR) whose head is the branch checked out at
 	 *  `checkoutPath` — the checkout the panel shows (F21), not the project
 	 *  root (F33). Never rejects for a missing CLI, signed out or offline:
@@ -925,6 +954,13 @@ interface TestFixture {
 	linearStatus?: LinearStatus;
 	/** What `linear_connect` answers. Absent → connected to a made-up Acme. */
 	linearConnect?: LinearStatus;
+	/** Every issue Linear has (F34): what a search finds and a refresh returns.
+	 *  The ones assigned to you are those with `assignedToMe`. */
+	issues?: Issue[];
+	/** What is linked, per session. The link and unlink mocks write back into it. */
+	issueLinks?: Record<string, { issueId: string; source: IssueSource; linkedAt: number }[]>;
+	/** What `refresh_issues` answers instead of `connected`. */
+	issueRefresh?: Pick<IssueAnswer, 'state' | 'message'>;
 	/** PRs per checkout path (F33). A checkout with no entry is on no forge.
 	 *  An answer without `forge` is GitHub's. */
 	pullRequests?: Record<string, FixturePullRequests>;
@@ -1005,6 +1041,35 @@ declare global {
 
 function testFixture(): TestFixture | undefined {
 	return typeof window !== 'undefined' ? window.__FACTORAI_TEST__ : undefined;
+}
+
+/** `linked_issues` over the fixture: each issue once, latest link first. */
+function mockLinkedIssues(fx: TestFixture | undefined, scope: IssueScope): LinkedIssue[] {
+	if (!fx?.linearStatus) return [];
+	const sessions = Object.values(fx.sessionsByProject ?? {}).flat();
+	const inScope = Object.entries(fx.issueLinks ?? {}).filter(([id]) =>
+		scope.kind === 'session'
+			? id === scope.id
+			: fx.sessionsByProject?.[scope.id]?.some((s) => s.id === id),
+	);
+	const links = inScope.flatMap(([sessionId, list]) =>
+		list.map(({ issueId, ...link }) => ({
+			issueId,
+			link: {
+				...link,
+				sessionId,
+				sessionTitle: sessions.find((s) => s.id === sessionId)?.title ?? '',
+			},
+		})),
+	);
+	links.sort((a, b) => b.link.linkedAt - a.link.linkedAt);
+	return (fx.issues ?? [])
+		.map((issue) => ({
+			issue,
+			links: links.filter((l) => l.issueId === issue.id).map((l) => l.link),
+		}))
+		.filter((l) => l.links.length > 0)
+		.sort((a, b) => (b.links[0]?.linkedAt ?? 0) - (a.links[0]?.linkedAt ?? 0));
 }
 
 /** What `linear_status` answers with no connection (F34). */
@@ -1175,6 +1240,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				// default until somebody says otherwise (F25 slice 3).
 				profileId: null,
 				profileName: null,
+				tracker: null,
 				sessionCount: candidate?.sessionCount ?? 0,
 				missing: candidate?.missing ?? false,
 				// The mock bridge never runs inside WSL, so this is the answer the
@@ -1834,6 +1900,59 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'linear_disconnect':
 			if (fx) fx.linearStatus = undefined;
 			return LINEAR_OFF as unknown as T;
+		case 'default_tracker': {
+			const chosen = fx?.settings?.issuesDefaultTracker;
+			const connected = fx?.linearStatus && fx.linearStatus.state !== 'notConnected';
+			return (chosen ?? (connected ? 'linear' : 'none')) as unknown as T;
+		}
+		case 'set_project_tracker': {
+			const tracker = (args?.tracker ?? null) as TrackerChoice | null;
+			if (fx?.projects) {
+				fx.projects = fx.projects.map((p) => (p.id === args?.projectId ? { ...p, tracker } : p));
+			}
+			return undefined as unknown as T;
+		}
+		case 'linked_issues':
+			return mockLinkedIssues(fx, args?.scope as IssueScope) as unknown as T;
+		case 'refresh_issues': {
+			const state = fx?.linearStatus?.state ?? 'notConnected';
+			return { state, message: null, ...fx?.issueRefresh, issues: [] } as unknown as T;
+		}
+		case 'search_issues': {
+			const text = String(args?.text ?? '')
+				.trim()
+				.toLowerCase();
+			const key = text.match(/issue\/([a-z0-9]+-\d+)/)?.[1] ?? text;
+			const open = (i: Issue) => !['completed', 'canceled', 'duplicate'].includes(i.stateKind);
+			const issues = (fx?.issues ?? []).filter((i) =>
+				text === ''
+					? i.assignedToMe && open(i)
+					: i.key.toLowerCase() === key || i.title.toLowerCase().includes(text),
+			);
+			return { state: 'connected', message: null, issues } as unknown as T;
+		}
+		case 'link_issue': {
+			const { sessionId, issue } = args as { sessionId: string; issue: Issue };
+			if (fx) {
+				const links = fx.issueLinks?.[sessionId] ?? [];
+				fx.issueLinks = {
+					...fx.issueLinks,
+					[sessionId]: [{ issueId: issue.id, source: 'hand', linkedAt: Date.now() }, ...links],
+				};
+			}
+			return undefined as unknown as T;
+		}
+		case 'unlink_issue': {
+			const { sessionId, issueId } = args as { sessionId: string; issueId: string };
+			if (fx?.issueLinks) {
+				const links = fx.issueLinks[sessionId] ?? [];
+				fx.issueLinks = {
+					...fx.issueLinks,
+					[sessionId]: links.filter((l) => l.issueId !== issueId),
+				};
+			}
+			return undefined as unknown as T;
+		}
 		case 'validate_glab_binary': {
 			const path = String(args?.path ?? '');
 			const ok = path.endsWith('/glab');

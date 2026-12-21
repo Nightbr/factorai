@@ -1,0 +1,77 @@
+import type { IssueAnswer, IssueScope, LinkedIssue } from '@factorai/types';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useParams } from '@tanstack/react-router';
+import { useMemo } from 'react';
+import { useActiveProject } from '@hooks/useActiveProject';
+import { openFirst } from '@lib/issues';
+import { queryKeys } from '@lib/queryKeys';
+import { cmd } from '@lib/tauri';
+
+/** How often Linear is asked about the linked issues while they are on screen.
+ *  A minute, as for pull requests: an issue moves when somebody moves it. */
+const ISSUE_POLL_MS = 60_000;
+
+/** Whose issues the tab shows: the session's in front, or the project's. */
+export function useIssueScope(): IssueScope | null {
+	const { projectId } = useActiveProject();
+	const { sessionId } = useParams({ strict: false }) as { sessionId?: string };
+	return useMemo(() => {
+		if (sessionId) return { kind: 'session', id: sessionId };
+		return projectId ? { kind: 'project', id: projectId } : null;
+	}, [sessionId, projectId]);
+}
+
+/**
+ * The linked issues, and whether Linear still answers for them (F34).
+ *
+ * **Two questions, because one of them can wait for a network.** What is linked
+ * comes from the store and paints at once, offline included. The refresh writes
+ * what Linear says into that store, and only its state comes back here.
+ *
+ * Only the tab in front mounts this, and the global focus rule
+ * (`lib/queryFocus.ts`) stops the poll while the window is in the background.
+ */
+export function useLinkedIssues(scope: IssueScope): {
+	linked: LinkedIssue[] | undefined;
+	answer: IssueAnswer | undefined;
+} {
+	const queryClient = useQueryClient();
+	const stored = useQuery({
+		queryKey: queryKeys.linkedIssues(scope),
+		queryFn: () => cmd.linkedIssues(scope),
+		staleTime: 0,
+	});
+	const refresh = useQuery({
+		queryKey: queryKeys.issueRefresh(scope),
+		queryFn: async () => {
+			const answer = await cmd.refreshIssues(scope, false);
+			await queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(scope) });
+			return answer;
+		},
+		staleTime: ISSUE_POLL_MS,
+		refetchInterval: ISSUE_POLL_MS,
+		refetchOnWindowFocus: true,
+		retry: false,
+	});
+	const linked = useMemo(() => (stored.data ? openFirst(stored.data) : undefined), [stored.data]);
+	return { linked, answer: refresh.data };
+}
+
+/** The refresh button: the same question, and one that may ask the human to
+ *  unlock their keychain, because they are there to answer. */
+export function useRefreshIssues(): () => void {
+	const queryClient = useQueryClient();
+	const scope = useIssueScope();
+	return () => {
+		if (!scope) return;
+		void queryClient
+			.fetchQuery({
+				queryKey: queryKeys.issueRefresh(scope),
+				queryFn: () => cmd.refreshIssues(scope, true),
+				staleTime: 0,
+				retry: false,
+			})
+			.then(() => queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(scope) }))
+			.catch(() => undefined);
+	};
+}

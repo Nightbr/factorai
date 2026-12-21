@@ -22,17 +22,22 @@ import {
 } from 'react';
 import IconGitHub from '~icons/simple-icons/github';
 import IconGitLab from '~icons/simple-icons/gitlab';
+import IconLinear from '~icons/simple-icons/linear';
 import { IconButton } from '@factorai/ui';
 import { ChangesView } from '@components/files/ChangesView';
 import { PullRequestsView, RollupDot } from '@components/forge/PullRequestsView';
 import { FileTreeNode } from '@components/files/FileTreeNode';
 import { FileTreeProvider } from '@components/files/fileTreeContext';
 import { GraphView } from '@components/graph/GraphView';
+import { IssuesView } from '@components/issues/IssuesView';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useGitDecorations } from '@hooks/useGitDecorations';
 import { useGitStatus } from '@hooks/useGitStatus';
+import { useIssueTracker } from '@hooks/useIssueTracker';
+import { useRefreshIssues } from '@hooks/useLinkedIssues';
 import { usePullRequests } from '@hooks/usePullRequests';
 import { forgeTerms } from '@lib/forgeTerms';
+import { queryKeys } from '@lib/queryKeys';
 import { checkoutLabel } from '@hooks/useWorktrees';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
@@ -160,7 +165,19 @@ function PanelBody() {
 	const showPrTab = onForge || holdPr;
 	const forge = pullRequests?.forge ?? null;
 	const terms = forgeTerms(forge);
-	const tab = storedTab === 'pr' && !showPrTab ? 'files' : storedTab;
+	// The same for a stored `issues` in a project with no tracker (F34).
+	const tracker = useIssueTracker();
+	const showIssuesTab =
+		tracker === 'linear' || (storedTab === 'issues' && tracker === undefined && Boolean(projectId));
+	const refreshIssues = useRefreshIssues();
+	const hidden = (storedTab === 'pr' && !showPrTab) || (storedTab === 'issues' && !showIssuesTab);
+	const tab = hidden ? 'files' : storedTab;
+	// With all five, the name of the one in front does not fit the narrowest
+	// panel. It goes, and the icon stays (Q18). Changes is the widest: it has a
+	// count, and no refresh button beside the strip.
+	const allFive = showPrTab && showIssuesTab;
+	const nameClass = allFive ? 'hidden @min-[12.5rem]:inline' : undefined;
+	const changesNameClass = allFive ? 'hidden @min-[14rem]:inline' : undefined;
 	const setOpen = usePanelStore((s) => s.setOpen);
 	const collapseAll = usePanelStore((s) => s.collapseAll);
 	const seedRoot = usePanelStore((s) => s.seedRoot);
@@ -188,6 +205,7 @@ function PanelBody() {
 		files: 'The file tree',
 		changes: 'Changes',
 		graph: 'The graph',
+		issues: 'Issues',
 		pr: terms.items,
 	};
 
@@ -198,12 +216,39 @@ function PanelBody() {
 				    beside its icon (Q18, amended 2026-12-21): the header always says
 				    where you are, and the strip has room for a fourth tab. Appended
 				    rather than reordered, so muscle memory keeps its positions. */}
-				<div className="flex min-w-0 flex-1 items-center gap-0.5" role="tablist" aria-label="Panel">
+				<div
+					className="@container flex min-w-0 flex-1 items-center gap-0.5"
+					role="tablist"
+					aria-label="Panel"
+				>
 					{/* `active` comes from the resolved tab, not the stored one, so
 					    the tab drawn selected is always the body shown. */}
-					<TabButton tab="files" label="Files" icon={Files} active={tab === 'files'} />
-					<ChangesTab active={tab === 'changes'} />
-					<TabButton tab="graph" label="Graph" icon={GitGraph} active={tab === 'graph'} />
+					<TabButton
+						tab="files"
+						label="Files"
+						icon={Files}
+						active={tab === 'files'}
+						nameClass={nameClass}
+					/>
+					<ChangesTab active={tab === 'changes'} nameClass={changesNameClass} />
+					<TabButton
+						tab="graph"
+						label="Graph"
+						icon={GitGraph}
+						active={tab === 'graph'}
+						nameClass={nameClass}
+					/>
+					{/* Only for a project with a tracker, drawn as that tracker (F34).
+					    No count and no dot: a link is not something to act on. */}
+					{showIssuesTab && (
+						<TabButton
+							tab="issues"
+							label="Issues"
+							icon={IconLinear}
+							active={tab === 'issues'}
+							nameClass={nameClass}
+						/>
+					)}
 					{/* Only on a GitHub or GitLab checkout (F33), drawn as that forge:
 					    its mark, and "PR" or "MR" as the active name rather than the
 					    label (four tabs, one named, at 288px). A generic mark while the
@@ -217,6 +262,7 @@ function PanelBody() {
 								forge === 'gitLab' ? IconGitLab : forge === 'gitHub' ? IconGitHub : GitPullRequest
 							}
 							active={tab === 'pr'}
+							nameClass={nameClass}
 							badge={<RollupDot rollup={openRollup(pullRequests)} />}
 						/>
 					)}
@@ -239,6 +285,13 @@ function PanelBody() {
 					// refresh is the answer for a commit that just landed while you were
 					// looking at it (F18).
 					<RefreshButton label="Refresh graph" queryKey={['git-graph']} />
+				)}
+				{tab === 'issues' && (
+					<RefreshButton
+						label="Refresh issues"
+						queryKey={queryKeys.issues()}
+						onRefresh={refreshIssues}
+					/>
 				)}
 				{tab === 'pr' && (
 					<RefreshButton label="Refresh pull requests" queryKey={['pull-requests']} />
@@ -266,6 +319,7 @@ function PanelBody() {
 					   set, rows would otherwise run under the scrollbar. */
 					<div className="min-h-0 flex-1 overflow-auto py-1 pr-2">
 						{tab === 'changes' && <ChangesView />}
+						{tab === 'issues' && <IssuesView />}
 						{tab === 'pr' && <PullRequestsView />}
 						{tab === 'files' && (
 							<>
@@ -339,7 +393,16 @@ function PanelBody() {
  * also the essential-feedback case rather than decoration, and moves
  * only while the refresh is in progress.
  */
-function RefreshButton({ label, queryKey }: { label: string; queryKey: readonly unknown[] }) {
+function RefreshButton({
+	label,
+	queryKey,
+	onRefresh,
+}: {
+	label: string;
+	queryKey: readonly unknown[];
+	/** Asks in place of invalidating `queryKey`, which still says when to stop. */
+	onRefresh?: () => void;
+}) {
 	const queryClient = useQueryClient();
 	const fetching = useIsFetching({ queryKey }) > 0;
 	const [spinning, setSpinning] = useState(false);
@@ -351,7 +414,8 @@ function RefreshButton({ label, queryKey }: { label: string; queryKey: readonly 
 			aria-busy={spinning}
 			onClick={() => {
 				setSpinning(true);
-				void queryClient.invalidateQueries({ queryKey });
+				if (onRefresh) onRefresh();
+				else void queryClient.invalidateQueries({ queryKey });
 			}}
 		>
 			{/* The handler is re-attached every render, so it closes over the current
@@ -380,6 +444,7 @@ function TabButton({
 	active,
 	detail,
 	describedBy,
+	nameClass,
 }: {
 	tab: PanelTab;
 	label: string;
@@ -394,6 +459,8 @@ function TabButton({
 	detail?: string;
 	/** The element that says what `badge` shows, for a screen reader. */
 	describedBy?: string;
+	/** When the drawn name gives way, for a strip that can run out of room. */
+	nameClass?: string;
 }) {
 	const setTab = usePanelStore((s) => s.setTab);
 
@@ -411,7 +478,7 @@ function TabButton({
 			onClick={() => setTab(tab)}
 		>
 			<Icon className="size-4 shrink-0" aria-hidden />
-			{active && <span>{shortLabel ?? label}</span>}
+			{active && <span className={nameClass}>{shortLabel ?? label}</span>}
 			{badge}
 		</button>
 	);
@@ -429,7 +496,7 @@ function TabButton({
  * name stays "Changes", which is what every test and assistive tool finds the
  * tab by.
  */
-function ChangesTab({ active }: { active: boolean }) {
+function ChangesTab({ active, nameClass }: { active: boolean; nameClass?: string }) {
 	const { status } = useGitStatus();
 	const total = status?.total ?? 0;
 	const words = total === 0 ? undefined : `${total} ${total === 1 ? 'change' : 'changes'}`;
@@ -437,6 +504,7 @@ function ChangesTab({ active }: { active: boolean }) {
 		<TabButton
 			tab="changes"
 			label="Changes"
+			nameClass={nameClass}
 			active={active}
 			icon={FileDiff}
 			detail={words}

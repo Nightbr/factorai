@@ -1,5 +1,15 @@
-import type { ClaudeCliStatus, ForgeCliStatus } from '@factorai/types';
-import { Button, Input, SettingRow, Switch } from '@factorai/ui';
+import type { ClaudeCliStatus, ForgeCliStatus, TrackerChoice } from '@factorai/types';
+import {
+	Button,
+	Input,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	SettingRow,
+	Switch,
+} from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Check, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { type ComponentType, type ReactNode, type SVGProps, useState } from 'react';
@@ -9,6 +19,7 @@ import { IntegrationCard } from '@components/settings/IntegrationCard';
 import { LinearCard } from '@components/settings/LinearCard';
 import { openShellWithInput } from '@components/terminal/shells';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
+import { useDefaultTracker } from '@hooks/useIssueTracker';
 import { queryKeys } from '@lib/queryKeys';
 import { binaryOverride } from '@lib/settingsDraft';
 import { openOutside } from '@lib/openOutside';
@@ -77,6 +88,8 @@ interface IntegrationsSectionProps {
 	onProbed: (id: ForgeCliId, probe: BinaryProbe | null) => void;
 	showPullRequests: boolean;
 	onShowPullRequests: (next: boolean) => void;
+	defaultTracker: TrackerChoice | null;
+	onDefaultTracker: (next: TrackerChoice) => void;
 	/** Called once a shell has been opened for the sign-in, so the modal can get
 	 *  out of the way of it. */
 	onLeave: () => void;
@@ -92,6 +105,8 @@ interface IntegrationsSectionProps {
  *
  * **Issue trackers** (F34, ADR-0094) have no CLI to lean on, so the Linear card
  * takes a key, and takes nothing from the draft here: it writes as you click.
+ * The default tracker below it is a preference like the others, and waits for
+ * Save.
  */
 export function IntegrationsSection({
 	binaries,
@@ -100,8 +115,12 @@ export function IntegrationsSection({
 	onProbed,
 	showPullRequests,
 	onShowPullRequests,
+	defaultTracker,
+	onDefaultTracker,
 	onLeave,
 }: IntegrationsSectionProps) {
+	// What it is while nobody has chosen: Linear once connected.
+	const inForce = useDefaultTracker();
 	return (
 		<div className="space-y-4">
 			{/* One group per kind of integration, headed like Profiles' agent groups,
@@ -135,6 +154,28 @@ export function IntegrationsSection({
 			</IntegrationGroup>
 			<IntegrationGroup id="trackers" title="Issue trackers">
 				<LinearCard />
+				<SettingRow
+					label="Default issue tracker"
+					htmlFor="settings-default-tracker"
+					description="For projects that do not choose their own."
+				>
+					<Select
+						value={defaultTracker ?? inForce.data ?? 'none'}
+						onValueChange={(v) => onDefaultTracker(v === 'linear' ? 'linear' : 'none')}
+					>
+						<SelectTrigger
+							id="settings-default-tracker"
+							data-testid="settings-default-tracker"
+							className="w-32"
+						>
+							<SelectValue />
+						</SelectTrigger>
+						<SelectContent>
+							<SelectItem value="linear">Linear</SelectItem>
+							<SelectItem value="none">None</SelectItem>
+						</SelectContent>
+					</Select>
+				</SettingRow>
 			</IntegrationGroup>
 		</div>
 	);
