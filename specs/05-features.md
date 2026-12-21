@@ -7761,7 +7761,9 @@ looking at.
   `gh repo set-default` is how the human changes it. When `gh` will not pick,
   the answer says so.
 - `--head` matches by branch name only, so a PR from a fork whose branch has the
-  same name also matches. That is rare, and the row shows its head and base.
+  same name also matches. **Those are dropped** (`isCrossRepository`): a
+  checkout on `main` would otherwise list every fork's PR from its own `main`.
+  Found in the real window on 2026-12-21, on this repository.
 
 Two more ways to link a PR to a session come later in #92: a PR URL the session
 printed into its transcript, and a link added by hand.

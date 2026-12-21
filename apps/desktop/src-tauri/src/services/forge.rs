@@ -52,7 +52,7 @@ const LIST_LIMIT: &str = "20";
 /// so a field an older `gh` does not know reads as absent rather than failing
 /// the whole parse.
 const PR_FIELDS: &str = "number,title,url,state,isDraft,headRefName,baseRefName,additions,\
-deletions,updatedAt,reviewDecision,statusCheckRollup";
+deletions,updatedAt,reviewDecision,statusCheckRollup,isCrossRepository";
 
 /// Every host `gh` was configured for at the last auth check, signed in or not.
 ///
@@ -442,6 +442,10 @@ struct RawPr {
 	review_decision: Option<String>,
 	#[serde(default)]
 	status_check_rollup: Option<Vec<RawCheck>>,
+	/// The head is in a fork. `--head` matches by branch name alone, so a
+	/// fork's `main` matches a checkout on `main`; it is not this branch.
+	#[serde(default)]
+	is_cross_repository: bool,
 }
 
 /// One entry of `statusCheckRollup`: either a `CheckRun` (name, status,
@@ -472,7 +476,8 @@ struct RawCheck {
 
 fn parse_pr_list(stdout: &str) -> serde_json::Result<Vec<PullRequest>> {
 	let raw: Vec<RawPr> = serde_json::from_str(stdout.trim())?;
-	let mut prs: Vec<PullRequest> = raw.into_iter().map(pull_request).collect();
+	let mut prs: Vec<PullRequest> =
+		raw.into_iter().filter(|pr| !pr.is_cross_repository).map(pull_request).collect();
 	// Open first, then the most recently updated. RFC 3339 in UTC sorts as text.
 	prs.sort_by(|a, b| {
 		(a.state != PullRequestState::Open)
@@ -695,7 +700,8 @@ mod tests {
 	fn the_list_puts_open_first_then_newest_and_rolls_up_checks() {
 		let prs = parse_pr_list(&read_fixture("pr-list.json")).unwrap();
 		let order: Vec<u64> = prs.iter().map(|p| p.number).collect();
-		// 118 and 121 are open (121 updated later); 109 merged, 97 closed.
+		// 118 and 121 are open (121 updated later); 109 merged, 97 closed. 4 is
+		// open and newest, but its head is a fork's branch of the same name.
 		assert_eq!(order, vec![121, 118, 109, 97]);
 
 		let pr118 = prs.iter().find(|p| p.number == 118).unwrap();
