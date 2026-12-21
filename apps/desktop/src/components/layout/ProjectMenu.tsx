@@ -35,6 +35,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
 import {
 	AlertTriangle,
+	Check,
 	ChevronDown,
 	CircleDot,
 	ClockFading,
@@ -219,7 +220,13 @@ function TrackerSubmenu({ project }: { project: Project }) {
 						disabled={project.tracker === value}
 						onSelect={() => choose.mutate(value)}
 					>
-						{value === 'linear' ? <IconLinear aria-hidden /> : <span className="size-4" />}
+						{project.tracker === value ? (
+							<Check />
+						) : value === 'linear' ? (
+							<IconLinear aria-hidden />
+						) : (
+							<span className="size-4" />
+						)}
 						{name}
 						{value === null && appDefault && (
 							<span className="ml-auto pl-2 text-muted-foreground text-xs">
