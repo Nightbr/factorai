@@ -32,7 +32,19 @@ test.describe('integrations', () => {
 		const modal = page.getByTestId('settings-modal');
 		await expect(modal.getByTestId('settings-gh-state')).toHaveText(/not signed in/i);
 		await expect(modal.getByTestId('settings-gh-hosts')).toContainText('octo-user');
-		await expect(modal.getByTestId('settings-integration-gitlab')).toBeVisible();
+		// Grouped by kind, each card folded to its header like an agent's. GitHub
+		// opens by itself because it needs you; GitLab has nothing to set up.
+		await expect(modal.getByTestId('settings-integrations-forges')).toContainText(
+			/forge platforms/i,
+		);
+		await expect(modal.getByTestId('settings-integration-github-toggle')).toHaveAttribute(
+			'aria-expanded',
+			'true',
+		);
+		await expect(modal.getByTestId('settings-integration-gitlab-toggle')).toHaveAttribute(
+			'aria-expanded',
+			'false',
+		);
 
 		await modal.getByTestId('settings-gh-sign-in').click();
 
