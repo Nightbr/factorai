@@ -502,21 +502,20 @@ change whenever the indexer runs, and a stale count is worse than a join.
 
 ## F2 — Session list
 
-**Behavior.** For an active project, list all sessions: pinned first, then
-anything with a live PTY, then most-recently-active. Show title, relative
-timestamp, turn count, and a status badge. **The sidebar and the project page
-rank with the same three keys**, from one comparator (`compareSessions`), so a
-project's unpinned rows in the sidebar are a prefix of its `Recent` rows on the
-project page, in the same order, and the same holds for pinned rows. The
-backend's `list_sessions` orders by pin and recency only — which PTYs are live
-is known to the renderer alone — so the renderer applies the live key, and ties
-keep the backend's order.
+**Behavior.** Show title, relative timestamp, turn count and a status
+indicator. The sidebar and project page use the same ordering
+(`compareSessions`). Put pins first. Within each block, list open tabs in
+strip order, then tabless live sessions by newest creation, then closed
+history by latest update. Break timestamp ties by session id. Output,
+status and acknowledgements cannot reorder open rows. Opening, closing,
+pinning and deliberately moving a tab can. The backend still orders by
+pin and recency. Only the renderer knows the open tabs and live PTYs.
 
 **UI.** Sidebar (or full pane when on `/projects/$id`). Click → open
 session view. Keyboard: ↑/↓ to navigate, Enter to open.
 
 An expanded project lists its **10 most relevant** sessions inline: **pinned
-first**, then anything with a live PTY, then most-recently-active. Running-first
+first**, then open sessions, then recent history. Running-first
 is the point of the second key — what an agent is doing *now* matters more than
 what you touched last, so a live session stays above an idle one even when it is
 the stalest by timestamp. Anything beyond the ten is an `N more…` link to the
@@ -608,9 +607,8 @@ is *exempt this row from recency*. Migration 0015's comment says this, because
 the next reader arrives holding migration 0011, which removed exactly such a bit
 from `projects`.
 
-**Ordering.** Pinned first, then live, then recency — and **pinned rows order
-among themselves by recency too**, so the list keeps one ordering rule and the
-pin only decides which side of the boundary a row is on.
+**Ordering.** Use the same tab, tabless and history order inside both
+the pinned and unpinned blocks.
 
 **A pinned parent takes its sub-agents with it.** The sort key is the *group's*
 pin, not the row's: `list_sessions` orders by it and the renderer's
@@ -2155,17 +2153,15 @@ you. These are display choices. Guards always read execution.
   of its sessions are blocked, hiding every one of them. The reverse mistake is
   milder: amber while four sessions hammer away still points at the one to act
   on. A working session resolves itself; a waiting one does not.
-- The session header, with `<StatusDot pulse />`.
+- The session header, with the same status indicator.
 - **Tab avatars, badged** on the corner, reusing `ProjectIcon`'s existing badge.
   This retires F16's "the avatar, not a status dot" reasoning, which rested on
   every tab being a live PTY and so a row of identical green; that is no longer
   what a live PTY means.
 
-**Only one dot animates.** The pulse is opt-in and used in exactly one place:
-the session header, where there is a single dot describing what you are looking
-at. Sidebar projects, sidebar sessions and tabs show the same colours without
-motion — a dozen things breathing at their own rate is a christmas tree, not a
-signal.
+**Motion indicates an unseen reply.** Only the thin outer ring pulses.
+The execution mark stays steady. Respect reduced motion (DESIGN.md § Status
+Dot). Aggregate project badges continue to report execution and requests.
 
 **Tooltip.** The state plus relative last activity: `Waiting for input · 12s
 ago`.
@@ -2255,8 +2251,11 @@ On first install or upgrade, history through that instant starts read,
 including history discovered later. A newer reply starts unread even if the
 session has never been opened, ran without a tab or has stopped.
 
-Show unread alongside the live indication in the sidebar, project list, tab,
-header, routine runs and palette. Keep ordering unchanged. Read the latest
+Mark unseen replies on the session status dot or request diamond in the
+sidebar, project list, tab, header, routine runs and palette. When there is
+no execution mark, give the unread ring a neutral centre. Keep an accessible
+text alternative. Seeing the current reply removes the ring and its pulse
+without affecting execution, attention or row order. Read the latest
 reply from the project list or session header without starting a process.
 The read-only view holds the version opened even if another reply arrives.
 

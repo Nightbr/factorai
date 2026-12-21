@@ -197,10 +197,8 @@ a small set of signal and categorical hues that never leave their jobs.
 
 ### Secondary
 
-- **Session Green** (`oklch(68% 0.17 150)`): `working`. The only always-on colour
-  in a busy sidebar, and the only one that may animate — a 1.5s opacity pulse,
-  opt-in, granted to the single dot in a session header and withheld from the
-  dozen in the sidebar and tab strip.
+- **Session Green** (`oklch(68% 0.17 150)`): `working`. A steady mark. Reserve
+  session animation for unread replies (Status Dot below).
 - **Inert Slate** (`oklch(55% 0.01 250)`): `stopped`. Nearly colourless by
   design. This state asks nothing of you, so it gets the least colour in the app
   — it took over the grey that the deleted `idle` state left behind, after
@@ -652,7 +650,7 @@ too loud for a mark repeated once per expanded project.
 - **An attention row** in the empty palette shows the reason after the project
   name in the 12px label voice. Use waiting amber for requests, destructive
   for failures and muted foreground for readiness and unread replies. Keep
-  the session mark and envelope. For a stopped failure use the read-only
+  the session mark and its unread ring. For a stopped failure use the read-only
   reply dialog with the exit code above any reply (F28, ADR-0084).
 - **A session found by what was said** takes a second line under its title:
   the matching excerpt, 12px, `muted-foreground`, truncated.
@@ -750,11 +748,16 @@ title on one line. When both apply, show “Background process running” in
 muted text in the header and include it in the tooltip.
 The mark is informational. Only the CLI takes an answer.
 
-**Unread replies** use a small envelope in the foreground colour alongside
-the dot or diamond (F10, ADR-0083). It has a text alternative. In the project
-list and session header use the envelope with a 12px “Unread” button that
-opens the reply without starting a terminal. The dialog keeps line breaks,
-wraps long lines and lets the reader select the text.
+**Unread replies.** A thin foreground ring around the status dot or
+request diamond marks a reply the human has yet to see (F10, ADR-0083).
+Leave the centre, its colour and its meaning intact. On a closed session
+use a small neutral centre. Pulse just the ring over 2.4s, with a little
+space between ring and centre. The ring stays visible at its quietest
+point and stays still with reduced motion. It takes up no layout space.
+Give it a text alternative. Remove it once the reply is seen. In the
+project list and session header keep the 12px “Unread” button to open the
+reply without starting a terminal. The dialog keeps line breaks, wraps
+long lines and lets the reader select the text.
 
 **A fourth colour, and not a fourth state: `background` blue** — `working` for a
 session running with **no tab**, which today means a routine's until somebody
@@ -762,11 +765,7 @@ opens it (F22). Blue because the ramp is a scale of how involved you are, and
 this is one step further out than green: work you scheduled rather than work you
 started. It sits at the green's lightness and chroma so the two read as the same
 kind of mark. `waiting` amber still wins over it, because "your move" is true
-wherever the session runs. **Still by default** — the pulse is opt-in,
-because the dot appears in the sidebar's project rows, its session rows and the
-tab strip at once, and a dozen things breathing at their own rate is a christmas
-tree rather than a signal. The animation is earned in the session header, where
-there is exactly one and it describes what you are looking at.
+wherever the session runs.
 
 **In a list, the dot gets a reserved column — it never sits inline before a
 title.** Added 2026-08-29 on user feedback about the project page: a dot printed

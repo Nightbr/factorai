@@ -317,8 +317,8 @@ function PanelBody() {
  * The spin is deliberately **not** behind `motion-safe:`, which would be the
  * house instinct: with the animation suppressed no `animationiteration` ever
  * fires, so the state that the event clears would latch on forever. A spinner is
- * also the essential-feedback case rather than decoration, and like
- * `StatusDot`'s pulse it moves only while something is actually happening.
+ * also the essential-feedback case rather than decoration, and moves
+ * only while the refresh is in progress.
  */
 function RefreshButton({ label, queryKey }: { label: string; queryKey: readonly unknown[] }) {
 	const queryClient = useQueryClient();

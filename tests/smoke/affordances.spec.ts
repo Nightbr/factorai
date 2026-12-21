@@ -80,21 +80,14 @@ test('@smoke menu items get a pointer too', async ({ page }) => {
 	await expect(radio).toHaveCSS('cursor', 'pointer');
 });
 
-test('@smoke only the session header dot animates', async ({ page }) => {
+test('@smoke working indicators stay still without unread replies', async ({ page }) => {
 	await installMockBridge(page, fixtureTwoProjectsManySessions());
 	await page.goto('/');
 	await page.getByRole('button', { name: 'Expand zulu' }).click();
 	await page.getByRole('link', { name: /Zulu task 11/ }).click();
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 
-	// The one describing what you're looking at pulses…
-	const headerDot = page.locator('main header [title="Working"]');
-	await expect(headerDot).toHaveCount(1);
-	expect(await headerDot.evaluate((el) => getComputedStyle(el).animationName)).not.toBe('none');
-
-	// …and every other dot on screen is still. With sidebar projects, sidebar
-	// sessions and tabs all showing status, a dozen independent pulses is a
-	// christmas tree rather than a signal.
+	await expect(page.locator('main header [title="Working"]')).toHaveCSS('animation-name', 'none');
 	const elsewhere = page.locator('aside [title="Working"]');
 	expect(await elsewhere.count()).toBeGreaterThan(0);
 	for (const dot of await elsewhere.all()) {

@@ -65,28 +65,26 @@ export function groupSessions(sessions: SessionSummary[]): SessionGroup[] {
 	return groups;
 }
 
-/**
- * The order both session lists use: pinned first, then a live PTY, then most
- * recently active (F2). The sidebar and the project page sort with this one
- * comparator, so a running session sits at the same rank in both.
- *
- * **Why the renderer re-sorts at all.** `list_sessions` orders by pin and
- * `updated_at`, but only the terminal store knows which PTYs are live, so the
- * middle key cannot be in the SQL. Ties keep the backend's order, because
- * `Array.prototype.sort` is stable.
- *
- * `open` is the marks record (`useSessionMarks`): a key is a session with a
- * live PTY or a tab, the same set the sidebar has always ranked by.
- */
+/** F2. Both lists follow deliberate tab moves. Transcript timestamps
+ * change throughout a turn and can only rank closed history. */
 export function compareSessions(
-	open: Record<string, unknown>,
+	open: Record<string, Partial<SessionMark>>,
 ): (a: SessionSummary, b: SessionSummary) => number {
 	return (a, b) => {
 		if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
-		const aOpen = a.id in open ? 1 : 0;
-		const bOpen = b.id in open ? 1 : 0;
-		if (aOpen !== bOpen) return bOpen - aOpen;
-		return b.updatedAt - a.updatedAt;
+		const left = open[a.id];
+		const right = open[b.id];
+		if (Boolean(left) !== Boolean(right)) return left ? -1 : 1;
+		if (left && right) {
+			if (left.tabIndex !== right.tabIndex) {
+				if (left.tabIndex === undefined) return 1;
+				if (right.tabIndex === undefined) return -1;
+				return left.tabIndex - right.tabIndex;
+			}
+			// A tabless routine still has a stable start time.
+			return b.createdAt - a.createdAt || a.id.localeCompare(b.id);
+		}
+		return b.updatedAt - a.updatedAt || a.id.localeCompare(b.id);
 	};
 }
 
@@ -94,7 +92,10 @@ export function compareSessions(
  * Groups ranked by their leading row with `compareSessions` (F2). Sub-agents
  * stay in their parent's group, in the order they came in.
  */
-export function orderGroups(groups: SessionGroup[], open: Record<string, unknown>): SessionGroup[] {
+export function orderGroups(
+	groups: SessionGroup[],
+	open: Record<string, Partial<SessionMark>>,
+): SessionGroup[] {
 	const compare = compareSessions(open);
 	return [...groups].sort((a, b) => compare(a.session, b.session));
 }
@@ -244,6 +245,7 @@ export function tabsInKnownProjects<T extends { projectId: string }>(
 /** One session's mark in a list: what it is doing, and whether it is doing it
  *  with no tab open. */
 export interface SessionMark extends MarkedSession {
+	tabIndex?: number;
 	/** Live, with nothing on the strip — a routine's session until somebody
 	 *  opens it (F22). Drawn blue rather than green. */
 	background: boolean;
@@ -266,8 +268,9 @@ export function sessionMarks(
 	bySession: Record<string, LiveSession>,
 ): Record<string, SessionMark> {
 	const marks: Record<string, SessionMark> = {};
-	for (const [sessionId, live] of Object.entries(openSessions(tabs, bySession))) {
-		marks[sessionId] = { ...live, background: false };
+	const open = openSessions(tabs, bySession);
+	for (const [tabIndex, { sessionId }] of tabs.entries()) {
+		marks[sessionId] = { ...open[sessionId], background: false, tabIndex };
 	}
 	for (const [sessionId, live] of Object.entries(bySession)) {
 		if (marks[sessionId]) continue;

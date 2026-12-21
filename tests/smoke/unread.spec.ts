@@ -54,8 +54,9 @@ test('@smoke read a stopped result without starting its agent or reading its nei
 	await page.goto('/');
 	await page.locator('aside').getByText('foo').click();
 	await page.getByRole('button', { name: 'Expand foo' }).click();
-	const marks = page.locator('aside [title="Unread reply"]');
+	const marks = page.locator('aside [data-unread="true"]');
 	await expect(marks).toHaveCount(2);
+	await expect(marks.first()).toHaveAccessibleName('Unread reply');
 	await page.getByRole('button', { name: /Read latest reply from Refactor/ }).click();
 	await expect(page.getByRole('dialog')).toContainText(authReply);
 	await expect(marks).toHaveCount(1);
@@ -92,11 +93,30 @@ test('@smoke visible replies acknowledge only the selected session and preserve 
 	});
 	await output(page, authReply);
 	await page.getByRole('button', { name: 'Expand foo' }).click();
-	await expect(page.locator('aside [title="Unread reply"]')).toHaveCount(2);
+	await expect(page.locator('aside [data-unread="true"]')).toHaveCount(2);
 	expect(await calls(page, 'mark_session_viewed')).toHaveLength(0);
+	// The ring is independent of the pending request in the centre.
+	const request = page.locator('main header [data-unread="true"]');
+	await expect(request).toHaveAccessibleName(/Permission needed.*Unread reply/);
+	const ring = request.locator('span');
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
+	await expect(ring).toHaveCSS('animation-name', 'unread-pulse');
+	await expect(page.getByTestId('session-tabs').locator('[data-unread="true"] span')).toHaveCSS(
+		'animation-name',
+		'unread-pulse',
+	);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(ring).toHaveCSS('animation-name', 'none');
+	await expect(ring).toBeVisible();
+	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await emit(page, 'tauri://focus', {});
+	await expect(request).toHaveCount(0);
+	await expect(page.getByTestId('session-tabs').locator('[data-unread="true"]')).toHaveCount(0);
+	await expect(
+		page.locator('main header').getByRole('img', { name: /^Permission needed/ }),
+	).toBeVisible();
 	await expect(read).toHaveCount(0);
-	await expect(page.locator('aside [title="Unread reply"]')).toHaveCount(1);
+	await expect(page.locator('aside [data-unread="true"]')).toHaveCount(1);
 	await expect(page.locator('main header').getByText('Permission needed')).toBeVisible();
 	await page.getByRole('button', { name: 'Close session' }).click();
 	await expect(page.getByText('Close this session?')).toBeVisible();
@@ -209,8 +229,43 @@ test('@smoke a short reply is not a substring of the terminal welcome screen', a
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 	await output(page, 'Nothing to resume');
 	await page.getByRole('button', { name: 'Expand foo' }).click();
-	const marks = page.locator('aside [title="Unread reply"]');
+	const marks = page.locator('aside [data-unread="true"]');
 	await expect(marks).toHaveCount(2);
 	await output(page, 'No');
 	await expect(marks).toHaveCount(1);
+});
+
+test('@smoke alternating replies keep both open session lists in tab order', async ({ page }) => {
+	await installMockBridge(page, fixture());
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Expand foo' }).click();
+	const sidebar = page.getByTestId(`sidebar-sessions-${FOO_ID}`).getByRole('link');
+	await sidebar.filter({ hasText: 'Wire' }).click();
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await sidebar.filter({ hasText: 'Refactor' }).click();
+	await expect(page.locator('main header')).toContainText('Refactor');
+	await page.locator('aside').getByText('foo', { exact: true }).click();
+	const project = page.getByRole('main').getByRole('link', { name: /Wire|Refactor/ });
+	for (const [step, id] of [auth, settings, auth, settings].entries()) {
+		const turns = 90 + step;
+		await page.evaluate(
+			({ projectId, id, turns }) => {
+				const fx = window.__FACTORAI_TEST__;
+				if (!fx?.sessionsByProject || !fx.unread) throw Error('missing fixture');
+				fx.sessionsByProject[projectId] = fx.sessionsByProject[projectId].map((row) =>
+					row.id === id ? { ...row, updatedAt: Date.now() + turns * 1000, turnCount: turns } : row,
+				);
+				fx.unread = fx.unread.map((reply) =>
+					reply.sessionId === id ? { ...reply, activityTurn: turns } : reply,
+				);
+				window.__FACTORAI_EMIT__?.('sessions:changed', { projectId, sessionIds: [id] });
+			},
+			{ projectId: FOO_ID, id, turns },
+		);
+		await expect(page.getByText(new RegExp(turns + ' turns'))).toBeVisible();
+		for (const rows of [sidebar, project]) {
+			await expect(rows.first()).toContainText('Wire');
+			await expect(rows.nth(1)).toContainText('Refactor');
+		}
+	}
 });

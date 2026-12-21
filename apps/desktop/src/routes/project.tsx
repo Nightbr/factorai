@@ -164,12 +164,8 @@ function ProjectView() {
 	// claude to $HOME, filing the session under another project.
 	const canStart = project ? !project.missing : false;
 
-	// **Ranked, then split.** `list_sessions` returns pinned groups first and then
-	// recency (F2, migration 0015), but it cannot know which PTYs are live, so the
-	// running-first key is applied here with the sidebar's own comparator. One
-	// comparator for both lists is what keeps their orders the same. Ties keep
-	// the SQL order (the sort is stable), and `groupSessions` has already nested
-	// the sub-agents, so they move with their parent.
+	// F2. Apply the same tab and history order as the sidebar once the
+	// sub-agents have been folded under their parents.
 	const groups = useMemo(
 		() => orderGroups(groupSessions(sessionsQ.data ?? []), marks),
 		[sessionsQ.data, marks],
@@ -424,8 +420,8 @@ function SessionRow({ group, projectId, expanded, onToggle }: SessionRowProps) {
 						<ChevronRight className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
 					</IconButton>
 				) : (
-					<span className={GUTTER} aria-hidden>
-						{live && <StatusDot status={live.status} background={live.background} />}
+					<span className={GUTTER}>
+						<StatusDot sessionId={session.id} status={live?.status} background={live?.background} />
 					</span>
 				)}
 				<Link
@@ -453,7 +449,9 @@ function SessionRow({ group, projectId, expanded, onToggle }: SessionRowProps) {
 					    So does the dot itself on the one row that cannot show it on
 					    the left: a session with sub-agents, whose gutter holds the
 					    disclosure chevron. */}
-					{hasAgents && live && <StatusDot status={live.status} background={live.background} />}
+					{hasAgents && (
+						<StatusDot sessionId={session.id} status={live?.status} background={live?.background} />
+					)}
 					{session.routineId && (
 						<RoutineOrigin
 							name={session.routineName}

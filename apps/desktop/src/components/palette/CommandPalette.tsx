@@ -1,7 +1,7 @@
 import { useAttentionNavigation } from '@hooks/useAttentionNavigation';
 import { type AttentionTarget, rankAttention } from '@lib/attention';
 import { requestText } from '@lib/sessionIndicator';
-import { UnreadMark, useUnreadSessions } from '@components/session/UnreadReply';
+import { useUnreadSessions } from '@components/session/UnreadReply';
 import {
 	Command,
 	CommandDialog,
@@ -223,8 +223,12 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 								</span>
 								<CommandShortcut className="max-w-[40%] truncate">{entry.detail}</CommandShortcut>
 								{entry.target && <Reason reason={entry.target.reason} />}
-								<UnreadMark id={entry.id} />
-								<SessionMarkDot mark={marks[entry.id]} />
+								<StatusDot
+									sessionId={entry.id}
+									status={marks[entry.id]?.status}
+									background={marks[entry.id]?.background}
+									className="size-1.5"
+								/>
 							</CommandItem>
 						))}
 					</CommandGroup>
@@ -280,15 +284,6 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 			</CommandFooter>
 		</Command>
 	);
-}
-
-function SessionMarkDot({
-	mark,
-}: {
-	mark: ReturnType<typeof useSessionMarks>[string] | undefined;
-}) {
-	if (!mark) return null;
-	return <StatusDot status={mark.status} background={mark.background} className="size-1.5" />;
 }
 
 function Reason({ reason }: { reason: AttentionTarget['reason'] }) {

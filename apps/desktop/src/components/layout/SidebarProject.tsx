@@ -1,4 +1,3 @@
-import { UnreadMark } from '@components/session/UnreadReply';
 import { type SessionIndicator } from '@lib/sessionIndicator';
 import { RequestLabel, StatusDot } from '@components/layout/StatusDot';
 import { NewSessionAgentMenu, ProjectMenu } from '@components/layout/ProjectMenu';
@@ -68,7 +67,7 @@ import { Fragment, type ReactNode, useMemo, useState } from 'react';
 export const SIDEBAR_SESSION_LIMIT = 10;
 
 /**
- * Pinned first, then anything with a live PTY, then newest-first (F2). The
+ * Pinned first, then tabs, tabless runs and recent history (F2). The
  * comparator is `compareSessions`, shared with the project page so the two lists
  * agree; the cap and the sub-agent filter are the sidebar's own.
  *
@@ -92,7 +91,7 @@ export const SIDEBAR_SESSION_LIMIT = 10;
  */
 export function orderSessions(
 	sessions: SessionSummary[],
-	open: Record<string, unknown>,
+	open: Record<string, Partial<SessionMark>>,
 	limit = SIDEBAR_SESSION_LIMIT,
 ): SessionSummary[] {
 	const ordered = sessions.filter((s) => s.subagentOf === null).sort(compareSessions(open));
@@ -885,15 +884,13 @@ function SessionRow({ session, projectId, mark, subagentCount, clock24, pad }: S
 								className="size-3.5 shrink-0 text-destructive"
 							/>
 						)}
-						<UnreadMark id={session.id} />
 						{mark && <RequestLabel status={mark.status} />}
-						{mark && (
-							// Smaller than the standalone dot: down a column of nested rows the
-							// full-size dot is the loudest thing on screen. It stayed at 6px when
-							// the rows went to 14px — it marks which session is open, and a mark
-							// that grows with its label starts competing with it.
-							<StatusDot status={mark.status} background={mark.background} className="size-1.5" />
-						)}
+						<StatusDot
+							sessionId={session.id}
+							status={mark?.status}
+							background={mark?.background}
+							className="size-1.5"
+						/>
 					</Link>
 				</ContextMenuTrigger>
 				{/* No `w-56` here, unlike the project row's. That width exists to stop

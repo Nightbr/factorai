@@ -50,7 +50,9 @@ turning amber also sends a [desktop notification](notifications).
   alt="Three session tabs across the top bar, each with its project's avatar and status; the active tab's session header shows billing-api, the agent, a pin and the session title above the agent's terminal output"
 />
 
-- Each open session is a tab; it stays after the process exits. Drag to reorder.
+- Each open session has a tab that stays after the process exits. Drag to reorder.
+  The sidebar and project list follow your tab order within each pinned or
+  unpinned group. Replies leave those rows in place.
 - Tabs return, stopped, on relaunch (**off**: **Settings → Sessions → Restore open tabs on
   launch**).
 - `Mod+W` closes the focused tab, `Mod+PageDown` / `Mod+PageUp` step through tabs, `Mod+1` …
@@ -82,7 +84,8 @@ Permissions come first, followed by questions, other requests, failures,
 unread results and agents that only report readiness. Visiting a request
 leaves the decision to you.
 
-An envelope marks an unread reply. Select **Unread** in the project list to
+A ring around a session’s status mark pulses gently until you see the
+reply. With reduced motion, the ring stays still. Select **Unread** in the project list to
 read it without starting the agent. The shortcut and the attention rows in
 Search also open stopped results read-only. Press Escape to return. To resume
 a stopped session, open its tab or search for it by name.
