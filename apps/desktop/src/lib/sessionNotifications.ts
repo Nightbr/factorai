@@ -1,4 +1,5 @@
-import type { TerminalId, TerminalStatus } from '@factorai/types';
+import { requestText } from './sessionIndicator';
+import type { TerminalAttention, TerminalId, TerminalStatus } from '@factorai/types';
 import type { Notice, NotificationKind } from '@lib/notifications';
 
 /**
@@ -40,6 +41,7 @@ interface Tracked {
 	sessionId: string;
 	projectId: string;
 	status: TerminalStatus;
+	attention?: TerminalAttention | null;
 	/** When `status` began, as far as this window saw. */
 	since: number;
 	/** True while the status is the seed a fresh spawn starts with, which
@@ -75,6 +77,7 @@ export function statusEdge(
 /** Something a session did that may become a notice. */
 export interface SessionEvent {
 	kind: SessionKind;
+	request?: { terminalId: TerminalId; reason: TerminalAttention };
 	sessionId: string;
 	projectId: string;
 }
@@ -85,6 +88,7 @@ interface LiveEntry {
 	terminalId: TerminalId;
 	projectId: string;
 	status: TerminalStatus;
+	attention?: TerminalAttention | null;
 	/** Found already running on a reload, not spawned by this window. */
 	adopted?: boolean;
 }
@@ -130,6 +134,7 @@ export function createStatusTracker(): {
 						sessionId,
 						projectId: entry.projectId,
 						status: entry.status,
+						attention: entry.attention,
 						since: now,
 						seeded: !entry.adopted,
 					});
@@ -137,9 +142,23 @@ export function createStatusTracker(): {
 				}
 				// The id a session answers to can change under a live terminal.
 				prev.sessionId = sessionId;
-				if (prev.status === entry.status) continue;
-				const kind = statusEdge(prev, entry.status, now);
-				if (kind) events.push({ kind, sessionId, projectId: entry.projectId });
+				if (prev.status === entry.status && prev.attention === entry.attention) continue;
+				// ADR-0082. A request can arrive during boot or over an unchanged
+				// shell. A shell changing under it, or dismissal alone, is quiet.
+				if (entry.attention) {
+					if (entry.attention !== prev.attention) {
+						events.push({
+							kind: 'session-needs-input',
+							sessionId,
+							projectId: entry.projectId,
+							request: { terminalId: entry.terminalId, reason: entry.attention },
+						});
+					}
+				} else if (!prev.attention) {
+					const kind = statusEdge(prev, entry.status, now);
+					if (kind) events.push({ kind, sessionId, projectId: entry.projectId });
+				}
+				prev.attention = entry.attention;
 				prev.status = entry.status;
 				prev.since = now;
 				prev.seeded = false;
@@ -193,7 +212,7 @@ const KIND_STATUS: Partial<Record<SessionKind, TerminalStatus>> = {
 /** What the window can say about a session when a notice is checked. */
 export interface SessionNoticeContext {
 	/** The session's status now, or undefined when it has no live terminal. */
-	statusOf: (sessionId: string) => TerminalStatus | undefined;
+	live: (sessionId: string) => LiveEntry | undefined;
 	/** The window has focus **and** this session is the one it shows. */
 	isOnScreen: (sessionId: string) => boolean;
 	sessionLabel: (event: SessionEvent) => string;
@@ -211,18 +230,26 @@ export interface SessionNoticeContext {
 export function sessionNotice(event: SessionEvent, ctx: SessionNoticeContext): Notice {
 	const session = ctx.sessionLabel(event);
 	const project = ctx.projectLabel(event.projectId);
-	const what = KIND_TEXT[event.kind];
+	const what = event.request ? requestText[event.request.reason] : KIND_TEXT[event.kind];
 	return {
 		kind: event.kind,
+		needsDecision: Boolean(event.request),
 		subject: `session:${event.sessionId}`,
 		title: session,
 		body: `${what} · ${project}`,
 		summary: `${project} · ${session}: ${what}`,
 		target: { type: 'session', sessionId: event.sessionId, projectId: event.projectId },
 		stillRelevant: () => {
+			if (ctx.isOnScreen(event.sessionId)) return false;
+			const current = ctx.live(event.sessionId);
+			if (event.request) {
+				return (
+					current?.terminalId === event.request.terminalId &&
+					current.attention === event.request.reason
+				);
+			}
 			const claimed = KIND_STATUS[event.kind];
-			if (claimed && ctx.statusOf(event.sessionId) !== claimed) return false;
-			return !ctx.isOnScreen(event.sessionId);
+			return !claimed || (current?.status === claimed && !current.attention);
 		},
 	};
 }
