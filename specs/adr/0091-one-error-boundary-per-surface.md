@@ -1,4 +1,7 @@
-# 0091 — One error boundary per surface, and the router's off
+# ADR-0091 — One error boundary per surface, and the router's off
+
+**Accepted 2026-12-21.** For [F17](../05-features.md#f17--error-boundaries) and
+#27.
 
 ## Context
 

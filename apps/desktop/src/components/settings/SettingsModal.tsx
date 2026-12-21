@@ -15,7 +15,7 @@ import {
 } from '@factorai/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
-import { type RefObject, useRef, useState } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
 import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { AboutSection } from '@components/settings/AboutSection';
 import {
@@ -179,7 +179,10 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 						Loading…
 					</p>
 				) : (
-					<SurfaceBoundary name="Settings">
+					<SurfaceBoundary
+						name="Settings"
+						survived="What was saved is not affected. Unsaved changes are lost."
+					>
 						<SettingsForm
 							section={section}
 							onSection={onSection}
@@ -251,6 +254,14 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 
 	const dirty = dirtySections(saved, draft);
 	dirtyRef.current = dirty.length > 0;
+	// The draft goes when this unmounts, a crash included, and the modal must not
+	// go on guarding it against a click outside.
+	useEffect(
+		() => () => {
+			dirtyRef.current = false;
+		},
+		[dirtyRef],
+	);
 
 	// A path already known to be bad blocks Save with the reason beside it: the
 	// point of validating before you depend on something is not writing it. A
@@ -413,7 +424,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 					    leaves the others reachable and their edits in hand. */}
 					<SurfaceBoundary
 						name="This section"
-						survived="Your unsaved changes are kept."
+						survived={dirty.length > 0 ? 'Your unsaved changes are kept.' : undefined}
 						resetKey={section}
 					>
 						{section === 'agents' && (

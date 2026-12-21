@@ -73,7 +73,7 @@ export function FileTreePanel() {
 	// ceiling 208px tighter than the room it actually has.
 	const sidebarWidth = useSidebarStore((s) => effectiveSidebarWidth(s.width, s.collapsed));
 	const viewer = useFileViewer();
-	const { projectId } = useParams({ strict: false }) as { projectId?: string };
+	const { projectId } = useActiveProject();
 
 	if (!open) return null;
 
@@ -133,7 +133,7 @@ export function FileTreePanel() {
 							style={{ height: viewerHeight }}
 							className="flex shrink-0 flex-col overflow-hidden"
 						>
-							<SurfaceBoundary name="The viewer" resetKey={viewer.path ?? undefined}>
+							<SurfaceBoundary name="The viewer" resetKey={`${viewer.path}:${viewer.diff ?? ''}`}>
 								<ViewerPane />
 							</SurfaceBoundary>
 						</div>

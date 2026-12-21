@@ -3413,6 +3413,10 @@ that leads out of the crash, and the outer one is for a crash in that strip.
 - **A box is about one subject**, so it clears by itself when the surface moves to
   another (the last column). If the new subject throws too, the box stays up with
   the new error, and does not retry in a loop.
+- **Try again cannot fetch a chunk that failed to load.** The viewer's bodies are
+  lazy, and React keeps a rejected `lazy` for good. The chunks are in the bundle,
+  so this is a broken install rather than a bad network, and a restart is the way
+  out of it.
 - **The collapsed rail** is 48px wide and has no room for a box. It shows one
   icon button, named `The sidebar crashed. Try again`.
 
@@ -3432,10 +3436,10 @@ under a route, which is the whole app, and this screen was never reached.
 ### What no boundary catches
 
 Errors in event handlers, in `setTimeout`, in unhandled promise rejections —
-anything outside the render phase. That includes a terminal's own first mount,
-which runs in a deferred frame. Those belong to the toast path under "Error UX" below. Keep
-the two apart: a toast is useless where a surface is gone, and a box is far too
-much for a command that returned an `AppError`.
+anything outside a render or an effect. That includes a terminal's own first
+mount, which runs in a deferred frame. Those belong to the toast path under
+"Error UX" below. Keep the two apart: a toast is useless where a surface is gone,
+and a box is far too much for a command that returned an `AppError`.
 
 ### The window-level half (fixed 2026-08-17)
 
