@@ -304,7 +304,7 @@ still goes stale until you focus the window or press refresh.
 
 ---
 
-## Q18 — Who owns the panel's tab strip? → **hardcoded; `Files | Changes | Graph`**
+## Q18 — Who owns the panel's tab strip? → **hardcoded; `Files | Changes | Graph`, icons since 2026-12-21**
 
 **Decision.** The strip is **hardcoded** — a fixed list in `panelStore`, not a
 registry and not a plugin point. It carries Files (F12), Changes (F13) and Graph
@@ -339,6 +339,15 @@ criterion that decided this question the first time.
 
 The width objection is therefore live rather than answered, and it is what Q22
 holds.
+
+**Amended 2026-12-21, for #92.** The strip draws **icons, with the active tab's
+name beside its icon**, rather than three words. The owner's call, made against a
+mock-up at 288px: three words left no room for the fourth tab F33 brings (pull
+requests, appended, shown only when the remote is GitHub), and an icon-only
+strip never says where you are. Who owns the strip is unchanged: still
+hardcoded, and the fourth tab is one more line in the union type. The fourth tab
+had to pass this question's test, and it does: a PR's state and checks belong
+beside the terminal that produced the branch, and they have no cheaper home.
 
 ---
 
