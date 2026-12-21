@@ -7,7 +7,8 @@ import IconLinear from '~icons/simple-icons/linear';
 import { IntegrationCard } from '@components/settings/IntegrationCard';
 import { formatError } from '@lib/errors';
 import { queryKeys } from '@lib/queryKeys';
-import { cmd, openExternally } from '@lib/tauri';
+import { openOutside } from '@lib/openOutside';
+import { cmd } from '@lib/tauri';
 
 /** Where a member creates a personal API key. */
 const LINEAR_KEYS_URL = 'https://linear.app/settings/account/security';
@@ -21,7 +22,7 @@ const STATE_BADGE: Record<LinearState, { label: string; tone: string }> = {
 };
 
 /**
- * The Linear connection (F11, F34, ADR-0093).
+ * The Linear connection (F11, F34, ADR-0094).
  *
  * **It writes as you click**, like Profiles and unlike the rest of the modal: a
  * key is checked with Linear before it is kept, and "connected, unless you press
@@ -235,7 +236,7 @@ export function LinearCard() {
 							variant="link"
 							size="sm"
 							className="h-auto p-0"
-							onClick={() => void openExternally(LINEAR_KEYS_URL)}
+							onClick={() => openOutside(LINEAR_KEYS_URL)}
 						>
 							Create a key
 							<ExternalLink aria-hidden />
@@ -257,7 +258,7 @@ export function LinearCard() {
 	);
 }
 
-/** Connected, or once connected, with the key in the private file (ADR-0093). */
+/** Connected, or once connected, with the key in the private file (ADR-0094). */
 function onDisk(status: LinearStatus) {
 	return status.storage === 'file';
 }

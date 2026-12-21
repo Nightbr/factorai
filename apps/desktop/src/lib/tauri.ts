@@ -299,7 +299,7 @@ export const cmd = {
 	checkGlabCli: () => invoke<ForgeCliStatus>('check_glab_cli'),
 	/** Probe one path as if it were the `glab` override, without saving it. */
 	validateGlabBinary: (path: string) => invoke<ClaudeCliStatus>('validate_glab_binary', { path }),
-	/** Whether Linear answers for the stored key (F34, ADR-0093). Opens the
+	/** Whether Linear answers for the stored key (F34, ADR-0094). Opens the
 	 *  keychain, which may ask the human to unlock it, and reaches the network. */
 	linearStatus: () => invoke<LinearStatus>('linear_status'),
 	/** Check a personal API key with Linear and keep it. The answer is about this

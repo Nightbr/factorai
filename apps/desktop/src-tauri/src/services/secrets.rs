@@ -1,4 +1,4 @@
-//! Where factorai keeps a credential it has to hold itself (ADR-0093).
+//! Where factorai keeps a credential it has to hold itself (ADR-0094).
 //!
 //! **The system keychain first**: the login keychain on macOS, the Secret
 //! Service (GNOME Keyring, KWallet) on Linux. A Linux system can have neither,

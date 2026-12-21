@@ -1,4 +1,4 @@
-//! Linear: the connection, and the API client behind it (F34, ADR-0093).
+//! Linear: the connection, and the API client behind it (F34, ADR-0094).
 //!
 //! Three things meet here: the `tracker_connections` row (who we are connected
 //! as, and where the key is), the [`SecretStore`] (the key), and Linear's

@@ -1,4 +1,4 @@
-# ADR-0093 — Linear is read over its own API, with a key factorai keeps in the system keychain
+# ADR-0094 — Linear is read over its own API, with a key factorai keeps in the system keychain
 
 **Date.** 2026-12-21
 **Status.** Accepted. Arises from issue #93 (a session shows the Linear issues

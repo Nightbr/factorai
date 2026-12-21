@@ -38,7 +38,7 @@ pub struct AppState {
 	/// ADR-0057). Started on the first `probe_media` and not before: an app that
 	/// never opens a video never opens a socket.
 	pub media: Arc<OnceLock<MediaServer>>,
-	/// The credentials factorai holds itself (ADR-0093). Opens the keychain when
+	/// The credentials factorai holds itself (ADR-0094). Opens the keychain when
 	/// something asks for one, never at launch.
 	pub secrets: Arc<SecretStore>,
 	/// Linear's API (F34). Opens no connection until the first request.

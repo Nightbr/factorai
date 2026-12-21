@@ -812,7 +812,7 @@ pub enum ForgeCliState {
 	Unreachable,
 }
 
-/// Whether factorai can read Linear, and as whom (F34, ADR-0093). A failure is
+/// Whether factorai can read Linear, and as whom (F34, ADR-0094). A failure is
 /// a `state`, never an `Err`. Mirrors `@factorai/types` `LinearStatus`.
 ///
 /// **The key is never in it.** The renderer hands one over to connect and
@@ -844,7 +844,7 @@ pub enum LinearState {
 	KeyUnavailable,
 }
 
-/// Where a credential was stored (ADR-0093).
+/// Where a credential was stored (ADR-0094).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SecretHome {

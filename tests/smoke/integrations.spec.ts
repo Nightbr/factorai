@@ -3,7 +3,7 @@ import { fixtureOneProjectOneSession, installMockBridge } from './fixtures';
 
 /**
  * Settings › Integrations (specs/05-features.md F11, F33, F34; ADR-0082,
- * ADR-0093).
+ * ADR-0094).
  *
  * The forge test is for the one thing only a browser can see: **Sign in types
  * the command into a footer shell and does not run it.** What `gh auth status`
@@ -76,7 +76,7 @@ test.describe('integrations', () => {
 	});
 
 	/**
-	 * What only a browser can see of the Linear card (F34, ADR-0093): a refused
+	 * What only a browser can see of the Linear card (F34, ADR-0094): a refused
 	 * key says so and stays in the field to be corrected, an accepted one leaves
 	 * the page, and the private-file notice shows. Which state each failure is
 	 * belongs to `tests/linear_connection.rs`.

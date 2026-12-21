@@ -1,4 +1,4 @@
-//! The Linear connection behind Settings › Integrations (F11, F34, ADR-0093).
+//! The Linear connection behind Settings › Integrations (F11, F34, ADR-0094).
 //!
 //! None of these fails for a refused key, an offline network or a locked
 //! keychain: those are states in the payload. The key goes in through

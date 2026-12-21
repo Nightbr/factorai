@@ -746,7 +746,7 @@ when" is the question asked of a mark left weeks ago.
 exactly such a bit on `projects` with `sort_order`; migration 0015's comment says
 why a session list is the opposite shape and does not want one. See F2.
 
-### `tracker_connections` — the issue tracker factorai is connected to (migration 0025, ADR-0093)
+### `tracker_connections` — the issue tracker factorai is connected to (migration 0025, ADR-0094)
 
 | col            | type    | notes                                             |
 | -------------- | ------- | ------------------------------------------------- |

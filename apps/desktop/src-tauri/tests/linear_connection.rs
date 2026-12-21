@@ -1,6 +1,6 @@
 //! Connecting Linear, end to end but for the network and the keychain: a stub
 //! server on loopback answers with canned JSON, and the keychain is in memory
-//! (F34, ADR-0093).
+//! (F34, ADR-0094).
 
 use std::collections::HashMap;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
