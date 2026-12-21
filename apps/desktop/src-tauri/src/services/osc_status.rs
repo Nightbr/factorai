@@ -36,6 +36,34 @@ pub enum Source {
 	Reports { root: Option<State>, child_work: bool },
 }
 
+impl Source {
+	pub fn attention(self) -> Option<Attention> {
+		match self {
+			Self::Reports { root: Some(State::Blocked(reason)), .. } => Some(reason),
+			_ => None,
+		}
+	}
+
+	pub fn checks_shell(self) -> bool {
+		match self {
+			Self::Title(title) => title == TerminalStatus::WaitingInput,
+			Self::Reports { root, child_work } => root != Some(State::Working) || child_work,
+		}
+	}
+
+	pub fn execution(self, background: bool) -> TerminalStatus {
+		if self.checks_shell() && background {
+			return TerminalStatus::AwaitingProcess;
+		}
+		match self {
+			Self::Title(status) => status,
+			Self::Reports { root: None, .. } => TerminalStatus::Unknown,
+			Self::Reports { root: Some(State::Working), .. } => TerminalStatus::Working,
+			Self::Reports { .. } => TerminalStatus::WaitingInput,
+		}
+	}
+}
+
 #[derive(Default)]
 pub struct ClaudeStatus {
 	scanner: TitleScanner,

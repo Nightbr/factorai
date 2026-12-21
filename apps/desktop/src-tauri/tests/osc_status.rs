@@ -84,6 +84,33 @@ fn captured_osc_status_versus_the_title_and_process_rule() -> anyhow::Result<()>
 							} else {
 								title
 							};
+							let (execution, attention) = if expected.is_empty() {
+								(verdict, None)
+							} else {
+								let execution = match (event[2].as_str(), run["case"].as_str()) {
+									_ if background => TerminalStatus::AwaitingProcess,
+									(Some("turn"), _)
+									| (Some("result"), Some("server"))
+									| (Some("dismissed"), Some("finish-first")) => TerminalStatus::Working,
+									_ => TerminalStatus::WaitingInput,
+								};
+								let attention = match event[2].as_str() {
+									Some("permission" | "finished-before-dismiss") => {
+										Some(Attention::Permission)
+									}
+									Some("question") => Some(Attention::Question),
+									_ => None,
+								};
+								(execution, attention)
+							};
+							assert_eq!(
+								(observed.execution(background), observed.attention()),
+								(execution, attention),
+								"{} {} at {}",
+								path.display(),
+								run["case"],
+								event[2]
+							);
 							assert_eq!(
 								serde_json::to_value(verdict)?,
 								event[4],

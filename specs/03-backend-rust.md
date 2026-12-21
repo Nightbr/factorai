@@ -319,8 +319,11 @@ check_claude_cli() -> ClaudeCliStatus
 // somewhere (ADR-0020); a close with idle PTYs kills them in Rust and never
 // reaches the renderer.
 app_quit_confirmed() -> ()
-// TerminalStatusDto = { id, sessionId, projectId, status, lastActivity }.
-// sessionId is never null: every PTY runs a named session (ADR-0008).
+// TerminalStatusDto = { id, sessionId, projectId, status, attention,
+//   lastActivity, kind, clientKey, cwd, agent }. Shells have a null sessionId.
+// attention is permission | question | auth | input | null (ADR-0082).
+// The same atomic pair travels in terminal:status, even if only one field changed.
+// Work guards always read status. A request can coexist with awaiting_process.
 // status is `working | awaiting_process | waiting_input | stopped | unknown`
 // (F10, F30). There is no `idle`, and `running` was renamed `working` when its
 // meaning narrowed — a live PTY at the prompt is `waiting_input`, not `working`.
@@ -458,7 +461,7 @@ check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<Upda
 | `indexer:progress`     | `{ processed, total, phase }`        | IndexerService      |
 | `sessions:changed`     | `{ projectId, sessionIds: [...] }`   | watcher             |
 | `terminal:data`        | `{ id, bytes: base64 }`              | TerminalManager     |
-| `terminal:status`      | `{ id, status, lastActivity }`       | TerminalManager     |
+| `terminal:status`      | `{ id, status, attention, lastActivity }`       | TerminalManager     |
 | `terminal:exit`        | `{ id, code, killed }`               | TerminalManager     |
 | `session:adopted`      | `{ id, provisional, adopted, projectId }` | TerminalManager — a Codex session took its agent's id (F30, ADR-0062) |
 | `session:worktree`     | `{ sessionId, path, branch }`        | IDE bridge (F21)    |
@@ -581,24 +584,20 @@ the chip is labelled with the shell's basename from `shell_name`.
 `shell_kill_for_project` is the whole of a shell's lifetime rule, alongside the
 reap that kills a pane whose own cwd has gone.
 
-5. **Status is parsed out of that same byte stream, not polled.** The reader
-   scans each chunk for `OSC 0` titles and derives `working` / `waiting_input`
-   from the title's first character — see [`05-features.md` § F10](./05-features.md)
-   for the rule and [ADR-0015](adr/0015-session-status-from-the-terminal-title.md)
-   for why the title. This step used to say "status heuristics run on a separate
-   tokio task (200ms tick)"; there was never such a task, and a tick is the wrong
-   shape for a signal that arrives as an event.
+5. **Status comes from the live PTY reader** (F10, F30, ADR-0082). The
+   descriptor selects Claude reports with title fallback, Codex titles with
+   ID adoption, or no status capability. The reader runs before buffering for
+   display. Only that reader can negotiate. A reply is fixed and only the
+   first exact query in the first ten seconds of a Claude PTY is eligible.
 
-   **The one exception is an idle Claude session** (ADR-0077). While its title
-   reads `✳`, a per-PTY `term-idle-<id>` thread re-reads the child's process
-   tree every 1.5s (`services/proc_tree.rs`) to tell `awaiting_process` from
-   `waiting_input`. It holds the handle weakly, ends when the PTY stops, and
-   never reads a working session. That makes it a second writer of the status,
-   so the reader's titles, this thread and the waiter's `stopped` all go
-   through one helper, `transition_status`, which holds a per-PTY ordering lock
-   from the comparison to the end of the emit: `terminal:status` events leave
-   in the order the status was written, and the tree is read before the lock is
-   taken.
+   Claude's idle watch samples the process tree every 1.5s (ADR-0077) while
+   the source can depend on a shell. This includes a root request, a missing
+   root after negotiation and a working root with a reported worker.
+   A sample belongs to one source revision. Discard it after a newer
+   observation or exit, even if the visible status happens to match again.
+   `transition_status` orders the reader, watcher and waiter. Read the tree
+   outside that lock. Emit execution and attention in a single event and
+   clear attention on exit.
 
 **The child's environment is ours, as a diff** (`services/child_env`). A session
 inherits our env, because `HOME`, `USER`, `SHELL`, `SSH_AUTH_SOCK`, `LANG`, the

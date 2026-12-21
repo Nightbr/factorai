@@ -252,17 +252,10 @@ export interface SearchHit {
 
 export type TerminalId = string;
 
-/**
- * What a session is doing, derived from Claude's own terminal title (F10,
- * ADR-0015). Mirrors `services::terminal::TerminalStatus`.
- *
- * There is no `idle` — the title cannot distinguish "alive with nothing
- * pending" from "stopped and waiting for you" — and `running` was renamed
- * `working` because its meaning narrowed: a live PTY sitting at the prompt is
- * `waiting_input` now. `awaiting_process` is the one split the title cannot
- * make and the process tree can: idle, but with a background shell the agent
- * will wake itself for (ADR-0077).
- */
+/** An explicit request on a live PTY, independent of the work guards (ADR-0082). */
+export type TerminalAttention = 'permission' | 'question' | 'auth' | 'input';
+
+/** Execution from the agent's status capability and process tree (F10, F30). */
 export type TerminalStatus =
 	| 'working'
 	| 'awaiting_process'
@@ -313,6 +306,7 @@ export interface TerminalStatusDto {
 	sessionId: string | null;
 	projectId: string;
 	status: TerminalStatus;
+	attention: TerminalAttention | null;
 	lastActivity: number;
 	kind: TerminalKind;
 	/** The renderer's own pane key for a shell, handed straight back so a
@@ -742,6 +736,7 @@ export interface TerminalDataEvent {
 export interface TerminalStatusEvent {
 	id: TerminalId;
 	status: TerminalStatus;
+	attention: TerminalAttention | null;
 	lastActivity: number;
 }
 

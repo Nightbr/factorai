@@ -221,7 +221,7 @@ function RootLayout() {
 		let unStatus: (() => void) | undefined;
 		let unExit: (() => void) | undefined;
 		events
-			.onTerminalStatus((e) => useTerminalStore.getState().setStatus(e.id, e.status))
+			.onTerminalStatus((e) => useTerminalStore.getState().setStatus(e.id, e.status, e.attention))
 			.then((fn) => {
 				unStatus = fn;
 			});

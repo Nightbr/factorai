@@ -1,4 +1,10 @@
-import type { AgentId, TerminalId, TerminalStatus, TerminalStatusDto } from '@factorai/types';
+import type {
+	AgentId,
+	TerminalAttention,
+	TerminalId,
+	TerminalStatus,
+	TerminalStatusDto,
+} from '@factorai/types';
 import { usePrefsStore } from '@store/prefsStore';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
@@ -10,6 +16,7 @@ export interface LiveTerminal {
 	terminalId: TerminalId;
 	projectId: string;
 	status: TerminalStatus;
+	attention?: TerminalAttention | null;
 	/** Which agent runs it (F30), as Rust resolved it at spawn or reported it
 	 *  on reload. Undefined only for an entry attached before the answer. */
 	agent?: AgentId | null;
@@ -177,7 +184,11 @@ interface TerminalState {
 	/** Move a tab, by session id, to the index of another. */
 	reorder: (sessionId: string, toIndex: number) => void;
 	/** Update status for the terminal with this id (`terminal:status`). */
-	setStatus: (terminalId: TerminalId, status: TerminalStatus) => void;
+	setStatus: (
+		terminalId: TerminalId,
+		status: TerminalStatus,
+		attention?: TerminalAttention | null,
+	) => void;
 	/** Drop the *terminal* with this id (`terminal:exit`) — and **keep the
 	 *  tab**, which is now stopped. You did not ask for it to close. */
 	removeByTerminal: (terminalId: TerminalId) => void;
@@ -351,6 +362,7 @@ export const useTerminalStore = create<TerminalState>()(
 							terminalId: t.id,
 							projectId: t.projectId,
 							status: t.status,
+							attention: t.attention,
 							agent: t.agent,
 							adopted: true,
 						};
@@ -374,14 +386,18 @@ export const useTerminalStore = create<TerminalState>()(
 					next.splice(Math.max(0, Math.min(next.length, toIndex)), 0, moved);
 					return { tabs: next };
 				}),
-			setStatus: (terminalId, status) =>
+			setStatus: (terminalId, status, attention = null) =>
 				set((s) => {
 					const sessionId = findSessionByTerminal(s.bySession, terminalId);
-					if (!sessionId) return s;
+					if (!sessionId || s.bySession[sessionId].status === 'stopped') return s;
 					return {
 						bySession: {
 							...s.bySession,
-							[sessionId]: { ...s.bySession[sessionId], status },
+							[sessionId]: {
+								...s.bySession[sessionId],
+								status,
+								attention: status === 'stopped' ? null : attention,
+							},
 						},
 					};
 				}),
