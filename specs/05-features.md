@@ -7753,19 +7753,27 @@ session is in front, otherwise the project's main checkout. It is never the
 repository's `HEAD` in general, which may belong to a checkout nobody is
 looking at.
 
-- **The branch name GitHub knows.** A local branch that tracks
-  `origin/feature-x` under another name is looked up as `feature-x`. One with no
-  upstream is looked up by its own name.
+- **The branch name GitHub knows**, which is the name `git push` gives it: the
+  local name. A branch made with `git worktree add -b feat/x origin/main` tracks
+  `origin/main` and is still looked up as `feat/x`. Only `push.default =
+  upstream` (or `tracking`) pushes under the upstream's name, and then that name
+  is asked for. Corrected in review on 2026-12-21: this first read the
+  upstream's name, which asked for `main` on every new worktree branch.
 - **Every PR on that branch is listed**, from `gh pr list --head <branch>
-  --state all`: open ones first, then by last update, newest first, up to 20.
+  --state all`: open ones first, then by last update, newest first, up to 50.
 - **Which repository is asked is `gh`'s call.** `gh` runs inside the checkout,
   so its default-repo rule applies to a fork with an upstream, and
   `gh repo set-default` is how the human changes it. When `gh` will not pick,
   the answer says so.
-- `--head` matches by branch name only, so a PR from a fork whose branch has the
-  same name also matches. **Those are dropped** (`isCrossRepository`): a
-  checkout on `main` would otherwise list every fork's PR from its own `main`.
-  Found in the real window on 2026-12-21, on this repository.
+- **A PR is this branch's when its head lives where the branch is pushed.**
+  `--head` matches by branch name only, so a checkout on `main` would otherwise
+  list every fork's PR from its own `main` (found in the real window on
+  2026-12-21, on this repository). The push remote is `branch.<name>.pushRemote`,
+  then `remote.pushDefault`, then the upstream's remote, then `origin`; its URL
+  names `owner/repo`, and a PR is kept when `gh`'s `headRepositoryOwner` and
+  `headRepository` match it. A fork contributor pushing to their fork therefore
+  sees their own cross-repository PRs and not the parent's namesakes. When either
+  side is unknown, only PRs whose head is in the base repository are kept.
 
 Two more ways to link a PR to a session come later in #92: a PR URL the session
 printed into its transcript, and a link added by hand.

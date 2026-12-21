@@ -1501,9 +1501,13 @@ stores no credential.
   `child_env::changes_for_current_env()`.
 - **`gh auth status --json hosts`** gives the hosts. An older `gh` without
   `--json` is read from its text form instead.
-- **The known hosts** are a process-wide cache, filled by `check` and by the
-  first `pull_requests` that meets an unknown host. `is_github_host` reads it
-  and never spawns, because `git::remote_host` calls it on every status poll.
+- **The known hosts** are a process-wide cache, filled by `check` and by a
+  `pull_requests` that meets an unknown host while the cache is missing or more
+  than ten minutes old. A `gh` that times out counts as asked, so an offline
+  machine polling a GitLab checkout does not spawn `gh auth status` every
+  minute, and a later `gh auth login --hostname` for an Enterprise host is seen
+  within ten minutes. `is_github_host` reads it and never spawns, because
+  `git::remote_host` calls it on every status poll.
 - **Parsing is lenient.** Every `gh` field is read with a default, so a field an
   older `gh` lacks reads as absent. The two shapes in `statusCheckRollup`
   (`CheckRun` and `StatusContext`) are read into one.

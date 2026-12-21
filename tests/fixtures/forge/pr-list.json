@@ -1,124 +1,154 @@
 [
-  {
-    "number": 97,
-    "title": "feat: an earlier attempt at the PR tab",
-    "url": "https://github.com/octo/repo/pull/97",
-    "state": "CLOSED",
-    "isDraft": false,
-    "headRefName": "feat/session-prs",
-    "baseRefName": "main",
-    "additions": 40,
-    "deletions": 2,
-    "updatedAt": "2026-11-02T09:00:00Z",
-    "reviewDecision": "",
-    "statusCheckRollup": [],
-    "isCrossRepository": false
-  },
-  {
-    "number": 118,
-    "title": "feat: a session shows the pull requests linked to it",
-    "url": "https://github.com/octo/repo/pull/118",
-    "state": "OPEN",
-    "isDraft": false,
-    "headRefName": "feat/session-prs",
-    "baseRefName": "main",
-    "additions": 412,
-    "deletions": 38,
-    "updatedAt": "2026-12-20T10:00:00Z",
-    "reviewDecision": "REVIEW_REQUIRED",
-    "statusCheckRollup": [
-      {
-        "__typename": "CheckRun",
-        "name": "lint + typecheck",
-        "status": "COMPLETED",
-        "conclusion": "SUCCESS",
-        "detailsUrl": "https://github.com/octo/repo/actions/runs/1/job/1",
-        "startedAt": "2026-12-20T10:01:00Z",
-        "completedAt": "2026-12-20T10:02:02Z",
-        "workflowName": "Quality"
-      },
-      {
-        "__typename": "CheckRun",
-        "name": "cargo test",
-        "status": "IN_PROGRESS",
-        "conclusion": "",
-        "detailsUrl": "https://github.com/octo/repo/actions/runs/1/job/2",
-        "startedAt": "2026-12-20T10:01:00Z",
-        "completedAt": "0001-01-01T00:00:00Z",
-        "workflowName": "Quality"
-      },
-      {
-        "__typename": "StatusContext",
-        "context": "ci/legacy",
-        "state": "FAILURE",
-        "targetUrl": "https://ci.example.com/build/7",
-        "startedAt": "2026-12-20T10:00:30Z"
-      }
-    ],
-    "isCrossRepository": false
-  },
-  {
-    "number": 109,
-    "title": "feat: the PR tab spike",
-    "url": "https://github.com/octo/repo/pull/109",
-    "state": "MERGED",
-    "isDraft": false,
-    "headRefName": "feat/session-prs",
-    "baseRefName": "main",
-    "additions": 120,
-    "deletions": 4,
-    "updatedAt": "2026-12-01T12:00:00Z",
-    "reviewDecision": "APPROVED",
-    "statusCheckRollup": [
-      {
-        "__typename": "CheckRun",
-        "name": "lint + typecheck",
-        "status": "COMPLETED",
-        "conclusion": "SUCCESS",
-        "detailsUrl": "https://github.com/octo/repo/actions/runs/0/job/1",
-        "startedAt": "2026-12-01T11:00:00Z",
-        "completedAt": "2026-12-01T11:01:00Z"
-      },
-      {
-        "__typename": "CheckRun",
-        "name": "docs",
-        "status": "COMPLETED",
-        "conclusion": "SKIPPED",
-        "detailsUrl": "",
-        "startedAt": "2026-12-01T11:00:00Z",
-        "completedAt": "2026-12-01T11:00:01Z"
-      }
-    ],
-    "isCrossRepository": false
-  },
-  {
-    "number": 121,
-    "title": "docs: the PR tab in the guide",
-    "url": "https://github.com/octo/repo/pull/121",
-    "state": "OPEN",
-    "isDraft": true,
-    "headRefName": "feat/session-prs",
-    "baseRefName": "main",
-    "additions": 12,
-    "deletions": 0,
-    "updatedAt": "2026-12-21T08:30:00Z",
-    "reviewDecision": "",
-    "statusCheckRollup": [],
-    "isCrossRepository": false
-  },
-  {
-    "number": 4,
-    "title": "A fork's own main",
-    "url": "https://github.com/octo-org/widgets/pull/4",
-    "state": "OPEN",
-    "isDraft": false,
-    "headRefName": "main",
-    "baseRefName": "main",
-    "additions": 65,
-    "deletions": 8,
-    "updatedAt": "2026-12-20T09:00:00Z",
-    "reviewDecision": "",
-    "statusCheckRollup": [],
-    "isCrossRepository": true
-  }
+	{
+		"number": 97,
+		"title": "feat: an earlier attempt at the PR tab",
+		"url": "https://github.com/octo/repo/pull/97",
+		"state": "CLOSED",
+		"isDraft": false,
+		"headRefName": "feat/session-prs",
+		"baseRefName": "main",
+		"additions": 40,
+		"deletions": 2,
+		"updatedAt": "2026-11-02T09:00:00Z",
+		"reviewDecision": "",
+		"statusCheckRollup": [],
+		"isCrossRepository": false,
+		"headRepositoryOwner": {
+			"login": "octo"
+		},
+		"headRepository": {
+			"name": "repo"
+		}
+	},
+	{
+		"number": 118,
+		"title": "feat: a session shows the pull requests linked to it",
+		"url": "https://github.com/octo/repo/pull/118",
+		"state": "OPEN",
+		"isDraft": false,
+		"headRefName": "feat/session-prs",
+		"baseRefName": "main",
+		"additions": 412,
+		"deletions": 38,
+		"updatedAt": "2026-12-20T10:00:00Z",
+		"reviewDecision": "REVIEW_REQUIRED",
+		"statusCheckRollup": [
+			{
+				"__typename": "CheckRun",
+				"name": "lint + typecheck",
+				"status": "COMPLETED",
+				"conclusion": "SUCCESS",
+				"detailsUrl": "https://github.com/octo/repo/actions/runs/1/job/1",
+				"startedAt": "2026-12-20T10:01:00Z",
+				"completedAt": "2026-12-20T10:02:02Z",
+				"workflowName": "Quality"
+			},
+			{
+				"__typename": "CheckRun",
+				"name": "cargo test",
+				"status": "IN_PROGRESS",
+				"conclusion": "",
+				"detailsUrl": "https://github.com/octo/repo/actions/runs/1/job/2",
+				"startedAt": "2026-12-20T10:01:00Z",
+				"completedAt": "0001-01-01T00:00:00Z",
+				"workflowName": "Quality"
+			},
+			{
+				"__typename": "StatusContext",
+				"context": "ci/legacy",
+				"state": "FAILURE",
+				"targetUrl": "https://ci.example.com/build/7",
+				"startedAt": "2026-12-20T10:00:30Z"
+			}
+		],
+		"isCrossRepository": false,
+		"headRepositoryOwner": {
+			"login": "octo"
+		},
+		"headRepository": {
+			"name": "repo"
+		}
+	},
+	{
+		"number": 109,
+		"title": "feat: the PR tab spike",
+		"url": "https://github.com/octo/repo/pull/109",
+		"state": "MERGED",
+		"isDraft": false,
+		"headRefName": "feat/session-prs",
+		"baseRefName": "main",
+		"additions": 120,
+		"deletions": 4,
+		"updatedAt": "2026-12-01T12:00:00Z",
+		"reviewDecision": "APPROVED",
+		"statusCheckRollup": [
+			{
+				"__typename": "CheckRun",
+				"name": "lint + typecheck",
+				"status": "COMPLETED",
+				"conclusion": "SUCCESS",
+				"detailsUrl": "https://github.com/octo/repo/actions/runs/0/job/1",
+				"startedAt": "2026-12-01T11:00:00Z",
+				"completedAt": "2026-12-01T11:01:00Z"
+			},
+			{
+				"__typename": "CheckRun",
+				"name": "docs",
+				"status": "COMPLETED",
+				"conclusion": "SKIPPED",
+				"detailsUrl": "",
+				"startedAt": "2026-12-01T11:00:00Z",
+				"completedAt": "2026-12-01T11:00:01Z"
+			}
+		],
+		"isCrossRepository": false,
+		"headRepositoryOwner": {
+			"login": "octo"
+		},
+		"headRepository": {
+			"name": "repo"
+		}
+	},
+	{
+		"number": 121,
+		"title": "docs: the PR tab in the guide",
+		"url": "https://github.com/octo/repo/pull/121",
+		"state": "OPEN",
+		"isDraft": true,
+		"headRefName": "feat/session-prs",
+		"baseRefName": "main",
+		"additions": 12,
+		"deletions": 0,
+		"updatedAt": "2026-12-21T08:30:00Z",
+		"reviewDecision": "",
+		"statusCheckRollup": [],
+		"isCrossRepository": false,
+		"headRepositoryOwner": {
+			"login": "octo"
+		},
+		"headRepository": {
+			"name": "repo"
+		}
+	},
+	{
+		"number": 4,
+		"title": "A fork's own main",
+		"url": "https://github.com/octo-org/widgets/pull/4",
+		"state": "OPEN",
+		"isDraft": false,
+		"headRefName": "main",
+		"baseRefName": "main",
+		"additions": 65,
+		"deletions": 8,
+		"updatedAt": "2026-12-20T09:00:00Z",
+		"reviewDecision": "",
+		"statusCheckRollup": [],
+		"isCrossRepository": true,
+		"headRepositoryOwner": {
+			"login": "someone-else"
+		},
+		"headRepository": {
+			"name": "repo"
+		}
+	}
 ]

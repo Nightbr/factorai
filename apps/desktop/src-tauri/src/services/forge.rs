@@ -46,20 +46,35 @@ const LIST_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// How many PRs one branch lists. A branch reused for twenty PRs is not a case
 /// the tab needs to page through.
-const LIST_LIMIT: &str = "20";
+const LIST_LIMIT: &str = "50";
 
 /// The fields `gh pr list --json` is asked for. Each one is read with a default,
 /// so a field an older `gh` does not know reads as absent rather than failing
 /// the whole parse.
 const PR_FIELDS: &str = "number,title,url,state,isDraft,headRefName,baseRefName,additions,\
-deletions,updatedAt,reviewDecision,statusCheckRollup,isCrossRepository";
+deletions,updatedAt,reviewDecision,statusCheckRollup,isCrossRepository,headRepositoryOwner,\
+headRepository";
 
 /// Every host `gh` was configured for at the last auth check, signed in or not.
 ///
 /// `None` until the first check. Read by [`is_github_host`] — which `git_status`
 /// and `git_graph` reach on every poll through `git::remote_host` — so it must
 /// never spawn; only [`check`] and [`pull_requests`] fill it.
-static GH_HOSTS: RwLock<Option<Vec<String>>> = parking_lot::const_rwlock(None);
+static GH_HOSTS: RwLock<Option<HostCache>> = parking_lot::const_rwlock(None);
+
+/// How long [`pull_requests`] trusts the host list before asking `gh` again
+/// about a host it does not know: long enough that a GitLab checkout polled
+/// every minute does not spawn `gh auth status` each time, short enough that a
+/// `gh auth login --hostname` for an Enterprise host is noticed without a
+/// restart.
+const HOST_RECHECK: Duration = Duration::from_secs(10 * 60);
+
+struct HostCache {
+	hosts: Vec<String>,
+	/// When `gh` was last asked, answer or not: a timeout counts, so an
+	/// offline machine is not asked again on the next poll.
+	asked: Instant,
+}
 
 /// Where `gh` is, what version, and who it is signed in as (F33).
 pub fn check(override_path: Option<&Path>) -> GhStatus {
@@ -124,10 +139,14 @@ pub fn pull_requests(checkout: &str, override_path: Option<&Path>) -> PullReques
 	};
 	if !is_github_host(&host) {
 		// A GitHub Enterprise host is only known once `gh auth status` has run.
-		// Ask once, then decide; a host that is still unknown is not GitHub.
-		if GH_HOSTS.read().is_none() {
-			if let Some(auth) = auth_status(&bin) {
-				remember_hosts(&auth.hosts);
+		// Ask when the list is missing or stale, then decide; a host that is
+		// still unknown is not GitHub. The read guard is dropped before the
+		// spawn: never hold a lock across a child's wait.
+		let stale = GH_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= HOST_RECHECK);
+		if stale {
+			match auth_status(&bin) {
+				Some(auth) if !auth.timed_out => remember_hosts(&auth.hosts),
+				_ => mark_hosts_asked(),
 			}
 		}
 		if !is_github_host(&host) {
@@ -168,7 +187,8 @@ pub fn pull_requests(checkout: &str, override_path: Option<&Path>) -> PullReques
 		let message = (status == PullRequestsStatus::Failed).then(|| out.stderr.trim().to_string());
 		return PullRequests { status, branch, pull_requests: vec![], message };
 	}
-	match parse_pr_list(&out.stdout) {
+	let head_repo = head.remote_url.as_deref().and_then(repo_slug);
+	match parse_pr_list(&out.stdout, head_repo.as_ref()) {
 		Ok(pull_requests) => {
 			PullRequests { status: PullRequestsStatus::Ready, branch, pull_requests, message: None }
 		}
@@ -196,12 +216,22 @@ pub fn is_github_host(host: &str) -> bool {
 	if host == "github.com" || host.ends_with(".github.com") {
 		return true;
 	}
-	GH_HOSTS.read().as_ref().is_some_and(|hosts| hosts.contains(&host))
+	GH_HOSTS.read().as_ref().is_some_and(|c| c.hosts.contains(&host))
 }
 
 fn remember_hosts(hosts: &[GhHost]) {
-	let names = hosts.iter().map(|h| h.host.to_ascii_lowercase()).collect();
-	*GH_HOSTS.write() = Some(names);
+	let hosts = hosts.iter().map(|h| h.host.to_ascii_lowercase()).collect();
+	*GH_HOSTS.write() = Some(HostCache { hosts, asked: Instant::now() });
+}
+
+/// `gh` was asked and did not answer in time: keep the hosts already known,
+/// and wait [`HOST_RECHECK`] before asking again.
+fn mark_hosts_asked() {
+	let mut cache = GH_HOSTS.write();
+	match cache.as_mut() {
+		Some(c) => c.asked = Instant::now(),
+		None => *cache = Some(HostCache { hosts: vec![], asked: Instant::now() }),
+	}
 }
 
 /// The host a remote URL names, lower-cased, or `None` for a local path.
@@ -235,9 +265,16 @@ struct HeadBranch {
 
 /// The checked-out branch, by the name GitHub knows it under.
 ///
-/// A local branch that tracks `origin/feature-x` under another name is looked up
-/// as `feature-x`, since that is the PR's head; one with no upstream is looked
-/// up by its own name. `None` when HEAD is detached or unborn.
+/// That is the name `git push` gives it, which is the local name: a branch
+/// made with `git worktree add -b feat/x origin/main` tracks `origin/main`, and
+/// its PR's head is still `feat/x`. Only `push.default = upstream` (or its old
+/// spelling `tracking`) pushes under the upstream's name, and then that name
+/// is asked for. `None` when HEAD is detached or unborn.
+///
+/// The remote is where the branch is pushed — `branch.<name>.pushRemote`, then
+/// `remote.pushDefault`, then the upstream's remote, then `origin` — since its
+/// URL names the repository a PR's head lives in, a fork included. `.` (a
+/// branch tracking another local branch) is no remote and falls through.
 fn head_branch(repo: &Repository) -> Option<HeadBranch> {
 	let head = repo.head().ok()?;
 	if !head.is_branch() {
@@ -245,18 +282,29 @@ fn head_branch(repo: &Repository) -> Option<HeadBranch> {
 	}
 	let local = head.shorthand().ok()?.to_string();
 	let refname = head.name().ok()?.to_string();
+	let config = repo.config().ok();
+	let setting = |key: &str| {
+		config.as_ref().and_then(|c| c.get_string(key).ok()).filter(|v| !v.is_empty() && v != ".")
+	};
 
 	let upstream_remote = repo
 		.branch_upstream_remote(&refname)
 		.ok()
-		.and_then(|b| b.as_str().ok().map(str::to_string));
-	let upstream_branch = upstream_remote.as_deref().and_then(|remote| {
-		let full = repo.branch_upstream_name(&refname).ok()?;
-		let full = full.as_str().ok()?;
-		full.strip_prefix(&format!("refs/remotes/{remote}/")).map(str::to_string)
-	});
+		.and_then(|b| b.as_str().ok().map(str::to_string))
+		.filter(|r| r != ".");
+	let pushes_upstream =
+		matches!(setting("push.default").as_deref(), Some("upstream" | "tracking"));
+	let upstream_branch =
+		upstream_remote.as_deref().filter(|_| pushes_upstream).and_then(|remote| {
+			let full = repo.branch_upstream_name(&refname).ok()?;
+			let full = full.as_str().ok()?;
+			full.strip_prefix(&format!("refs/remotes/{remote}/")).map(str::to_string)
+		});
 
-	let remote_name = upstream_remote.or_else(|| default_remote(repo));
+	let remote_name = setting(&format!("branch.{local}.pushRemote"))
+		.or_else(|| setting("remote.pushDefault"))
+		.or(upstream_remote)
+		.or_else(|| default_remote(repo));
 	let remote_url = remote_name.and_then(|name| {
 		let remote = repo.find_remote(&name).ok()?;
 		remote.url().ok().map(str::to_string)
@@ -368,6 +416,11 @@ fn parse_auth_text(text: &str) -> AuthStatus {
 			};
 			let active = !hosts.iter().any(|h| h.host == host);
 			hosts.push(GhHost { host, login, active, ok: true });
+		} else if let Some(rest) = after(line, "Timeout trying to log in to ") {
+			// gh between --json and the newer wording: the host did not answer.
+			let host = rest.split_whitespace().next().unwrap_or_default().to_string();
+			timed_out = true;
+			hosts.push(GhHost { host, login: None, active: false, ok: false });
 		} else if let Some(rest) = after(line, "Failed to log in to ") {
 			let host = rest.split_whitespace().next().unwrap_or_default().to_string();
 			timed_out |= line.contains("timeout");
@@ -446,6 +499,67 @@ struct RawPr {
 	/// fork's `main` matches a checkout on `main`; it is not this branch.
 	#[serde(default)]
 	is_cross_repository: bool,
+	#[serde(default)]
+	head_repository_owner: Option<RawOwner>,
+	#[serde(default)]
+	head_repository: Option<RawRepository>,
+}
+
+#[derive(Deserialize)]
+struct RawOwner {
+	#[serde(default)]
+	login: String,
+}
+
+#[derive(Deserialize)]
+struct RawRepository {
+	#[serde(default)]
+	name: String,
+}
+
+/// `owner/name` of a GitHub repository, lower-cased, as a remote URL names it.
+#[derive(Debug, PartialEq, Eq)]
+struct RepoSlug {
+	owner: String,
+	name: String,
+}
+
+/// The repository a remote URL points at: its last two path segments, with
+/// `.git` dropped. `None` for a URL with fewer than two.
+fn repo_slug(url: &str) -> Option<RepoSlug> {
+	let path = if let Some((_, rest)) = url.split_once("://") {
+		rest.split_once('/')?.1
+	} else {
+		url.split_once(':')?.1
+	};
+	let path = path.trim_end_matches('/');
+	let path = path.strip_suffix(".git").unwrap_or(path);
+	let mut parts = path.rsplit('/');
+	let name = parts.next().filter(|s| !s.is_empty())?;
+	let owner = parts.next().filter(|s| !s.is_empty())?;
+	Some(RepoSlug { owner: owner.to_ascii_lowercase(), name: name.to_ascii_lowercase() })
+}
+
+/// Whether a PR's head is this checkout's branch rather than a namesake.
+///
+/// With the push remote's repository known, the head must live there: a fork
+/// contributor's own PRs are cross-repository and are theirs; the parent's
+/// branch of the same name is not. Without it — a remote URL with no owner in
+/// it, or an older `gh` that does not name the head repository — only a head
+/// in the base repository is taken.
+fn is_ours(pr: &RawPr, head_repo: Option<&RepoSlug>) -> bool {
+	let named = pr
+		.head_repository_owner
+		.as_ref()
+		.zip(pr.head_repository.as_ref())
+		.filter(|(o, r)| !o.login.is_empty() && !r.name.is_empty());
+	match (head_repo, named) {
+		(Some(want), Some((owner, repo))) => {
+			owner.login.eq_ignore_ascii_case(&want.owner)
+				&& repo.name.eq_ignore_ascii_case(&want.name)
+		}
+		_ => !pr.is_cross_repository,
+	}
 }
 
 /// One entry of `statusCheckRollup`: either a `CheckRun` (name, status,
@@ -474,10 +588,13 @@ struct RawCheck {
 	completed_at: Option<String>,
 }
 
-fn parse_pr_list(stdout: &str) -> serde_json::Result<Vec<PullRequest>> {
+fn parse_pr_list(
+	stdout: &str,
+	head_repo: Option<&RepoSlug>,
+) -> serde_json::Result<Vec<PullRequest>> {
 	let raw: Vec<RawPr> = serde_json::from_str(stdout.trim())?;
 	let mut prs: Vec<PullRequest> =
-		raw.into_iter().filter(|pr| !pr.is_cross_repository).map(pull_request).collect();
+		raw.into_iter().filter(|pr| is_ours(pr, head_repo)).map(pull_request).collect();
 	// Open first, then the most recently updated. RFC 3339 in UTC sorts as text.
 	prs.sort_by(|a, b| {
 		(a.state != PullRequestState::Open)
@@ -698,7 +815,8 @@ mod tests {
 
 	#[test]
 	fn the_list_puts_open_first_then_newest_and_rolls_up_checks() {
-		let prs = parse_pr_list(&read_fixture("pr-list.json")).unwrap();
+		let octo = RepoSlug { owner: "octo".into(), name: "repo".into() };
+		let prs = parse_pr_list(&read_fixture("pr-list.json"), Some(&octo)).unwrap();
 		let order: Vec<u64> = prs.iter().map(|p| p.number).collect();
 		// 118 and 121 are open (121 updated later); 109 merged, 97 closed. 4 is
 		// open and newest, but its head is a fork's branch of the same name.
@@ -722,6 +840,38 @@ mod tests {
 		let pr109 = prs.iter().find(|p| p.number == 109).unwrap();
 		assert_eq!(pr109.state, PullRequestState::Merged);
 		assert_eq!(pr109.rollup, CheckRollup::Success);
+	}
+
+	#[test]
+	fn a_fork_contributor_sees_the_prs_from_their_fork_only() {
+		let list = read_fixture("pr-list.json");
+		// Pushing to the fork `someone-else/repo`: its PR is cross-repository
+		// and is theirs; the parent's branches of the same name are not.
+		let fork = RepoSlug { owner: "someone-else".into(), name: "repo".into() };
+		let prs = parse_pr_list(&list, Some(&fork)).unwrap();
+		assert_eq!(prs.iter().map(|p| p.number).collect::<Vec<_>>(), vec![4]);
+		// No repository to compare with: only heads in the base repository.
+		let prs = parse_pr_list(&list, None).unwrap();
+		assert_eq!(prs.iter().map(|p| p.number).collect::<Vec<_>>(), vec![121, 118, 109, 97]);
+	}
+
+	#[test]
+	fn repo_slug_reads_owner_and_name_from_every_remote_grammar() {
+		let slug = |o: &str, n: &str| Some(RepoSlug { owner: o.into(), name: n.into() });
+		assert_eq!(repo_slug("git@github.com:Octo/Repo.git"), slug("octo", "repo"));
+		assert_eq!(repo_slug("https://github.com/octo/repo"), slug("octo", "repo"));
+		assert_eq!(repo_slug("ssh://git@ghe.corp:22/team/svc.git/"), slug("team", "svc"));
+		assert_eq!(repo_slug("https://github.com/octo"), None);
+	}
+
+	#[test]
+	fn auth_text_reads_a_timeout_as_unreachable() {
+		let auth = parse_auth_text(
+			"github.com\n  X Timeout trying to log in to github.com using token (GH_TOKEN)\n",
+		);
+		assert!(auth.timed_out);
+		assert_eq!(auth.hosts.len(), 1);
+		assert!(!auth.hosts[0].ok);
 	}
 
 	#[test]
@@ -801,6 +951,34 @@ mod tests {
 		let args = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
 		assert!(args.contains("--head feat/session-prs"), "{args}");
 		assert!(args.contains("--state all"), "{args}");
+	}
+
+	#[test]
+	fn a_branch_tracking_the_base_is_asked_for_by_its_own_name() {
+		// `git worktree add -b feat/x origin/main` leaves feat/x tracking
+		// origin/main; its PR's head is feat/x all the same.
+		let tmp = tempfile::TempDir::new().unwrap();
+		let repo_dir = tmp.path().join("repo");
+		std::fs::create_dir(&repo_dir).unwrap();
+		repo_on_branch(&repo_dir, "git@github.com:octo/repo.git", "feat/x");
+		let repo = Repository::open(&repo_dir).unwrap();
+		let tip = repo.head().unwrap().target().unwrap();
+		repo.reference("refs/remotes/origin/main", tip, true, "test").unwrap();
+		repo.find_branch("feat/x", git2::BranchType::Local)
+			.unwrap()
+			.set_upstream(Some("origin/main"))
+			.unwrap();
+		let gh = fake_gh(tmp.path(), "echo '[]'");
+
+		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh));
+		assert_eq!(out.branch.as_deref(), Some("feat/x"));
+		let args = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
+		assert!(args.contains("--head feat/x "), "{args}");
+
+		// Only push.default=upstream pushes under the upstream's name.
+		repo.config().unwrap().set_str("push.default", "upstream").unwrap();
+		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh));
+		assert_eq!(out.branch.as_deref(), Some("main"));
 	}
 
 	#[test]
