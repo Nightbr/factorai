@@ -147,7 +147,7 @@ test('sessions: unread result and reply reader', async ({ page }) => {
 
 test('sessions: one picture per status mark for the guide table', async ({ page }) => {
 	const fx = w();
-	const [stripe, checkout, plan] = fx.sessionsByProject[IDS.billing];
+	const [, checkout, plan] = fx.sessionsByProject[IDS.billing];
 	// Proration runs as a routine with no tab: the blue mark (F22).
 	Object.assign(plan, {
 		routineId: 'routine-nightly',

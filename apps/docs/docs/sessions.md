@@ -35,7 +35,7 @@ for your next prompt, and the agent working on proration is still busy.
   alt="Three session rows. Stripe retries has an amber waveform, the checkout test has a solid amber dot and proration has a green dot."
 />
 
-|  | Mark | Meaning |
+| Mark | Description | Meaning |
 | --- | --- | --- |
 | <img src={require('../../../assets/images/guide/sessions-mark-request@2x.png').default} width="24" height="24" alt="" /> | Amber diamond | The agent needs a decision. Check the label for a permission request, question, sign-in or other input. |
 | <img src={require('../../../assets/images/guide/sessions-mark-waiting@2x.png').default} width="24" height="24" alt="" /> | Amber dot | The agent is waiting for input. |
@@ -109,8 +109,9 @@ leaves the decision to you.
 
 ## Unread replies
 
-A steady ring surrounds the status mark until you see the latest reply. Here the Stripe tests are still
-running, and the checkout session has closed. Both have a reply to read.
+A steady ring surrounds the status mark until you see the latest reply.
+Here the Stripe tests are still running, and the checkout session has
+closed. Both have a reply to read.
 
 <Shot
   src={require('../../../assets/images/guide/sessions-unread@2x.png').default}
@@ -118,9 +119,10 @@ running, and the checkout session has closed. Both have a reply to read.
 />
 
 Select **Unread** in the project list or session header to read the latest
-reply without starting a terminal. The reply is shown formatted, as the
-agent wrote it in Markdown, and web links open in your browser. Press Esc to return. Reading clears
-that reply’s ring and leaves any running command or pending request alone.
+reply without starting a terminal. The reply is formatted as the agent
+wrote it in Markdown, and web links open in your browser. Press Esc to
+return. Reading clears that reply’s ring and leaves any running command or
+pending request alone.
 
 <Shot
   src={require('../../../assets/images/guide/sessions-reply@2x.png').default}

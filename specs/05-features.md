@@ -2262,7 +2262,8 @@ no execution mark, give the unread ring a neutral centre. Keep an accessible
 text alternative. Seeing the current reply removes the ring
 without affecting execution, attention or row order. Read the latest
 reply from the project list or session header without starting a process.
-The read-only view renders the reply as Markdown (GFM). Raw HTML stays inert.
+The read-only view renders the reply as Markdown (GFM) and keeps single line
+breaks. Raw HTML shows as literal text.
 Web links open in the browser; relative links and images stay text.
 The read-only view holds the version opened even if another reply arrives.
 
