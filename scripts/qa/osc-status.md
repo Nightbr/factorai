@@ -77,6 +77,29 @@ answered a root question. A root returning to idle did not prove the child
 had stopped. No new bytes can mean still blocked, still busy, or a lost
 report. Plain prose that ends in a question was not tested as a tool call.
 
+## Turn boundaries and child IDs (#160)
+
+Added 2026-12-21 for [ADR-0089](../../specs/adr/0089-pty-activity-decides-a-working-root-with-a-child.md).
+Claude Code 2.1.353 on Linux x86_64, loopback server, query answered. The
+probe was wrapped to record the time of every PTY read and the raw report IDs.
+Those IDs are not stored in the fixtures.
+
+| Run | PTY reads |
+| --- | --- |
+| 10 s foreground Bash call | every ~112 ms, longest gap 228 ms |
+| Same with `prefersReducedMotion: true` | same, longest gap 228 ms |
+| Turn ended, background test or server alive | silent apart from two reads 15 ms apart, ~4.5 s after the turn |
+| Turn ended with nothing running | the same two reads at ~4.5 s |
+
+- Background shells were reported as `bgow31dec`, `bgwn7eo4t` and
+  `ber2568bs`: `b` and 8 lowercase letters or digits.
+- The agent was `a58bad3b056716919`: `a` and 16 hex digits.
+- A foreground Bash call produced no child record. Only the root reported
+  `working`.
+- A turn that ended with a background shell sent one more root `working`
+  record. Its `msg` decoded to "1 shell still running". The reader discards
+  that text.
+
 ## Recommendation for #124
 
 1. **Keep one live responder per Claude PTY.** Install a bounded parser before

@@ -6,8 +6,8 @@
 //! The title cannot tell them apart (ADR-0015 reads one glyph), so this module
 //! asks the second source ADR-0077 adds: **the PTY's own process tree**.
 //!
-//! The rule, applied only while the title reads idle (`specs/05-features.md`
-//! § F10):
+//! The rule, applied while the title reads idle, and on the reports path once
+//! a turn is over (`specs/05-features.md` § F10, ADR-0089):
 //!
 //! - **Only the Bash tool's shells count, and only direct children of
 //!   `claude`.** That shell is recognisable by the snapshot it sources:
@@ -69,38 +69,70 @@ pub fn is_tool_shell(argv: &[String]) -> bool {
 	name.ends_with("sh") && argv[1..].iter().any(|a| a.contains(SNAPSHOT_MARKER))
 }
 
-/// Whether `root` — the `claude` process — has a background shell it is
-/// waiting on.
+/// What the Bash tool's shells under `claude` amount to (F10, ADR-0077,
+/// ADR-0089). Ordered by precedence: one shell that is work outweighs any
+/// number of servers or stale shells beside it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Background {
+	/// No Bash-tool shell, or none whose age could be read.
+	#[default]
+	None,
+	/// Only shells older than the age cap.
+	Stale,
+	/// A shell whose subtree listens on a TCP port, and no work beside it.
+	Server,
+	/// A young Bash-tool shell with no listener: work the agent waits on.
+	Work,
+}
+
+/// Classify the shells under `root`, the `claude` process.
 ///
 /// `servers` remembers the shells already found listening, so a dev server is
 /// classified once rather than on every re-check; on macOS that check is a
 /// process spawn. Entries for shells that have exited are dropped here, which
 /// also keeps a recycled pid from inheriting the verdict for long.
-pub fn awaiting_background(
+pub fn classify_background(
 	src: &impl ProcSource,
 	root: u32,
 	cap: Duration,
 	servers: &mut HashSet<u32>,
-) -> bool {
+) -> Background {
 	let children = src.children(root);
 	servers.retain(|pid| children.contains(pid));
-	children.into_iter().any(|shell| counts(src, shell, cap, servers))
+	let mut found = Background::None;
+	for shell in children {
+		found = found.max(classify(src, shell, cap, servers));
+		if found == Background::Work {
+			break;
+		}
+	}
+	found
 }
 
-fn counts(src: &impl ProcSource, shell: u32, cap: Duration, servers: &mut HashSet<u32>) -> bool {
-	if servers.contains(&shell) || !is_tool_shell(&src.argv(shell)) {
-		return false;
+fn classify(
+	src: &impl ProcSource,
+	shell: u32,
+	cap: Duration,
+	servers: &mut HashSet<u32>,
+) -> Background {
+	if servers.contains(&shell) {
+		return Background::Server;
+	}
+	if !is_tool_shell(&src.argv(shell)) {
+		return Background::None;
 	}
 	// Age before sockets: it is one read, and past the cap the socket walk
 	// would be wasted.
-	if !matches!(src.age(shell), Some(age) if age < cap) {
-		return false;
+	match src.age(shell) {
+		Some(age) if age < cap => {}
+		Some(_) => return Background::Stale,
+		None => return Background::None,
 	}
 	if src.any_listening(&subtree(src, shell)) {
 		servers.insert(shell);
-		return false;
+		return Background::Server;
 	}
-	true
+	Background::Work
 }
 
 /// `pid` and every descendant, breadth first. Bounded by [`MAX_SUBTREE`] and
@@ -125,20 +157,20 @@ fn subtree(src: &impl ProcSource, pid: u32) -> Vec<u32> {
 
 /// The check against the live system, for the platform this runs on.
 #[cfg(target_os = "linux")]
-pub fn awaiting_background_now(root: u32, servers: &mut HashSet<u32>) -> bool {
-	awaiting_background(&ProcFs::system(), root, AGE_CAP, servers)
+pub fn classify_background_now(root: u32, servers: &mut HashSet<u32>) -> Background {
+	classify_background(&ProcFs::system(), root, AGE_CAP, servers)
 }
 
 /// The check against the live system, for the platform this runs on.
 #[cfg(target_os = "macos")]
-pub fn awaiting_background_now(root: u32, servers: &mut HashSet<u32>) -> bool {
-	awaiting_background(&mac::Libproc, root, AGE_CAP, servers)
+pub fn classify_background_now(root: u32, servers: &mut HashSet<u32>) -> Background {
+	classify_background(&mac::Libproc, root, AGE_CAP, servers)
 }
 
 /// No reader for this platform: never calm, always amber.
 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
-pub fn awaiting_background_now(_root: u32, _servers: &mut HashSet<u32>) -> bool {
-	false
+pub fn classify_background_now(_root: u32, _servers: &mut HashSet<u32>) -> Background {
+	Background::None
 }
 
 // ── Linux (and WSL, which is the same /proc) ─────────────────────────────────
@@ -309,7 +341,7 @@ mod mac {
 	/// `socket_fdinfo` layout is not in the `libc` crate, and a hand-written
 	/// copy of a kernel union is a silent misread waiting for an SDK change.
 	/// The spawn is paid only for a candidate shell under the age cap, and a
-	/// server is remembered once found (see `awaiting_background`).
+	/// server is remembered once found (see `classify_background`).
 	pub struct Libproc;
 
 	impl ProcSource for Libproc {
@@ -462,8 +494,8 @@ mod tests {
 
 	const CLAUDE: u32 = 100;
 
-	fn check(src: &Fake) -> bool {
-		awaiting_background(src, CLAUDE, AGE_CAP, &mut HashSet::new())
+	fn check(src: &Fake) -> Background {
+		classify_background(src, CLAUDE, AGE_CAP, &mut HashSet::new())
 	}
 
 	fn argv(words: &[&str]) -> Vec<String> {
@@ -478,7 +510,7 @@ mod tests {
 			argv(&["sleep", "60"]),
 			5,
 		);
-		assert!(check(&src));
+		assert_eq!(check(&src), Background::Work);
 	}
 
 	#[test]
@@ -494,7 +526,7 @@ mod tests {
 				argv(&["/usr/bin/sh", "-c", "typescript-language-server --stdio"]),
 				5,
 			);
-		assert!(!check(&src));
+		assert_eq!(check(&src), Background::None);
 	}
 
 	#[test]
@@ -505,7 +537,7 @@ mod tests {
 			tool_shell_argv("sleep 60"),
 			5,
 		);
-		assert!(!check(&src));
+		assert_eq!(check(&src), Background::None);
 	}
 
 	#[test]
@@ -520,10 +552,10 @@ mod tests {
 			.proc(203, 204, argv(&["node", "vite"]), 5)
 			.listens(204);
 		let mut servers = HashSet::new();
-		assert!(!awaiting_background(&src, CLAUDE, AGE_CAP, &mut servers));
+		assert_eq!(classify_background(&src, CLAUDE, AGE_CAP, &mut servers), Background::Server);
 		assert_eq!(servers, HashSet::from([200]));
 		// The second check trusts the memo and does not walk again.
-		assert!(!awaiting_background(&src, CLAUDE, AGE_CAP, &mut servers));
+		assert_eq!(classify_background(&src, CLAUDE, AGE_CAP, &mut servers), Background::Server);
 		assert_eq!(src.listen_calls.get(), 1);
 	}
 
@@ -533,40 +565,51 @@ mod tests {
 			.proc(CLAUDE, 200, tool_shell_argv("pnpm dev"), 5)
 			.listens(200)
 			.proc(CLAUDE, 300, tool_shell_argv("sleep 60"), 5);
-		assert!(check(&src));
+		assert_eq!(check(&src), Background::Work);
+	}
+
+	#[test]
+	fn a_server_outranks_a_stale_shell_and_work_outranks_both() {
+		let stale = Fake::default()
+			.proc(CLAUDE, 200, tool_shell_argv("tsc --watch"), AGE_CAP.as_secs())
+			.proc(CLAUDE, 300, tool_shell_argv("pnpm dev"), 5)
+			.listens(300);
+		assert_eq!(check(&stale), Background::Server);
+		let work = stale.proc(CLAUDE, 400, tool_shell_argv("sleep 60"), 5);
+		assert_eq!(check(&work), Background::Work);
 	}
 
 	#[test]
 	fn a_shell_past_the_age_cap_does_not_count() {
 		let src =
 			Fake::default().proc(CLAUDE, 200, tool_shell_argv("tsc --watch"), AGE_CAP.as_secs());
-		assert!(!check(&src));
+		assert_eq!(check(&src), Background::Stale);
 		let young = Fake::default().proc(
 			CLAUDE,
 			200,
 			tool_shell_argv("tsc --watch"),
 			AGE_CAP.as_secs() - 1,
 		);
-		assert!(check(&young));
+		assert_eq!(check(&young), Background::Work);
 	}
 
 	#[test]
 	fn an_unreadable_age_does_not_count() {
 		let mut src = Fake::default().proc(CLAUDE, 200, tool_shell_argv("sleep 60"), 5);
 		src.age.clear();
-		assert!(!check(&src));
+		assert_eq!(check(&src), Background::None);
 	}
 
 	#[test]
 	fn no_children_does_not_count() {
-		assert!(!check(&Fake::default()));
+		assert_eq!(check(&Fake::default()), Background::None);
 	}
 
 	#[test]
 	fn the_memo_forgets_a_shell_that_exited() {
 		let mut servers = HashSet::from([200, 999]);
 		let src = Fake::default().proc(CLAUDE, 200, tool_shell_argv("pnpm dev"), 5).listens(200);
-		awaiting_background(&src, CLAUDE, AGE_CAP, &mut servers);
+		classify_background(&src, CLAUDE, AGE_CAP, &mut servers);
 		assert_eq!(servers, HashSet::from([200]));
 	}
 
@@ -660,7 +703,10 @@ mod tests {
 		assert_eq!(src.argv(200), TOOL_SHELL.map(String::from).to_vec());
 		assert_eq!(src.age(200), Some(Duration::from_secs(60)));
 		assert_eq!(src.age(4242), None);
-		assert!(awaiting_background(&src, CLAUDE, AGE_CAP, &mut HashSet::new()));
+		assert_eq!(
+			classify_background(&src, CLAUDE, AGE_CAP, &mut HashSet::new()),
+			Background::Work
+		);
 	}
 
 	#[test]
@@ -672,9 +718,10 @@ mod tests {
 		fx.socket(201, 21, 5555);
 		// Established, not listening: still counts.
 		fx.tcp6_row(5555, "01");
-		assert!(awaiting_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new()));
+		let classify = || classify_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new());
+		assert_eq!(classify(), Background::Work);
 		fx.tcp6_row(5555, "0A");
-		assert!(!awaiting_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new()));
+		assert_eq!(classify(), Background::Server);
 	}
 
 	#[test]
@@ -682,7 +729,10 @@ mod tests {
 		let fx = FixtureProc::new(10_000.0);
 		fx.proc(CLAUDE, &[200], &["claude"], 10);
 		fx.proc(200, &[], &TOOL_SHELL, 10);
-		assert!(!awaiting_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new()));
+		assert_eq!(
+			classify_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new()),
+			Background::Stale
+		);
 	}
 
 	#[test]
@@ -738,12 +788,12 @@ mod tests {
 		let me = std::process::id();
 		let mut servers = HashSet::new();
 		let deadline = std::time::Instant::now() + Duration::from_secs(5);
-		while !awaiting_background_now(me, &mut servers) {
+		while classify_background_now(me, &mut servers) != Background::Work {
 			assert!(std::time::Instant::now() < deadline, "the live shell was never seen");
 			std::thread::sleep(Duration::from_millis(20));
 		}
 		child.kill().expect("kill sh");
 		child.wait().expect("reap sh");
-		assert!(!awaiting_background_now(me, &mut servers));
+		assert_eq!(classify_background_now(me, &mut servers), Background::None);
 	}
 }

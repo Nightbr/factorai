@@ -33,9 +33,9 @@ use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
 use crate::services::ide::ui_state::UiState;
-use crate::services::osc_status::{Attention, ClaudeStatus, Signal, Source};
+use crate::services::osc_status::{Activity, Attention, ClaudeStatus, Signal, Source, State};
 use crate::services::osc_title::TitleScanner;
-use crate::services::proc_tree;
+use crate::services::proc_tree::{self, Background};
 use crate::services::terminal_output::OutputWindow;
 
 pub type TerminalId = String;
@@ -498,8 +498,11 @@ struct TerminalHandle {
 	/// leaves an idle session `WaitingInput`.
 	pid: Option<u32>,
 	/// Background shells already found to be servers, so one is classified
-	/// once rather than on every re-check (`proc_tree::awaiting_background`).
+	/// once rather than on every re-check (`proc_tree::classify_background`).
 	servers: Mutex<HashSet<u32>>,
+	/// When a Claude PTY last drew and was typed into. Decides whether a turn
+	/// is still running when the reports cannot (F10, ADR-0089).
+	activity: Mutex<Activity>,
 	/// Set by [`TerminalManager::kill`] before it signals, and read by the
 	/// waiter when it reports the exit. See `TerminalExitEvent::killed`.
 	killed: AtomicBool,
@@ -1688,6 +1691,7 @@ impl TerminalManager {
 			status_order: Mutex::new(()),
 			pid,
 			servers: Mutex::new(HashSet::new()),
+			activity: Mutex::new(Activity::default()),
 			killed: AtomicBool::new(false),
 			last_activity: AtomicI64::new(now_ms()),
 			cwd: cwd_path.clone(),
@@ -1753,6 +1757,8 @@ impl TerminalManager {
 			.get(id)
 			.map(|h| Arc::clone(&h))
 			.ok_or_else(|| AppError::NotFound(format!("terminal {id}")))?;
+		// Before the write, so an echo read straight back is known as one.
+		handle.activity.lock().input(Instant::now());
 		let mut w = handle.writer.lock();
 		w.write_all(data).map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
 		handle.last_activity.store(now_ms(), Ordering::Relaxed);
@@ -1762,6 +1768,8 @@ impl TerminalManager {
 	pub fn resize(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {
 		let handle =
 			self.terminals.get(id).ok_or_else(|| AppError::NotFound(format!("terminal {id}")))?;
+		// Claude redraws on every resize. A window drag is not a turn (ADR-0089).
+		handle.activity.lock().input(Instant::now());
 		handle
 			.master
 			.lock()
@@ -1956,23 +1964,46 @@ fn spawn_reader(
 								if let Some(payload) = titles.push_payload(&tmp[..n]) {
 									if let Some(next) = codex::classify_title(&payload) {
 										transition_status(
-											&id_r, &handle_r, &on_status, next, false, None,
+											&id_r,
+											&handle_r,
+											&on_status,
+											next,
+											Evidence::NONE,
+											None,
 										);
 									}
 									try_adopt(&id_r, &handle_r, &payload, &on_adopted);
 								}
 							}
 							Some(agents::Status::Claude) => {
+								let woke = handle_r.activity.lock().output(Instant::now());
 								// Reply before buffering this read. xterm can answer DA1
 								// in the very same chunk (F10, ADR-0082).
-								if let Some(source) = claude.push(&tmp[..n], |reply| {
+								let observed = claude.push(&tmp[..n], |reply| {
 									let mut writer = handle_r.writer.lock();
 									started.elapsed() < Duration::from_secs(10)
 										&& !handle_r.killed.load(Ordering::Relaxed)
 										&& handle_r.status.lock().status != TerminalStatus::Stopped
 										&& writer.write_all(reply).is_ok()
-								}) {
+								});
+								if let Some(source) = observed {
 									observe_claude(&id_r, &handle_r, source, &on_status);
+								}
+								if woke {
+									// A quiet PTY drawing again turns green now, not at
+									// the next idle sample, even when this read also
+									// repeated a report (ADR-0089).
+									let now = *handle_r.status.lock();
+									if now.source.turn_ambiguous() {
+										transition_status(
+											&id_r,
+											&handle_r,
+											&on_status,
+											now.source,
+											Evidence { tree: Background::None, busy: true },
+											Some(now.revision),
+										);
+									}
 								}
 							}
 							None => {}
@@ -2123,11 +2154,11 @@ impl LiveStatus {
 		Self { source: Source::Title(status), status, revision: 0 }
 	}
 
-	fn update(&mut self, source: Source, background: bool, sample: Option<u64>) -> bool {
+	fn update(&mut self, source: Source, evidence: Evidence, sample: Option<u64>) -> bool {
 		if self.status == TerminalStatus::Stopped || sample.is_some_and(|r| r != self.revision) {
 			return false;
 		}
-		let status = source.execution(background);
+		let status = source.execution(evidence.tree, evidence.busy);
 		let changed = (status, source.attention(), source.signal())
 			!= (self.status, self.source.attention(), self.source.signal());
 		self.source = source;
@@ -2143,17 +2174,25 @@ fn set_status(
 	next: TerminalStatus,
 	on_status: &StatusCb,
 ) {
-	transition_status(id, handle, on_status, Source::Title(next), false, None);
+	transition_status(id, handle, on_status, Source::Title(next), Evidence::NONE, None);
 }
 
 fn observe_claude(id: &TerminalId, handle: &TerminalHandle, source: Source, on_status: &StatusCb) {
 	// Repeated titles and progress updates need no process walk. The watch
 	// samples again while this observation remains current.
-	if handle.status.lock().source == source {
+	let before = handle.status.lock().source;
+	if before == source {
 		return;
 	}
-	let background = source.checks_shell() && has_background(handle);
-	transition_status(id, handle, on_status, source, background, None);
+	let root = |s: Source| match s {
+		Source::Reports { root, .. } => root,
+		_ => None,
+	};
+	if root(source) == Some(State::Working) && root(before) != Some(State::Working) {
+		handle.activity.lock().turn_started(Instant::now());
+	}
+	let evidence = evidence(handle, source);
+	transition_status(id, handle, on_status, source, evidence, None);
 }
 
 /// Every writer holds the ordering lock until the emit finishes. Release the
@@ -2164,13 +2203,13 @@ fn transition_status(
 	handle: &TerminalHandle,
 	on_status: &StatusCb,
 	source: Source,
-	background: bool,
+	evidence: Evidence,
 	sample: Option<u64>,
 ) {
 	let _order = handle.status_order.lock();
 	let status = {
 		let mut current = handle.status.lock();
-		if !current.update(source, background, sample) {
+		if !current.update(source, evidence, sample) {
 			return;
 		}
 		current.status
@@ -2187,10 +2226,32 @@ fn transition_status(
 
 const IDLE_RECHECK: Duration = Duration::from_millis(1500);
 
-fn has_background(handle: &TerminalHandle) -> bool {
-	handle
-		.pid
-		.is_some_and(|pid| proc_tree::awaiting_background_now(pid, &mut handle.servers.lock()))
+/// What a status decision reads besides the source: the process tree and
+/// whether the PTY is drawing a turn (F10, ADR-0077, ADR-0089). One read of
+/// each, so the two always describe the same instant.
+#[derive(Clone, Copy, Debug)]
+struct Evidence {
+	tree: Background,
+	busy: bool,
+}
+
+impl Evidence {
+	/// For a title or Codex source, which read neither.
+	const NONE: Self = Self { tree: Background::None, busy: false };
+}
+
+/// The process tree is read only when it can change the status: never for a
+/// working root alone, nor mid-turn while the PTY is busy.
+fn evidence(handle: &TerminalHandle, source: Source) -> Evidence {
+	let busy = handle.activity.lock().busy(Instant::now());
+	let tree = if !source.checks_shell() || (source.turn_ambiguous() && busy) {
+		Background::None
+	} else {
+		handle.pid.map_or(Background::None, |pid| {
+			proc_tree::classify_background_now(pid, &mut handle.servers.lock())
+		})
+	};
+	Evidence { tree, busy }
 }
 
 /// Hold a weak reference so teardown never waits on the next tick.
@@ -2205,13 +2266,13 @@ fn spawn_idle_watch(id: TerminalId, handle: Weak<TerminalHandle>, on_status: Sta
 				break;
 			}
 			if now.source.checks_shell() {
-				let background = has_background(&handle);
+				let evidence = evidence(&handle, now.source);
 				transition_status(
 					&id,
 					&handle,
 					&on_status,
 					now.source,
-					background,
+					evidence,
 					Some(now.revision),
 				);
 			}
@@ -2316,6 +2377,7 @@ mod tests {
 		assert_eq!(flush_window(&UiState::default(), Some("anything")), FLUSH_WINDOW);
 	}
 	use super::*;
+	use crate::services::osc_status::Children;
 	use std::sync::{Arc, Mutex as StdMutex};
 
 	type DataLog = Arc<StdMutex<Vec<TerminalDataEvent>>>;
@@ -2986,47 +3048,81 @@ mod tests {
 
 	#[test]
 	fn navigation_evidence_changes_even_when_the_dot_does_not() {
-		use crate::services::osc_status::State;
 		let mut live = LiveStatus::new(TerminalStatus::WaitingInput);
 		for state in [State::Idle, State::Error, State::Done] {
-			let report = Source::Reports { root: Some(state), child_work: false };
-			assert!(live.update(report, false, None));
-			assert!(!live.update(report, false, None));
+			let report = Source::Reports { root: Some(state), children: Default::default() };
+			assert!(live.update(report, Evidence::NONE, None));
+			assert!(!live.update(report, Evidence::NONE, None));
 			assert_eq!(live.status, TerminalStatus::WaitingInput);
 			assert_eq!(live.source.attention(), None);
 		}
-		assert!(live.update(Source::CodexActionRequired, false, None));
+		assert!(live.update(Source::CodexActionRequired, Evidence::NONE, None));
 		assert_eq!(live.source.signal(), Some(Signal::ActionRequired));
-		assert!(live.update(Source::Title(TerminalStatus::WaitingInput), false, None));
+		assert!(live.update(Source::Title(TerminalStatus::WaitingInput), Evidence::NONE, None));
 		assert_eq!(live.source.signal(), None);
+	}
+
+	const SHELL: Children = Children { shell: true, agent: false, other: false };
+
+	/// F10's table for a working root with a working child (ADR-0089): the
+	/// PTY decides, and the tree only once it is quiet.
+	#[test]
+	fn a_working_root_with_a_child_follows_the_pty_before_the_tree() {
+		let background = Source::Reports { root: Some(State::Working), children: SHELL };
+		let mut live = LiveStatus::new(TerminalStatus::Working);
+		// Mid-turn a foreground Bash call appears and exits beside a background
+		// shell, and the samples disagree. The spinner is drawing: no flicker.
+		for tree in [Background::Work, Background::None, Background::Work, Background::Server] {
+			live.update(background, Evidence { tree, busy: true }, None);
+			assert_eq!(live.status, TerminalStatus::Working, "{tree:?}");
+		}
+		// The turn is over.
+		live.update(background, Evidence { tree: Background::Work, busy: false }, None);
+		assert_eq!(live.status, TerminalStatus::AwaitingProcess);
+		live.update(
+			background,
+			Evidence { tree: Background::Server, busy: false },
+			Some(live.revision),
+		);
+		assert_eq!(live.status, TerminalStatus::WaitingInput);
+		// A new turn draws again.
+		live.update(
+			background,
+			Evidence { tree: Background::None, busy: true },
+			Some(live.revision),
+		);
+		assert_eq!(live.status, TerminalStatus::Working);
 	}
 
 	#[test]
 	fn a_process_sample_belongs_to_one_observation_even_after_a_round_trip() {
-		use crate::services::osc_status::State;
 		let request =
-			|reason| Source::Reports { root: Some(State::Blocked(reason)), child_work: true };
+			|reason| Source::Reports { root: Some(State::Blocked(reason)), children: SHELL };
 		let permission = request(Attention::Permission);
 		let question = request(Attention::Question);
 		let mut live = LiveStatus::new(TerminalStatus::Working);
-		assert!(live.update(permission, true, None));
+		assert!(live.update(permission, Evidence { tree: Background::Work, busy: false }, None));
 		let old = live.revision;
-		assert!(live.update(question, true, None));
-		assert!(!live.update(permission, false, Some(old)));
+		assert!(live.update(question, Evidence { tree: Background::Work, busy: false }, None));
+		assert!(!live.update(permission, Evidence::NONE, Some(old)));
 		assert_eq!(live.source.attention(), Some(Attention::Question));
-		assert!(live.update(permission, true, None));
-		assert!(!live.update(permission, false, Some(old)));
+		assert!(live.update(permission, Evidence { tree: Background::Work, busy: false }, None));
+		assert!(!live.update(permission, Evidence::NONE, Some(old)));
 		assert_eq!(live.status, TerminalStatus::AwaitingProcess);
 
 		// A current sample can remove the guard while the prompt remains.
-		assert!(live.update(permission, false, Some(live.revision)));
+		assert!(live.update(permission, Evidence::NONE, Some(live.revision)));
 		assert_eq!(live.status, TerminalStatus::WaitingInput);
 		assert_eq!(live.source.attention(), Some(Attention::Permission));
-		assert!(!live.update(permission, false, None));
+		assert!(!live.update(permission, Evidence::NONE, None));
 		let pending = live.revision;
-		assert!(live.update(Source::Title(TerminalStatus::Stopped), false, None));
-		assert!(!live.update(permission, true, Some(pending)));
-		assert!(!live.update(question, true, None));
+		assert!(live.update(Source::Title(TerminalStatus::Stopped), Evidence::NONE, None));
+		assert!(!live.update(
+			permission,
+			Evidence { tree: Background::Work, busy: false },
+			Some(pending)
+		));
+		assert!(!live.update(question, Evidence { tree: Background::Work, busy: false }, None));
 		assert_eq!(live.status, TerminalStatus::Stopped);
 		assert_eq!(live.source.attention(), None);
 	}
@@ -3087,7 +3183,14 @@ mod tests {
 							&handle,
 							&on_status,
 							sample.source,
-							next == TerminalStatus::AwaitingProcess,
+							Evidence {
+								tree: if next == TerminalStatus::AwaitingProcess {
+									Background::Work
+								} else {
+									Background::None
+								},
+								busy: false,
+							},
 							Some(sample.revision),
 						);
 					}
@@ -3111,7 +3214,7 @@ mod tests {
 			&handle,
 			&on_status,
 			Source::Title(TerminalStatus::WaitingInput),
-			true,
+			Evidence { tree: Background::Work, busy: false },
 			None,
 		);
 		let held = handle.status.lock().status;

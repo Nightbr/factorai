@@ -3,7 +3,8 @@
 use std::path::Path;
 
 use anyhow::Context;
-use factorai_lib::services::osc_status::{Attention, ClaudeStatus, Source, State};
+use factorai_lib::services::osc_status::{Attention, Children, ClaudeStatus, Source, State};
+use factorai_lib::services::proc_tree::Background;
 use factorai_lib::services::{osc_title::TitleScanner, terminal::TerminalStatus};
 use serde_json::Value;
 
@@ -67,14 +68,17 @@ fn captured_osc_status_versus_the_title_and_process_rule() -> anyhow::Result<()>
 									Some("blocked:question") => State::Blocked(Attention::Question),
 									other => anyhow::bail!("unexpected captured state {other:?}"),
 								};
-								let child_work = event[6]
+								// The captures replace child IDs with pseudonyms, so every
+								// child is of an unknown kind here.
+								let other = event[6]
 									.as_object()
 									.context("missing children")?
 									.values()
 									.any(|v| v == "working");
+								let children = Children { other, ..Children::default() };
 								assert_eq!(
 									observed,
-									Source::Reports { root: Some(root), child_work }
+									Source::Reports { root: Some(root), children }
 								);
 							}
 							let background =
@@ -89,8 +93,9 @@ fn captured_osc_status_versus_the_title_and_process_rule() -> anyhow::Result<()>
 							} else {
 								let execution = match (event[2].as_str(), run["case"].as_str()) {
 									_ if background => TerminalStatus::AwaitingProcess,
+									// The server case ends its turn with root working
+									// and only a listener left: amber (ADR-0089).
 									(Some("turn"), _)
-									| (Some("result"), Some("server"))
 									| (Some("dismissed"), Some("finish-first")) => TerminalStatus::Working,
 									_ => TerminalStatus::WaitingInput,
 								};
@@ -103,8 +108,17 @@ fn captured_osc_status_versus_the_title_and_process_rule() -> anyhow::Result<()>
 								};
 								(execution, attention)
 							};
+							// The bit is ADR-0077's verdict. Without it, only the server
+							// fixture's shell holds a listener. A checkpoint after the
+							// turn sees a quiet PTY.
+							let tree = match (background, run["case"].as_str()) {
+								(true, _) => Background::Work,
+								(false, Some("server")) => Background::Server,
+								_ => Background::None,
+							};
+							let busy = event[2] == "turn";
 							assert_eq!(
-								(observed.execution(background), observed.attention()),
+								(observed.execution(tree, busy), observed.attention()),
 								(execution, attention),
 								"{} {} at {}",
 								path.display(),

@@ -1,12 +1,14 @@
 //! Claude's subset of the Program Status Protocol, alongside the legacy
 //! title classifier. One instance per live PTY (F10, F30, ADR-0082).
 use std::collections::HashSet;
+use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::{STANDARD, STANDARD_NO_PAD};
 use base64::Engine;
 use serde::Serialize;
 
 use super::osc_title::{classify, TitleScanner};
+use super::proc_tree::Background;
 use super::terminal::TerminalStatus;
 
 const REPLY: &[u8] =
@@ -40,11 +42,44 @@ pub enum Signal {
 	ActionRequired,
 }
 
+/// The kinds of the children Claude reports as working, read from their IDs.
+///
+/// Claude Code 2.1.353 gave a background shell `b` and 8 characters, and an
+/// agent `a` and 16 hex digits (`scripts/qa/osc-status.md`). The format is
+/// not documented, so anything else is `other` and the process tree alone
+/// decides about it (F10, ADR-0089).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Children {
+	pub shell: bool,
+	pub agent: bool,
+	pub other: bool,
+}
+
+impl Children {
+	pub fn any(self) -> bool {
+		self.shell || self.agent || self.other
+	}
+
+	fn add(&mut self, id: &str) {
+		let leaf = id.rsplit('/').next().unwrap_or(id);
+		let tail = |prefix: char, len: usize, ok: fn(u8) -> bool| {
+			leaf.strip_prefix(prefix).is_some_and(|t| t.len() == len && t.bytes().all(ok))
+		};
+		if tail('b', 8, |b| b.is_ascii_lowercase() || b.is_ascii_digit()) {
+			self.shell = true;
+		} else if tail('a', 16, |b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
+			self.agent = true;
+		} else {
+			self.other = true;
+		}
+	}
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
 	Title(TerminalStatus),
 	CodexActionRequired,
-	Reports { root: Option<State>, child_work: bool },
+	Reports { root: Option<State>, children: Children },
 }
 
 impl Source {
@@ -69,12 +104,37 @@ impl Source {
 		match self {
 			Self::CodexActionRequired => true,
 			Self::Title(title) => title == TerminalStatus::WaitingInput,
-			Self::Reports { root, child_work } => root != Some(State::Working) || child_work,
+			Self::Reports { root, children } => root != Some(State::Working) || children.any(),
 		}
 	}
 
-	pub fn execution(self, background: bool) -> TerminalStatus {
-		if self.checks_shell() && background {
+	/// Claude keeps its root `working` while a background child runs, both
+	/// mid-turn and after the turn ended. Only then does PTY activity decide.
+	pub fn turn_ambiguous(self) -> bool {
+		matches!(self, Self::Reports { root: Some(State::Working), children } if children.any())
+	}
+
+	/// The execution status, given what the process tree holds under the
+	/// agent and whether its PTY is busy (F10, ADR-0077, ADR-0089).
+	pub fn execution(self, tree: Background, busy: bool) -> TerminalStatus {
+		if let Self::Reports { children, .. } = self {
+			if self.turn_ambiguous() {
+				return match (busy, tree) {
+					// The spinner is drawing: still in the turn.
+					(true, _) => TerminalStatus::Working,
+					// The turn is over and Claude waits on its own work.
+					(false, Background::Work) => TerminalStatus::AwaitingProcess,
+					(false, _) if children.agent => TerminalStatus::AwaitingProcess,
+					// Only a server, a stale shell, or a shell nothing could
+					// classify: every doubt answers waiting_input.
+					(false, Background::Server | Background::Stale) => TerminalStatus::WaitingInput,
+					(false, Background::None) if children.shell => TerminalStatus::WaitingInput,
+					// Children of an unknown kind with no process of their own.
+					(false, Background::None) => TerminalStatus::AwaitingProcess,
+				};
+			}
+		}
+		if self.checks_shell() && tree == Background::Work {
 			return TerminalStatus::AwaitingProcess;
 		}
 		match self {
@@ -84,6 +144,68 @@ impl Source {
 			Self::Reports { root: Some(State::Working), .. } => TerminalStatus::Working,
 			Self::Reports { .. } => TerminalStatus::WaitingInput,
 		}
+	}
+}
+
+/// No output for this long: Claude's spinner has stopped, so the turn is over.
+/// During a turn it redraws about every 112 ms, reduced motion included.
+pub const QUIET: Duration = Duration::from_secs(3);
+/// Output must continue this long to count as a turn again. Claude redraws
+/// once, briefly, about 4.5 s after a turn, and that is not a turn.
+const SUSTAIN: Duration = Duration::from_secs(1);
+/// A longer silence starts a new run of output.
+const RUN_GAP: Duration = Duration::from_millis(500);
+/// Output this soon after input is its echo, such as typing at the prompt.
+const ECHO: Duration = Duration::from_millis(150);
+
+/// Whether a Claude PTY is drawing a turn, from the timing of its output
+/// alone. Only consulted when the reports cannot say (F10, ADR-0089).
+#[derive(Debug, Default)]
+pub struct Activity {
+	last_input: Option<Instant>,
+	last_output: Option<Instant>,
+	run_start: Option<Instant>,
+	busy: bool,
+}
+
+impl Activity {
+	pub fn input(&mut self, now: Instant) {
+		self.last_input = Some(now);
+	}
+
+	/// A root that turns to working starts a turn, and so a busy PTY, at once.
+	pub fn turn_started(&mut self, now: Instant) {
+		self.busy = true;
+		self.last_output = Some(now);
+		self.run_start = Some(now);
+	}
+
+	/// Record a read. True when this read made a quiet PTY busy.
+	///
+	/// Echo is filtered only while quiet: mid-turn, a read that follows a key
+	/// is as likely the spinner's, and dropping it would let a fast typist
+	/// end the turn (ADR-0089).
+	pub fn output(&mut self, now: Instant) -> bool {
+		if !self.busy(now)
+			&& self.last_input.is_some_and(|t| now.saturating_duration_since(t) <= ECHO)
+		{
+			return false;
+		}
+		let since = self.last_output.map(|t| now.saturating_duration_since(t));
+		let was = self.busy && since.is_some_and(|d| d < QUIET);
+		if !since.is_some_and(|d| d <= RUN_GAP) {
+			self.run_start = Some(now);
+		}
+		self.busy = was;
+		self.last_output = Some(now);
+		if self.run_start.is_some_and(|t| now.saturating_duration_since(t) >= SUSTAIN) {
+			self.busy = true;
+		}
+		self.busy && !was
+	}
+
+	pub fn busy(&self, now: Instant) -> bool {
+		self.busy && self.last_output.is_some_and(|t| now.saturating_duration_since(t) < QUIET)
 	}
 }
 
@@ -142,7 +264,11 @@ impl ClaudeStatus {
 			} else {
 				return;
 			}
-			next = Some(Source::Reports { root: self.root, child_work: !self.workers.is_empty() });
+			let mut children = Children::default();
+			for id in &self.workers {
+				children.add(id);
+			}
+			next = Some(Source::Reports { root: self.root, children });
 		});
 		next
 	}
@@ -226,6 +352,197 @@ fn parse(payload: &[u8]) -> Option<Report<'_>> {
 mod tests {
 	use super::*;
 
+	const OTHER: Children = Children { shell: false, agent: false, other: true };
+	const SHELL: Children = Children { shell: true, agent: false, other: false };
+	const AGENT: Children = Children { shell: false, agent: true, other: false };
+
+	fn working(children: Children) -> Source {
+		Source::Reports { root: Some(State::Working), children }
+	}
+
+	#[test]
+	fn child_ids_are_classified_by_the_observed_prefixes_only() {
+		let kinds = |ids: &[&str]| {
+			let mut children = Children::default();
+			ids.iter().for_each(|id| children.add(id));
+			children
+		};
+		assert_eq!(kinds(&["bgow31dec"]), SHELL);
+		assert_eq!(kinds(&["a58bad3b056716919"]), AGENT);
+		assert_eq!(kinds(&["parent/bgow31dec"]), SHELL);
+		for id in [
+			"child1",
+			"bgow31de",
+			"bgow31decx",
+			"bGOW31DEC",
+			"a58bad3b05671691",
+			"a58bad3b05671691z",
+		] {
+			assert_eq!(kinds(&[id]), OTHER, "{id}");
+		}
+		let all = kinds(&["bgow31dec", "a58bad3b056716919", "x"]);
+		assert!(all.shell && all.agent && all.other);
+	}
+
+	#[test]
+	fn reports_carry_the_kinds_of_working_children() {
+		let mut reader = ClaudeStatus::default();
+		let mut feed = |s: &str| reader.push(format!("\x1b]7501;{s}\x1b\\").as_bytes(), |_| true);
+		feed("?");
+		feed("state=working:app=claude-code");
+		assert_eq!(feed("state=working:app=claude-code:id=bgow31dec"), Some(working(SHELL)));
+		assert_eq!(
+			feed("state=working:app=claude-code:id=a58bad3b056716919"),
+			Some(working(Children { shell: true, agent: true, other: false }))
+		);
+		assert_eq!(feed("state=clear:id=bgow31dec"), Some(working(AGENT)));
+	}
+
+	/// The F10 table for a working root with a working child (ADR-0089).
+	#[test]
+	fn a_busy_pty_is_working_whatever_the_tree_holds() {
+		for children in [SHELL, AGENT, OTHER] {
+			for tree in [Background::Work, Background::Server, Background::Stale, Background::None]
+			{
+				assert_eq!(
+					working(children).execution(tree, true),
+					TerminalStatus::Working,
+					"{children:?} {tree:?}"
+				);
+			}
+		}
+	}
+
+	#[test]
+	fn a_quiet_pty_reads_the_tree_and_the_child_kinds() {
+		use Background::*;
+		use TerminalStatus::*;
+		let rows = [
+			(SHELL, Work, AwaitingProcess),
+			(OTHER, Work, AwaitingProcess),
+			(AGENT, None, AwaitingProcess),
+			(AGENT, Server, AwaitingProcess),
+			(SHELL, Server, WaitingInput),
+			(SHELL, Stale, WaitingInput),
+			(OTHER, Server, WaitingInput),
+			(OTHER, Stale, WaitingInput),
+			// A reported shell the tree cannot classify, such as one replaced
+			// by its command through exec: doubt answers waiting_input.
+			(SHELL, None, WaitingInput),
+			(OTHER, None, AwaitingProcess),
+		];
+		for (children, tree, status) in rows {
+			assert_eq!(working(children).execution(tree, false), status, "{children:?} {tree:?}");
+		}
+	}
+
+	#[test]
+	fn other_roots_and_the_title_path_ignore_pty_activity() {
+		let none = Children::default();
+		for busy in [true, false] {
+			assert_eq!(working(none).execution(Background::Work, busy), TerminalStatus::Working);
+			let idle = Source::Reports { root: Some(State::Idle), children: SHELL };
+			assert_eq!(idle.execution(Background::Work, busy), TerminalStatus::AwaitingProcess);
+			assert_eq!(idle.execution(Background::Server, busy), TerminalStatus::WaitingInput);
+			let blocked = Source::Reports {
+				root: Some(State::Blocked(Attention::Permission)),
+				children: SHELL,
+			};
+			assert_eq!(blocked.execution(Background::Work, busy), TerminalStatus::AwaitingProcess);
+			assert_eq!(blocked.execution(Background::None, busy), TerminalStatus::WaitingInput);
+			let title = Source::Title(TerminalStatus::WaitingInput);
+			assert_eq!(title.execution(Background::Work, busy), TerminalStatus::AwaitingProcess);
+			assert_eq!(title.execution(Background::Server, busy), TerminalStatus::WaitingInput);
+			let title = Source::Title(TerminalStatus::Working);
+			assert_eq!(title.execution(Background::None, busy), TerminalStatus::Working);
+		}
+	}
+
+	fn at(start: Instant, ms: u64) -> Instant {
+		start + Duration::from_millis(ms)
+	}
+
+	/// Feed reads every `step` ms over `[from, to)`.
+	fn spin(activity: &mut Activity, start: Instant, from: u64, to: u64, step: u64) {
+		(from..to).step_by(step as usize).for_each(|ms| {
+			activity.output(at(start, ms));
+		});
+	}
+
+	#[test]
+	fn a_spinner_keeps_the_pty_busy_and_silence_makes_it_quiet() {
+		let t = Instant::now();
+		let mut activity = Activity::default();
+		assert!(!activity.busy(t));
+		spin(&mut activity, t, 0, 1200, 112);
+		assert!(activity.busy(at(t, 1200)));
+		// The longest gap seen mid-turn was 228 ms.
+		spin(&mut activity, t, 1300, 6000, 228);
+		assert!(activity.busy(at(t, 6000)));
+		assert!(activity.busy(at(t, 5860 + 2999)));
+		assert!(!activity.busy(at(t, 5860 + 3000)));
+	}
+
+	#[test]
+	fn the_redraw_after_a_turn_does_not_make_it_busy() {
+		let t = Instant::now();
+		let mut activity = Activity::default();
+		spin(&mut activity, t, 0, 2000, 112);
+		// Turn over at ~2 s. Claude redraws twice, 15 ms apart, 4.5 s later.
+		assert!(!activity.output(at(t, 6500)));
+		assert!(!activity.output(at(t, 6515)));
+		for ms in [6515, 7000, 9000, 20_000] {
+			assert!(!activity.busy(at(t, ms)), "{ms}");
+		}
+	}
+
+	#[test]
+	fn typing_at_the_prompt_is_echo_not_a_turn() {
+		let t = Instant::now();
+		let mut activity = Activity::default();
+		for ms in (0..3000).step_by(120) {
+			activity.input(at(t, ms));
+			assert!(!activity.output(at(t, ms + 20)));
+		}
+		assert!(!activity.busy(at(t, 3000)));
+	}
+
+	#[test]
+	fn typing_during_a_turn_does_not_end_it() {
+		let t = Instant::now();
+		let mut activity = Activity::default();
+		activity.turn_started(t);
+		// Keys every 130 ms over a spinner every 112 ms, for 5 s: every read
+		// lands within the echo window of some key.
+		let mut key = 0;
+		for ms in (0..5000).step_by(112) {
+			while key <= ms {
+				activity.input(at(t, key));
+				key += 130;
+			}
+			activity.output(at(t, ms));
+			assert!(activity.busy(at(t, ms)), "{ms}");
+		}
+	}
+
+	#[test]
+	fn sustained_output_makes_a_quiet_pty_busy_once() {
+		let t = Instant::now();
+		let mut activity = Activity::default();
+		let flips: usize = (0..1500).step_by(112).filter(|ms| activity.output(at(t, *ms))).count();
+		assert_eq!(flips, 1);
+		assert!(activity.busy(at(t, 1500)));
+	}
+
+	#[test]
+	fn a_new_turn_is_busy_at_once() {
+		let t = Instant::now();
+		let mut activity = Activity::default();
+		activity.turn_started(t);
+		assert!(activity.busy(at(t, 100)));
+		assert!(!activity.busy(at(t, 3000)));
+	}
+
 	#[test]
 	fn only_the_first_exact_query_can_write_and_a_failed_reply_keeps_titles() {
 		let mut reader = ClaudeStatus::default();
@@ -248,12 +565,12 @@ mod tests {
 	fn malformed_or_child_records_never_resolve_a_root_request() {
 		let mut reader = ClaudeStatus::default();
 		let mut feed = |s: &str| reader.push(format!("\x1b]7501;{s}\x1b\\").as_bytes(), |_| true);
-		let unknown = Some(Source::Reports { root: None, child_work: false });
+		let unknown = Some(Source::Reports { root: None, children: Children::default() });
 		assert_eq!(feed("?"), unknown);
 		let blocked = Some(State::Blocked(Attention::Question));
 		assert_eq!(
 			feed("state=blocked:app=claude-code:kind=question:msg=eA==:title=eA"),
-			Some(Source::Reports { root: blocked, child_work: false })
+			Some(Source::Reports { root: blocked, children: Children::default() })
 		);
 		for bad in [
 			"?",
@@ -273,12 +590,12 @@ mod tests {
 		] {
 			assert_eq!(feed(bad), None, "{bad}");
 		}
-		let child = Some(Source::Reports { root: blocked, child_work: true });
+		let child = Some(Source::Reports { root: blocked, children: OTHER });
 		assert_eq!(feed("state=working:app=claude-code:id=a/b"), child);
 		assert_eq!(feed("state=clear:id=ab"), child);
 		assert_eq!(
 			feed("state=clear:id=a"),
-			Some(Source::Reports { root: blocked, child_work: false })
+			Some(Source::Reports { root: blocked, children: Children::default() })
 		);
 		assert_eq!(feed("state=clear"), unknown);
 	}
@@ -292,6 +609,9 @@ mod tests {
 			b"\x07\x1b]7501;state=clear\x1b]7501;state=error:app=claude-code\x07\x1b]2;title\x07",
 			|_| false,
 		);
-		assert_eq!(next, Some(Source::Reports { root: Some(State::Error), child_work: false }));
+		assert_eq!(
+			next,
+			Some(Source::Reports { root: Some(State::Error), children: Children::default() })
+		);
 	}
 }
