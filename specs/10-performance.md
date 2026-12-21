@@ -322,11 +322,11 @@ terminal's `.xterm-rows`:
 All nine hidden screens report `isIntersecting: false` after the change, so
 xterm's pause flag is set on every one of them.
 
-*Open, and it is why this entry does not claim more than it measured.* At the
-larger burst half the writes survive the pause, and the hidden rows still end
-up holding the latest output. Something writes rows on a path `_isPaused` does
-not gate; at moderate volume nothing does. Worth one real-window profile before
-anything further is built on it.
+*Follow-up.* At the larger burst half the writes survived the pause.
+[The Linux profile](#linux-typing-trace-161) identified a second path.
+Scrolling can cause a selection refresh that rewrites hidden rows even
+when there is no selection. A fix still needs to preserve selection state
+and refresh the rows correctly on return.
 
 *Still owed: macOS.* This is the one P1 fix Linux cannot prove. The wheel
 region that the pool's design is built around exists only on WKWebView, and a
@@ -1138,6 +1138,20 @@ renderer stalls. Compare against P3 as proposals only. The targets are not
 CI thresholds. Reuse this workload for #127, #128 and #129, changing one
 part of delivery at a time.
 
+### Separating xterm rendering from frame observation (#161)
+
+Preserve the three original samples per key. Also record when xterm's
+`onRender` first sees the expected text in the DOM, when the benchmark's
+animation frame sees it and when the following timer runs. Pair these
+measurements by key before computing percentiles. A frame observer
+registered before xterm draws can miss the change until a later frame.
+Neither callback establishes the instant pixels reach the screen.
+
+Count public render callbacks on hidden terminals during typing. Keep
+long timer intervals so stalls between inputs can be identified. Collect native
+WebKit timelines separately from the headline timing runs. Inspector
+overhead and the virtual display limit comparisons with a physical screen.
+
 ### Baseline, 2026-12-20
 
 [Rerun instructions and metric definitions](../scripts/qa/README.md#terminal-benchmark-on-macos-and-linux)
@@ -1400,8 +1414,99 @@ target at p95. On Linux the worst observed frame improved from 176 to
 72 ms, but more keys crossed 50 ms with the channel. The event outlier
 occurred in one run. Four pairs cannot establish a reliable tail gain.
 
-Both Linux paths had one timer delay over 100 ms while typing under load.
+Both Linux paths had one timer delay over 100 ms in the loaded phase.
 During the million lines the worst delay was 15 ms. The next measurement
 worth taking is a WebKitGTK main-thread trace during loaded typing,
 separating work before the xterm callback from the wait for a frame.
 Keep the existing transport in the app.
+
+### Linux typing trace (#161)
+
+[How to reproduce](../scripts/qa/README.md#reading-the-typing-trace) ·
+[Per-key data and diagnostic experiments](https://github.com/Nightbr/factorai/pull/162)
+
+On 2026-12-21, six release windows at `4693eb8` used the event path with
+the same nine background streams, pooled terminals, focus reserve and
+receipts as #129. M4 Max, Debian 13 arm64 under OrbStack, WebKitGTK
+2.54.3, Xvfb, 1400×900 at 1×, 140×51 cells. No Inspector or diagnostic
+patch in these runs. Each column pools 180 keys and gives nearest-rank
+p50 / p95 / p99 / maximum in ms. The last three rows measure intervals
+within each key.
+
+| Observation | Quiet | Loaded |
+| --- | ---: | ---: |
+| Input to xterm write | 16 / 22 / 25 / 36 | 13 / 21 / 30 / 92 |
+| Input to consumption | 16 / 22 / 26 / 36 | 13 / 21 / 30 / 92 |
+| Input to matching xterm draw | 22 / 39 / 44 / 49 | 23 / 31 / 38 / 95 |
+| Input to frame observer | 38 / 56 / 60 / 67 | 40 / 51 / 75 / 119 |
+| Input to original P9 frame estimate | 39 / 56 / 60 / 67 | 44 / 57 / 87 / 135 |
+| Consumption to draw | 12 / 19 / 21 / 23 | 9 / 16 / 18 / 18 |
+| Draw to frame observer | 16 / 19 / 25 / 27 | 17 / 19 / 45 / 49 |
+| Observer to timer | 1 / 2 / 3 / 3 | 6 / 12 / 14 / 16 |
+
+**What the frame estimate measures.** Under load, 49 keys took over
+50 ms by the original measure. Only one took that long to reach the
+matching DOM draw. The frame observer ran at least 10 ms after the draw
+for 179 keys. For the second slowest key, xterm drew at 30 ms, the probe
+saw the text at 75 ms and its timer ran at 87 ms. Keep both measures.
+This virtual display cannot settle the proposed physical latency budget.
+
+**When the stall happens.** Each loaded phase had one timer interval
+of at least 50 ms. Drift beyond the nominal 16 ms was 74, 93, 98, 96,
+78 and 89 ms in order. Five intervals ended by the first key. Run five
+caught the first key in the interval. Its consumption, draw, probe and
+timer took 92, 95, 119 and 135 ms from input. No later key overlapped
+a long interval.
+
+**A cold graphics cache matters here.** In eight diagnostic runs the
+Linux scheduler charged the WebKit main thread 81–107 ms of CPU within
+the long interval, with less than 1 ms waiting for CPU in each. The app
+main thread used at most 2.2 ms. Three further pairs kept the normal
+selection path and reused only Mesa's shader cache between launches.
+Maximum loaded timer drift fell from 107 to 20, 80 to 23 and 80 to
+26 ms. Each pair began with a new cache. The normal runner gives every
+window a fresh home and cache.
+
+That makes the startup spike sensitive to a cold Mesa cache on this
+virtual display. The experiment cannot pinpoint a shader or predict
+a hardware-accelerated desktop. Report cold and warm starts separately
+when profiling that spike. Keep the default isolated runs for comparisons.
+
+**Work during sustained typing.** Four separate WebKit Inspector captures
+covered 2.87–3.02 s of loaded typing each. Layout and style recalculation
+called by xterm's `Viewport._innerRefresh` accounted for 263–306 ms per
+loop. Paint events totalled 8–9 ms. Timeline events can nest. Do not
+sum these with parent script durations.
+
+The script samples exposed a second path in xterm 5.5.0. Scrolling
+requests a selection refresh. `RenderService.handleSelectionChanged`
+calls the DOM renderer even while paused. The renderer rewrites the
+rows before checking for an empty selection. The nine peers fired zero
+public `onRender` callbacks during typing.
+
+To isolate that path, a disposable build observed child list mutations
+under each hidden `.xterm-rows`. In one arm only, it skipped selection
+callbacks on paused peers with both endpoints absent. Four pairs reversed
+the order on alternate pairs. CPU covers the WebKit web process main
+thread from the end of switching through stream drain. The loop ends
+sooner when the frame probe returns sooner, so divide total CPU time by
+total emitted PTY bytes for each arm.
+
+| Across four windows per arm | Normal | Skip empty selection refresh |
+| --- | ---: | ---: |
+| Paused empty calls observed | 2,206 | 2,057 |
+| Hidden child list mutation records | 109,756 | 0 |
+| Mean CPU per loaded phase (ms) | 1,187 | 607 |
+| CPU ms per MiB emitted | 917 | 502 |
+| Loaded p95 matching draw (ms) | 34 | 36 |
+| Loaded p95 frame estimate (ms) | 60 | 55 |
+
+The experiment saved 45% of CPU per MiB in this workload, including
+observer overhead. It did not establish a draw latency improvement.
+Every window still had the startup gap.
+
+**Recommendation.** Keep the event transport. First investigate a
+supported xterm fix for redundant empty-to-empty selection refreshes on
+paused terminals. Test selection clearing, scrollback, focus changes and
+the first visible frame on return. The diagnostic uses private fields
+and can hide a real selection clear. It must stay out of the app.

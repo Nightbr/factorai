@@ -38,16 +38,19 @@ let pending = 0;
 let peak = 0;
 let phase = 'setup';
 let drift: number[] = [];
+let gaps: [number, number][] = [];
 const sample = (name: string, data: Record<string, unknown> = {}) => {
 	const result = emit('qa:terminal-sample', {
 		phase: name,
 		at: now(),
 		drift,
+		gaps,
 		peak,
 		...received,
 		...data,
 	});
 	drift = [];
+	gaps = [];
 	peak = pending;
 	phase = name;
 	return result;
@@ -126,22 +129,45 @@ async function observe(id: string) {
 	return feed;
 }
 
-async function typeSamples(active: Feed) {
+async function typeSamples(active: Feed, peers: Feed[]) {
 	const samples = [];
-	for (let i = 0; i < 30; i++) {
-		const key = String.fromCharCode(97 + (i % 26));
-		const marker = `#${active.bytes}=${key}`;
-		const start = now();
-		active.input(key);
-		const visible = await rendered(
-			() =>
+	const draws = [];
+	let hiddenRenders = 0;
+	const listeners = peers.map((peer) => peer.entry.term.onRender(() => hiddenRenders++));
+	try {
+		for (let i = 0; i < 30; i++) {
+			const key = String.fromCharCode(97 + (i % 26));
+			const marker = `#${active.bytes}=${key}`;
+			const matches = () =>
 				active.tail.endsWith(`${marker}\r\n`) &&
-				Boolean(active.entry.host.querySelector('.xterm-rows')?.textContent?.includes(marker)),
-		);
-		samples.push([active.receivedAt - start, active.consumedAt - start, visible - start]);
-		await sleep(50);
+				Boolean(active.entry.host.querySelector('.xterm-rows')?.textContent?.includes(marker));
+			let drawn: number | undefined;
+			// P9's existing requestAnimationFrame can run before xterm's callback
+			// in the same frame. Observe the first matching draw independently.
+			const listener = active.entry.term.onRender(() => {
+				if (drawn === undefined && matches()) drawn = now();
+			});
+			try {
+				let seen = 0;
+				const start = now();
+				active.input(key);
+				const visible = await rendered(() => {
+					if (!matches()) return false;
+					seen = now();
+					return true;
+				});
+				if (drawn === undefined) throw new Error('Missing matching xterm draw');
+				samples.push([active.receivedAt - start, active.consumedAt - start, visible - start]);
+				draws.push({ start, drawMs: drawn - start, seenMs: seen - start });
+			} finally {
+				listener.dispose();
+			}
+			await sleep(50);
+		}
+		return { samples, draws, hiddenRenders };
+	} finally {
+		for (const listener of listeners) listener.dispose();
 	}
-	return samples;
 }
 
 async function shortProcess(projectId: string, cwd: string) {
@@ -247,8 +273,8 @@ async function workload(router: RegisteredRouter, query: QueryClient) {
 	});
 	await sleep(2000);
 	await sample('idle');
-	const quiet = await typeSamples(active);
-	await sample('quiet', { samples: quiet });
+	const quiet = await typeSamples(active, background);
+	await sample('quiet', quiet);
 	const switches = [];
 	for (let i = 0; i < 18; i++) {
 		const target = tabs[i % tabs.length];
@@ -267,14 +293,16 @@ async function workload(router: RegisteredRouter, query: QueryClient) {
 	for (const feed of background) feed.input('>');
 	await until(() => background.every((f) => f.consumed > 4096), 'nine streams');
 	const before = background.map((f) => f.consumed);
+	console.timeStamp?.('p9-load-start');
 	const loadStart = now();
-	const loaded = await typeSamples(active);
+	const loaded = await typeSamples(active, background);
 	const loadMs = now() - loadStart;
+	console.timeStamp?.('p9-load-end');
 	const during = background.map((f, i) => f.consumed - before[i]);
 	for (const feed of background) feed.input('<');
 	await until(() => background.every((f) => f.tail.endsWith('END\r\n')), 'stream drain');
 	await sample('loaded', {
-		samples: loaded,
+		...loaded,
 		loadMs,
 		during,
 		streams: background.map((f) => f.totals()),
@@ -396,6 +424,7 @@ export async function run(router: RegisteredRouter, query: QueryClient) {
 	const timer = setInterval(() => {
 		const t = now();
 		drift.push(Math.max(0, t - previous - 16));
+		if (t - previous >= 50) gaps.push([previous, t]);
 		previous = t;
 	}, 16);
 	try {

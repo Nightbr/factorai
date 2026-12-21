@@ -99,6 +99,21 @@ class TerminalBenchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             cpu(start, start)
 
+    def test_typing_deltas_pair_each_draw_with_its_own_input(self):
+        # The slowest consumption and the longest wait for a draw are different keys.
+        draws = [dict(start=i * 100, drawMs=25, seenMs=42) for i in range(30)]
+        phase = dict(samples=[[9, 20, 45], [1, 2, 45]] * 15, draws=draws)
+        stats = bench["typing_stats"](phase)
+        self.assertEqual(stats["consumeToDrawMs"]["p95"], 23)
+        self.assertEqual(stats["drawToProbeMs"]["p50"], 17)
+        self.assertEqual(stats["probeToTimerMs"]["max"], 3)
+        self.assertEqual(stats["frameMs"]["p95"], 45)
+        for bad in (dict(drawMs=19), dict(seenMs=24), dict(seenMs=46), dict(start=-1)):
+            with self.assertRaisesRegex(ValueError, "out-of-order"):
+                bench["typing_stats"](dict(phase, draws=[dict(draws[0], **bad)] + draws[1:]))
+        with self.assertRaisesRegex(ValueError, "incomplete"):
+            bench["typing_stats"](dict(phase, draws=draws[:-1]))
+
     def test_early_exit_with_success_code_is_incomplete(self):
         run = {"exit": 0, "rssKiB": [100], "records": [{"phase": "short"}, {"phase": "complete"}]}
         with self.assertRaisesRegex(ValueError, "incomplete phases"):
