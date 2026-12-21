@@ -30,7 +30,7 @@ interface ErrorBoundaryState {
  * that returned an `AppError`.
  *
  * **It is reached only because the router's own boundary is off** (`App.tsx`,
- * ADR-0091). TanStack Router wraps every route in one by default, and that one
+ * ADR-0093). TanStack Router wraps every route in one by default, and that one
  * sits inside this, so until 2026-12-21 it took every crash there was.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {

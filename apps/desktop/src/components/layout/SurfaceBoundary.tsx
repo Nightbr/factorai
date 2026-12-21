@@ -26,7 +26,7 @@ interface SurfaceBoundaryState {
 }
 
 /**
- * One surface's error boundary (specs/05-features.md F17, ADR-0091).
+ * One surface's error boundary (specs/05-features.md F17, ADR-0093).
  *
  * A render error under it costs that surface and nothing beside it: the box is
  * drawn where the surface was, and a running terminal next door never hears of

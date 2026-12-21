@@ -11,7 +11,7 @@ import {
 
 /**
  * A render crash, at every level that catches one (specs/05-features.md F17,
- * ADR-0091).
+ * ADR-0093).
  *
  * **Nothing in the app can be told to throw**, and nothing should be: a crash
  * switch in the shipped renderer is a feature nobody asked for. So the throw is

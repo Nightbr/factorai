@@ -3386,7 +3386,7 @@ with the `×`.
 ## F17 — Error boundaries
 
 **Added 2026-08-17, one per surface since 2026-12-21**
-([ADR-0091](adr/0091-one-error-boundary-per-surface.md)). A throw during render
+([ADR-0093](adr/0093-one-error-boundary-per-surface.md)). A throw during render
 used to unmount the tree and leave an empty window: no message, and in a desktop
 app no address bar to reload from. Now it costs the surface it happened in, and
 the surfaces beside it do not notice.
