@@ -220,9 +220,11 @@ export function SessionTabs() {
 		//
 		// `openSession` rather than a bare navigate, because a stopped tab is a
 		// restart (F16) — stepping onto a dead one must not land on an empty pane.
-		// Claimed only while there is another tab to step to, so the palette
-		// does not offer a step that goes nowhere (ADR-0087).
-		...(tabIds.length > 1 ? { nextTab: () => stepToTab(1), previousTab: () => stepToTab(-1) } : {}),
+		// Claimed only while a tab is open and there is another to step to, so
+		// the palette does not offer a step that goes nowhere (ADR-0087).
+		...(activeId && tabIds.length > 1
+			? { nextTab: () => stepToTab(1), previousTab: () => stepToTab(-1) }
+			: {}),
 		// `Mod+1`–`Mod+8` by position, `Mod+9` the last (F28). This strip only,
 		// whatever has focus: the viewer does not claim it for its files.
 		switchToTab: (digit) => {

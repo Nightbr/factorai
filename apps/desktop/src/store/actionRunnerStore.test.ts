@@ -1,5 +1,28 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { useActionRunnerStore } from './actionRunnerStore';
+import { paletteClaims, useActionRunnerStore } from './actionRunnerStore';
+
+describe('paletteClaims', () => {
+	it('offers every claimed action, bound or not, in registry order', () => {
+		expect(paletteClaims(['openSettings', 'switchTheme', 'newSession'], {})).toEqual([
+			'newSession',
+			'switchTheme',
+			'openSettings',
+		]);
+	});
+
+	it('offers nothing from a claim scoped to a focused element', () => {
+		expect(paletteClaims(['closeFocusedTab', 'find'], { target: {} })).toEqual([]);
+	});
+
+	it('offers nothing while the claim is switched off', () => {
+		expect(paletteClaims(['openSettings'], { enabled: false })).toEqual([]);
+		expect(paletteClaims(['openSettings'], { enabled: true })).toEqual(['openSettings']);
+	});
+
+	it('never offers the digit row, nor a name the registry does not know', () => {
+		expect(paletteClaims(['switchToTab', 'nope', ''], {})).toEqual([]);
+	});
+});
 
 describe('actionRunnerStore', () => {
 	beforeEach(() => useActionRunnerStore.setState({ runners: {} }));

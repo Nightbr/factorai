@@ -65,8 +65,9 @@ export function useGlobalShortcuts(): void {
 			// **The window close, not an exit.** Going through `CloseRequested` is
 			// what runs ADR-0020's quit guard and `kill_all()`; calling
 			// `app_quit_confirmed` here would kill live sessions with no ask.
-			// macOS never reaches this — the menu owns Cmd+Q — and `useShortcuts`
-			// drops the registration there.
+			// On macOS the chord never reaches this — the menu owns Cmd+Q and
+			// `useShortcuts` binds no hotkey there — but the palette's Quit row
+			// does, through the same close.
 			quit: () => void getCurrentWindow().close(),
 		}),
 		[

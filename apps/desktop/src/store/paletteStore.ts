@@ -45,5 +45,8 @@ export const usePaletteStore = create<PaletteState>()((set) => ({
 					},
 		),
 	setStep: (step) => set({ step }),
-	setOpen: (open) => set(open ? { open } : { open, step: 'root' }),
+	// The step is left as it is on close: the dialog is still mounted while it
+	// animates out, and resetting here would mount the search behind it for a
+	// frame. `show` sets the step on every open.
+	setOpen: (open) => set({ open }),
 }));

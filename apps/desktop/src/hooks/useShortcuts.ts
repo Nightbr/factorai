@@ -9,7 +9,7 @@ import {
 	tabDigitOf,
 } from '@lib/keymap';
 import { isMacOS } from '@lib/platform';
-import { useActionRunnerStore } from '@store/actionRunnerStore';
+import { paletteClaims, useActionRunnerStore } from '@store/actionRunnerStore';
 import { usePrefsStore } from '@store/prefsStore';
 import { useRecordingStore } from '@store/recordingStore';
 
@@ -91,24 +91,19 @@ export function useShortcuts(handlers: ShortcutHandlers, options: ShortcutOption
 		enabled: enabled !== false && !recording,
 	});
 
-	// **The same handlers, for the command palette** (F32, ADR-0087). Bound or
-	// not: an action with no chord is still one the palette can run. Not a
-	// target-scoped claim — that one means "while this has focus", and once the
-	// palette is open nothing in it does — and not while switched off.
+	// **The same handlers, for the command palette** (F32, ADR-0087); which of
+	// them is `paletteClaims`' rule. Released on unmount and when switched off.
 	const register = useActionRunnerStore((s) => s.register);
-	const runnable = enabled !== false && target === undefined;
+	const forPalette = paletteClaims(claimed.split(','), { enabled, target }).join(',');
 	useEffect(() => {
-		if (!runnable || claimed === '') return;
-		const releases = claimed
-			.split(',')
-			.filter((action): action is ShortcutAction =>
-				SHORTCUT_SPECS.some((spec) => spec.action === action && spec.digits !== true),
-			)
-			.map((action) => register(action, () => handlersRef.current[action]?.()));
+		if (forPalette === '') return;
+		const releases = paletteClaims(forPalette.split(','), {}).map((action) =>
+			register(action, () => handlersRef.current[action]?.()),
+		);
 		return () => {
 			for (const release of releases) release();
 		};
-	}, [claimed, runnable, register]);
+	}, [forPalette, register]);
 
 	// **Digit rows listen for themselves** (ADR-0074). The library matches by
 	// character and falls back to the physical key only when the character is
