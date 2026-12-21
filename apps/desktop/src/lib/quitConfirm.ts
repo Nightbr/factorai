@@ -32,7 +32,7 @@ export function countsAsWorking(status: TerminalStatus): boolean {
 	return status === 'working' || status === 'awaiting_process';
 }
 
-/** A WSL host that cannot answer reports both counts as null (ADR-0086). */
+/** A WSL host that cannot answer reports both counts as null (ADR-0087). */
 export interface LiveCounts {
 	/** PTYs that will be terminated. */
 	live: number | null;

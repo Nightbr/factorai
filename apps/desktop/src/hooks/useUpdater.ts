@@ -29,7 +29,7 @@ let applyUpdate: (() => Promise<void>) | null = null;
  * Auto-update against the GitHub release manifest (specs/05-features.md F14).
  *
  * Checking and staging are quiet. On Windows the installer waits for the
- * restart guard (ADR-0086). Nothing is ever restarted for you — an agent may
+ * restart guard (ADR-0087). Nothing is ever restarted for you — an agent may
  * be mid-run in the terminal below, and losing that to a version bump would be
  * a far worse bug than being one release behind.
  *

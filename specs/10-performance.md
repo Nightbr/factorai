@@ -24,7 +24,7 @@ the target. P7 records the original Linux audit, P8 the open questions and
 P9 the two-engine terminal baseline.
 
 **Out of scope.** The site (`apps/docs`, item 39), Windows WebView2
-and WSL workspaces (ADR-0086), and anything that is a rewrite, a
+and WSL workspaces (ADR-0087), and anything that is a rewrite, a
 virtualization project or a dependency swap done on a hunch (item 59's own
 exclusion).
 

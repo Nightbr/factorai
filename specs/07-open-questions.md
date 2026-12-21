@@ -12,7 +12,7 @@ The initial MVP deferred Windows. ADR-0044 added a WSLg installer on
 2026-09-12. Its Linux PTYs worked for projects in that distribution but
 left Windows developers dependent on a Linux setup.
 
-**Amended 2026-12-20 by ADR-0086.** Build a native Windows x64 shell.
+**Amended 2026-12-20 by ADR-0087.** Build a native Windows x64 shell.
 Use ConPTY with a kill-on-close Job Object for Windows sessions. For WSL 2
 projects, run the Linux backend in the selected distribution. The PTYs,
 watchers, git operations and both loopback servers stay beside the agent.

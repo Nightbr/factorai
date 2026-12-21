@@ -447,7 +447,7 @@ export interface UpdateCheck {
 }
 
 /** A working session requires confirmation (ADR-0020). If a WSL host
- *  cannot report its counts, both are null and the guard still asks (ADR-0086). */
+ *  cannot report its counts, both are null and the guard still asks (ADR-0087). */
 export interface QuitRequestedEvent {
 	/** Every live PTY in this workspace. */
 	liveCount: number | null;

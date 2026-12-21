@@ -1840,7 +1840,7 @@ impl TerminalManager {
 
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
 		// A blocked PTY must not hold a shard lock while quit or the
-		// waiter removes it (ADR-0005, ADR-0086).
+		// waiter removes it (ADR-0005, ADR-0087).
 		let handle = self
 			.terminals
 			.get(id)

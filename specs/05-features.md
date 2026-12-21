@@ -40,7 +40,7 @@ scan a sidebar for.
 
 ### Windows and WSL workspaces
 
-On Windows the top bar names the host for the whole window (ADR-0086).
+On Windows the top bar names the host for the whole window (ADR-0087).
 **Windows** opens a menu of installed WSL distributions. Listing them is
 on demand and leaves stopped distributions stopped. Choosing one opens a
 separate window for it and can start the distribution. That window names
@@ -2946,7 +2946,7 @@ signature in the background. On Linux and macOS it replaces the application
 on disk, then announces that a restart will use it. Nothing restarts itself
 (ADR-0010).
 
-**Windows** (ADR-0086). Alpha and stable both include the x64 NSIS installer
+**Windows** (ADR-0087). Alpha and stable both include the x64 NSIS installer
 and its updater signature. The manifest must name that installer under
 `windows-x86_64`. A PR test installer is a separate unsigned CI artifact.
 Windows installation exits the running process, so only download in the
@@ -4228,7 +4228,7 @@ When the user closes the window:
    Tauri's exit promises to run.
 4. **Nothing live** — the close proceeds untouched.
 5. **WSL session counts unavailable** — when the distribution does not
-   answer the quit check, Rust sends `null` for both counts (ADR-0086).
+   answer the quit check, Rust sends `null` for both counts (ADR-0087).
    Ask for confirmation and say that quitting terminates any sessions
    still running in this workspace. Cancel leaves the window open.
 
