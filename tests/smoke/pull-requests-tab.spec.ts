@@ -1,0 +1,122 @@
+import type { PullRequest, PullRequests } from '@factorai/types';
+import { expect, test } from '@playwright/test';
+import { FOO_ID, fixtureWithChanges, installMockBridge } from './fixtures';
+
+/**
+ * The panel's PR tab (specs/05-features.md F33).
+ *
+ * The mock bridge answers `forge_pull_requests` from the fixture; what `gh`
+ * returns and how it is parsed is tested in Rust against a fake `gh`. What is
+ * here is what only the panel decides: whether the tab exists, which PR opens
+ * first, the order of the checks, and the way out of a `gh` that cannot answer.
+ */
+
+const PROJECT = `/#/projects/${FOO_ID}`;
+
+function pr(overrides: Partial<PullRequest> & Pick<PullRequest, 'number' | 'title'>): PullRequest {
+	return {
+		url: `https://github.com/acme/foo/pull/${overrides.number}`,
+		state: 'open',
+		isDraft: false,
+		headRef: 'main',
+		baseRef: 'trunk',
+		additions: 12,
+		deletions: 3,
+		updatedAt: new Date(Date.now() - 3 * 3_600_000).toISOString(),
+		reviewDecision: null,
+		checks: [],
+		rollup: 'none',
+		...overrides,
+	};
+}
+
+function withPullRequests(answer: PullRequests) {
+	const base = fixtureWithChanges();
+	const root = base.projects?.[0]?.realPath ?? '';
+	return { ...base, pullRequests: { [root]: answer } };
+}
+
+async function openPanel(page: import('@playwright/test').Page) {
+	await page.goto(PROJECT);
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await expect(page.getByTestId('file-tree-panel')).toBeVisible();
+}
+
+test.describe('pull requests tab', () => {
+	test('@smoke lists every PR on the branch, the open one first and expanded', async ({ page }) => {
+		await installMockBridge(
+			page,
+			withPullRequests({
+				status: 'ready',
+				branch: 'main',
+				message: null,
+				pullRequests: [
+					pr({
+						number: 118,
+						title: 'Read pull requests through gh',
+						reviewDecision: 'changesRequested',
+						rollup: 'failure',
+						checks: [
+							{ name: 'lint', status: 'success', url: null, startedAt: null, completedAt: null },
+							{
+								name: 'cargo test',
+								status: 'failure',
+								url: 'https://ci.example.com/7',
+								startedAt: null,
+								completedAt: null,
+							},
+						],
+					}),
+					pr({ number: 97, title: 'An older attempt', state: 'closed' }),
+				],
+			}),
+		);
+		await openPanel(page);
+
+		const tab = page.getByRole('tab', { name: 'Pull requests' });
+		// The tab's dot is the open PR's roll-up, whichever tab is in front.
+		await expect(tab.getByTestId('pr-rollup')).toHaveAttribute('data-rollup', 'failure');
+		await tab.click();
+		// Four tabs and one name at 288px: the active one reads "PR".
+		await expect(tab).toContainText('PR');
+
+		const first = page.getByTestId('pr-118');
+		const second = page.getByTestId('pr-97');
+		await expect(first.getByRole('button', { name: /#118/ })).toHaveAttribute(
+			'aria-expanded',
+			'true',
+		);
+		await expect(second.getByRole('button', { name: /#97/ })).toHaveAttribute(
+			'aria-expanded',
+			'false',
+		);
+		await expect(page.getByTestId('pr-118-review')).toHaveText(/changes requested/i);
+		// Failures first: the order you act on them.
+		await expect(first.getByRole('list', { name: 'Checks' }).getByRole('listitem')).toHaveText([
+			'cargo test',
+			'lint',
+		]);
+		await expect(first.getByRole('button', { name: 'Open in browser' })).toBeVisible();
+	});
+
+	test('@smoke no tab off GitHub, and a signed-out gh leads to Settings', async ({ page }) => {
+		// No answer for the checkout: the mock says `notGitHub`, and the strip
+		// keeps its three tabs.
+		await installMockBridge(page, fixtureWithChanges());
+		await openPanel(page);
+		await expect(page.getByRole('tab')).toHaveCount(3);
+
+		await installMockBridge(
+			page,
+			withPullRequests({ status: 'signedOut', branch: 'main', pullRequests: [], message: null }),
+		);
+		await page.reload();
+		await page.getByRole('tab', { name: 'Pull requests' }).click();
+		await expect(page.getByTestId('pr-signed-out')).toBeVisible();
+		await page.getByRole('button', { name: 'Open Settings › Integrations' }).click();
+		await expect(page.getByTestId('settings-nav-integrations')).toHaveAttribute(
+			'aria-current',
+			'page',
+		);
+	});
+});

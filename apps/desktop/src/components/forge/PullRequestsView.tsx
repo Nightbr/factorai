@@ -1,0 +1,324 @@
+import type {
+	CheckRollup,
+	CheckStatus,
+	PullRequest,
+	PullRequests,
+	PullRequestCheck,
+	ReviewDecision,
+} from '@factorai/types';
+import { Button } from '@factorai/ui';
+import { useQuery } from '@tanstack/react-query';
+import { useNavigate } from '@tanstack/react-router';
+import {
+	ChevronRight,
+	CircleCheck,
+	CircleDashed,
+	CircleMinus,
+	CircleX,
+	ExternalLink,
+	GitMerge,
+	GitPullRequest,
+	GitPullRequestClosed,
+	GitPullRequestDraft,
+	type LucideIcon,
+} from 'lucide-react';
+import { useState } from 'react';
+import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
+import { resolveCheckout, useActiveCheckout } from '@hooks/useActiveCheckout';
+import { usePullRequests } from '@hooks/usePullRequests';
+import { useSettingsModal } from '@hooks/useSettingsModal';
+import { formatRelative } from '@lib/format';
+import { queryKeys } from '@lib/queryKeys';
+import { cmd, openExternally } from '@lib/tauri';
+
+/**
+ * The PR tab: every pull request whose head is this checkout's branch (F33).
+ *
+ * Read-only, like the rest of the panel. Open first, newest first, and the
+ * first one expanded — the PR you are working on is almost always the newest
+ * open one, and the closed ones under it are history you can still open.
+ */
+export function PullRequestsView() {
+	const { data } = usePullRequests();
+	if (!data) return <Empty>Asking GitHub…</Empty>;
+	if (data.status !== 'ready') return <NotReady data={data} />;
+	if (data.pullRequests.length === 0) {
+		return <Empty>{`No pull request has ${data.branch ?? 'this branch'} as its head.`}</Empty>;
+	}
+	return (
+		<ul className="space-y-1 px-2" data-testid="pr-list">
+			{data.pullRequests.map((pr, i) => (
+				<PullRequestCard key={pr.number} pr={pr} defaultOpen={i === 0} />
+			))}
+		</ul>
+	);
+}
+
+/** What stands between this checkout and its pull requests, and the one way
+ *  past it. */
+function NotReady({ data }: { data: PullRequests }) {
+	const settings = useSettingsModal();
+	const toSettings = (
+		<Button variant="outline" size="sm" onClick={() => settings.open('integrations')}>
+			Open Settings › Integrations
+		</Button>
+	);
+	switch (data.status) {
+		case 'ghMissing':
+			return (
+				<Notice
+					testId="pr-gh-missing"
+					text="Pull requests are read through the GitHub CLI, and gh is not installed."
+				>
+					{toSettings}
+				</Notice>
+			);
+		case 'signedOut':
+			return (
+				<Notice
+					testId="pr-signed-out"
+					text="gh is installed but not signed in to this repository's host."
+				>
+					{toSettings}
+				</Notice>
+			);
+		case 'unreachable':
+			return (
+				<Notice
+					testId="pr-unreachable"
+					text="GitHub did not answer. The tab asks again in a minute, or use refresh."
+				/>
+			);
+		case 'noDefaultRepo':
+			return (
+				<Notice
+					testId="pr-no-default"
+					text="This checkout has several remotes and gh has not been told which one holds its pull requests. Run gh repo set-default in a terminal."
+				/>
+			);
+		case 'failed':
+			return <Notice testId="pr-failed" text={data.message ?? 'gh failed without saying why.'} />;
+		default:
+			return <Empty>No pull requests for this checkout.</Empty>;
+	}
+}
+
+function Notice({
+	text,
+	testId,
+	children,
+}: {
+	text: string;
+	testId: string;
+	children?: React.ReactNode;
+}) {
+	return (
+		<div data-testid={testId} className="space-y-2 px-3 py-2">
+			<p className="text-muted-foreground text-xs">{text}</p>
+			{children}
+		</div>
+	);
+}
+
+const STATE: Record<
+	'open' | 'draft' | 'merged' | 'closed',
+	{ icon: LucideIcon; label: string; tone: string }
+> = {
+	open: { icon: GitPullRequest, label: 'Open', tone: 'text-status-working' },
+	draft: { icon: GitPullRequestDraft, label: 'Draft', tone: 'text-muted-foreground' },
+	merged: { icon: GitMerge, label: 'Merged', tone: 'text-secondary-foreground' },
+	closed: { icon: GitPullRequestClosed, label: 'Closed', tone: 'text-muted-foreground' },
+};
+
+function stateOf(pr: PullRequest): keyof typeof STATE {
+	if (pr.state === 'open') return pr.isDraft ? 'draft' : 'open';
+	return pr.state;
+}
+
+const REVIEW: Record<ReviewDecision, string> = {
+	approved: 'Approved',
+	changesRequested: 'Changes requested',
+	reviewRequired: 'Review required',
+};
+
+function PullRequestCard({ pr, defaultOpen }: { pr: PullRequest; defaultOpen: boolean }) {
+	const [open, setOpen] = useState(defaultOpen);
+	const state = STATE[stateOf(pr)];
+	const StateIcon = state.icon;
+	const bodyId = `pr-${pr.number}-body`;
+
+	return (
+		<li data-testid={`pr-${pr.number}`} className="rounded border border-border">
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-controls={bodyId}
+				onClick={() => setOpen((v) => !v)}
+				className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left"
+			>
+				<ChevronRight
+					className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
+					aria-hidden
+				/>
+				<StateIcon className={`size-4 shrink-0 ${state.tone}`} aria-label={state.label} />
+				<span className="shrink-0 font-mono text-muted-foreground text-xs">#{pr.number}</span>
+				<span className="min-w-0 flex-1 truncate text-sm" title={pr.title}>
+					{pr.title}
+				</span>
+				<RollupDot rollup={pr.rollup} />
+			</button>
+			<div id={bodyId} hidden={!open} className="space-y-2 border-border border-t px-2 py-2">
+				<p className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
+					<span className={state.tone}>{state.label}</span>
+					<span aria-hidden>·</span>
+					<span className="font-mono">
+						{pr.baseRef} ← {pr.headRef}
+					</span>
+					<span aria-hidden>·</span>
+					<span className="font-mono">
+						<span className="text-status-working">+{pr.additions}</span>{' '}
+						<span className="text-destructive">−{pr.deletions}</span>
+					</span>
+					<span aria-hidden>·</span>
+					<span>{formatRelative(Date.parse(pr.updatedAt))}</span>
+				</p>
+				{pr.reviewDecision && (
+					<p data-testid={`pr-${pr.number}-review`} className="text-xs">
+						<span className="text-muted-foreground">Review: </span>
+						<span
+							className={
+								pr.reviewDecision === 'approved'
+									? 'text-status-working'
+									: pr.reviewDecision === 'changesRequested'
+										? 'text-destructive'
+										: 'text-secondary-foreground'
+							}
+						>
+							{REVIEW[pr.reviewDecision]}
+						</span>
+					</p>
+				)}
+				<Checks checks={pr.checks} />
+				<SessionsOnBranch />
+				<Button
+					variant="outline"
+					size="sm"
+					className="gap-1.5"
+					onClick={() => void openExternally(pr.url)}
+				>
+					<ExternalLink aria-hidden /> Open in browser
+				</Button>
+			</div>
+		</li>
+	);
+}
+
+const CHECK: Record<CheckStatus, { icon: LucideIcon; tone: string; label: string }> = {
+	success: { icon: CircleCheck, tone: 'text-status-working', label: 'passed' },
+	failure: { icon: CircleX, tone: 'text-destructive', label: 'failed' },
+	pending: { icon: CircleDashed, tone: 'text-primary', label: 'running' },
+	neutral: { icon: CircleMinus, tone: 'text-muted-foreground', label: 'skipped' },
+};
+
+/** Failures first, then what is still running: the order you act on them. */
+const CHECK_ORDER: Record<CheckStatus, number> = { failure: 0, pending: 1, success: 2, neutral: 3 };
+
+function Checks({ checks }: { checks: PullRequestCheck[] }) {
+	if (checks.length === 0) return <p className="text-muted-foreground text-xs">No checks.</p>;
+	const sorted = [...checks].sort((a, b) => CHECK_ORDER[a.status] - CHECK_ORDER[b.status]);
+	return (
+		<ul className="space-y-0.5" aria-label="Checks">
+			{sorted.map((c) => {
+				const { icon: Icon, tone, label } = CHECK[c.status];
+				const row = (
+					<>
+						<Icon className={`size-3.5 shrink-0 ${tone}`} aria-label={label} />
+						<span className="min-w-0 flex-1 truncate">{c.name}</span>
+					</>
+				);
+				return (
+					<li key={`${c.name}:${c.url ?? ''}`} className="text-xs">
+						{c.url ? (
+							<button
+								type="button"
+								title={`Open ${c.name}`}
+								onClick={() => c.url && void openExternally(c.url)}
+								className="flex w-full items-center gap-1.5 rounded px-0.5 text-left text-secondary-foreground hover:text-foreground"
+							>
+								{row}
+							</button>
+						) : (
+							<span className="flex items-center gap-1.5 px-0.5 text-secondary-foreground">
+								{row}
+							</span>
+						)}
+					</li>
+				);
+			})}
+		</ul>
+	);
+}
+
+/**
+ * The sessions in this project working in the same checkout, so on the same
+ * branch: where the PR came from, a click away (F33).
+ */
+function SessionsOnBranch() {
+	const { projectId, projectRoot, root, worktrees } = useActiveCheckout();
+	const navigate = useNavigate();
+	const sessionsQ = useQuery({
+		queryKey: queryKeys.sessions(projectId ?? ''),
+		queryFn: () => cmd.listSessions(projectId ?? ''),
+		enabled: Boolean(projectId),
+	});
+	const here = (sessionsQ.data ?? []).filter((s) => {
+		const resolved = resolveCheckout(worktrees, undefined, s);
+		return (resolved?.path ?? projectRoot) === root;
+	});
+	if (!projectId || here.length === 0) return null;
+	return (
+		<div className="space-y-0.5">
+			<p className="text-muted-foreground text-xs">Sessions on this branch</p>
+			<ul data-testid="pr-sessions">
+				{here.map((s) => (
+					<li key={s.id}>
+						<button
+							type="button"
+							className="w-full truncate rounded px-0.5 text-left text-secondary-foreground text-xs hover:text-foreground"
+							onClick={() =>
+								void navigate({
+									to: '/projects/$projectId/sessions/$sessionId',
+									params: { projectId, sessionId: s.id },
+								})
+							}
+						>
+							{s.title}
+						</button>
+					</li>
+				))}
+			</ul>
+		</div>
+	);
+}
+
+const ROLLUP: Record<Exclude<CheckRollup, 'none'>, { tone: string; label: string }> = {
+	success: { tone: 'bg-status-working', label: 'Checks passed' },
+	failure: { tone: 'bg-destructive', label: 'A check failed' },
+	pending: { tone: 'bg-primary', label: 'Checks running' },
+};
+
+/** One dot for all of a PR's checks. Nothing at all when it has none. */
+export function RollupDot({ rollup }: { rollup: CheckRollup }) {
+	if (rollup === 'none') return null;
+	const { tone, label } = ROLLUP[rollup];
+	return (
+		<span
+			data-testid="pr-rollup"
+			data-rollup={rollup}
+			role="img"
+			aria-label={label}
+			title={label}
+			className={`size-1.5 shrink-0 rounded-full ${tone}`}
+		/>
+	);
+}
