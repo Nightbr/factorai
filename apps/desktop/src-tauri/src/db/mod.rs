@@ -97,6 +97,9 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	// Which issue tracker workspace factorai is connected to, and where its key
 	// went (F34, ADR-0094). Never the key itself.
 	("0025_tracker_connections", include_str!("migrations/0025_tracker_connections.sql")),
+	// The issues linked to a session, as the tracker last described them, and
+	// which tracker a project uses (F34).
+	("0026_session_issues", include_str!("migrations/0026_session_issues.sql")),
 ];
 
 /// Migrations that need the connection to themselves, with foreign keys off.

@@ -26,7 +26,7 @@
 //! anyway so the file reads as a complete statement of the contract.
 
 use factorai_lib::commands::sidebar::SidebarOrder;
-use factorai_lib::models::{Project, SidebarChild, SidebarRow};
+use factorai_lib::models::{IssueScope, Project, SidebarChild, SidebarRow, TrackerChoice};
 
 fn project() -> Project {
 	Project {
@@ -39,6 +39,7 @@ fn project() -> Project {
 		windows_filesystem: false,
 		profile_id: Some("prof-work".into()),
 		profile_name: Some("Work".into()),
+		tracker: Some(TrackerChoice::Linear),
 	}
 }
 
@@ -67,6 +68,7 @@ fn a_project_row_matches_the_typescript_type() {
 	assert_eq!(json["project"]["profileId"], "prof-work");
 	assert_eq!(json["project"]["profileName"], "Work");
 	assert!(json["project"].get("profile_id").is_none());
+	assert_eq!(json["project"]["tracker"], "linear");
 	// The Windows-drive warning (ADR-0044). Two words on the wire, and the
 	// snake_case spelling would be the same silent `undefined` this file exists
 	// to catch.
@@ -191,4 +193,12 @@ fn the_linear_status_matches_the_typescript_type() {
 			"message": null,
 		})
 	);
+}
+
+/// `{ kind, id }`, the way the renderer builds it.
+#[test]
+fn an_issue_scope_parses_what_the_renderer_sends() {
+	let parse = |json: &str| serde_json::from_str::<IssueScope>(json).expect("parse");
+	assert_eq!(parse(r#"{"kind":"session","id":"s1"}"#), IssueScope::Session("s1".into()));
+	assert_eq!(parse(r#"{"kind":"project","id":"p1"}"#), IssueScope::Project("p1".into()));
 }

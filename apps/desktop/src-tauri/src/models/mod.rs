@@ -41,6 +41,9 @@ pub struct Project {
 	/// That profile's name, for the menu and the header. `None` alongside a
 	/// `None` id.
 	pub profile_name: Option<String>,
+	/// The tracker this project chose (F34). `None` means the app's default,
+	/// which is what no row means.
+	pub tracker: Option<TrackerChoice>,
 }
 
 /// One row of the sidebar's tree (F1, ADR-0025). Mirrors `@factorai/types`
@@ -831,6 +834,169 @@ pub struct LinearStatus {
 	pub message: Option<String>,
 }
 
+/// Which issue tracker a project uses (F34). Mirrors `@factorai/types`
+/// `TrackerChoice`. `None` is a choice like any other: no Issues tab.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackerChoice {
+	Linear,
+	None,
+}
+
+impl TrackerChoice {
+	pub fn as_str(self) -> &'static str {
+		match self {
+			TrackerChoice::Linear => "linear",
+			TrackerChoice::None => "none",
+		}
+	}
+
+	/// `None` for a tracker this version does not have, which reads as no choice.
+	pub fn parse(value: &str) -> Option<Self> {
+		match value {
+			"linear" => Some(TrackerChoice::Linear),
+			"none" => Some(TrackerChoice::None),
+			_ => None,
+		}
+	}
+}
+
+/// Where an issue stands, in the kinds Linear groups every workflow's own states
+/// into. The state's name is what is shown; this picks its mark and whether the
+/// issue is still open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IssueStateKind {
+	Triage,
+	Backlog,
+	Unstarted,
+	Started,
+	Completed,
+	Canceled,
+	Duplicate,
+}
+
+impl IssueStateKind {
+	pub fn as_str(self) -> &'static str {
+		match self {
+			IssueStateKind::Triage => "triage",
+			IssueStateKind::Backlog => "backlog",
+			IssueStateKind::Unstarted => "unstarted",
+			IssueStateKind::Started => "started",
+			IssueStateKind::Completed => "completed",
+			IssueStateKind::Canceled => "canceled",
+			IssueStateKind::Duplicate => "duplicate",
+		}
+	}
+
+	/// A kind Linear adds later is an open issue nobody has started.
+	pub fn parse(value: &str) -> Self {
+		match value {
+			"triage" => IssueStateKind::Triage,
+			"backlog" => IssueStateKind::Backlog,
+			"started" => IssueStateKind::Started,
+			"completed" => IssueStateKind::Completed,
+			"canceled" => IssueStateKind::Canceled,
+			"duplicate" => IssueStateKind::Duplicate,
+			_ => IssueStateKind::Unstarted,
+		}
+	}
+}
+
+/// One issue, as Linear described it at `fetched_at` (F34). Mirrors
+/// `@factorai/types` `Issue`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Issue {
+	pub workspace_id: String,
+	/// Linear's own id. The key changes when an issue moves to another team.
+	pub id: String,
+	/// What a human calls it: `BIL-142`.
+	pub key: String,
+	pub title: String,
+	pub url: String,
+	pub state_name: String,
+	pub state_kind: IssueStateKind,
+	/// Linear's word for it. `None` when the issue has no priority.
+	pub priority: Option<String>,
+	pub assignee: Option<String>,
+	pub assigned_to_me: bool,
+	/// The start of the description, as plain text on one line.
+	pub excerpt: String,
+	pub fetched_at: i64,
+	/// Linear answered and no longer has it, so the rest is the last it said.
+	pub missing: bool,
+}
+
+/// How an issue came to be linked to a session.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum IssueSource {
+	Hand,
+	Branch,
+	Prompt,
+	Agent,
+}
+
+impl IssueSource {
+	pub fn as_str(self) -> &'static str {
+		match self {
+			IssueSource::Hand => "hand",
+			IssueSource::Branch => "branch",
+			IssueSource::Prompt => "prompt",
+			IssueSource::Agent => "agent",
+		}
+	}
+
+	pub fn parse(value: &str) -> Self {
+		match value {
+			"branch" => IssueSource::Branch,
+			"prompt" => IssueSource::Prompt,
+			"agent" => IssueSource::Agent,
+			_ => IssueSource::Hand,
+		}
+	}
+}
+
+/// One session an issue is linked to.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueLink {
+	pub session_id: String,
+	/// Empty when the session has none yet, as in `SessionSummary`.
+	pub session_title: String,
+	pub source: IssueSource,
+	pub linked_at: i64,
+}
+
+/// An issue and the sessions in scope it is linked to, latest link first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedIssue {
+	pub issue: Issue,
+	pub links: Vec<IssueLink>,
+}
+
+/// Whose linked issues: one session's, or every session's of a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "id", rename_all = "camelCase")]
+pub enum IssueScope {
+	Session(String),
+	Project(String),
+}
+
+/// What came of asking Linear. Like [`LinearStatus`], a failure is a state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct IssueAnswer {
+	pub state: LinearState,
+	/// What went wrong, in words for the human.
+	pub message: Option<String>,
+	/// What was found, for a search. Empty for a refresh, whose issues are read
+	/// back from the store.
+	pub issues: Vec<Issue>,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum LinearState {
@@ -1148,6 +1314,9 @@ pub enum SettingKey {
 	/// Absolute path to the `glab` binary (F33, ADR-0082). Unset → the same
 	/// probe.
 	GlabBinaryPath,
+	/// The issue tracker of a project that does not choose its own (F34):
+	/// `linear` or `none`. Unset → Linear once it is connected.
+	IssuesDefaultTracker,
 }
 
 impl SettingKey {
@@ -1168,6 +1337,7 @@ impl SettingKey {
 			SettingKey::UpdateChannel => "updates.channel",
 			SettingKey::GhBinaryPath => "github.binary",
 			SettingKey::GlabBinaryPath => "gitlab.binary",
+			SettingKey::IssuesDefaultTracker => "issues.default_tracker",
 		}
 	}
 }

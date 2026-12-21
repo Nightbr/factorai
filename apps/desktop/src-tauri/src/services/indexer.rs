@@ -641,6 +641,8 @@ impl Indexer {
 					tx.prepare("DELETE FROM session_routines WHERE session_id = ?1")?;
 				let mut del_row = tx.prepare("DELETE FROM sessions WHERE id = ?1")?;
 				for id in &gone {
+					// F34's links, which have no foreign key for the same reason.
+					crate::services::issues::forget_session(&tx, id)?;
 					del_fts.execute(params![id])?;
 					del_wt.execute(params![id])?;
 					del_rt.execute(params![id])?;

@@ -26,6 +26,7 @@ commands/
                       #   (+ git_worktrees — F21, planned)
   ide.rs              # the IDE bridge's command surface (F20)
   linear.rs           # linear_status, linear_connect, linear_disconnect (F34)
+  issues.rs           # linked issues, search, link/unlink, the tracker (F34)
   routines.rs         # list/create/update/delete/set_enabled/run_now
                       #   (+ list_skills — slice 2, planned)
   memory.rs           # list_plans, read_plan — PLANNED, roadmap item 2 (#14).
@@ -71,6 +72,8 @@ services/
   secrets.rs          # SecretStore — the system keychain, or a private file
                       #   where there is none (ADR-0094)
   linear.rs           # Linear's GraphQL API, and the connection (F34)
+  issues.rs           # which issues a session is about, and the last known
+                      #   state of each (F34). No network
   git.rs              # repository status, blobs, graph (ADR-0009)
   routines.rs         # the store, the scheduler, and RoutineRunner — the
                       #   wall-clock tick, the cap, catch-up (F22, ADR-0026)
@@ -464,6 +467,17 @@ forge_pull_requests(checkout_path: String) -> PullRequests    // every PR (or MR
 linear_status() -> LinearStatus                               // opens the keychain, asks Linear
 linear_connect(key: String) -> LinearStatus                   // this attempt's; stored only when `connected`
 linear_disconnect() -> LinearStatus                           // `message` when the key could not be deleted
+
+// issues (F34). The scope is `{ kind: 'session' | 'project', id }`. The first
+// reads the store and answers offline; the next two ask Linear, and like the
+// commands above their failures are states.
+linked_issues(scope: IssueScope) -> Vec<LinkedIssue>          // latest link first
+refresh_issues(scope: IssueScope, by_hand: bool) -> IssueAnswer // stores what Linear says; `issues` is empty
+search_issues(text: String) -> IssueAnswer                    // '' = yours and open; a key or URL; else a search
+link_issue(session_id: String, issue: Issue)                  // by hand, so it undoes an unlink
+unlink_issue(session_id: String, workspace_id: String, issue_id: String)
+default_tracker() -> TrackerChoice                            // the setting, or what the connection implies
+set_project_tracker(project_id: String, tracker: Option<TrackerChoice>) // null = the app's default
 
 // memory / plans — PLANNED. Neither is registered yet (roadmap item 2 (#14)).
 // `read_claude_md` / `write_claude_md` were here and are dropped: F26 makes
@@ -1634,10 +1648,32 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
 - **`connect` stores in this order**: the key, then the row, then the deletion of
   the workspace it replaced. A key that Linear or the keychain refuses writes no
   row.
+- **The key stays in memory once read**, so the poll opens the keychain once a
+  run. Disconnecting or connecting forgets it, and so does a key Linear refuses.
+  A poll never asks again a keychain that said no: only the refresh button does,
+  because an unlock prompt needs somebody there to answer it.
+- **`refresh`** asks for the linked issues in one query, by id, 250 at most and
+  open ones first. An id Linear leaves out of its answer is marked `missing`.
+- **`search`** looks up what is shaped like a key or a Linear URL, and searches
+  for anything else. A key that names no issue (`UTF-8`) is searched for too. A
+  URL of another workspace says so instead.
 - **`FACTORAI_LINEAR_ENDPOINT`** points a dev build at a stub. A release build
   does not read it.
 - **Tests** (`tests/linear_connection.rs`) run against a stub server on loopback
-  and a keychain in memory.
+  and a keychain in memory. One ignored test sends every query to the real API
+  with a key read from the file `FACTORAI_LINEAR_KEY_FILE` names.
+
+### `issues`
+
+`services/issues.rs`, F34. The `issues`, `session_issues` and `project_trackers`
+tables, and nothing about the network.
+
+- **`link` says whether it changed anything.** A hand revives a dismissed link;
+  a branch, a prompt or an agent leaves it dismissed.
+- **Links of another workspace stay stored** and are not listed. They come back
+  when that workspace is connected again.
+- **`adopt`** moves a session's links when its id changes (`session:adopted`).
+- **Tests** are in `tests/linked_issues.rs`, against the same stub.
 
 ### `settings`
 

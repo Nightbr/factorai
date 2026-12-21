@@ -16,7 +16,7 @@ use crate::agents::{self, claude, codex};
 use crate::commands::off_main;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
-use crate::models::{ImportCandidate, Project};
+use crate::models::{ImportCandidate, Project, TrackerChoice};
 use crate::services::{git, wsl};
 use crate::state::AppState;
 
@@ -35,8 +35,9 @@ const PROJECT_SELECT: &str = "SELECT p.id, p.real_path, p.display_name, p.missin
 	  WHERE d.project_id = p.id),
 	-- The assignment, and NULL meaning the default (F25 slice 3). A LEFT JOIN
 	-- rather than a subquery pair, since both columns come from the one row.
-	pr.id, pr.name
+	pr.id, pr.name, pt.tracker
 	FROM projects p
+	LEFT JOIN project_trackers pt ON pt.project_id = p.id
 	LEFT JOIN project_profiles pp ON pp.project_id = p.id AND pp.agent = 'claude'
 	LEFT JOIN profiles pr ON pr.id = pp.profile_id";
 
@@ -55,6 +56,7 @@ fn map_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
 		last_session_at: row.get(5)?,
 		profile_id: row.get(6)?,
 		profile_name: row.get(7)?,
+		tracker: row.get::<_, Option<String>>(8)?.as_deref().and_then(TrackerChoice::parse),
 	})
 }
 
