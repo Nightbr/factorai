@@ -7840,8 +7840,8 @@ app. It answers with one of these states:
 | `ready` | The query ran. The list may still be empty. |
 | `noRepository` | The checkout is not in a git repository. |
 | `detached` | `HEAD` is detached or unborn, so there is no branch to ask about. |
-| `notGitHub` | The remote is on another host. The panel offers no PR tab. |
-| `ghMissing` | The remote is GitHub and no `gh` was found. |
+| `noForge` | The remote is on another host. The panel offers no PR tab. |
+| `cliMissing` | The remote is GitHub and no `gh` was found. |
 | `signedOut` | `gh` exits 4, or says to run `gh auth login`. |
 | `unreachable` | No answer in 20 seconds, or a network error. |
 | `noDefaultRepo` | Several remotes, and `gh` asks for `gh repo set-default`. |
@@ -7885,8 +7885,8 @@ the sign-in.
 A fourth tab in the panel (F12, Q18), after Graph, drawn with GitHub's mark and
 named **PR** while active (its `aria-label` and tooltip say "Pull requests").
 **It exists only on a GitHub checkout**: the answer is one of `ready`,
-`ghMissing`, `signedOut`, `unreachable`, `noDefaultRepo` or `failed`. On
-`notGitHub`, `noRepository` or `detached` the strip keeps three tabs, and a
+`cliMissing`, `signedOut`, `unreachable`, `noDefaultRepo` or `failed`. On
+`noForge`, `noRepository` or `detached` the strip keeps three tabs, and a
 stored `pr` draws Files until the next GitHub checkout. The switch in Settings ›
 Integrations removes it everywhere and stops every call.
 
@@ -7908,14 +7908,14 @@ sidebar's order with a count of the rest; and **Open in browser**.
 | Answer | The tab says |
 |---|---|
 | `ready`, no PR | No pull request has `<branch>` as its head |
-| `ghMissing` | gh is not installed, and **Open Settings › Integrations** |
+| `cliMissing` | gh is not installed, and **Open Settings › Integrations** |
 | `signedOut` | gh is not signed in, and the same button |
 | `unreachable` | GitHub did not answer; it asks again in a minute |
 | `noDefaultRepo` | run `gh repo set-default` in a terminal |
 | `failed` | `gh`'s own words |
 
 **When it asks.** Once when the panel opens, since the first answer is what
-decides whether the tab exists (`notGitHub` costs no `gh` process). Then every
+decides whether the tab exists (`noForge` costs no `gh` process). Then every
 60s **only while the PR tab is in front and the window has focus**, again on a
 change of branch (the query is keyed by it), and on the refresh button. Nothing
 asks while the panel is closed.

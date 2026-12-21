@@ -8,7 +8,7 @@ import type {
 	GitRev,
 	GitStatus,
 	GitWorktree,
-	GhStatus,
+	ForgeCliStatus,
 	PullRequests,
 	ImageContents,
 	ImportCandidate,
@@ -271,7 +271,7 @@ export const cmd = {
 	/** Where `gh` is, its version and the hosts it is signed in to, honouring
 	 *  the `ghBinaryPath` override (F33, ADR-0082). Spawns `gh auth status`,
 	 *  which reaches the network. */
-	checkGhCli: () => invoke<GhStatus>('check_gh_cli'),
+	checkGhCli: () => invoke<ForgeCliStatus>('check_gh_cli'),
 	/** Probe one path as if it were the `gh` override, without saving it. No
 	 *  fallback to the probe, no network. */
 	validateGhBinary: (path: string) => invoke<ClaudeCliStatus>('validate_gh_binary', { path }),
@@ -839,7 +839,7 @@ interface TestFixture {
 	/** Commit details keyed by SHA, for the F18 detail pane. */
 	gitCommits?: Record<string, GitCommitDetail>;
 	/** What `check_gh_cli` reports (F33). Absent → `gh` is not installed. */
-	ghStatus?: GhStatus;
+	ghStatus?: ForgeCliStatus;
 	/** PRs per checkout path (F33). A checkout with no entry is not on GitHub. */
 	pullRequests?: Record<string, PullRequests>;
 	/** Version to report as downloaded and staged, for the F14 update badge.
@@ -1725,7 +1725,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'forge_pull_requests': {
 			const checkoutPath = String(args?.checkoutPath ?? '');
 			return (fx?.pullRequests?.[checkoutPath] ?? {
-				status: 'notGitHub',
+				status: 'noForge',
 				branch: null,
 				pullRequests: [],
 				message: null,

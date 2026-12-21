@@ -952,19 +952,19 @@ export interface GitGraph {
 export type RemoteHost = 'gitHub' | 'gitLab' | 'other';
 
 /** What `check_gh_cli` found (F33, ADR-0082). Mirrors the Rust struct. */
-export interface GhStatus {
-	state: GhState;
+export interface ForgeCliStatus {
+	state: ForgeCliState;
 	binaryPath: string | null;
 	version: string | null;
 	/** Every host `gh auth status` reports, signed in or not. */
-	hosts: GhHost[];
+	hosts: ForgeHost[];
 }
 
 /** The four states Settings › Integrations draws. `unreachable`: a host is
  *  configured but did not answer — offline, or a VPN is down. */
-export type GhState = 'notInstalled' | 'signedOut' | 'connected' | 'unreachable';
+export type ForgeCliState = 'notInstalled' | 'signedOut' | 'connected' | 'unreachable';
 
-export interface GhHost {
+export interface ForgeHost {
 	host: string;
 	login: string | null;
 	/** The account `gh` uses for this host when it has several. */
@@ -991,8 +991,8 @@ export type PullRequestsStatus =
 	| 'ready'
 	| 'noRepository'
 	| 'detached'
-	| 'notGitHub'
-	| 'ghMissing'
+	| 'noForge'
+	| 'cliMissing'
 	| 'signedOut'
 	| 'unreachable'
 	/** Several remotes and `gh` would not pick one: `gh repo set-default`. */

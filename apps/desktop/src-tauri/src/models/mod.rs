@@ -784,26 +784,27 @@ pub enum RemoteHost {
 	Other,
 }
 
-/// What `check_gh_cli` found (F33, ADR-0082): where `gh` is, and whether it can
-/// answer for anyone. Mirrors `@factorai/types` `GhStatus`.
+/// What `check_gh_cli` or `check_glab_cli` found (F33, ADR-0082): where the
+/// forge's CLI is, and whether it can answer for anyone. Mirrors
+/// `@factorai/types` `ForgeCliStatus`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GhStatus {
-	pub state: GhState,
+pub struct ForgeCliStatus {
+	pub state: ForgeCliState,
 	pub binary_path: Option<String>,
 	pub version: Option<String>,
-	/// Every host `gh auth status` reports, signed in or not. Empty when `gh`
+	/// Every host the CLI's auth status reports, signed in or not. Empty when the CLI
 	/// is missing or knows no host.
-	pub hosts: Vec<GhHost>,
+	pub hosts: Vec<ForgeHost>,
 }
 
 /// The four states the Integrations section draws.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum GhState {
+pub enum ForgeCliState {
 	/// No binary at the override, or none the three tiers found.
 	NotInstalled,
-	/// `gh` is here and knows no host it can use: run `gh auth login`.
+	/// The CLI is here and knows no host it can use: run its `auth login`.
 	SignedOut,
 	/// At least one host answered with a valid login.
 	Connected,
@@ -811,13 +812,13 @@ pub enum GhState {
 	Unreachable,
 }
 
-/// One host from `gh auth status`.
+/// One host from `gh auth status` or `glab auth status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct GhHost {
+pub struct ForgeHost {
 	pub host: String,
 	pub login: Option<String>,
-	/// The account `gh` uses for this host when it has several.
+	/// The account the CLI uses for this host when it has several.
 	pub active: bool,
 	/// The login was checked against the host and is valid.
 	pub ok: bool,
@@ -830,6 +831,10 @@ pub struct GhHost {
 #[serde(rename_all = "camelCase")]
 pub struct PullRequests {
 	pub status: PullRequestsStatus,
+	/// Which forge answered, once the remote's host is known to be one: what
+	/// the tab draws (GitHub's or GitLab's mark, PR or MR). `None` for
+	/// `noForge`, `noRepository` and `detached`.
+	pub forge: Option<Forge>,
 	/// The branch that was looked up: the upstream's name when the local branch
 	/// tracks one, since that is the head GitHub knows. `None` when detached or
 	/// not a repository.
@@ -849,9 +854,11 @@ pub enum PullRequestsStatus {
 	NoRepository,
 	/// HEAD is detached, so there is no branch to look a PR up by.
 	Detached,
-	/// The remote is not on GitHub (nor a host `gh` is signed in to).
-	NotGitHub,
-	GhMissing,
+	/// The remote is on no forge we read: not GitHub, not GitLab, nor a host
+	/// `gh` or `glab` is signed in to.
+	NoForge,
+	/// The forge's CLI (`gh` or `glab`) was not found.
+	CliMissing,
 	SignedOut,
 	Unreachable,
 	/// Several remotes and `gh` would not pick one: `gh repo set-default`.
@@ -875,6 +882,9 @@ pub struct PullRequest {
 	/// RFC 3339, as GitHub sends it.
 	pub updated_at: String,
 	pub review_decision: Option<ReviewDecision>,
+	/// GitLab's merge status, in place of a review decision. `None` on GitHub,
+	/// and on an MR that is no longer open.
+	pub merge_status: Option<MergeStatus>,
 	pub checks: Vec<PullRequestCheck>,
 	pub rollup: CheckRollup,
 }
@@ -885,6 +895,35 @@ pub enum PullRequestState {
 	Open,
 	Closed,
 	Merged,
+}
+
+/// A forge factorai reads through its own CLI (ADR-0082).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Forge {
+	GitHub,
+	GitLab,
+}
+
+/// What stands between an open GitLab merge request and its merge: GitLab's
+/// `detailedMergeStatus`, folded into the cases worth a different sentence.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum MergeStatus {
+	Mergeable,
+	NeedsApproval,
+	ChangesRequested,
+	Conflict,
+	NeedsRebase,
+	PipelineRunning,
+	PipelineMustPass,
+	DiscussionsOpen,
+	Draft,
+	/// GitLab is still working it out.
+	Checking,
+	/// Any other rule of the project's: a blocking MR, a status check, a
+	/// title pattern, locked paths.
+	Blocked,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1065,6 +1104,9 @@ pub enum SettingKey {
 	/// Absolute path to the `gh` binary (F33, ADR-0082). Unset → the same
 	/// three-tier probe the agents use.
 	GhBinaryPath,
+	/// Absolute path to the `glab` binary (F33, ADR-0082). Unset → the same
+	/// probe.
+	GlabBinaryPath,
 }
 
 impl SettingKey {
@@ -1084,6 +1126,7 @@ impl SettingKey {
 			SettingKey::RoutinesOpenTab => "routines.open_tab",
 			SettingKey::UpdateChannel => "updates.channel",
 			SettingKey::GhBinaryPath => "github.binary",
+			SettingKey::GlabBinaryPath => "gitlab.binary",
 		}
 	}
 }

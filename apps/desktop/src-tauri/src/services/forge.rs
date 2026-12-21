@@ -14,8 +14,10 @@
 //! commands run them on the blocking pool (ADR-0035) and the renderer polls only
 //! what is on screen.
 //!
-//! GitHub only for now. GitLab through `glab` is the same decision, one tool
-//! over, and lands later.
+//! GitHub lives here, with what both forges share: running a CLI with a
+//! deadline, the branch a checkout pushes and where, and the checks roll-up.
+//! GitLab, through `glab`, is the same decision one tool over, in
+//! [`super::glab`]; [`pull_requests`] picks the forge from the remote's host.
 
 use std::collections::BTreeMap;
 use std::io::Read;
@@ -30,11 +32,11 @@ use serde::Deserialize;
 use tracing::{debug, warn};
 
 use crate::models::{
-	CheckRollup, CheckStatus, GhHost, GhState, GhStatus, PullRequest, PullRequestCheck,
-	PullRequestState, PullRequests, PullRequestsStatus, ReviewDecision,
+	CheckRollup, CheckStatus, Forge, ForgeCliState, ForgeCliStatus, ForgeHost, PullRequest,
+	PullRequestCheck, PullRequestState, PullRequests, PullRequestsStatus, ReviewDecision,
 };
 use crate::services::agent_cli::{self, ClaudeCliStatus};
-use crate::services::child_env;
+use crate::services::{child_env, glab};
 
 const GH: &str = "gh";
 
@@ -77,10 +79,10 @@ struct HostCache {
 }
 
 /// Where `gh` is, what version, and who it is signed in as (F33).
-pub fn check(override_path: Option<&Path>) -> GhStatus {
+pub fn check(override_path: Option<&Path>) -> ForgeCliStatus {
 	let Ok(bin) = agent_cli::find_binary(GH, override_path) else {
-		return GhStatus {
-			state: GhState::NotInstalled,
+		return ForgeCliStatus {
+			state: ForgeCliState::NotInstalled,
 			binary_path: None,
 			version: None,
 			hosts: vec![],
@@ -91,10 +93,10 @@ pub fn check(override_path: Option<&Path>) -> GhStatus {
 		Some(auth) => (auth.state(), auth.hosts),
 		// No answer in time: the hosts are unknown, and the likeliest cause is
 		// the network `gh auth status` was waiting on.
-		None => (GhState::Unreachable, vec![]),
+		None => (ForgeCliState::Unreachable, vec![]),
 	};
 	remember_hosts(&hosts);
-	GhStatus { state, binary_path: Some(bin.to_string_lossy().into_owned()), version, hosts }
+	ForgeCliStatus { state, binary_path: Some(bin.to_string_lossy().into_owned()), version, hosts }
 }
 
 /// Probe one path as if it were the override, without saving it — what the
@@ -115,7 +117,11 @@ pub fn probe_binary(path: &Path) -> ClaudeCliStatus {
 /// `checkout` is a path inside the checkout the panel shows (F21) — the
 /// session's own worktree, or the project's main one — never the repository's
 /// `HEAD` in general, which may belong to a checkout nobody is looking at.
-pub fn pull_requests(checkout: &str, override_path: Option<&Path>) -> PullRequests {
+pub fn pull_requests(
+	checkout: &str,
+	gh_override: Option<&Path>,
+	glab_override: Option<&Path>,
+) -> PullRequests {
 	let Ok(repo) = Repository::discover(checkout) else {
 		return status_only(PullRequestsStatus::NoRepository, None);
 	};
@@ -123,36 +129,64 @@ pub fn pull_requests(checkout: &str, override_path: Option<&Path>) -> PullReques
 		return status_only(PullRequestsStatus::Detached, None);
 	};
 	let branch = Some(head.branch.clone());
-
 	let Some(host) = head.remote_url.as_deref().and_then(url_host) else {
-		return status_only(PullRequestsStatus::NotGitHub, branch);
+		return status_only(PullRequestsStatus::NoForge, branch);
 	};
-	let Ok(bin) = agent_cli::find_binary(GH, override_path) else {
-		// Only a GitHub-looking remote reports gh as missing. Any other host is
-		// `NotGitHub` whether or not gh is here, and the tab hides for it.
-		let status = if is_github_host(&host) {
-			PullRequestsStatus::GhMissing
-		} else {
-			PullRequestsStatus::NotGitHub
-		};
-		return status_only(status, branch);
+
+	// A host either forge already claims is answered at once. Any other may
+	// still be an Enterprise or self-managed instance, which only the CLIs know:
+	// ask each that is installed, at most every [`HOST_RECHECK`], then decide.
+	let forge = if is_github_host(&host) {
+		Some(Forge::GitHub)
+	} else if glab::is_gitlab_host(&host) {
+		Some(Forge::GitLab)
+	} else if refresh_hosts(gh_override) && is_github_host(&host) {
+		Some(Forge::GitHub)
+	} else if glab::refresh_hosts(glab_override) && glab::is_gitlab_host(&host) {
+		Some(Forge::GitLab)
+	} else {
+		None
 	};
-	if !is_github_host(&host) {
-		// A GitHub Enterprise host is only known once `gh auth status` has run.
-		// Ask when the list is missing or stale, then decide; a host that is
-		// still unknown is not GitHub. The read guard is dropped before the
-		// spawn: never hold a lock across a child's wait.
-		let stale = GH_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= HOST_RECHECK);
-		if stale {
-			match auth_status(&bin) {
-				Some(auth) if !auth.timed_out => remember_hosts(&auth.hosts),
-				_ => mark_hosts_asked(),
-			}
-		}
-		if !is_github_host(&host) {
-			return status_only(PullRequestsStatus::NotGitHub, branch);
-		}
+	let mut out = match forge {
+		Some(Forge::GitHub) => github(&repo, checkout, &head, gh_override),
+		Some(Forge::GitLab) => glab::merge_requests(&repo, &head, &host, glab_override),
+		None => return status_only(PullRequestsStatus::NoForge, branch),
+	};
+	out.forge = forge;
+	out
+}
+
+/// Ask `gh` for its hosts when the cache is missing or stale. `true` when it
+/// was asked, so the caller looks again; `false` when there is no `gh`, or the
+/// cache is fresh and already said no.
+fn refresh_hosts(gh_override: Option<&Path>) -> bool {
+	// The read guard is dropped before the spawn: never hold a lock across a
+	// child's wait.
+	let stale = GH_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= HOST_RECHECK);
+	if !stale {
+		return false;
 	}
+	let Ok(bin) = agent_cli::find_binary(GH, gh_override) else {
+		return false;
+	};
+	match auth_status(&bin) {
+		Some(auth) if !auth.timed_out => remember_hosts(&auth.hosts),
+		_ => mark_hosts_asked(),
+	}
+	true
+}
+
+/// The GitHub half of [`pull_requests`]: the host is known to be GitHub's.
+fn github(
+	repo: &Repository,
+	checkout: &str,
+	head: &HeadBranch,
+	override_path: Option<&Path>,
+) -> PullRequests {
+	let branch = Some(head.branch.clone());
+	let Ok(bin) = agent_cli::find_binary(GH, override_path) else {
+		return status_only(PullRequestsStatus::CliMissing, branch);
+	};
 
 	let cwd = repo.workdir().unwrap_or_else(|| Path::new(checkout));
 	let args = [
@@ -173,6 +207,7 @@ pub fn pull_requests(checkout: &str, override_path: Option<&Path>) -> PullReques
 			warn!(error = %e, "gh pr list did not start");
 			return PullRequests {
 				status: PullRequestsStatus::Failed,
+				forge: None,
 				branch,
 				pull_requests: vec![],
 				message: Some(e.to_string()),
@@ -185,15 +220,20 @@ pub fn pull_requests(checkout: &str, override_path: Option<&Path>) -> PullReques
 	if out.code != Some(0) {
 		let status = classify_failure(out.code, &out.stderr);
 		let message = (status == PullRequestsStatus::Failed).then(|| out.stderr.trim().to_string());
-		return PullRequests { status, branch, pull_requests: vec![], message };
+		return PullRequests { status, forge: None, branch, pull_requests: vec![], message };
 	}
 	let head_repo = head.remote_url.as_deref().and_then(repo_slug);
 	match parse_pr_list(&out.stdout, head_repo.as_ref()) {
-		Ok(pull_requests) => {
-			PullRequests { status: PullRequestsStatus::Ready, branch, pull_requests, message: None }
-		}
+		Ok(pull_requests) => PullRequests {
+			status: PullRequestsStatus::Ready,
+			forge: None,
+			branch,
+			pull_requests,
+			message: None,
+		},
 		Err(e) => PullRequests {
 			status: PullRequestsStatus::Failed,
+			forge: None,
 			branch,
 			pull_requests: vec![],
 			message: Some(format!("could not read gh's answer: {e}")),
@@ -201,8 +241,8 @@ pub fn pull_requests(checkout: &str, override_path: Option<&Path>) -> PullReques
 	}
 }
 
-fn status_only(status: PullRequestsStatus, branch: Option<String>) -> PullRequests {
-	PullRequests { status, branch, pull_requests: vec![], message: None }
+pub(crate) fn status_only(status: PullRequestsStatus, branch: Option<String>) -> PullRequests {
+	PullRequests { status, forge: None, branch, pull_requests: vec![], message: None }
 }
 
 /// Whether a remote host is GitHub: `github.com` (and its subdomains, which
@@ -219,7 +259,7 @@ pub fn is_github_host(host: &str) -> bool {
 	GH_HOSTS.read().as_ref().is_some_and(|c| c.hosts.contains(&host))
 }
 
-fn remember_hosts(hosts: &[GhHost]) {
+fn remember_hosts(hosts: &[ForgeHost]) {
 	let hosts = hosts.iter().map(|h| h.host.to_ascii_lowercase()).collect();
 	*GH_HOSTS.write() = Some(HostCache { hosts, asked: Instant::now() });
 }
@@ -258,9 +298,9 @@ pub fn url_host(url: &str) -> Option<String> {
 }
 
 /// The branch a PR's head would carry, and the URL of the remote it lives on.
-struct HeadBranch {
-	branch: String,
-	remote_url: Option<String>,
+pub(crate) struct HeadBranch {
+	pub(crate) branch: String,
+	pub(crate) remote_url: Option<String>,
 }
 
 /// The checked-out branch, by the name GitHub knows it under.
@@ -275,7 +315,7 @@ struct HeadBranch {
 /// `remote.pushDefault`, then the upstream's remote, then `origin` — since its
 /// URL names the repository a PR's head lives in, a fork included. `.` (a
 /// branch tracking another local branch) is no remote and falls through.
-fn head_branch(repo: &Repository) -> Option<HeadBranch> {
+pub(crate) fn head_branch(repo: &Repository) -> Option<HeadBranch> {
 	let head = repo.head().ok()?;
 	if !head.is_branch() {
 		return None;
@@ -325,19 +365,19 @@ fn default_remote(repo: &Repository) -> Option<String> {
 // ── gh auth status ──────────────────────────────────────────────────────────
 
 struct AuthStatus {
-	hosts: Vec<GhHost>,
+	hosts: Vec<ForgeHost>,
 	/// A host's check timed out — the network, not the token.
 	timed_out: bool,
 }
 
 impl AuthStatus {
-	fn state(&self) -> GhState {
+	fn state(&self) -> ForgeCliState {
 		if self.hosts.iter().any(|h| h.ok) {
-			GhState::Connected
+			ForgeCliState::Connected
 		} else if self.timed_out {
-			GhState::Unreachable
+			ForgeCliState::Unreachable
 		} else {
-			GhState::SignedOut
+			ForgeCliState::SignedOut
 		}
 	}
 }
@@ -388,7 +428,7 @@ fn parse_auth_json(stdout: &str) -> Option<AuthStatus> {
 		for e in entries {
 			timed_out |= e.state == "timeout";
 			let host = if e.host.is_empty() { key.clone() } else { e.host };
-			hosts.push(GhHost {
+			hosts.push(ForgeHost {
 				host,
 				login: e.login.filter(|l| !l.is_empty()),
 				active: e.active,
@@ -403,7 +443,7 @@ fn parse_auth_json(stdout: &str) -> Option<AuthStatus> {
 /// host, with `Logged in to <host> account <login>` (or, older still,
 /// `Logged in to <host> as <login>`) when the token is good.
 fn parse_auth_text(text: &str) -> AuthStatus {
-	let mut hosts: Vec<GhHost> = Vec::new();
+	let mut hosts: Vec<ForgeHost> = Vec::new();
 	let mut timed_out = false;
 	for line in text.lines() {
 		let line = line.trim();
@@ -415,16 +455,16 @@ fn parse_auth_text(text: &str) -> AuthStatus {
 				_ => None,
 			};
 			let active = !hosts.iter().any(|h| h.host == host);
-			hosts.push(GhHost { host, login, active, ok: true });
+			hosts.push(ForgeHost { host, login, active, ok: true });
 		} else if let Some(rest) = after(line, "Timeout trying to log in to ") {
 			// gh between --json and the newer wording: the host did not answer.
 			let host = rest.split_whitespace().next().unwrap_or_default().to_string();
 			timed_out = true;
-			hosts.push(GhHost { host, login: None, active: false, ok: false });
+			hosts.push(ForgeHost { host, login: None, active: false, ok: false });
 		} else if let Some(rest) = after(line, "Failed to log in to ") {
 			let host = rest.split_whitespace().next().unwrap_or_default().to_string();
 			timed_out |= line.contains("timeout");
-			hosts.push(GhHost { host, login: None, active: false, ok: false });
+			hosts.push(ForgeHost { host, login: None, active: false, ok: false });
 		}
 	}
 	hosts.retain(|h| !h.host.is_empty());
@@ -625,6 +665,7 @@ fn pull_request(raw: RawPr) -> PullRequest {
 		additions: raw.additions,
 		deletions: raw.deletions,
 		updated_at: raw.updated_at,
+		merge_status: None,
 		review_decision: match raw.review_decision.as_deref() {
 			Some("APPROVED") => Some(ReviewDecision::Approved),
 			Some("CHANGES_REQUESTED") => Some(ReviewDecision::ChangesRequested),
@@ -665,11 +706,11 @@ fn check_of(raw: RawCheck) -> PullRequestCheck {
 }
 
 /// GitHub sends the zero time for "not yet", not a null.
-fn real_time(t: Option<String>) -> Option<String> {
+pub(crate) fn real_time(t: Option<String>) -> Option<String> {
 	t.filter(|t| !t.is_empty() && !t.starts_with("0001-01-01"))
 }
 
-fn rollup_of(checks: &[PullRequestCheck]) -> CheckRollup {
+pub(crate) fn rollup_of(checks: &[PullRequestCheck]) -> CheckRollup {
 	if checks.is_empty() {
 		CheckRollup::None
 	} else if checks.iter().any(|c| c.status == CheckStatus::Failure) {
@@ -683,17 +724,17 @@ fn rollup_of(checks: &[PullRequestCheck]) -> CheckRollup {
 
 // ── Running gh ──────────────────────────────────────────────────────────────
 
-struct Output {
-	code: Option<i32>,
-	stdout: String,
-	stderr: String,
-	timed_out: bool,
+pub(crate) struct Output {
+	pub(crate) code: Option<i32>,
+	pub(crate) stdout: String,
+	pub(crate) stderr: String,
+	pub(crate) timed_out: bool,
 }
 
-/// Run `gh` with a real deadline: a stalled network must not hold a
+/// Run a forge CLI (`gh` or `glab`) with a real deadline: a stalled network must not hold a
 /// blocking-pool thread forever. Both pipes are drained on their own threads,
 /// because a child that fills one while we wait on the other never exits.
-fn run(
+pub(crate) fn run(
 	bin: &Path,
 	args: &[&str],
 	cwd: Option<&Path>,
@@ -705,15 +746,19 @@ fn run(
 		cmd.current_dir(cwd);
 	}
 	// The AppImage's own library paths must not reach a child (03-backend
-	// § TerminalManager); then make `gh` plain: no prompt, no colour, no
-	// "a new release is available" on stderr to misread as a failure.
+	// § TerminalManager); then make the CLI plain: no prompt, no colour, no
+	// "a new release is available" on stderr to misread as a failure, and no
+	// usage ping from glab (no telemetry, ours or a tool's we start).
 	child_env::changes_for_current_env().apply_to_command(&mut cmd);
 	cmd.env("GH_PROMPT_DISABLED", "1")
 		.env("GH_NO_UPDATE_NOTIFIER", "1")
 		.env("GH_NO_EXTENSION_UPDATE_NOTIFIER", "1")
+		.env("NO_PROMPT", "1")
+		.env("GLAB_CHECK_UPDATE", "false")
+		.env("GLAB_SEND_TELEMETRY", "false")
 		.env("NO_COLOR", "1");
 
-	debug!(bin = %bin.display(), ?args, "running gh");
+	debug!(bin = %bin.display(), ?args, "running a forge CLI");
 	let mut child = cmd.spawn()?;
 	let stdout = drain(child.stdout.take());
 	let stderr = drain(child.stderr.take());
@@ -724,7 +769,7 @@ fn run(
 			Some(status) => break Some(status),
 			None if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(20)),
 			None => {
-				warn!(?args, "gh did not answer in time");
+				warn!(?args, "the forge CLI did not answer in time");
 				let _ = child.kill();
 				let _ = child.wait();
 				break None;
@@ -877,16 +922,16 @@ mod tests {
 	#[test]
 	fn auth_json_reports_each_host_and_the_overall_state() {
 		let auth = parse_auth_json(&read_fixture("auth-status.json")).unwrap();
-		assert_eq!(auth.state(), GhState::Connected);
+		assert_eq!(auth.state(), ForgeCliState::Connected);
 		assert_eq!(auth.hosts.len(), 2);
 		let ghe = auth.hosts.iter().find(|h| h.host == "ghe.example.com").unwrap();
 		assert!(!ghe.ok);
 
 		let auth = parse_auth_json(&read_fixture("auth-status-timeout.json")).unwrap();
-		assert_eq!(auth.state(), GhState::Unreachable);
+		assert_eq!(auth.state(), ForgeCliState::Unreachable);
 
 		let auth = parse_auth_json(r#"{"hosts":{}}"#).unwrap();
-		assert_eq!(auth.state(), GhState::SignedOut);
+		assert_eq!(auth.state(), ForgeCliState::SignedOut);
 	}
 
 	#[test]
@@ -895,7 +940,7 @@ mod tests {
 			"github.com\n  ✓ Logged in to github.com account octo-user (keyring)\n\
 			 ghe.example.com\n  X Failed to log in to ghe.example.com using token (GH_TOKEN)\n",
 		);
-		assert_eq!(auth.state(), GhState::Connected);
+		assert_eq!(auth.state(), ForgeCliState::Connected);
 		assert_eq!(auth.hosts[0].login.as_deref(), Some("octo-user"));
 		assert!(!auth.hosts[1].ok);
 		let older = parse_auth_text("  ✓ Logged in to github.com as octo-user (oauth_token)");
@@ -944,7 +989,7 @@ mod tests {
 		repo_on_branch(&repo_dir, "git@github.com:octo/repo.git", "feat/session-prs");
 		let gh = fake_gh(tmp.path(), &format!("cat '{}'", fixture("pr-list.json").display()));
 
-		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh));
+		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh), None);
 		assert_eq!(out.status, PullRequestsStatus::Ready);
 		assert_eq!(out.branch.as_deref(), Some("feat/session-prs"));
 		assert_eq!(out.pull_requests.len(), 4);
@@ -970,14 +1015,14 @@ mod tests {
 			.unwrap();
 		let gh = fake_gh(tmp.path(), "echo '[]'");
 
-		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh));
+		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh), None);
 		assert_eq!(out.branch.as_deref(), Some("feat/x"));
 		let args = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
 		assert!(args.contains("--head feat/x "), "{args}");
 
 		// Only push.default=upstream pushes under the upstream's name.
 		repo.config().unwrap().set_str("push.default", "upstream").unwrap();
-		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh));
+		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh), None);
 		assert_eq!(out.branch.as_deref(), Some("main"));
 	}
 
@@ -989,7 +1034,7 @@ mod tests {
 		repo_on_branch(&repo_dir, "https://github.com/octo/repo", "main");
 		let gh = fake_gh(tmp.path(), "echo 'run gh auth login' >&2; exit 4");
 
-		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh));
+		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh), None);
 		assert_eq!(out.status, PullRequestsStatus::SignedOut);
 		assert!(out.pull_requests.is_empty());
 	}
@@ -999,11 +1044,12 @@ mod tests {
 		let tmp = tempfile::TempDir::new().unwrap();
 		let repo_dir = tmp.path().join("repo");
 		std::fs::create_dir(&repo_dir).unwrap();
-		repo_on_branch(&repo_dir, "git@gitlab.com:octo/repo.git", "main");
+		repo_on_branch(&repo_dir, "git@bitbucket.org:octo/repo.git", "main");
 		let gh = fake_gh(tmp.path(), "exit 1");
+		let no_glab = tmp.path().join("no-such-glab");
 
-		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh));
-		assert_eq!(out.status, PullRequestsStatus::NotGitHub);
+		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh), Some(&no_glab));
+		assert_eq!(out.status, PullRequestsStatus::NoForge);
 		assert!(!tmp.path().join("args.log").exists());
 	}
 
@@ -1014,8 +1060,9 @@ mod tests {
 		std::fs::create_dir(&repo_dir).unwrap();
 		repo_on_branch(&repo_dir, "git@github.com:octo/repo.git", "main");
 
-		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&tmp.path().join("no-such-gh")));
-		assert_eq!(out.status, PullRequestsStatus::GhMissing);
+		let out =
+			pull_requests(repo_dir.to_str().unwrap(), Some(&tmp.path().join("no-such-gh")), None);
+		assert_eq!(out.status, PullRequestsStatus::CliMissing);
 	}
 
 	#[test]
@@ -1024,7 +1071,7 @@ mod tests {
 		let plain = tmp.path().join("plain");
 		std::fs::create_dir(&plain).unwrap();
 		assert_eq!(
-			pull_requests(plain.to_str().unwrap(), None).status,
+			pull_requests(plain.to_str().unwrap(), None, None).status,
 			PullRequestsStatus::NoRepository
 		);
 
@@ -1035,7 +1082,7 @@ mod tests {
 		let head = repo.head().unwrap().peel_to_commit().unwrap().id();
 		repo.set_head_detached(head).unwrap();
 		assert_eq!(
-			pull_requests(repo_dir.to_str().unwrap(), None).status,
+			pull_requests(repo_dir.to_str().unwrap(), None, None).status,
 			PullRequestsStatus::Detached
 		);
 	}
@@ -1045,11 +1092,11 @@ mod tests {
 		let tmp = tempfile::TempDir::new().unwrap();
 		let gh = fake_gh(tmp.path(), "exit 0");
 		let status = check(Some(&gh));
-		assert_eq!(status.state, GhState::Connected);
+		assert_eq!(status.state, ForgeCliState::Connected);
 		assert_eq!(status.version.as_deref(), Some("2.99.0"));
 		assert!(status.hosts.iter().any(|h| h.host == "github.com" && h.ok));
 
 		let missing = check(Some(&tmp.path().join("no-such-gh")));
-		assert_eq!(missing.state, GhState::NotInstalled);
+		assert_eq!(missing.state, ForgeCliState::NotInstalled);
 	}
 }

@@ -18,7 +18,7 @@ const PR_POLL_MS = 60_000;
  * **Asked once when the panel opens, then every minute only while the PR tab
  * is in front**, and never while the window is in the background (the global
  * focus rule, `lib/queryFocus.ts`). The first answer is also what decides
- * whether there is a PR tab at all: Rust answers `notGitHub` without starting
+ * whether there is a PR tab at all: Rust answers `noForge` without starting
  * `gh`, so a checkout on any other host costs one cheap call.
  *
  * Keyed by the branch, so checking out another one (a HEAD change) asks again
@@ -66,5 +66,5 @@ export function usePullRequests(): {
 /** Every answer that comes from a GitHub remote. `detached` is not one: Rust
  *  answers it before it looks at the remote, so it says nothing about the host. */
 function isGitHubStatus(status: PullRequests['status']): boolean {
-	return status !== 'notGitHub' && status !== 'noRepository' && status !== 'detached';
+	return status !== 'noForge' && status !== 'noRepository' && status !== 'detached';
 }

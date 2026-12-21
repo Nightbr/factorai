@@ -64,7 +64,7 @@ function NotReady({ data }: { data: PullRequests }) {
 		</Button>
 	);
 	switch (data.status) {
-		case 'ghMissing':
+		case 'cliMissing':
 			return (
 				<Notice
 					testId="pr-gh-missing"

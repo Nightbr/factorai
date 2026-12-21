@@ -104,7 +104,7 @@ test.describe('pull requests tab', () => {
 	});
 
 	test('@smoke no tab off GitHub, and a signed-out gh leads to Settings', async ({ page }) => {
-		// No answer for the checkout: the mock says `notGitHub`, and the strip
+		// No answer for the checkout: the mock says `noForge`, and the strip
 		// keeps its three tabs.
 		await installMockBridge(page, fixtureWithChanges());
 		await openPanel(page);
@@ -136,7 +136,7 @@ test.describe('pull requests tab', () => {
 		});
 		await installMockBridge(
 			page,
-			withPullRequests({ status: 'notGitHub', branch: 'main', message: null, pullRequests: [] }),
+			withPullRequests({ status: 'noForge', branch: 'main', message: null, pullRequests: [] }),
 		);
 		await openPanel(page);
 

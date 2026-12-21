@@ -81,6 +81,11 @@ pub fn gh_binary_override(db: &Db) -> Option<PathBuf> {
 	db.with(|conn| get(conn, SettingKey::GhBinaryPath)).ok().flatten().map(PathBuf::from)
 }
 
+/// The user's `glab` override, read the same way (F33, ADR-0082).
+pub fn glab_binary_override(db: &Db) -> Option<PathBuf> {
+	db.with(|conn| get(conn, SettingKey::GlabBinaryPath)).ok().flatten().map(PathBuf::from)
+}
+
 /// Which agent a project with no assigned profile runs (F30 § "Which agent a
 /// project runs", rule 3). An unset or unknown value is Claude: a value no
 /// release ever wrote is not a reason to refuse every new session.

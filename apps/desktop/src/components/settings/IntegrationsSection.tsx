@@ -1,4 +1,4 @@
-import type { ClaudeCliStatus, GhStatus } from '@factorai/types';
+import type { ClaudeCliStatus, ForgeCliStatus } from '@factorai/types';
 import { Button, Input, SettingRow, Switch } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronRight, RefreshCw, TriangleAlert, X } from 'lucide-react';
@@ -200,7 +200,7 @@ function GitLabCard() {
 	);
 }
 
-const STATE_BADGE: Record<GhStatus['state'], { label: string; tone: string }> = {
+const STATE_BADGE: Record<ForgeCliStatus['state'], { label: string; tone: string }> = {
 	connected: { label: 'Connected', tone: 'bg-status-working/15 text-status-working' },
 	signedOut: { label: 'Not signed in', tone: 'bg-status-waiting/15 text-status-waiting' },
 	unreachable: { label: 'Unreachable', tone: 'bg-secondary text-muted-foreground' },
@@ -218,7 +218,7 @@ function GitHubCard({
 	onProbed,
 	onLeave,
 }: {
-	status: GhStatus | undefined;
+	status: ForgeCliStatus | undefined;
 	pending: boolean;
 	fetching: boolean;
 	onRecheck: () => void;
@@ -390,7 +390,7 @@ function NextStep({
 	onRecheck,
 	fetching,
 }: {
-	status: GhStatus;
+	status: ForgeCliStatus;
 	canOpenShell: boolean;
 	onSignIn: () => void;
 	onRecheck: () => void;

@@ -443,7 +443,7 @@ git_worktrees(project_path: String) -> Vec<GitWorktree>
 // forge (F33, ADR-0082). Each one spawns `gh` on the blocking pool; the first
 // and third reach the network. None of them fails for gh missing, signed out
 // or offline: those are states in the payload.
-check_gh_cli() -> GhStatus                                    // honours github.binary
+check_gh_cli() -> ForgeCliStatus                                    // honours github.binary
 validate_gh_binary(path: String) -> ClaudeCliStatus           // the override field's blur check
 forge_pull_requests(checkout_path: String) -> PullRequests    // every PR whose head is that branch
 

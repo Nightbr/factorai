@@ -424,6 +424,8 @@ pub fn run() {
 			commands::git::git_worktrees,
 			commands::forge::check_gh_cli,
 			commands::forge::validate_gh_binary,
+			commands::forge::check_glab_cli,
+			commands::forge::validate_glab_binary,
 			commands::forge::forge_pull_requests,
 			commands::sessions::clear_session_worktree,
 			commands::sessions::set_session_worktree,
