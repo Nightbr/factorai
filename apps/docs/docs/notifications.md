@@ -17,7 +17,7 @@ says it when you are somewhere else: an agent that stopped while you were in you
 | --- | --- | --- |
 | **When a session needs your input** | The agent stopped and it is your turn: a turn ended, a question, a permission prompt. | On |
 | **When a session ends by itself** | Its process exited and you did not close it. | On |
-| **When a session waits on a background process** | The agent started a script and wakes itself when it finishes. Nothing is asked of you yet (the hollow amber dot, see [Sessions](sessions#status)). | Off |
+| **When a session waits on a background process** | The agent started a script and wakes itself when it finishes. Nothing is asked of you yet (the amber waveform, see [Sessions](sessions#status)). | Off |
 
 - A session with no tab, such as a routine's, notifies like any other.
 - A routine firing sends nothing. Its session stopping to wait for you does.

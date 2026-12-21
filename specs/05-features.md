@@ -2022,7 +2022,7 @@ Four states, for sessions with a live PTY only:
 | State              | Means                                                   | Colour            |
 | ------------------ | ------------------------------------------------------- | ----------------- |
 | `working`          | Claude is doing something                               | green             |
-| `awaiting_process` | Claude has stopped, but a background script it started is still running | hollow amber ring |
+| `awaiting_process` | A background command started by Claude is still running | amber waveform |
 | `waiting_input`    | Claude has stopped; it is your turn                     | amber             |
 | `stopped`          | the process is gone                                     | grey              |
 
@@ -2119,7 +2119,7 @@ Otherwise the session is `waiting_input`. **Every doubt answers
 **Legacy limit without negotiation.**
 The title reads `✳` while a permission prompt is open, and when Claude ends
 its turn with a question. If a background shell that passes the four tests
-above is alive then, the session shows the calm ring while it waits on you,
+above is alive then, the session shows the waveform while it waits on you,
 for as long as the shell lives, up to the 30 minute cap. Neither the title nor
 the process tree can tell the two apart, with no explicit reason available. See
 ADR-0077 § Consequences, Negative.
@@ -2136,6 +2136,11 @@ already does — which is what makes this safe under
 [ADR-0004](adr/0004-claude-dir-is-read-only.md).
 
 ### UI
+
+Show `awaiting_process` with a steady amber activity waveform on each
+surface that displays the status (ADR-0088). Its accessible name and
+tooltip are “Waiting on a background process”. When the command ends,
+follow the next execution state.
 
 An explicit request wins over every ordinary status, including a session
 waiting for its next prompt (ADR-0082). The session row, tab and header name
@@ -2251,7 +2256,7 @@ On first install or upgrade, history through that instant starts read,
 including history discovered later. A newer reply starts unread even if the
 session has never been opened, ran without a tab or has stopped.
 
-Mark unseen replies on the session status dot or request diamond in the
+Mark unseen replies on the status dot, waveform or request diamond in the
 sidebar, project list, tab, header, routine runs and palette. When there is
 no execution mark, give the unread ring a neutral centre. Keep an accessible
 text alternative. Seeing the current reply removes the ring and its pulse

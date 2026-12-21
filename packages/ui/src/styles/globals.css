@@ -82,9 +82,7 @@
 	   `#FFB020` on a 98% ground is a dot you have to look for. */
 	--color-status-waiting: var(--primary);
 	--color-status-stopped: oklch(55% 0.01 250);
-	/* Drawn as a hollow ring, never filled (ADR-0077, DESIGN.md § Status Dot):
-	   idle, but waiting on a background script the agent started. The accent
-	   itself, like `waiting`, because it is the same "your move" — not yet. */
+	/* A steady waveform shares amber with the prompt dot (DESIGN.md § Status Dot). */
 	--color-status-awaiting: var(--primary);
 	/* A fourth colour and **not** a fourth state (F22): it is `working` for a
 	   session running with no tab — a routine's, until somebody opens it. Blue

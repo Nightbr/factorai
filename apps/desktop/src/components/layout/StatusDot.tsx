@@ -2,15 +2,12 @@ import { useUnreadSessions } from '@components/session/UnreadReply';
 import { requestTitle, requestText, type SessionIndicator } from '@lib/sessionIndicator';
 import type { TerminalAttention, TerminalStatus } from '@factorai/types';
 import { cn } from '@factorai/ui';
+import { Activity } from 'lucide-react';
 
 const COLOR: Record<TerminalStatus, string> = {
 	working: 'bg-status-working',
 	waiting_input: 'bg-status-waiting',
-	// **A hollow amber ring** (DESIGN.md § Status Dot, ADR-0077): the agent
-	// ended its turn but will wake itself when its background script exits.
-	// Amber's hue because it is about to be your move; hollow because it is
-	// not yet.
-	awaiting_process: 'border border-status-awaiting bg-transparent',
+	awaiting_process: 'text-status-awaiting',
 	stopped: 'bg-status-stopped',
 	// **Hollow, not filled** (DESIGN.md § Status Dot, F30): a live PTY whose
 	// agent has said nothing factorai can read. `stopped`'s grey because it is
@@ -70,16 +67,20 @@ export function StatusDot({
 	sessionId,
 	className,
 	background = false,
+	badge = false,
 }: {
 	status?: SessionIndicator;
 	/** Omitted on aggregate project badges. */
 	sessionId?: string;
 	className?: string;
 	background?: boolean;
+	/** Over the top-right corner of a project avatar (F1, F16). */
+	badge?: boolean;
 }) {
 	const unread = useUnreadSessions();
 	const unseen = sessionId !== undefined && unread.has(sessionId);
 	if (!status && !unseen) return null;
+	const awaiting = status === 'awaiting_process';
 	const { label, shape } = appearance(status, background);
 	const title = unseen ? [label, 'Unread reply'].filter(Boolean).join(' · ') : label;
 	return (
@@ -88,12 +89,33 @@ export function StatusDot({
 			aria-label={title}
 			title={title}
 			data-unread={unseen || undefined}
-			className={cn('relative inline-block size-2 shrink-0', shape, className)}
+			className={cn(
+				'relative inline-block size-2 shrink-0',
+				shape,
+				badge && 'absolute ring-card',
+				badge &&
+					(awaiting
+						? '-top-1 -right-1 size-2.5 bg-card ring-1'
+						: '-translate-y-[45%] top-0 right-0 size-1.5 translate-x-1/2 ring-2'),
+				className,
+			)}
 		>
+			{/* Keep the 6px or 8px slot stable as execution changes (F10, ADR-0088). */}
+			{awaiting && (
+				<Activity
+					aria-hidden
+					strokeWidth={badge ? 3 : 2.75}
+					className={cn('absolute top-1/2 left-1/2 -translate-1/2', badge ? 'size-2.5' : 'size-3')}
+				/>
+			)}
 			{unseen && (
 				<span
 					aria-hidden
-					className="pointer-events-none absolute -inset-[3px] rounded-full border border-foreground/85 motion-safe:animate-unread-pulse"
+					className={cn(
+						'pointer-events-none absolute rounded-full border border-foreground/85 motion-safe:animate-unread-pulse',
+						awaiting ? 'top-1/2 left-1/2 -translate-1/2' : '-inset-[3px]',
+						awaiting && (badge ? 'size-3.5' : 'size-4'),
+					)}
 				/>
 			)}
 		</span>

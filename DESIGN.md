@@ -728,16 +728,12 @@ unknown*. It is never a default a filled dot falls back to: a dot that says
 `working` because nothing said otherwise is worse than no dot, and this mark is
 how a truthful "we don't know" is drawn without inventing a state.
 
-**A sixth mark, `awaiting_process`: hollow, `status-awaiting` amber, 1px ring,
-no fill.** Added 2026-12-20 (ADR-0077). The agent has ended its turn, but it
-started a background script and will wake itself when the script exits. It is
-not your move yet. On the involvement ramp it sits between `working` and
-`waiting`. Amber's hue, because it turns into your move by itself. Hollow,
-because it has not yet: a filled amber dot is the one mark that says "act
-now", and this must not dilute it. `--color-status-awaiting` is the accent
-itself, as `waiting` is, so the two can never drift apart. Its title is
-*Waiting on a background process*. In a rolled-up dot a filled amber still
-wins over it, and it wins over green.
+**Background command (`awaiting_process`, ADR-0088).** Use a steady
+12px activity waveform in `status-awaiting` amber. Centre it in the existing
+status slot. On a project or tab avatar use a 10px waveform with a
+card-coloured backing to keep the initials legible. Its title is *Waiting on a
+background process*. A filled amber dot still means it is your turn.
+Project badges rank the waveform below a prompt and above green.
 
 **An explicit request takes the same slot.** Use a still, filled amber
 diamond in the dot's box (F10, ADR-0082). A diamond survives a collapsed
@@ -748,8 +744,8 @@ title on one line. When both apply, show “Background process running” in
 muted text in the header and include it in the tooltip.
 The mark is informational. Only the CLI takes an answer.
 
-**Unread replies.** A thin foreground ring around the status dot or
-request diamond marks a reply the human has yet to see (F10, ADR-0083).
+**Unread replies.** A thin foreground ring around the status dot,
+waveform or request diamond marks a reply the human has yet to see (F10, ADR-0083).
 Leave the centre, its colour and its meaning intact. On a closed session
 use a small neutral centre. Pulse just the ring over 2.4s, with a little
 space between ring and centre. The ring stays visible at its quietest

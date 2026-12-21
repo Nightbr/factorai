@@ -68,6 +68,37 @@ test('@smoke read a stopped result without starting its agent or reading its nei
 	]);
 });
 
+test('@smoke reading a reply leaves the background process icon in place', async ({ page }) => {
+	await installMockBridge(page, fixture());
+	await page.goto('/');
+	await page.locator('aside').getByText('foo').click();
+	await page.getByText('Refactor the auth middleware').click();
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await emit(page, 'terminal:status', {
+		id: terminal,
+		status: 'awaiting_process',
+		lastActivity: Date.now(),
+	});
+	const header = page.locator('main header');
+	const mark = header.getByRole('img', { name: /Waiting on a background process/ });
+	await expect(mark).toHaveAccessibleName('Waiting on a background process · Unread reply');
+	await expect(mark.locator('svg')).toBeVisible();
+	await expect(mark.locator('span')).toBeVisible();
+	// Leave room for the ring at the widest point of its 1.12x pulse (DESIGN.md).
+	const tab = page.getByTestId('session-tabs');
+	const ring = tab.locator('[data-unread="true"] span');
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(ring).toBeVisible();
+	const bounds = await ring.boundingBox();
+	const title = await tab.getByText('Refactor the auth middleware').boundingBox();
+	if (!bounds || !title) throw Error('missing tab ring or title');
+	expect(bounds.x + bounds.width * 1.06).toBeLessThan(title.x);
+	await output(page, authReply);
+	await expect(mark).toHaveAccessibleName('Waiting on a background process');
+	await expect(mark.locator('span')).toHaveCount(0);
+	await expect(mark.locator('svg')).toBeVisible();
+});
+
 test('@smoke visible replies acknowledge only the selected session and preserve permission and work', async ({
 	page,
 }) => {

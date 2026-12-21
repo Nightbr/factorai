@@ -123,15 +123,18 @@ test('@smoke the tab strip skips the confirm on the same rule', async ({ page })
 });
 
 test('@smoke a session waiting on its own background script has its own mark', async ({ page }) => {
-	// ADR-0077: the title says idle, but the agent will wake itself when its
-	// script exits, so it is not your move yet — and not amber.
 	await openSession(page);
+	await page.getByRole('button', { name: 'Expand foo' }).click();
 	await emitStatus(page, 'awaiting_process');
 
 	const awaiting = '[title="Waiting on a background process"]';
-	await expect(page.locator(`main header ${awaiting}`)).toHaveCount(1);
-	// The sidebar's project row rolls it up too, and the session row carries it.
-	await expect(page.locator(`aside ${awaiting}`)).not.toHaveCount(0);
+	const header = page.locator(`main header ${awaiting}`);
+	await expect(header).toHaveAccessibleName('Waiting on a background process');
+	await expect(header.locator('svg')).toBeVisible();
+	await expect(header.locator('svg')).toHaveCSS('animation-name', 'none');
+	// Both avatar sizes and the smaller session row must carry the same waveform.
+	await expect(page.locator(`aside ${awaiting} svg`)).toHaveCount(2);
+	await expect(page.getByTestId('session-tabs').locator(`${awaiting} svg`)).toBeVisible();
 	await expect(page.locator('[title="Waiting for input"]')).toHaveCount(0);
 
 	// Closing kills the script, so it asks.
@@ -152,6 +155,7 @@ test('@smoke decisions win in the sidebar and tab while close still protects wor
 	await page.getByRole('button', { name: 'Expand foo' }).click();
 	await emitStatus(page, 'awaiting_process', 'permission');
 	const signal = '[role="img"][title="Permission needed · Background process running"]';
+	await expect(page.locator(`${signal} svg`)).toHaveCount(0);
 	await expect(page.locator('main header').getByText('Permission needed')).toBeVisible();
 	await expect(page.locator('main header').getByText('Background process running')).toBeVisible();
 	await expect(page.locator('aside').locator(signal)).toHaveCount(2);
