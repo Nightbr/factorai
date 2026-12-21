@@ -20,6 +20,7 @@ const TYPED_SESSIONS = 50;
 const CONTENT_SESSIONS = 20;
 const TYPED_PROJECTS = 10;
 const TYPED_ROUTINES = 10;
+const TYPED_ACTIONS = 10;
 
 /** The project fields the palette reads. A `Project` fits. */
 type PaletteProject = Pick<Project, 'id' | 'displayName' | 'lastSessionAt'>;
@@ -38,7 +39,30 @@ export interface PaletteInput {
 	 * session whether its title or what was said in it matched (ADR-0081).
 	 */
 	contentHits: readonly PaletteContentHit[];
+	/**
+	 * The actions that can run right now, in registry order (F32, ADR-0087).
+	 * `onEmpty` marks the few the empty field offers after projects.
+	 */
+	actions: readonly PaletteActionInput[];
 }
+
+interface PaletteActionInput {
+	id: string;
+	label: string;
+	onEmpty: boolean;
+}
+
+/** An action as the palette lists it. */
+interface PaletteAction {
+	id: string;
+	label: string;
+}
+
+/** The palette's groups, in the order they are drawn. */
+export type PaletteGroup = 'sessions' | 'projects' | 'routines' | 'actions';
+
+/** The order with an empty field, and the tie-break while typing. */
+const GROUP_ORDER: readonly PaletteGroup[] = ['sessions', 'projects', 'routines', 'actions'];
 
 /** One full-text hit: the session and the excerpt that matched. */
 interface PaletteContentHit {
@@ -64,6 +88,9 @@ interface PaletteResult {
 	sessions: PaletteEntry[];
 	projects: PaletteEntry[];
 	routines: PaletteEntry[];
+	actions: PaletteAction[];
+	/** Which group is drawn first, second and so on. */
+	order: readonly PaletteGroup[];
 }
 
 /** A session's name in a list: its title, or its short id while untitled —
@@ -159,7 +186,12 @@ function best(scored: Scored[], cap: number): PaletteEntry[] {
 		.map((s) => s.entry);
 }
 
-/** The palette's three groups for one query. */
+/** The highest score among a group's matches, or -Infinity when it has none. */
+function top(scored: readonly Scored[]): number {
+	return scored.reduce((m, s) => Math.max(m, s.score), Number.NEGATIVE_INFINITY);
+}
+
+/** The palette's groups for one query. */
 export function rankPalette(input: PaletteInput): PaletteResult {
 	const names = new Map(input.projects.map((p) => [p.id, p.displayName]));
 
@@ -224,6 +256,10 @@ export function rankPalette(input: PaletteInput): PaletteResult {
 				.slice(0, EMPTY_PROJECTS)
 				.map((p) => p.entry),
 			routines: [],
+			// A short group after the projects: the list you open on is about
+			// your work, and these are the ways to start more of it (F32).
+			actions: input.actions.filter((a) => a.onEmpty).map(({ id, label }) => ({ id, label })),
+			order: GROUP_ORDER,
 		};
 	}
 
@@ -236,7 +272,17 @@ export function rankPalette(input: PaletteInput): PaletteResult {
 	// Title matches first: a name you typed is a stronger signal than a word
 	// somebody said. Then the sessions the index found and the titles did not,
 	// in the index's own order (bm25), each once.
-	const byTitle = best(score(sessions), TYPED_SESSIONS);
+	const scoredSessions = score(sessions);
+	const scoredProjects = score(projects);
+	const scoredRoutines = score(routines);
+	const scoredActions = input.actions.flatMap((a) => {
+		const s = entryScore(words, a.label, '');
+		if (s === null) return [];
+		const entry: PaletteEntry = { id: a.id, projectId: '', label: a.label, detail: '', enabled: true };
+		return [{ entry, recency: 0, score: s }];
+	});
+
+	const byTitle = best(scoredSessions, TYPED_SESSIONS);
 	const shown = new Set(byTitle.map((e) => e.id));
 	const placed = new Map(sessions.map((s) => [s.entry.id, s.entry]));
 	const bySaid: PaletteEntry[] = [];
@@ -248,9 +294,47 @@ export function rankPalette(input: PaletteInput): PaletteResult {
 		bySaid.push({ ...entry, snippet: hit.snippet });
 	}
 
+	// **The group holding the best match leads** (ADR-0087), so "sett" puts
+	// Open settings first and a session's own title puts its session first.
+	// Every group is scored the same way, so the comparison is fair; a session
+	// found only by what was said has no title score and does not pull its
+	// group up. Ties keep the fixed order.
+	const lead: Record<PaletteGroup, number> = {
+		sessions: top(scoredSessions),
+		projects: top(scoredProjects),
+		routines: top(scoredRoutines),
+		actions: top(scoredActions),
+	};
+	const order = [...GROUP_ORDER].sort((a, b) => lead[b] - lead[a] || 0);
+
 	return {
 		sessions: [...byTitle, ...bySaid].slice(0, TYPED_SESSIONS),
-		projects: best(score(projects), TYPED_PROJECTS),
-		routines: best(score(routines), TYPED_ROUTINES),
+		projects: best(scoredProjects, TYPED_PROJECTS),
+		routines: best(scoredRoutines, TYPED_ROUTINES),
+		actions: best(scoredActions, TYPED_ACTIONS).map(({ id, label }) => ({ id, label })),
+		order,
 	};
+}
+
+/**
+ * The project step of "New session in…" (F32): every project by recent
+ * activity with an empty field, the name matches while typing. Uncapped: a
+ * workspace's projects are a list you scroll, not thousands of sessions.
+ */
+export function rankProjects(query: string, projects: readonly PaletteProject[]): PaletteEntry[] {
+	const entries = projects.map((p) => ({
+		entry: { id: p.id, projectId: p.id, label: p.displayName, detail: '', enabled: true } satisfies PaletteEntry,
+		recency: p.lastSessionAt ?? 0,
+	}));
+	const words = query.trim().split(/\s+/).filter(Boolean);
+	if (words.length === 0) {
+		return entries.sort((a, b) => b.recency - a.recency).map((e) => e.entry);
+	}
+	return best(
+		entries.flatMap((e) => {
+			const s = entryScore(words, e.entry.label, '');
+			return s === null ? [] : [{ ...e, score: s }];
+		}),
+		entries.length,
+	);
 }
