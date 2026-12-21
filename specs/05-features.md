@@ -2475,7 +2475,7 @@ one next step for a state that is not `connected`:
 | State | Next step |
 |---|---|
 | `notInstalled` | **Open cli.github.com** in the browser, and **Check again** |
-| `signedOut` | `gh auth login` and **Open a terminal**, which opens a footer shell in the project in front (F23) with the command **typed and not run**, and closes the modal so Enter is yours; and **Check again** |
+| `signedOut` | `gh auth login` and **Open a terminal**, which opens a footer shell in the project in front (F23) with the command **typed and not run** once its prompt is drawn (typed sooner, the terminal echoes it once and the line editor again), and closes the modal so Enter is yours; and **Check again** |
 | `unreachable` | **Check again** |
 
 factorai never runs the sign-in itself and never sees its token: `gh` stores
