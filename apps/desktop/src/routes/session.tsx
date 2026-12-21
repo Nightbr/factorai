@@ -17,6 +17,7 @@ import {
 import { useState } from 'react';
 import { CloseSessionConfirm, needsCloseConfirm } from '@components/dialog/CloseSessionConfirm';
 import { RequestLabel, StatusDot } from '@components/layout/StatusDot';
+import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { indicator } from '@lib/sessionIndicator';
 import { CheckoutMenu } from '@components/session/CheckoutMenu';
 import { SubAgentTranscript } from '@components/session/SubAgentTranscript';
@@ -468,23 +469,34 @@ function SessionView() {
 			    alike, and a pane's host survives a session switch instead of being
 			    torn out of the document (F23, ADR-0032). */}
 			{isSubAgent ? (
-				<SubAgentTranscript sessionId={sessionId} />
+				<SurfaceBoundary name="The transcript" resetKey={sessionId}>
+					<SubAgentTranscript sessionId={sessionId} />
+				</SurfaceBoundary>
 			) : (
 				<div className="min-h-0 flex-1">
-					<Terminal
-						key={restartEpoch}
-						expectedTerminal={expectedTerminal}
-						sessionId={sessionId}
-						projectId={projectId}
-						// A direct link can reach this route before F2 has classified a child.
-						projectCwd={sessionsQ.isPending ? undefined : projectCwd}
-						// Where a relative path in the output resolves from (F19).
-						// Recorded in the transcript, so it is only ever different from
-						// the project root for a resumed session started in a
-						// subdirectory — which is exactly the case the fallback exists
-						// for.
-						sessionCwd={session?.cwd ?? null}
-					/>
+					{/* Under the header, so a terminal that will not draw is still a session
+					    you can close (F17). Its xterm is pooled outside React, so what
+					    comes back on a retry is the same one with its output in it. */}
+					<SurfaceBoundary
+						name="The terminal view"
+						survived={live ? 'The agent is still running, and its output is kept.' : undefined}
+						resetKey={`${sessionId}:${restartEpoch}`}
+					>
+						<Terminal
+							key={restartEpoch}
+							expectedTerminal={expectedTerminal}
+							sessionId={sessionId}
+							projectId={projectId}
+							// A direct link can reach this route before F2 has classified a child.
+							projectCwd={sessionsQ.isPending ? undefined : projectCwd}
+							// Where a relative path in the output resolves from (F19).
+							// Recorded in the transcript, so it is only ever different from
+							// the project root for a resumed session started in a
+							// subdirectory — which is exactly the case the fallback exists
+							// for.
+							sessionCwd={session?.cwd ?? null}
+						/>
+					</SurfaceBoundary>
 				</div>
 			)}
 			{/* The same dialog the tab strip opens — one component, so the two
