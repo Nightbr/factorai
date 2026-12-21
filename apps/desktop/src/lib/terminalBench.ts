@@ -330,8 +330,26 @@ async function workload(router: RegisteredRouter, query: QueryClient) {
 	await until(() => active.tail.endsWith('OK\r\n'), 'focused echo under pressure');
 	const echoMs = active.consumedAt - echoStart;
 	await sample('pressure', { blocked, echoMs });
-	await open(tabs[0].sessionId);
-	await until(() => tabs[0].entry.host.contains(document.activeElement), 'focus switch');
+	// F5. With the new burst held, the last consumed line is the previous
+	// stream's numbered END. A later write must not mask a stale first frame.
+	const { host } = tabs[0].entry;
+	const lastLine = tabs[0].tail.match(/\d{6} END\r\n$/)?.[0].trimEnd();
+	let atReveal: string | undefined;
+	const reveal = new MutationObserver(() => {
+		if (host.style.visibility !== 'hidden') {
+			atReveal ??= host.querySelector('.xterm-rows')?.textContent ?? '';
+		}
+	});
+	reveal.observe(host, { attributes: true, attributeFilter: ['style'] });
+	try {
+		await open(tabs[0].sessionId);
+		await until(() => host.contains(document.activeElement), 'focus switch');
+		if (!lastLine || !atReveal?.includes(lastLine)) {
+			throw new Error('Stale rows on terminal return');
+		}
+	} finally {
+		reveal.disconnect();
+	}
 	for (const feed of background) feed.release();
 	await until(() => background.every((f) => f.tail.endsWith('DRAINED\r\n')), 'pressure drain');
 	await check();

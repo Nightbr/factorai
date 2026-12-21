@@ -5,6 +5,7 @@ import Icons from 'unplugin-icons/vite';
 import { defineConfig } from 'vite';
 import pkg from './package.json' with { type: 'json' };
 import { pdfjsAssets } from './vite/pdfjsAssets';
+import { xtermPatch } from './vite/xterm';
 
 // Stamped into the bundle so the crash screen can name the build it came from
 // (components/layout/ErrorBoundary.tsx). A build-time constant rather than a
@@ -19,6 +20,8 @@ import { pdfjsAssets } from './vite/pdfjsAssets';
 // claiming to be it.
 const APP_VERSION = process.env.FACTORAI_RELEASE ? pkg.version : `${pkg.version}-dev`;
 
+const xterm = xtermPatch();
+
 export default defineConfig({
 	define: {
 		__APP_VERSION__: JSON.stringify(APP_VERSION),
@@ -30,9 +33,10 @@ export default defineConfig({
 	// `pdfjsAssets` stages pdf.js's fonts, CMaps and WASM decoders into
 	// `public/pdfjs/` — see that file for why they can't be left in
 	// node_modules (ADR-0018).
-	plugins: [tailwindcss(), react(), Icons({ compiler: 'jsx', jsx: 'react' }), pdfjsAssets()],
+	plugins: [xterm, tailwindcss(), react(), Icons({ compiler: 'jsx', jsx: 'react' }), pdfjsAssets()],
 	clearScreen: false,
 	optimizeDeps: {
+		rolldownOptions: { plugins: [xterm] },
 		// Monaco arrives through a lazy chunk, so Vite would only discover it the
 		// first time a file is opened — then prebundle and reload the page
 		// mid-interaction. Listing it here gets that work done at server start.

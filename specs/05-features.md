@@ -1004,6 +1004,14 @@ The pooled xterm is also `open()`ed on a host that is already in the pane, so it
 first char-size and render-dimension measurements are taken against a real
 layout instead of being corrected by the first fit.
 
+**Hidden output (PERF-04).** Keep parsing bytes, updating scrollback and
+acknowledging writes while the renderer is paused. When scrolling
+requests another empty selection and the last selection was already
+empty, leave the hidden rows alone. A real selection change, including
+a clear, must still reach the renderer. On return, show the current
+buffer on the first visible frame. Keep the existing focus and
+scroll-to-bottom behaviour.
+
 **Backend.** `terminal_spawn`, `terminal_write`, `terminal_resize`,
 `terminal_kill`. `terminal:data` events stream output. The same reader parses
 `OSC 0` titles out of that stream to tell working from waiting-for-input — see

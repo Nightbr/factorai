@@ -283,21 +283,11 @@ function agentTerminalId(sessionId: string): string | undefined {
  * focusable, so the hidden terminals underneath cannot take a click or a
  * keystroke meant for this one.
  *
- * **And the hidden host is moved off screen as well as hidden**, which is what
- * stops a background session rendering at all (PERF-04,
- * `specs/10-performance.md`). This block used to say a hidden terminal's rows
- * were "laid out, never painted" — they were also *written*. xterm pauses its
- * renderer from an `IntersectionObserver` on the screen element, and
- * `visibility: hidden` changes nothing about where an element is, so every
- * background terminal kept rewriting its rows on every chunk of output, for as
- * many sessions as had ever been opened. A translation takes it out of the
- * viewport — so the observer reports it as not intersecting and xterm's
- * `refreshRows` becomes a flag — while leaving the layout box exactly where it
- * was, because a transform does not affect layout. `clientWidth` and
- * `clientHeight` are unchanged, so `fitToHost` still measures the pane, and the
- * host never leaves the document, so the wheel-region bug above cannot come
- * back. xterm does one full refresh of its own when the observer reports it
- * visible again.
+ * **Also move hidden hosts off screen** (PERF-04, specs/10-performance.md).
+ * A visibility-hidden box still intersects the viewport. The translation
+ * makes xterm's IntersectionObserver pause row refreshes without changing
+ * the layout used by fitToHost. The build patch in vite/xterm.ts also
+ * stops scroll events redrawing a selection that was and still is empty.
  *
  * **Leftwards, not rightwards.** Overflow past the left edge is clipped;
  * overflow past the right would be scrollable, and would give an ancestor a
@@ -356,6 +346,9 @@ function copySelection(term: XTerm): void {
 }
 
 export function showOnly(container: HTMLElement, active: PooledTerm): void {
+	// PERF-04. A paused xterm can be many screens behind. Flush it before
+	// revealing the host, without waiting for the next intersection report.
+	active.term.refresh(0, active.term.rows - 1);
 	for (const entry of pool.values()) {
 		if (entry.host.parentElement !== container) continue;
 		const hidden = entry !== active;
@@ -879,6 +872,8 @@ export function Terminal({
 			// and this is the first time anybody has looked at it (F22).
 			const adopted = entry.host.parentElement !== container;
 			if (adopted) container.appendChild(entry.host);
+			// Return to the live prompt before showOnly draws the pending rows.
+			entry.term.scrollToBottom();
 			showOnly(container, entry);
 			setDisplayed(entry);
 			// Size the terminal to its container before the PTY exists, so the spawn
@@ -903,9 +898,6 @@ export function Terminal({
 
 			const focusTimer = setTimeout(() => {
 				fitToHost(entry);
-				// Coming back to a pooled terminal: jump to the latest output (the live
-				// prompt) rather than wherever the buffer was last scrolled.
-				entry.term.scrollToBottom();
 				entry.term.focus();
 			}, 0);
 

@@ -322,11 +322,21 @@ terminal's `.xterm-rows`:
 All nine hidden screens report `isIntersecting: false` after the change, so
 xterm's pause flag is set on every one of them.
 
-*Follow-up.* At the larger burst half the writes survived the pause.
-[The Linux profile](#linux-typing-trace-161) identified a second path.
-Scrolling can cause a selection refresh that rewrites hidden rows even
-when there is no selection. A fix still needs to preserve selection state
-and refresh the rows correctly on return.
+*Follow-up (#163).* [The Linux profile](#linux-typing-trace-161)
+found that scrolling triggered a selection redraw on paused screens.
+While both the previous and incoming selections are empty, the paused
+renderer now skips this work. It still receives a real clear. The pool
+requests a full refresh before revealing a host. When the paused screen
+has pending work, xterm flushes the deferred resize and draws the latest
+buffer synchronously. Waiting for intersection left a stale frame.
+
+The pinned xterm 5.5.0 package ships its runtime in one minified line.
+A small [build patch](../apps/desktop/vite/xterm.ts) applies to both
+Vite's development prebundle and the production bundle. The build rejects
+a different version or non-unique match. At the next upgrade, check
+whether upstream handles both cases, remove the patch if possible and
+rerun `terminal-pool.spec.ts` and [P9](#hidden-selection-redraws-163).
+No change to the terminal's lifetime, input, scrollback or receipts.
 
 *Still owed: macOS.* This is the one P1 fix Linux cannot prove. The wheel
 region that the pool's design is built around exists only on WKWebView, and a
@@ -1510,3 +1520,52 @@ supported xterm fix for redundant empty-to-empty selection refreshes on
 paused terminals. Test selection clearing, scrollback, focus changes and
 the first visible frame on return. The diagnostic uses private fields
 and can hide a real selection clear. It must stay out of the app.
+
+### Hidden selection redraws (#163)
+
+[Per-key measurements and reproduction](https://github.com/Nightbr/factorai/pull/164) ·
+[Benchmark guide](../scripts/qa/README.md#reading-the-typing-trace)
+
+On 2026-12-21, four pairs of fresh native release windows compared
+`3bf56c7` with `c228b5e`, reversing order in each successive pair. Both
+used the event path and the same isolated homes, 10 PTYs and nine
+background streams as #161. M4 Max, Debian 13 arm64 under OrbStack,
+WebKitGTK 2.54.3, Xvfb, 1400×900 at 1×, 140×51 cells. Neither build
+included the Inspector or the experimental selection and DOM probes.
+
+CPU covers the WebKit web process main thread from the end of switching
+through stream startup, typing and drain. Divide summed CPU time by
+summed PTY MiB for each build. Timing rows give nearest-rank p50 / p95 /
+p99 / maximum in ms across 120 keys or 72 switches per build unless
+marked by run.
+
+| Measurement | Before | After |
+| --- | ---: | ---: |
+| Loaded CPU ms per MiB | 946 | 525 |
+| Mean loaded CPU (ms) | 1,199 | 641 |
+| Loaded CPU ms per MiB by run | 965 / 972 / 900 / 947 | 538 / 540 / 501 / 518 |
+| Quiet consumption | 15 / 25 / 27 / 30 | 14 / 24 / 25 / 25 |
+| Quiet matching draw | 24 / 43 / 47 / 48 | 24 / 39 / 43 / 45 |
+| Quiet frame estimate | 41 / 59 / 64 / 69 | 42 / 57 / 61 / 63 |
+| Loaded consumption | 12 / 23 / 26 / 30 | 11 / 21 / 23 / 23 |
+| Loaded matching draw | 20 / 36 / 38 / 38 | 20 / 39 / 42 / 43 |
+| Loaded frame estimate | 44 / 62 / 77 / 101 | 39 / 61 / 106 / 113 |
+| Tab switch | 14 / 40 / 50 / 50 | 14 / 37 / 47 / 47 |
+| Million lines by run | 802 / 810 / 823 / 799 | 782 / 826 / 779 / 813 |
+| Focused echo under pressure by run | 7 / 10 / 15 / 19 | 17 / 3 / 19 / 5 |
+| Worst loaded timer drift by run | 78 / 83 / 94 / 79 | 85 / 95 / 101 / 103 |
+
+**Result.** WebKit main-thread CPU per MiB fell 44.5% overall and
+44–45% in each pair. The median matching draw stayed at 20 ms under
+load. Its p95 rose from 36 to 39 ms. The frame estimate exceeded 50 ms
+for 31 of 120 keys on both builds. Its p99 rose from 77 to 106 ms.
+The two slowest estimates on the new build were 113 and 106 ms, with
+matching DOM draws at 4 and 27 ms. The first overlapped the startup
+stall. Four pairs support a CPU saving, with no clear typing latency
+gain. The virtual display cannot measure physical presentation.
+
+All eight runs passed ordered output, minimum stream rates, exit,
+reload and cancellation checks. Peak charges stayed within 512 KiB per
+PTY and 2 MiB per window. The subsequent native regression check holds
+the next burst until the previously hidden session shows its last
+consumed line. This check runs after the timed phases.
