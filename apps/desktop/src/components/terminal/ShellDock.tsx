@@ -1,4 +1,5 @@
 import { PanelResizer } from '@components/layout/PanelResizer';
+import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { ShellFooter } from '@components/terminal/ShellFooter';
 import { ShellPane } from '@components/terminal/ShellPane';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
@@ -32,14 +33,12 @@ export function ShellDock() {
 	// (F21). On the project page that falls through to the project's own folder,
 	// which is where a shell opened from there should start.
 	const { projectId, root, projectRoot } = useActiveCheckout();
-	// `hasChip` rather than the chip: this only decides whether the pane and its
-	// handle are rendered, and subscribing to the array would re-render the dock
-	// on every split. **The active chip, not the list** — a collapsed footer
+	// The chip's key rather than the chip: this only decides whether the pane and
+	// its handle are rendered, and subscribing to the array would re-render the
+	// dock on every split. **The active chip, not the list** — a collapsed footer
 	// keeps its shells running with no pane on screen (F23), so "is the split
 	// showing" is a question about which chip is selected.
-	const shellOpen = useShellStore((s) =>
-		Boolean(projectId ? s.activeByProject[projectId] : undefined),
-	);
+	const activeChip = useShellStore((s) => (projectId ? s.activeByProject[projectId] : undefined));
 	const shellHeight = usePanelStore((s) => s.shellHeight);
 	const setShellHeight = usePanelStore((s) => s.setShellHeight);
 
@@ -47,7 +46,7 @@ export function ShellDock() {
 
 	return (
 		<>
-			{shellOpen && (
+			{activeChip && (
 				<>
 					<PanelResizer
 						size={shellHeight}
@@ -62,18 +61,32 @@ export function ShellDock() {
 						    reveals from, and both of those are the project's own folder
 						    (F19). The pane's first base is its own cwd, which is where a
 						    worktree checkout already reaches it from (F21). */}
-						<ShellPane projectId={projectId} projectRoot={projectRoot} />
+						<SurfaceBoundary
+							name="The shell"
+							survived="Any shell that was running still is."
+							resetKey={activeChip}
+						>
+							<ShellPane projectId={projectId} projectRoot={projectRoot} />
+						</SurfaceBoundary>
 					</div>
 				</>
 			)}
-			<ShellFooter
-				projectId={projectId}
-				// The session's checkout when the route has one (F21), the project
-				// root otherwise: a shell beside an agent working in a worktree is
-				// useless pointed at a different tree.
-				cwd={root ?? projectRoot}
-				projectRoot={projectRoot}
-			/>
+			<SurfaceBoundary
+				name="The shell footer"
+				survived="Any shell that was running still is."
+				resetKey={projectId}
+				// The strip is 36px, so its box brings a height of its own.
+				className="h-60 shrink-0 border-border border-t bg-card"
+			>
+				<ShellFooter
+					projectId={projectId}
+					// The session's checkout when the route has one (F21), the project
+					// root otherwise: a shell beside an agent working in a worktree is
+					// useless pointed at a different tree.
+					cwd={root ?? projectRoot}
+					projectRoot={projectRoot}
+				/>
+			</SurfaceBoundary>
 		</>
 	);
 }

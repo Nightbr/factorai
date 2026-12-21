@@ -16,6 +16,7 @@ import {
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { type RefObject, useRef, useState } from 'react';
+import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { AboutSection } from '@components/settings/AboutSection';
 import {
 	AgentsSection,
@@ -178,24 +179,26 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 						Loading…
 					</p>
 				) : (
-					<SettingsForm
-						section={section}
-						onSection={onSection}
-						onClose={onClose}
-						savedSqlite={
-							sqlite.data ?? {
-								claudeBinary: '',
-								codexBinary: '',
-								routinesCatchupHours: '',
-								routinesMaxConcurrent: '',
-								routinesOpenTab: false,
-								updateChannel: 'stable',
-								ghBinary: '',
-								glabBinary: '',
+					<SurfaceBoundary name="Settings">
+						<SettingsForm
+							section={section}
+							onSection={onSection}
+							onClose={onClose}
+							savedSqlite={
+								sqlite.data ?? {
+									claudeBinary: '',
+									codexBinary: '',
+									routinesCatchupHours: '',
+									routinesMaxConcurrent: '',
+									routinesOpenTab: false,
+									updateChannel: 'stable',
+									ghBinary: '',
+									glabBinary: '',
+								}
 							}
-						}
-						dirtyRef={dirtyRef}
-					/>
+							dirtyRef={dirtyRef}
+						/>
+					</SurfaceBoundary>
 				)}
 			</DialogContent>
 		</Dialog>
@@ -406,254 +409,273 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				</nav>
 
 				<div className="min-w-0 flex-1 overflow-y-auto px-5 py-3">
-					{section === 'agents' && (
-						<AgentsSection
-							values={{ claude: draft.claudeBinary, codex: draft.codexBinary }}
-							onChange={(agent, next) => set(BINARY_KEY[agent], next)}
-							probes={probes}
-							onProbed={(agent, probe) => setProbes((prev) => ({ ...prev, [agent]: probe }))}
-						/>
-					)}
+					{/* Under the nav, and under the draft: a section that will not draw
+					    leaves the others reachable and their edits in hand. */}
+					<SurfaceBoundary
+						name="This section"
+						survived="Your unsaved changes are kept."
+						resetKey={section}
+					>
+						{section === 'agents' && (
+							<AgentsSection
+								values={{ claude: draft.claudeBinary, codex: draft.codexBinary }}
+								onChange={(agent, next) => set(BINARY_KEY[agent], next)}
+								probes={probes}
+								onProbed={(agent, probe) => setProbes((prev) => ({ ...prev, [agent]: probe }))}
+							/>
+						)}
 
-					{/* No draft, no Save: this section writes as you click, which is why
-					    it takes nothing from `draft` and gives nothing back (F25). */}
-					{section === 'profiles' && <ProfilesSection />}
+						{/* No draft, no Save: this section writes as you click, which is why
+						    it takes nothing from `draft` and gives nothing back (F25). */}
+						{section === 'profiles' && <ProfilesSection />}
 
-					{/* The other section with no draft — this one writes nothing at all
-					    (F29). */}
-					{section === 'about' && <AboutSection />}
+						{/* The other section with no draft — this one writes nothing at all
+						    (F29). */}
+						{section === 'about' && <AboutSection />}
 
-					{section === 'editor' && (
-						<div className="divide-y divide-border">
-							<SettingRow
-								label="Show diffs inline"
-								htmlFor="settings-diff-inline"
-								description="Unified rather than side by side. The diff viewer's own toggle sets this too."
-							>
-								<Switch
-									id="settings-diff-inline"
-									data-testid="settings-diff-inline"
-									checked={draft.diffInline}
-									onCheckedChange={(v) => set('diffInline', v)}
-								/>
-							</SettingRow>
-							<SettingRow
-								label="Open frontmatter in markdown"
-								htmlFor="settings-frontmatter-open"
-								description="The fields at the top of a document start expanded. The panel's own chevron still collapses it for that document."
-							>
-								<Switch
-									id="settings-frontmatter-open"
-									data-testid="settings-frontmatter-open"
-									checked={draft.frontmatterOpen}
-									onCheckedChange={(v) => set('frontmatterOpen', v)}
-								/>
-							</SettingRow>
-						</div>
-					)}
+						{section === 'editor' && (
+							<div className="divide-y divide-border">
+								<SettingRow
+									label="Show diffs inline"
+									htmlFor="settings-diff-inline"
+									description="Unified rather than side by side. The diff viewer's own toggle sets this too."
+								>
+									<Switch
+										id="settings-diff-inline"
+										data-testid="settings-diff-inline"
+										checked={draft.diffInline}
+										onCheckedChange={(v) => set('diffInline', v)}
+									/>
+								</SettingRow>
+								<SettingRow
+									label="Open frontmatter in markdown"
+									htmlFor="settings-frontmatter-open"
+									description="The fields at the top of a document start expanded. The panel's own chevron still collapses it for that document."
+								>
+									<Switch
+										id="settings-frontmatter-open"
+										data-testid="settings-frontmatter-open"
+										checked={draft.frontmatterOpen}
+										onCheckedChange={(v) => set('frontmatterOpen', v)}
+									/>
+								</SettingRow>
+							</div>
+						)}
 
-					{section === 'confirmations' && (
-						<div className="divide-y divide-border">
-							<SettingRow
-								label="Ask before closing a running session"
-								htmlFor="settings-confirm-close"
-								description="Only while its agent is working — closing an idle session never asks."
-							>
-								<Switch
-									id="settings-confirm-close"
-									data-testid="settings-confirm-close"
-									checked={draft.confirmCloseSession}
-									onCheckedChange={(v) => set('confirmCloseSession', v)}
-								/>
-							</SettingRow>
-							<SettingRow
-								label="Ask when a middle-click closes a tab"
-								htmlFor="settings-confirm-middle-click"
-								description="Its own switch because a wheel-click has no aim to it."
-							>
-								<Switch
-									id="settings-confirm-middle-click"
-									data-testid="settings-confirm-middle-click"
-									checked={draft.confirmCloseMiddleClick}
-									onCheckedChange={(v) => set('confirmCloseMiddleClick', v)}
-								/>
-							</SettingRow>
-							{/* What `needsQuitConfirm` does (ADR-0020): it asks only while an
-							    agent is working, and there is no switch for it. */}
-							<p className="pt-2.5 text-muted-foreground text-xs" data-testid="settings-quit-note">
-								Quitting asks first whenever an agent is working, because every live session ends
-								with the app. That question has no switch.
-							</p>
-						</div>
-					)}
+						{section === 'confirmations' && (
+							<div className="divide-y divide-border">
+								<SettingRow
+									label="Ask before closing a running session"
+									htmlFor="settings-confirm-close"
+									description="Only while its agent is working — closing an idle session never asks."
+								>
+									<Switch
+										id="settings-confirm-close"
+										data-testid="settings-confirm-close"
+										checked={draft.confirmCloseSession}
+										onCheckedChange={(v) => set('confirmCloseSession', v)}
+									/>
+								</SettingRow>
+								<SettingRow
+									label="Ask when a middle-click closes a tab"
+									htmlFor="settings-confirm-middle-click"
+									description="Its own switch because a wheel-click has no aim to it."
+								>
+									<Switch
+										id="settings-confirm-middle-click"
+										data-testid="settings-confirm-middle-click"
+										checked={draft.confirmCloseMiddleClick}
+										onCheckedChange={(v) => set('confirmCloseMiddleClick', v)}
+									/>
+								</SettingRow>
+								{/* What `needsQuitConfirm` does (ADR-0020): it asks only while an
+								    agent is working, and there is no switch for it. */}
+								<p
+									className="pt-2.5 text-muted-foreground text-xs"
+									data-testid="settings-quit-note"
+								>
+									Quitting asks first whenever an agent is working, because every live session ends
+									with the app. That question has no switch.
+								</p>
+							</div>
+						)}
 
-					{section === 'appearance' && (
-						<div className="divide-y divide-border">
-							<SettingRow
-								label="Theme"
-								htmlFor="settings-theme"
-								description="System follows your OS appearance and switches with it."
-							>
-								<Select value={draft.theme} onValueChange={(v) => set('theme', themePrefOf(v))}>
-									<SelectTrigger id="settings-theme" data-testid="settings-theme" className="w-32">
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										{THEME_PREFS.map(({ id, label }) => (
-											<SelectItem key={id} value={id} data-testid={`settings-theme-${id}`}>
-												{label}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</SettingRow>
-							<SettingRow
-								label="24-hour clock"
-								htmlFor="settings-clock24"
-								description="Off shows AM/PM. Applies wherever the app prints a time — a routine's schedule, its next run, and the editor's own time field."
-							>
-								<Switch
-									id="settings-clock24"
-									data-testid="settings-clock24"
-									checked={draft.clock24}
-									onCheckedChange={(v) => set('clock24', v)}
-								/>
-							</SettingRow>
-						</div>
-					)}
+						{section === 'appearance' && (
+							<div className="divide-y divide-border">
+								<SettingRow
+									label="Theme"
+									htmlFor="settings-theme"
+									description="System follows your OS appearance and switches with it."
+								>
+									<Select value={draft.theme} onValueChange={(v) => set('theme', themePrefOf(v))}>
+										<SelectTrigger
+											id="settings-theme"
+											data-testid="settings-theme"
+											className="w-32"
+										>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											{THEME_PREFS.map(({ id, label }) => (
+												<SelectItem key={id} value={id} data-testid={`settings-theme-${id}`}>
+													{label}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</SettingRow>
+								<SettingRow
+									label="24-hour clock"
+									htmlFor="settings-clock24"
+									description="Off shows AM/PM. Applies wherever the app prints a time — a routine's schedule, its next run, and the editor's own time field."
+								>
+									<Switch
+										id="settings-clock24"
+										data-testid="settings-clock24"
+										checked={draft.clock24}
+										onCheckedChange={(v) => set('clock24', v)}
+									/>
+								</SettingRow>
+							</div>
+						)}
 
-					{section === 'keyboard' && (
-						<KeyboardSection
-							value={draft.keymapOverrides}
-							onChange={(next) => set('keymapOverrides', next)}
-						/>
-					)}
+						{section === 'keyboard' && (
+							<KeyboardSection
+								value={draft.keymapOverrides}
+								onChange={(next) => set('keymapOverrides', next)}
+							/>
+						)}
 
-					{section === 'routines' && (
-						<div className="divide-y divide-border">
-							<SettingRow
-								label="Run missed routines for up to"
-								htmlFor="settings-routines-catchup"
-								description="How late a routine may still run when factorai was closed at its scheduled time. Missed runs coalesce into one. A routine can override this, and 0 means never run late."
-							>
-								<div className="flex items-center gap-1.5">
+						{section === 'routines' && (
+							<div className="divide-y divide-border">
+								<SettingRow
+									label="Run missed routines for up to"
+									htmlFor="settings-routines-catchup"
+									description="How late a routine may still run when factorai was closed at its scheduled time. Missed runs coalesce into one. A routine can override this, and 0 means never run late."
+								>
+									<div className="flex items-center gap-1.5">
+										<Input
+											id="settings-routines-catchup"
+											data-testid="settings-routines-catchup"
+											className="w-16"
+											type="number"
+											min={0}
+											max={168}
+											placeholder="6"
+											value={draft.routinesCatchupHours}
+											onChange={(e) => set('routinesCatchupHours', e.target.value)}
+										/>
+										<span className="text-muted-foreground text-xs">hours</span>
+									</div>
+								</SettingRow>
+								<SettingRow
+									label="Routine sessions at once"
+									htmlFor="settings-routines-concurrent"
+									description="Ten projects with an hourly routine all come due at :00. The rest queue in due order and run late — they are not skipped."
+								>
 									<Input
-										id="settings-routines-catchup"
-										data-testid="settings-routines-catchup"
+										id="settings-routines-concurrent"
+										data-testid="settings-routines-concurrent"
 										className="w-16"
 										type="number"
-										min={0}
-										max={168}
-										placeholder="6"
-										value={draft.routinesCatchupHours}
-										onChange={(e) => set('routinesCatchupHours', e.target.value)}
+										min={1}
+										max={16}
+										placeholder="2"
+										value={draft.routinesMaxConcurrent}
+										onChange={(e) => set('routinesMaxConcurrent', e.target.value)}
 									/>
-									<span className="text-muted-foreground text-xs">hours</span>
-								</div>
-							</SettingRow>
-							<SettingRow
-								label="Routine sessions at once"
-								htmlFor="settings-routines-concurrent"
-								description="Ten projects with an hourly routine all come due at :00. The rest queue in due order and run late — they are not skipped."
-							>
-								<Input
-									id="settings-routines-concurrent"
-									data-testid="settings-routines-concurrent"
-									className="w-16"
-									type="number"
-									min={1}
-									max={16}
-									placeholder="2"
-									value={draft.routinesMaxConcurrent}
-									onChange={(e) => set('routinesMaxConcurrent', e.target.value)}
-								/>
-							</SettingRow>
-							<SettingRow
-								label="Open routine sessions in a tab"
-								htmlFor="settings-routines-open-tab"
-								description="Each run's session appears in its project's tab strip, unselected, so it never takes the window from what you are doing. Off, a run shows only as a blue dot until you open it. A routine can override this."
-							>
-								<Switch
-									id="settings-routines-open-tab"
-									data-testid="settings-routines-open-tab"
-									checked={draft.routinesOpenTab}
-									onCheckedChange={(v) => set('routinesOpenTab', v)}
-								/>
-							</SettingRow>
-						</div>
-					)}
-
-					{section === 'advanced' && (
-						<div className="divide-y divide-border">
-							<SettingRow
-								label="Update channel"
-								htmlFor="settings-update-channel"
-								description={
-									draft.updateChannel === 'alpha'
-										? 'Alpha builds from every commit that passes the checks on main, often several a day. Expect rough edges.'
-										: 'Stable is promoted from an alpha by hand. Leaving alpha never downgrades: you move to stable with the next stable release.'
-								}
-							>
-								<Select
-									value={draft.updateChannel}
-									onValueChange={(v) => set('updateChannel', channelOf(v))}
+								</SettingRow>
+								<SettingRow
+									label="Open routine sessions in a tab"
+									htmlFor="settings-routines-open-tab"
+									description="Each run's session appears in its project's tab strip, unselected, so it never takes the window from what you are doing. Off, a run shows only as a blue dot until you open it. A routine can override this."
 								>
-									<SelectTrigger
-										id="settings-update-channel"
-										data-testid="settings-update-channel"
-										className="w-32"
+									<Switch
+										id="settings-routines-open-tab"
+										data-testid="settings-routines-open-tab"
+										checked={draft.routinesOpenTab}
+										onCheckedChange={(v) => set('routinesOpenTab', v)}
+									/>
+								</SettingRow>
+							</div>
+						)}
+
+						{section === 'advanced' && (
+							<div className="divide-y divide-border">
+								<SettingRow
+									label="Update channel"
+									htmlFor="settings-update-channel"
+									description={
+										draft.updateChannel === 'alpha'
+											? 'Alpha builds from every commit that passes the checks on main, often several a day. Expect rough edges.'
+											: 'Stable is promoted from an alpha by hand. Leaving alpha never downgrades: you move to stable with the next stable release.'
+									}
+								>
+									<Select
+										value={draft.updateChannel}
+										onValueChange={(v) => set('updateChannel', channelOf(v))}
 									>
-										<SelectValue />
-									</SelectTrigger>
-									<SelectContent>
-										{CHANNELS.map(({ id, label }) => (
-											<SelectItem key={id} value={id} data-testid={`settings-update-channel-${id}`}>
-												{label}
-											</SelectItem>
-										))}
-									</SelectContent>
-								</Select>
-							</SettingRow>
-						</div>
-					)}
+										<SelectTrigger
+											id="settings-update-channel"
+											data-testid="settings-update-channel"
+											className="w-32"
+										>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											{CHANNELS.map(({ id, label }) => (
+												<SelectItem
+													key={id}
+													value={id}
+													data-testid={`settings-update-channel-${id}`}
+												>
+													{label}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</SettingRow>
+							</div>
+						)}
 
-					{section === 'integrations' && (
-						<IntegrationsSection
-							binaries={{ gh: draft.ghBinary, glab: draft.glabBinary }}
-							onBinary={(id, v) => set(id === 'gh' ? 'ghBinary' : 'glabBinary', v)}
-							probes={forgeProbes}
-							onProbed={setForgeProbe}
-							showPullRequests={draft.showPullRequests}
-							onShowPullRequests={(v) => set('showPullRequests', v)}
-							onLeave={onClose}
-						/>
-					)}
+						{section === 'integrations' && (
+							<IntegrationsSection
+								binaries={{ gh: draft.ghBinary, glab: draft.glabBinary }}
+								onBinary={(id, v) => set(id === 'gh' ? 'ghBinary' : 'glabBinary', v)}
+								probes={forgeProbes}
+								onProbed={setForgeProbe}
+								showPullRequests={draft.showPullRequests}
+								onShowPullRequests={(v) => set('showPullRequests', v)}
+								onLeave={onClose}
+							/>
+						)}
 
-					{section === 'notifications' && (
-						<NotificationsSection
-							enabled={draft.notifyEnabled}
-							kinds={draft.notifyKinds}
-							onEnabled={(v) => set('notifyEnabled', v)}
-							onKinds={(next) => set('notifyKinds', next)}
-						/>
-					)}
+						{section === 'notifications' && (
+							<NotificationsSection
+								enabled={draft.notifyEnabled}
+								kinds={draft.notifyKinds}
+								onEnabled={(v) => set('notifyEnabled', v)}
+								onKinds={(next) => set('notifyKinds', next)}
+							/>
+						)}
 
-					{section === 'sessions' && (
-						<div className="divide-y divide-border">
-							<SettingRow
-								label="Restore open tabs on launch"
-								htmlFor="settings-restore-tabs"
-								description="Reopens the session tabs you had. They come back stopped — quitting kills every process."
-							>
-								<Switch
-									id="settings-restore-tabs"
-									data-testid="settings-restore-tabs"
-									checked={draft.restoreTabs}
-									onCheckedChange={(v) => set('restoreTabs', v)}
-								/>
-							</SettingRow>
-						</div>
-					)}
+						{section === 'sessions' && (
+							<div className="divide-y divide-border">
+								<SettingRow
+									label="Restore open tabs on launch"
+									htmlFor="settings-restore-tabs"
+									description="Reopens the session tabs you had. They come back stopped — quitting kills every process."
+								>
+									<Switch
+										id="settings-restore-tabs"
+										data-testid="settings-restore-tabs"
+										checked={draft.restoreTabs}
+										onCheckedChange={(v) => set('restoreTabs', v)}
+									/>
+								</SettingRow>
+							</div>
+						)}
+					</SurfaceBoundary>
 				</div>
 			</div>
 

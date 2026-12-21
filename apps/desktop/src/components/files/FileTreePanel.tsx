@@ -37,6 +37,7 @@ import { checkoutLabel } from '@hooks/useWorktrees';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
 import { PanelResizer } from '@components/layout/PanelResizer';
+import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { ViewerPane } from '@components/viewer/ViewerPane';
 import { useFileViewer } from '@hooks/useFileViewer';
 import { maxPanelWidth } from '@lib/viewerLayout';
@@ -72,6 +73,7 @@ export function FileTreePanel() {
 	// ceiling 208px tighter than the room it actually has.
 	const sidebarWidth = useSidebarStore((s) => effectiveSidebarWidth(s.width, s.collapsed));
 	const viewer = useFileViewer();
+	const { projectId } = useParams({ strict: false }) as { projectId?: string };
 
 	if (!open) return null;
 
@@ -110,7 +112,9 @@ export function FileTreePanel() {
 				// rows, and double-click-to-open would otherwise select the filename.
 				className="flex shrink-0 select-none flex-col overflow-hidden border-l border-border bg-card"
 			>
-				<PanelBody />
+				<SurfaceBoundary name="The file panel" resetKey={projectId}>
+					<PanelBody />
+				</SurfaceBoundary>
 				{/* **The narrow-window host** (ADR-0037): the same `ViewerPane` the
 				    shell renders in a column of its own, docked under the tree when
 				    four columns will not fit. The mechanism is the graph's detail
@@ -129,7 +133,9 @@ export function FileTreePanel() {
 							style={{ height: viewerHeight }}
 							className="flex shrink-0 flex-col overflow-hidden"
 						>
-							<ViewerPane />
+							<SurfaceBoundary name="The viewer" resetKey={viewer.path ?? undefined}>
+								<ViewerPane />
+							</SurfaceBoundary>
 						</div>
 					</>
 				)}
@@ -177,6 +183,13 @@ function PanelBody() {
 	useEffect(() => {
 		if (root) seedRoot(root);
 	}, [root, seedRoot]);
+
+	const bodyName: Record<PanelTab, string> = {
+		files: 'The file tree',
+		changes: 'Changes',
+		graph: 'The graph',
+		pr: terms.items,
+	};
 
 	return (
 		<>
@@ -243,56 +256,62 @@ function PanelBody() {
 			    bottom, so it sits outside the shared scroll wrapper rather than
 			    inside it — a pane docked to the bottom of a scroll container scrolls
 			    away with the content. */}
-			{tab === 'graph' ? (
-				<GraphView />
-			) : (
-				/* `pr-2` is the scrollbar gutter: with a long tree or a big change
-				   set, rows would otherwise run under the scrollbar. */
-				<div className="min-h-0 flex-1 overflow-auto py-1 pr-2">
-					{tab === 'changes' && <ChangesView />}
-					{tab === 'pr' && <PullRequestsView />}
-					{tab === 'files' && (
-						<>
-							{!projectId && <Empty>Select a project to browse its files.</Empty>}
-							{projectId && isLoading && <Empty>Loading…</Empty>}
-							{projectId && !isLoading && !root && <Empty>Project folder not found on disk.</Empty>}
-							{projectId && root && treeContext && (
-								<FileTreeProvider value={treeContext}>
-									<ul>
-										<FileTreeNode
-											entry={rootEntry(root, project?.displayName ?? root)}
-											depth={0}
-											// **Which checkout this tree is** (F21), beside the root
-											// folder's name — moved here from the panel header on user
-											// feedback: that row already holds three tabs and two icons
-											// at 288px, and a fourth thing in it is a fourth thing
-											// competing for the same width.
-											//
-											// The cost, accepted: the Changes and Graph tabs have no root
-											// row, so they carry no mark. The session header names the
-											// checkout too, and it is visible from all three — a mark can
-											// only appear when a session is in front, since a project
-											// route always resolves to the project's own checkout.
-											trailing={
-												isLinked && worktree ? (
-													<span
-														data-testid="panel-checkout"
-														title={`Showing the worktree ${worktree.path}`}
-														className="flex shrink-0 items-center gap-1 text-muted-foreground/70 text-xs"
-													>
-														<FolderGit2 className="size-3 shrink-0" aria-hidden />
-														{checkoutLabel(worktree)}
-													</span>
-												) : undefined
-											}
-										/>
-									</ul>
-								</FileTreeProvider>
-							)}
-						</>
-					)}
-				</div>
-			)}
+			{/* Under the tab strip rather than round it, so a tab that will not draw is
+			    one you can leave (F17). */}
+			<SurfaceBoundary name={bodyName[tab]} resetKey={`${tab}:${root ?? ''}`}>
+				{tab === 'graph' ? (
+					<GraphView />
+				) : (
+					/* `pr-2` is the scrollbar gutter: with a long tree or a big change
+					   set, rows would otherwise run under the scrollbar. */
+					<div className="min-h-0 flex-1 overflow-auto py-1 pr-2">
+						{tab === 'changes' && <ChangesView />}
+						{tab === 'pr' && <PullRequestsView />}
+						{tab === 'files' && (
+							<>
+								{!projectId && <Empty>Select a project to browse its files.</Empty>}
+								{projectId && isLoading && <Empty>Loading…</Empty>}
+								{projectId && !isLoading && !root && (
+									<Empty>Project folder not found on disk.</Empty>
+								)}
+								{projectId && root && treeContext && (
+									<FileTreeProvider value={treeContext}>
+										<ul>
+											<FileTreeNode
+												entry={rootEntry(root, project?.displayName ?? root)}
+												depth={0}
+												// **Which checkout this tree is** (F21), beside the root
+												// folder's name — moved here from the panel header on user
+												// feedback: that row already holds three tabs and two icons
+												// at 288px, and a fourth thing in it is a fourth thing
+												// competing for the same width.
+												//
+												// The cost, accepted: the Changes and Graph tabs have no root
+												// row, so they carry no mark. The session header names the
+												// checkout too, and it is visible from all three — a mark can
+												// only appear when a session is in front, since a project
+												// route always resolves to the project's own checkout.
+												trailing={
+													isLinked && worktree ? (
+														<span
+															data-testid="panel-checkout"
+															title={`Showing the worktree ${worktree.path}`}
+															className="flex shrink-0 items-center gap-1 text-muted-foreground/70 text-xs"
+														>
+															<FolderGit2 className="size-3 shrink-0" aria-hidden />
+															{checkoutLabel(worktree)}
+														</span>
+													) : undefined
+												}
+											/>
+										</ul>
+									</FileTreeProvider>
+								)}
+							</>
+						)}
+					</div>
+				)}
+			</SurfaceBoundary>
 		</>
 	);
 }

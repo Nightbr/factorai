@@ -1,6 +1,7 @@
 import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton } from '@factorai/ui';
 import { Check, Copy, ExternalLink, FolderOpen, X } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
+import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { FindHandleProvider, useFindHandleSlot } from '@components/viewer/findHandle';
 import { ViewerHostProvider } from '@components/viewer/viewerHost';
 import { useKeymap } from '@hooks/useShortcuts';
@@ -173,19 +174,21 @@ export function FileViewerModal({
 					    behind this dialog, so `MediaView` has to know which of the
 					    two copies it is — see `viewerHost.tsx`. */}
 					<ViewerHostProvider value="modal">
-						<Suspense
-							fallback={
-								<p className="flex h-full items-center justify-center text-muted-foreground text-sm">
-									Loading editor…
-								</p>
-							}
-						>
-							{diff ? (
-								<DiffView path={path} mode={diff} />
-							) : (
-								<FileView path={path} position={position} onOpenPath={onOpenPath} />
-							)}
-						</Suspense>
+						<SurfaceBoundary name="The viewer" resetKey={`${path}:${diff ?? ''}`}>
+							<Suspense
+								fallback={
+									<p className="flex h-full items-center justify-center text-muted-foreground text-sm">
+										Loading editor…
+									</p>
+								}
+							>
+								{diff ? (
+									<DiffView path={path} mode={diff} />
+								) : (
+									<FileView path={path} position={position} onOpenPath={onOpenPath} />
+								)}
+							</Suspense>
+						</SurfaceBoundary>
 					</ViewerHostProvider>
 				</FindHandleProvider>
 			</DialogContent>

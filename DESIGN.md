@@ -859,6 +859,26 @@ never the amber fill `outline` gives, because the edge already says whose move i
 is. Built on `Button`, so focus and disabled are the primitive's. Used only by the
 First-Run hero today; a second use should be the same kind of fork in the road.
 
+### Crash Box
+
+What a surface leaves when it could not draw itself (F17, ADR-0091). It stands
+where the surface stood, on that surface's own ground: no card, no scrim, nothing
+floating, because the frame round it is still working.
+
+- **Centred, one column, 448px at most**, 16px from the edges, 12px between its
+  parts. It scrolls itself, since a shell split can be dragged shorter than it is.
+- **Title:** a 14px destructive triangle and `<Surface> crashed` in 14px medium.
+  The triangle is the only red. The surface is one the reader can point at, so
+  *The file panel*, never a component's name.
+- **What survived**, one 12px muted sentence. It is the first thing a person with
+  an agent running wants to know, so it comes before the error.
+- **The error:** 12px mono on `background` with a hairline and 6px radius, 192px at
+  most. The message in full tone, the component stack muted under it.
+- **Actions:** Try again is `outline`; Copy details and Report an issue are
+  `quiet`. Never Reload, which belongs to the full screen.
+- **Where 448px has no meaning**, in the 48px rail, the box is one destructive
+  triangle Icon Button whose name says what crashed and what pressing it does.
+
 ### First-Run Halo
 
 The one glow in the app (ADR-0067), and the exception the elevation model names.

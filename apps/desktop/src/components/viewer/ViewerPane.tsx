@@ -1,6 +1,7 @@
 import { IconButton } from '@factorai/ui';
 import { Maximize2 } from 'lucide-react';
 import { type KeyboardEvent, Suspense, useEffect, useRef } from 'react';
+import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { FileTabs } from '@components/viewer/FileTabs';
 import { FindHandleProvider, useFindHandleSlot } from '@components/viewer/findHandle';
 import { ViewerHostProvider } from '@components/viewer/viewerHost';
@@ -230,26 +231,28 @@ export function ViewerPane() {
 			    matters — two players on one file is two soundtracks. */}
 			<ViewerHostProvider value="pane">
 				<FindHandleProvider value={findSlot}>
-					<Suspense
-						fallback={
-							<p className="flex h-full items-center justify-center text-muted-foreground text-sm">
-								Loading editor…
-							</p>
-						}
-					>
-						{viewer.diff ? (
-							<LazyDiffView path={viewer.path} mode={viewer.diff} />
-						) : (
-							<LazyFileView
-								path={viewer.path}
-								position={viewer.position}
-								// `open` itself, which is stable: a fresh arrow here re-rendered
-								// `MarkdownView` through its memo on every host render, and a
-								// panel drag is one per frame (PERF-30).
-								onOpenPath={viewer.open}
-							/>
-						)}
-					</Suspense>
+					<SurfaceBoundary name="The viewer" resetKey={`${viewer.path}:${viewer.diff ?? ''}`}>
+						<Suspense
+							fallback={
+								<p className="flex h-full items-center justify-center text-muted-foreground text-sm">
+									Loading editor…
+								</p>
+							}
+						>
+							{viewer.diff ? (
+								<LazyDiffView path={viewer.path} mode={viewer.diff} />
+							) : (
+								<LazyFileView
+									path={viewer.path}
+									position={viewer.position}
+									// `open` itself, which is stable: a fresh arrow here re-rendered
+									// `MarkdownView` through its memo on every host render, and a
+									// panel drag is one per frame (PERF-30).
+									onOpenPath={viewer.open}
+								/>
+							)}
+						</Suspense>
+					</SurfaceBoundary>
 				</FindHandleProvider>
 			</ViewerHostProvider>
 		</div>

@@ -3374,25 +3374,68 @@ line makes it sound. The dot is not shown for every project you have ever opened
 it is shown for every project you have a tab open in, which is a set you control
 with the `×`.
 
-## F17 — Error boundary
+## F17 — Error boundaries
 
-**Added 2026-08-17.** A throw during render used to unmount the tree and leave
-an empty window: no message, and in a desktop app no address bar to reload
-from. `components/layout/ErrorBoundary` is the floor under that.
+**Added 2026-08-17, one per surface since 2026-12-21**
+([ADR-0091](adr/0091-one-error-boundary-per-surface.md)). A throw during render
+used to unmount the tree and leave an empty window: no message, and in a desktop
+app no address bar to reload from. Now it costs the surface it happened in, and
+the surfaces beside it do not notice.
 
-**One boundary, at the root**, mounted in `App.tsx` **outside** the query
-client and the router — a crash while constructing either is exactly the kind
-it has to catch, and a boundary nested under them would go down with them.
+### One box per surface
 
-**Root-only is a deliberate first cut.** Per-surface boundaries — so a broken
-file tree cannot take a running terminal's pane down with it — are the obvious
-next step, and are recorded in the roadmap rather than half-built.
+`components/layout/SurfaceBoundary` wraps each surface. A crash under it draws a
+**Crash Box** (`DESIGN.md`) where the surface was:
 
-**What it does not catch, because no React boundary does:** errors in event
-handlers, in `setTimeout`, in unhandled promise rejections — anything outside
-the render phase. Those belong to the toast path under "Error UX" below. Keep
-the two apart: a toast is useless once the tree is gone, and this screen is far
-too much for a command that returned an `AppError`.
+| Surface | The boundary sits | What stays usable | The box clears when |
+|---|---|---|---|
+| Sidebar | inside its column | the page, the panel, the terminals | you try again |
+| Page (the route) | inside the outlet's pane | the sidebar, the panel, the shells | the page on screen changes |
+| Session terminal, sub-agent transcript | under the session header | the header, so the session can be closed | the session changes or restarts |
+| Shell pane | inside the split | the chip strip | another chip opens |
+| Shell footer | round the strip | the session above it | the project changes |
+| File panel | inside its column | the session, the top bar's toggle | the project changes |
+| A tab of the file panel | under the tab strip | the other tabs | the tab or the checkout changes |
+| Viewer, in its column, in the split and expanded | under the file tabs or the modal's header, and round the pane | the other open files | the file or its diff changes |
+| Settings | round the form, and round each section under the nav | the other sections, their unsaved edits, Save | the section changes, or Settings opens again |
+
+Two boundaries round one surface is on purpose. The inner one keeps the strip
+that leads out of the crash, and the outer one is for a crash in that strip.
+
+- **The box says what crashed, what survived, and the error**: message and
+  component stack, for the reason the full screen shows them below.
+- **Try again** draws the surface once more, from a fresh mount. For a terminal
+  that is the same terminal: its xterm is pooled outside React and its PTY is
+  Rust's, so the output is there and nothing was spawned or killed.
+- **Copy details** and **Report an issue** do what they do on the full screen.
+- **There is no Reload.** Reloading the webview empties the scrollback of every
+  terminal that was fine, which is the damage the box exists to avoid.
+- **A box is about one subject**, so it clears by itself when the surface moves to
+  another (the last column). If the new subject throws too, the box stays up with
+  the new error, and does not retry in a loop.
+- **The collapsed rail** is 48px wide and has no room for a box. It shows one
+  icon button, named `The sidebar crashed. Try again`.
+
+### The full screen, for what has no box
+
+`components/layout/ErrorBoundary` is the floor. It is mounted in `App.tsx`
+**outside** the query client and the router: a crash while constructing either is
+exactly the kind it has to catch, and a boundary nested under them would go down
+with them. In the shell it is left with the frame: the top bar, the layout that
+sizes the columns, the command palette and the confirm dialogs.
+
+**The router's own boundary is off** (`disableGlobalCatchBoundary`). TanStack
+Router wraps every route in one, inside ours, and answers a crash with an
+unstyled "Something went wrong!". Until 2026-12-21 it caught everything thrown
+under a route, which is the whole app, and this screen was never reached.
+
+### What no boundary catches
+
+Errors in event handlers, in `setTimeout`, in unhandled promise rejections —
+anything outside the render phase. That includes a terminal's own first mount,
+which runs in a deferred frame. Those belong to the toast path under "Error UX" below. Keep
+the two apart: a toast is useless where a surface is gone, and a box is far too
+much for a command that returned an `AppError`.
 
 ### The window-level half (fixed 2026-08-17)
 
@@ -3472,7 +3515,9 @@ should surface these through that. It exists because the alternative today is
 `console.error` alone, and an invisible unhandled rejection is precisely how
 this survived three releases.
 
-**The screen shows the error rather than hiding it.** Name, message and
+### What the full screen says
+
+**It shows the error rather than hiding it.** Name, message and
 component stack in a scrollable block, because the person using this app is a
 developer and a redacted "something went wrong" wastes the one moment the
 information exists. Three actions:

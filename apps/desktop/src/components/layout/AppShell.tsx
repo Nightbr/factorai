@@ -1,5 +1,6 @@
 import { Toaster } from '@factorai/ui';
 import { CommandPalette } from '@components/palette/CommandPalette';
+import { useMatches } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 import { ImportProjects } from '@components/dialog/ImportProjects';
@@ -31,6 +32,7 @@ import { tabsFor, type ViewerSubject, useViewerStore, viewerHandoff } from '@sto
 import { PanelResizer } from './PanelResizer';
 import { RestartConfirm } from './RestartConfirm';
 import { Sidebar } from './Sidebar';
+import { SurfaceBoundary } from './SurfaceBoundary';
 import { TopBar } from './TopBar';
 
 interface AppShellProps {
@@ -63,6 +65,10 @@ export function AppShell({ children }: AppShellProps) {
 	const viewerWidth = usePanelStore((s) => s.viewerWidth);
 	const setViewerWidth = usePanelStore((s) => s.setViewerWidth);
 	const viewer = useFileViewer();
+	// The page on screen, which is the leaf match and not the location: a
+	// navigation moves the location first, while the outlet still holds the old
+	// page, and a box cleared on that would crash on the old page once more.
+	const page = useMatches({ select: (matches) => matches[matches.length - 1]?.pathname });
 
 	const shellWidth = useViewerStore((s) => s.shellWidth);
 	const setShellWidth = useViewerStore((s) => s.setShellWidth);
@@ -238,7 +244,10 @@ export function AppShell({ children }: AppShellProps) {
 					style={{ width: sidebarCollapsed ? SIDEBAR_RAIL_WIDTH : storedSidebarWidth }}
 					className="flex shrink-0 flex-col border-r border-border bg-card"
 				>
-					<Sidebar />
+					{/* The rail is 48px, which holds a button and not a box. */}
+					<SurfaceBoundary name="The sidebar" compact={sidebarCollapsed}>
+						<Sidebar />
+					</SurfaceBoundary>
 				</aside>
 				{/* Mirror of the file panel's handle: this one is on the sidebar's
 				    right edge, so dragging right widens it.
@@ -263,7 +272,11 @@ export function AppShell({ children }: AppShellProps) {
 				    belongs to. The dock renders nothing where the route has no
 				    project. */}
 				<section className="flex min-w-0 flex-1 flex-col overflow-hidden">
-					<div className="min-h-0 flex-1 overflow-hidden">{children}</div>
+					<div className="min-h-0 flex-1 overflow-hidden">
+						<SurfaceBoundary name="This page" resetKey={page}>
+							{children}
+						</SurfaceBoundary>
+					</div>
 					<ShellDock />
 				</section>
 				{/* **The viewer's own column** (ADR-0037), between the session and the
@@ -292,7 +305,9 @@ export function AppShell({ children }: AppShellProps) {
 							style={{ width: appliedViewerWidth }}
 							className="flex shrink-0 flex-col overflow-hidden border-l border-border"
 						>
-							<ViewerPane />
+							<SurfaceBoundary name="The viewer" resetKey={viewer.path ?? undefined}>
+								<ViewerPane />
+							</SurfaceBoundary>
 						</aside>
 					</>
 				)}
