@@ -8266,7 +8266,7 @@ it is missed.
 ## F34 — Issues
 
 Issue #93. **Being built in four slices; three have shipped: connecting Linear, the
-tab, and links made from a branch or a prompt.** [ADR-0093](adr/0093-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+tab, and links made from a branch or a prompt.** [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
 
 A session's work usually starts from an issue. The Issues tab shows the ones
