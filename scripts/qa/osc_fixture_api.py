@@ -68,12 +68,14 @@ class Handler(BaseHTTPRequestHandler):
         req = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
         # Title generation and other auxiliary requests must not spend a tool step.
         content = {"type": "text", "text": "Fixture complete."}
-        if req.get("stream") and any(
-            t.get("name") == "Bash" for t in req.get("tools", [])
-        ):
+        if req.get("stream") and any(t.get("name") == "Bash" for t in req.get("tools", [])):
             self.server.turns += 1
             content = next(self.server.steps, content)
-        self.respond(req, content)
+        try:
+            self.respond(req, content)
+        except (BrokenPipeError, ConnectionResetError):
+            # Claude can abandon an auxiliary title request on shutdown.
+            return
 
     def respond(self, req, content):
         usage = {"input_tokens": 2200, "output_tokens": 80}
@@ -93,9 +95,7 @@ class Handler(BaseHTTPRequestHandler):
         if not req.get("stream"):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
-            self.wfile.write(
-                json.dumps(dict(msg, content=[content], stop_reason=stop)).encode()
-            )
+            self.wfile.write(json.dumps(dict(msg, content=[content], stop_reason=stop)).encode())
             return
         self.send_header("Content-Type", "text/event-stream")
         self.end_headers()

@@ -20,10 +20,8 @@ class Scanner:
             end = match.end()
             yield match
         # A partial string may end in the ESC of its two-byte terminator.
-        start = data.rfind(b"\x1b", end, -1 if data.endswith(b"\x1b") else len(data))
-        if start < 0 and data.endswith(b"\x1b"):
-            start = len(data) - 1
-        self.tail = data[start:] if start >= 0 and len(data) - start <= 4096 else b""
+        partial = re.search(rb"\x1b(?:\][^\x1b\x07]*\x1b?|\[[06]?)?\Z", data[end:])
+        self.tail = partial.group() if partial and len(partial.group()) <= 4096 else b""
 
 
 def report(body):
@@ -37,9 +35,7 @@ def report(body):
         raise ValueError("unknown state")
     if "kind" in fields and fields["kind"] not in KINDS:
         raise ValueError("unknown kind")
-    if "id" in fields and not re.fullmatch(
-        r"[a-zA-Z0-9_.+-]+(?:/[a-zA-Z0-9_.+-]+)*", fields["id"]
-    ):
+    if "id" in fields and not re.fullmatch(r"[a-zA-Z0-9_.+-]+(?:/[a-zA-Z0-9_.+-]+)*", fields["id"]):
         raise ValueError("invalid child ID")
     return fields
 
