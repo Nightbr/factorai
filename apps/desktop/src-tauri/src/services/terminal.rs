@@ -1346,7 +1346,16 @@ impl TerminalManager {
 		// factorai's tools ride in as `-c mcp_servers.factorai.*` (F30 § "Spawn").
 		if agent.id == agents::CODEX {
 			// A rollout under the store means Codex knows this id: resume it.
-			let resume = codex::transcript_path(claude_dir, session_id).map(|_| session_id);
+			let rollout = codex::transcript_path(claude_dir, session_id);
+			// A restored tab can predate the F30 index repair.
+			if rollout
+				.as_deref()
+				.and_then(codex::read_meta)
+				.is_some_and(|meta| meta.parent_thread_id.is_some())
+			{
+				return Err(AppError::InvalidInput("A Codex sub-agent is read-only".into()));
+			}
+			let resume = rollout.map(|_| session_id);
 			let tools = tools.map(|t| codex::ToolsRegistration {
 				url: format!("http://127.0.0.1:{}/mcp", t.port()),
 			});
@@ -3674,6 +3683,27 @@ mod tests {
 		let c = argv.iter().position(|a| a == "-c").expect("-c");
 		assert_eq!(argv[c + 1], codex::TITLE_ITEMS);
 		assert_eq!(argv.last().unwrap(), "Triage the inbox");
+	}
+
+	#[test]
+	fn a_stale_tab_cannot_resume_a_codex_child_even_before_the_index_has_been_repaired(
+	) -> anyhow::Result<()> {
+		let tmp = tempfile::TempDir::new()?;
+		let day = tmp.path().join("sessions/2026/12/21");
+		std::fs::create_dir_all(&day)?;
+		let id = Uuid::new_v4().to_string();
+		let meta = serde_json::json!({"type":"session_meta","payload":{"id":id,"cwd":tmp.path(),"parent_thread_id":Uuid::new_v4().to_string()}});
+		std::fs::write(
+			day.join(format!("rollout-2026-12-21T12-00-00-{id}.jsonl")),
+			meta.to_string(),
+		)?;
+		let (mut mgr, _, _) = make_manager();
+		mgr.set_binary(PathBuf::from("/bin/echo"));
+		assert!(matches!(
+			mgr.argv_for(codex_desc(), &id, None, tmp.path(), tmp.path(), None),
+			Err(AppError::InvalidInput(_))
+		));
+		Ok(())
 	}
 
 	#[test]

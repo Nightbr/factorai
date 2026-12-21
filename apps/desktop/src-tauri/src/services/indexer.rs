@@ -73,6 +73,7 @@ impl TitleKind {
 /// from.
 struct CachedSession {
 	discovered_id: i64,
+	subagent_of: Option<String>,
 	mtime: i64,
 	size: i64,
 	parse_version: i64,
@@ -471,7 +472,7 @@ impl Indexer {
 	/// Parse every transcript in one linked directory that has changed since we
 	/// last looked.
 	fn index_dir(&self, dir: &LinkedDir) -> AppResult<()> {
-		let session_files: Vec<PathBuf> = if dir.is_codex() {
+		let session_files: Vec<(PathBuf, Option<String>)> = if dir.is_codex() {
 			// Every rollout in the store whose first line names this folder.
 			// The store may legitimately be empty or absent before the first turn
 			// of the first session; either way there is nothing to reap from a
@@ -481,7 +482,10 @@ impl Indexer {
 			}
 			codex::rollouts(Path::new(&dir.config_dir))
 				.into_iter()
-				.filter(|p| codex::read_meta(p).is_some_and(|m| m.cwd == dir.key))
+				.filter_map(|path| {
+					let meta = codex::read_meta(&path)?;
+					(meta.cwd == dir.key).then_some((path, meta.parent_thread_id))
+				})
 				.collect()
 		} else {
 			match std::fs::read_dir(dir.path()) {
@@ -489,6 +493,7 @@ impl Indexer {
 					.filter_map(Result::ok)
 					.map(|e| e.path())
 					.filter(|p| p.extension().is_some_and(|e| e == "jsonl"))
+					.map(|path| (path, None))
 					.collect(),
 				// Nothing below runs, the reap included. An unreadable directory and
 				// an empty one are different answers, and only one of them may delete
@@ -511,12 +516,17 @@ impl Indexer {
 		let mut on_disk: HashSet<String> = HashSet::new();
 
 		let mut changed_ids: Vec<String> = Vec::new();
-		for session_path in &session_files {
+		for (session_path, parent) in &session_files {
 			if let Some(id) = transcript_id(dir, session_path) {
 				on_disk.insert(id);
 			}
 			let source = TranscriptSource { agent: &dir.agent, names: &names };
-			match self.index_session_if_changed(dir.discovered_id, session_path, None, &source) {
+			match self.index_session_if_changed(
+				dir.discovered_id,
+				session_path,
+				parent.as_deref(),
+				&source,
+			) {
 				Ok(Some(session_id)) => changed_ids.push(session_id),
 				Ok(None) => {}
 				Err(e) => warn!(path = ?session_path, error = %e, "session index failed"),
@@ -532,9 +542,8 @@ impl Indexer {
 		// `subagents/` folder is part of a session, not a directory of the
 		// store, which is the whole bug this replaced.
 		//
-		// Codex has no such layout; its sub-agents are threads of their own with
-		// a `parent_thread_id`, which a later slice maps to `subagent_of`.
-		for session_path in session_files.iter().filter(|_| !dir.is_codex()) {
+		// Codex children were already indexed from their own rollouts above.
+		for (session_path, _) in session_files.iter().filter(|_| !dir.is_codex()) {
 			if let Some(session_id) = session_path.file_stem().and_then(|s| s.to_str()) {
 				for agent_path in subagent_files(session_path) {
 					if let Some(id) = agent_path.file_stem().and_then(|s| s.to_str()) {
@@ -686,7 +695,7 @@ impl Indexer {
 					// incremental re-index resumes from (PERF-03).
 					"SELECT file_mtime, file_size, parse_version, indexed_bytes, title_kind, \
 					        title, turn_count, created_at, cwd, last_cwd, touched_paths, \
-					        discovered_id \
+					        discovered_id, subagent_of \
 					   FROM sessions WHERE id = ?1",
 					params![session_id],
 					|row| {
@@ -703,6 +712,7 @@ impl Indexer {
 							last_cwd: row.get(9)?,
 							touched_paths: row.get(10)?,
 							discovered_id: row.get(11)?,
+							subagent_of: row.get(12)?,
 						})
 					},
 				)
@@ -722,6 +732,8 @@ impl Indexer {
 		// Codex stores names outside the rollout. A rename can change that file
 		// without touching the transcript, so the file stat alone cannot skip it
 		// (specs/05-features.md § F30).
+		let parent_changed =
+			cached.as_ref().is_some_and(|c| c.subagent_of.as_deref() != subagent_of);
 		let codex_name_changed = source.agent == crate::agents::CODEX
 			&& cached.as_ref().is_some_and(|c| match source.names.get(&session_id) {
 				Some(name) => c.kind() != TitleKind::Ai || c.title != name.as_str(),
@@ -735,6 +747,7 @@ impl Indexer {
 			if (c.mtime, c.size) == (mtime_ms, size)
 				&& c.discovered_id == discovered_id
 				&& c.parse_version >= PARSE_VERSION
+				&& !parent_changed
 				&& !codex_name_changed
 			{
 				return Ok(None);
@@ -747,7 +760,8 @@ impl Indexer {
 		// `title_kind` and so cannot say what a tail title would be beating, the
 		// file shrank, or nothing has been indexed yet.
 		let mut resume = cached.as_ref().filter(|c| {
-			!codex_name_changed
+			!parent_changed
+				&& !codex_name_changed
 				&& c.parse_version >= PARSE_VERSION
 				&& c.title_kind.is_some()
 				&& c.indexed_bytes > 0
@@ -968,6 +982,11 @@ impl Indexer {
 					transcript_path,
 				],
 			)?;
+			if parent_changed && subagent_of.is_some() {
+				// Previously misclassified children could have a top-level unread marker and pin.
+				tx.execute("DELETE FROM session_activity WHERE session_id = ?1", [&session_id])?;
+				tx.execute("DELETE FROM session_pins WHERE session_id = ?1", [&session_id])?;
+			}
 			// **Only when the whole file was parsed.** On the tail path the rows
 			// already in the table are the prefix we deliberately did not re-read,
 			// and deleting them would be how an incremental index quietly empties
