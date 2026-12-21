@@ -10,7 +10,7 @@ import { usePrefsStore } from '@store/prefsStore';
 /** How often the PR tab asks `gh` again while it is the tab in front (F33).
  *  A minute: CI moves in minutes, and each ask is a network round trip that
  *  counts against the account's API budget. */
-export const PR_POLL_MS = 60_000;
+const PR_POLL_MS = 60_000;
 
 /**
  * The pull requests on the branch of the checkout the panel shows (F33).
@@ -54,6 +54,6 @@ export function usePullRequests(): {
 
 /** Every answer that comes from a GitHub remote. `detached` is not one: Rust
  *  answers it before it looks at the remote, so it says nothing about the host. */
-export function isGitHubStatus(status: PullRequests['status']): boolean {
+function isGitHubStatus(status: PullRequests['status']): boolean {
 	return status !== 'notGitHub' && status !== 'noRepository' && status !== 'detached';
 }

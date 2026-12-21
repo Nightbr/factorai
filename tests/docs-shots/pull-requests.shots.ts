@@ -1,6 +1,10 @@
-import type { PullRequest } from '@factorai/types';
 import { expect, test } from '@playwright/test';
 import { installMockBridge, type TestFixture } from '../smoke/fixtures';
+
+// From the fixture rather than `@factorai/types`: the root workspace carries
+// no dependency on it (see `fixtures.ts`).
+type PullRequests = Required<TestFixture>['pullRequests'][string];
+type PullRequest = PullRequests['pullRequests'][number];
 import { around, shot } from './capture';
 import { HOME, IDS, world } from './world';
 
