@@ -14,7 +14,13 @@ const sidebars: SidebarsConfig = {
 		{
 			type: 'category',
 			label: 'Files',
-			items: ['files/browse', 'files/encrypted', 'files/changes', 'files/graph'],
+			items: [
+				'files/browse',
+				'files/encrypted',
+				'files/changes',
+				'files/graph',
+				'files/pull-requests',
+			],
 		},
 		{
 			type: 'category',

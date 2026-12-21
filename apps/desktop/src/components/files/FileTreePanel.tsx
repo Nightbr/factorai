@@ -1,4 +1,4 @@
-import type { DirEntry } from '@factorai/types';
+import type { CheckRollup, DirEntry, PullRequests } from '@factorai/types';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import {
@@ -11,15 +11,25 @@ import {
 	RefreshCw,
 	X,
 } from 'lucide-react';
-import { type ReactNode, useEffect, useMemo, useState } from 'react';
+import {
+	type ComponentType,
+	type ReactNode,
+	type SVGProps,
+	useEffect,
+	useMemo,
+	useState,
+} from 'react';
+import IconGitHub from '~icons/simple-icons/github';
 import { IconButton } from '@factorai/ui';
 import { ChangesView } from '@components/files/ChangesView';
+import { PullRequestsView, RollupDot } from '@components/forge/PullRequestsView';
 import { FileTreeNode } from '@components/files/FileTreeNode';
 import { FileTreeProvider } from '@components/files/fileTreeContext';
 import { GraphView } from '@components/graph/GraphView';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useGitDecorations } from '@hooks/useGitDecorations';
 import { useGitStatus } from '@hooks/useGitStatus';
+import { usePullRequests } from '@hooks/usePullRequests';
 import { checkoutLabel } from '@hooks/useWorktrees';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
@@ -131,7 +141,15 @@ function PanelBody() {
 	// agent is working, and every cache below keys on that path rather than on the
 	// project id, which no longer identifies one tree.
 	const { projectId, root, worktree, isLinked, isLoading } = useActiveCheckout();
-	const tab = usePanelStore((s) => s.tab);
+	const storedTab = usePanelStore((s) => s.tab);
+	const { data: pullRequests, isGitHub, settling } = usePullRequests();
+	// A stored `pr` on a checkout with no PR tab draws Files rather than an
+	// empty panel, and comes back by itself on the next GitHub checkout (F33).
+	// While the answer is still on its way it holds, showing "Asking GitHub…",
+	// so a checkout switch does not flash Files for a `gh` round trip.
+	const holdPr = storedTab === 'pr' && settling;
+	const showPrTab = isGitHub || holdPr;
+	const tab = storedTab === 'pr' && !showPrTab ? 'files' : storedTab;
 	const setOpen = usePanelStore((s) => s.setOpen);
 	const collapseAll = usePanelStore((s) => s.collapseAll);
 	const seedRoot = usePanelStore((s) => s.seedRoot);
@@ -163,9 +181,23 @@ function PanelBody() {
 				    where you are, and the strip has room for a fourth tab. Appended
 				    rather than reordered, so muscle memory keeps its positions. */}
 				<div className="flex min-w-0 flex-1 items-center gap-0.5" role="tablist" aria-label="Panel">
-					<TabButton tab="files" label="Files" icon={Files} />
-					<ChangesTab />
-					<TabButton tab="graph" label="Graph" icon={GitGraph} />
+					{/* `active` comes from the resolved tab, not the stored one, so
+					    the tab drawn selected is always the body shown. */}
+					<TabButton tab="files" label="Files" icon={Files} active={tab === 'files'} />
+					<ChangesTab active={tab === 'changes'} />
+					<TabButton tab="graph" label="Graph" icon={GitGraph} active={tab === 'graph'} />
+					{/* Only on a GitHub checkout (F33). Its active name is "PR" rather
+					    than the label: four tabs, one named, at 288px. */}
+					{showPrTab && (
+						<TabButton
+							tab="pr"
+							label="Pull requests"
+							shortLabel="PR"
+							icon={IconGitHub}
+							active={tab === 'pr'}
+							badge={<RollupDot rollup={openRollup(pullRequests)} />}
+						/>
+					)}
 				</div>
 				{tab === 'files' && (
 					<>
@@ -185,6 +217,9 @@ function PanelBody() {
 					// refresh is the answer for a commit that just landed while you were
 					// looking at it (F18).
 					<RefreshButton label="Refresh graph" queryKey={['git-graph']} />
+				)}
+				{tab === 'pr' && (
+					<RefreshButton label="Refresh pull requests" queryKey={['pull-requests']} />
 				)}
 				<IconButton
 					aria-label="Close file tree"
@@ -206,6 +241,7 @@ function PanelBody() {
 				   set, rows would otherwise run under the scrollbar. */
 				<div className="min-h-0 flex-1 overflow-auto py-1 pr-2">
 					{tab === 'changes' && <ChangesView />}
+					{tab === 'pr' && <PullRequestsView />}
 					{tab === 'files' && (
 						<>
 							{!projectId && <Empty>Select a project to browse its files.</Empty>}
@@ -310,21 +346,27 @@ function RefreshButton({ label, queryKey }: { label: string; queryKey: readonly 
 function TabButton({
 	tab,
 	label,
+	shortLabel,
 	icon: Icon,
 	badge,
+	active,
 	detail,
 	describedBy,
 }: {
 	tab: PanelTab;
 	label: string;
-	icon: LucideIcon;
+	/** The name drawn while active, when the full one will not fit. */
+	shortLabel?: string;
+	icon: LucideIcon | ComponentType<SVGProps<SVGSVGElement>>;
 	badge?: ReactNode;
+	/** Whether this is the tab whose body is shown: the resolved tab, which a
+	 *  stored `pr` on a checkout without one is not. */
+	active: boolean;
 	/** Added to the tooltip after the name, on one line. */
 	detail?: string;
 	/** The element that says what `badge` shows, for a screen reader. */
 	describedBy?: string;
 }) {
-	const active = usePanelStore((s) => s.tab === tab);
 	const setTab = usePanelStore((s) => s.setTab);
 
 	return (
@@ -341,7 +383,7 @@ function TabButton({
 			onClick={() => setTab(tab)}
 		>
 			<Icon className="size-4 shrink-0" aria-hidden />
-			{active && <span>{label}</span>}
+			{active && <span>{shortLabel ?? label}</span>}
 			{badge}
 		</button>
 	);
@@ -359,7 +401,7 @@ function TabButton({
  * name stays "Changes", which is what every test and assistive tool finds the
  * tab by.
  */
-function ChangesTab() {
+function ChangesTab({ active }: { active: boolean }) {
 	const { status } = useGitStatus();
 	const total = status?.total ?? 0;
 	const words = total === 0 ? undefined : `${total} ${total === 1 ? 'change' : 'changes'}`;
@@ -367,6 +409,7 @@ function ChangesTab() {
 		<TabButton
 			tab="changes"
 			label="Changes"
+			active={active}
 			icon={FileDiff}
 			detail={words}
 			describedBy={words ? 'panel-changes-count' : undefined}
@@ -388,6 +431,13 @@ function ChangesTab() {
 			}
 		/>
 	);
+}
+
+/** The checks of the PR you are most likely working on — the first, when it
+ *  is open. A merged PR's green is history, not news, so it draws no dot. */
+function openRollup(prs: PullRequests | undefined): CheckRollup {
+	const first = prs?.pullRequests[0];
+	return first?.state === 'open' ? first.rollup : 'none';
 }
 
 /** The project directory as a tree node, so the root row behaves like any

@@ -1,0 +1,115 @@
+import { expect, test } from '@playwright/test';
+import { installMockBridge, type TestFixture } from '../smoke/fixtures';
+
+// From the fixture rather than `@factorai/types`: the root workspace carries
+// no dependency on it (see `fixtures.ts`).
+type PullRequests = Required<TestFixture>['pullRequests'][string];
+type PullRequest = PullRequests['pullRequests'][number];
+import { around, shot } from './capture';
+import { HOME, IDS, world } from './world';
+
+/**
+ * The PR tab and Settings › Integrations (guide: files/pull-requests.md), in
+ * billing-api, on the branch the Graph page's session is fixing.
+ */
+
+const ROOT = `${HOME}/billing-api`;
+const SESSION = `${IDS.billing.slice(0, 8)}-5e55-4000-8000-000000000001`;
+const BRANCH = 'fix/duplicate-invoices';
+const HOUR = 3_600_000;
+
+function pr(over: Partial<PullRequest> & Pick<PullRequest, 'number' | 'title'>): PullRequest {
+	return {
+		url: `https://github.com/ada/billing-api/pull/${over.number}`,
+		state: 'open',
+		isDraft: false,
+		headRef: BRANCH,
+		baseRef: 'main',
+		additions: 53,
+		deletions: 3,
+		updatedAt: new Date(Date.now() - 0.4 * HOUR).toISOString(),
+		reviewDecision: null,
+		checks: [],
+		rollup: 'none',
+		...over,
+	};
+}
+
+const run = (name: string, status: PullRequest['checks'][number]['status']) => ({
+	name,
+	status,
+	url: `https://github.com/ada/billing-api/actions/runs/1/${name}`,
+	startedAt: null,
+	completedAt: null,
+});
+
+function fixture(): TestFixture {
+	return {
+		...world(),
+		gitStatuses: {
+			[ROOT]: {
+				repoRoot: ROOT,
+				branch: BRANCH,
+				head: 'b7d3f0c4e9a1b7d3f0c4e9a1b7d3f0c4e9a1b7d3',
+				changes: [],
+				total: 0,
+				truncated: false,
+			},
+		},
+		pullRequests: {
+			[ROOT]: {
+				status: 'ready',
+				branch: BRANCH,
+				message: null,
+				pullRequests: [
+					pr({
+						number: 214,
+						title: 'fix: key invoices on the webhook event id',
+						reviewDecision: 'reviewRequired',
+						rollup: 'pending',
+						checks: [
+							run('lint', 'success'),
+							run('typecheck', 'success'),
+							run('integration (postgres)', 'pending'),
+							run('unit', 'success'),
+							run('preview deploy', 'neutral'),
+						],
+					}),
+					pr({
+						number: 198,
+						title: 'fix: retry invoice webhooks idempotently',
+						state: 'closed',
+						updatedAt: new Date(Date.now() - 50 * HOUR).toISOString(),
+					}),
+				],
+			},
+		},
+		ghStatus: {
+			state: 'connected',
+			binaryPath: '/usr/bin/gh',
+			version: '2.63.0',
+			hosts: [{ host: 'github.com', login: 'ada-lovelace', active: true, ok: true }],
+		},
+	};
+}
+
+test('pull requests: the tab, one open and one closed', async ({ page }) => {
+	await installMockBridge(page, fixture());
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await page.getByRole('tab', { name: 'Pull requests' }).click();
+	await expect(page.getByTestId('pr-214')).toContainText('integration (postgres)');
+	await shot(page, 'pull-requests-tab', await around([page.getByTestId('file-tree-panel')], 0));
+});
+
+test('pull requests: Settings › Integrations, signed in', async ({ page }) => {
+	await installMockBridge(page, fixture());
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByTestId('open-settings').click();
+	await page.getByTestId('settings-nav-integrations').click();
+	const modal = page.getByTestId('settings-modal');
+	await expect(modal.getByTestId('settings-gh-state')).toHaveText(/connected/i);
+	await shot(page, 'pull-requests-integrations', await around([modal], 0));
+});

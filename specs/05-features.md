@@ -2595,7 +2595,8 @@ project it shows follows the route (`/projects/$id` or
   The tooltip and a screen reader get it as words (`Changes · 3 changes`, via
   `aria-describedby`); the accessible name stays `Changes`. It reads the status
   the tree's decorations already poll, so it costs no query.
-- Panel header: a `Files | Changes | Graph` tab strip (F13, F18), then collapse-all,
+- Panel header: a `Files | Changes | Graph` tab strip (F13, F18), plus `PR` on a
+  GitHub checkout (F33), then collapse-all,
   refresh, close. **Refresh spins while its refetch is in flight** — added
   2026-08-20; before that a click on a large repository was indistinguishable
   from a click on nothing until rows changed, or didn't. It watches
@@ -7859,5 +7860,53 @@ the AppImage's own library paths removed from its environment
 ([`03-backend-rust.md`](./03-backend-rust.md) § `TerminalManager`).
 
 **Settings › Integrations** (F11) shows what `check_gh_cli` found and offers
-the sign-in. **Not yet** (later PRs of #92): the PR tab in the panel, the PR chip on sidebar rows and tabs, and the links from a PR back to
-its sessions.
+the sign-in.
+
+### The PR tab
+
+A fourth tab in the panel (F12, Q18), after Graph, drawn with GitHub's mark and
+named **PR** while active (its `aria-label` and tooltip say "Pull requests").
+**It exists only on a GitHub checkout**: the answer is one of `ready`,
+`ghMissing`, `signedOut`, `unreachable`, `noDefaultRepo` or `failed`. On
+`notGitHub`, `noRepository` or `detached` the strip keeps three tabs, and a
+stored `pr` draws Files until the next GitHub checkout. The switch in Settings ›
+Integrations removes it everywhere and stops every call.
+
+Beside the mark, **a dot for the checks of the first PR when it is open**
+(green passed, a hollow grey ring while running, red failed). Never amber: a
+running check resolves by itself, and amber is the human's turn (DESIGN.md).
+A merged or closed PR draws none: its checks are history, not news.
+
+The tab lists **every PR whose head is the branch**, open first and newest
+first, as cards. The first is expanded; the rest are collapsed. A card's row:
+state icon, number, title, roll-up dot. Expanded: the state, `base ← head`,
+lines added and removed, the last update; the review decision when there is
+one; **the checks, failures first, then running, then passed, then skipped**,
+each opening its page in the browser when it has an `http(s)` link; the **sessions of this
+project in the same checkout** (headed so: a session records its checkout,
+not its branch), each a link to it, the first five in the
+sidebar's order with a count of the rest; and **Open in browser**.
+
+| Answer | The tab says |
+|---|---|
+| `ready`, no PR | No pull request has `<branch>` as its head |
+| `ghMissing` | gh is not installed, and **Open Settings › Integrations** |
+| `signedOut` | gh is not signed in, and the same button |
+| `unreachable` | GitHub did not answer; it asks again in a minute |
+| `noDefaultRepo` | run `gh repo set-default` in a terminal |
+| `failed` | `gh`'s own words |
+
+**When it asks.** Once when the panel opens, since the first answer is what
+decides whether the tab exists (`notGitHub` costs no `gh` process). Then every
+60s **only while the PR tab is in front and the window has focus**, again on a
+change of branch (the query is keyed by it), and on the refresh button. Nothing
+asks while the panel is closed.
+
+**While an answer is on its way** — the first one, or a new checkout's or
+branch's — a stored `pr` keeps the PR tab and shows *Asking GitHub…*; only a
+settled answer that is not GitHub's moves the panel to Files, and the tab drawn
+selected is always the one whose body is shown. The minute's poll runs only
+while the last answer came from GitHub.
+
+**Not yet** (later PRs of #92): the PR chip on sidebar rows and session tabs,
+and GitLab through `glab`.
