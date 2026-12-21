@@ -30,6 +30,7 @@ import type {
 	SearchHit,
 	SessionPage,
 	SessionSummary,
+	UnreadSession,
 	SettingKey,
 	SopsStatus,
 	TerminalId,
@@ -51,6 +52,7 @@ export interface TestFixture {
 	/** Rows the import dialog offers (F1). Read from Claude's store rather than
 	 *  the index, so this is deliberately independent of `projects`. */
 	importCandidates?: ImportCandidate[];
+	unread?: (UnreadSession & { reply: string })[];
 	sessionsByProject?: Record<string, SessionSummary[]>;
 	/** Routines per project id (F22). The create/update/delete mocks mutate it,
 	 *  so a spec can add one and see the list it lands in. */
