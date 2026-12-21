@@ -7894,8 +7894,15 @@ Added 2026-12-21 for #142. The same rules, one CLI over; what differs:
   signed in there. The hosts are cached as `gh`'s are.
 - **Which project is asked.** `glab` has no default-repo rule, so factorai
   picks: the project behind a remote named `upstream` on the same host (a fork's
-  usual parent), otherwise the push remote's. An MR is kept when its source
-  project is the push remote's, which is the fork rule above in GitLab's terms.
+  usual parent), otherwise `origin`'s when the branch is pushed to another
+  project on that host, otherwise the push remote's. An MR is kept when its
+  source project is the push remote's, which is the fork rule above in GitLab's
+  terms.
+- **Which host the API is asked on**: `gitlab.com` for any of its subdomains
+  (`altssh.gitlab.com` is SSH over port 443), and a self-managed host with the
+  port `glab` was signed in with. A host's list survives an unreachable host:
+  the list is `glab`'s config, so a VPN that is down does not turn a
+  self-managed instance into no forge.
 - **One call**: `glab api graphql`, the project's merge requests whose source
   branch is the branch, all states, 50 at most. An MR that is `opened` or
   `locked` is open.
@@ -7949,7 +7956,9 @@ sidebar's order with a count of the rest; and **Open in browser**.
 | `failed` | the CLI's own words |
 
 **When it asks.** Once when the panel opens, since the first answer is what
-decides whether the tab exists (`noForge` costs no `gh` or `glab` process). Then every
+decides whether the tab exists (`noForge` never lists anything; at most it
+reads `gh`'s and `glab`'s host lists, once each per ten minutes, and probes for
+a CLI that is not installed no more often than that). Then every
 60s **only while the PR tab is in front and the window has focus**, again on a
 change of branch (the query is keyed by it), and on the refresh button. Nothing
 asks while the panel is closed.

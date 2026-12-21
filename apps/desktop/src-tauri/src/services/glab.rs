@@ -67,7 +67,28 @@ pub fn is_gitlab_host(host: &str) -> bool {
 	if host == "gitlab.com" || host.ends_with(".gitlab.com") {
 		return true;
 	}
-	GLAB_HOSTS.read().as_ref().is_some_and(|c| c.hosts.iter().any(|h| h.host == host))
+	GLAB_HOSTS.read().as_ref().is_some_and(|c| c.hosts.iter().any(|h| bare(&h.host) == host))
+}
+
+/// A configured host without its port: a remote's URL names `gitlab.corp`
+/// where `glab` may have been signed in to `gitlab.corp:8443`.
+fn bare(host: &str) -> &str {
+	host.split(':').next().unwrap_or(host)
+}
+
+/// The host `glab api --hostname` is given for a remote on `host`. Every
+/// subdomain of `gitlab.com` (`altssh.gitlab.com` is SSH over 443) has its API
+/// on `gitlab.com`; a self-managed host keeps the port it was signed in with.
+fn api_host(host: &str) -> String {
+	let host = host.to_ascii_lowercase();
+	if host.ends_with(".gitlab.com") {
+		return "gitlab.com".to_string();
+	}
+	GLAB_HOSTS
+		.read()
+		.as_ref()
+		.and_then(|c| c.hosts.iter().find(|h| bare(&h.host) == host).map(|h| h.host.clone()))
+		.unwrap_or(host)
 }
 
 /// Whether `glab`'s last check found a good login for `host`. `None` when the
@@ -84,12 +105,18 @@ pub fn refresh_hosts(override_path: Option<&Path>) -> bool {
 	if !stale {
 		return false;
 	}
+	// No `glab` counts as asked too: the probe's login-shell tier is not run
+	// again for every checkout on no forge (F33).
 	let Ok(bin) = agent_cli::find_binary(GLAB, override_path) else {
+		mark_hosts_asked();
 		return false;
 	};
+	// The hosts come from `glab`'s config, not the network, so an answer is
+	// remembered even when a host could not be reached: a VPN that is down
+	// must not make a self-managed instance stop being GitLab.
 	match auth_status(&bin) {
-		Some(auth) if !auth.timed_out => remember_hosts(&auth.hosts),
-		_ => mark_hosts_asked(),
+		Some(auth) => remember_hosts(&auth.hosts),
+		None => mark_hosts_asked(),
 	}
 	true
 }
@@ -122,10 +149,16 @@ pub fn check(override_path: Option<&Path>) -> ForgeCliStatus {
 	};
 	let version = agent_cli::version_for(&bin);
 	let (state, hosts) = match auth_status(&bin) {
-		Some(auth) => (auth.state(), auth.hosts),
-		None => (ForgeCliState::Unreachable, vec![]),
+		Some(auth) => {
+			remember_hosts(&auth.hosts);
+			(auth.state(), auth.hosts)
+		}
+		// No answer in time: what was known stays known.
+		None => {
+			mark_hosts_asked();
+			(ForgeCliState::Unreachable, vec![])
+		}
 	};
-	remember_hosts(&hosts);
 	ForgeCliStatus { state, binary_path: Some(bin.to_string_lossy().into_owned()), version, hosts }
 }
 
@@ -315,7 +348,8 @@ pub(crate) fn merge_requests(
 	let Some(source) = head.remote_url.as_deref().and_then(project_path) else {
 		return failed(branch, "the remote's URL names no GitLab project".to_string());
 	};
-	let target = upstream_project(repo, host).unwrap_or_else(|| source.clone());
+	let target = parent_project(repo, host, &source).unwrap_or_else(|| source.clone());
+	let api = api_host(host);
 
 	let query = format!("query={QUERY}");
 	let path = format!("path={target}");
@@ -324,7 +358,7 @@ pub(crate) fn merge_requests(
 		"api",
 		"graphql",
 		"--hostname",
-		host,
+		api.as_str(),
 		"-f",
 		query.as_str(),
 		"-f",
@@ -344,10 +378,14 @@ pub(crate) fn merge_requests(
 	}
 	if out.code != Some(0) {
 		let status = classify_failure(&format!("{}\n{}", out.stderr, out.stdout));
-		if status == PullRequestsStatus::Failed {
-			return failed(branch, out.stderr.trim().to_string());
-		}
-		return forge::status_only(status, branch);
+		let message = (status == PullRequestsStatus::Failed).then(|| forge::failure_message(&out));
+		return PullRequests {
+			status,
+			forge: None,
+			branch,
+			pull_requests: vec![],
+			message: message.flatten(),
+		};
 	}
 	match parse_mr_list(&out.stdout, &source) {
 		Ok(Some(pull_requests)) => PullRequests {
@@ -358,11 +396,17 @@ pub(crate) fn merge_requests(
 			message: None,
 		},
 		// No project at that path that this login can see. A private project
-		// asked anonymously looks exactly like this.
-		Ok(None) if host_signed_in(host) == Some(false) => {
-			forge::status_only(PullRequestsStatus::SignedOut, branch)
+		// asked anonymously looks exactly like this, so `glab`'s hosts are read
+		// (when stale) to tell the two apart: `gitlab.com` is known as GitLab
+		// without ever asking.
+		Ok(None) => {
+			refresh_hosts(override_path);
+			if host_signed_in(&api) == Some(false) {
+				forge::status_only(PullRequestsStatus::SignedOut, branch)
+			} else {
+				failed(branch, format!("glab can see no project {target} on {api}"))
+			}
 		}
-		Ok(None) => failed(branch, format!("glab can see no project {target} on {host}")),
 		Err(e) => failed(branch, format!("could not read glab's answer: {e}")),
 	}
 }
@@ -409,13 +453,19 @@ fn project_path(url: &str) -> Option<String> {
 
 /// The project behind the remote named `upstream`, when there is one on
 /// `host`.
-fn upstream_project(repo: &Repository, host: &str) -> Option<String> {
-	let remote = repo.find_remote("upstream").ok()?;
-	let url = remote.url().ok()?;
-	if forge::url_host(url).as_deref() != Some(&host.to_ascii_lowercase()) {
-		return None;
-	}
-	project_path(url)
+/// The project a fork's merge requests live in: the remote named `upstream`,
+/// otherwise `origin` when the branch is pushed somewhere else — both only on
+/// the same host. `None` when neither is another project (F33 § GitLab).
+fn parent_project(repo: &Repository, host: &str, source: &str) -> Option<String> {
+	let host = host.to_ascii_lowercase();
+	["upstream", "origin"].into_iter().find_map(|name| {
+		let remote = repo.find_remote(name).ok()?;
+		let url = remote.url().ok()?;
+		if forge::url_host(url).as_deref() != Some(host.as_str()) {
+			return None;
+		}
+		project_path(url).filter(|p| p != source)
+	})
 }
 
 #[derive(Deserialize)]
@@ -820,6 +870,32 @@ mod tests {
 		let args = std::fs::read_to_string(tmp.path().join("glab-args.log")).unwrap();
 		assert!(args.lines().any(|l| l == "path=octo/billing"), "{args}");
 		assert_eq!(out.pull_requests.iter().map(|m| m.number).collect::<Vec<_>>(), vec![44]);
+	}
+
+	#[test]
+	fn a_fork_pushed_to_another_remote_asks_origin() {
+		// `origin` is the parent, the branch is pushed to the fork, and there
+		// is no `upstream`: the MRs live in `origin`'s project.
+		let tmp = tempfile::TempDir::new().unwrap();
+		let repo_dir = tmp.path().join("repo");
+		std::fs::create_dir(&repo_dir).unwrap();
+		let repo = repo_on_branch(&repo_dir, "git@gitlab.com:octo/billing.git", "main");
+		repo.remote("fork", "git@gitlab.com:someone-else/billing.git").unwrap();
+		repo.config().unwrap().set_str("branch.main.pushRemote", "fork").unwrap();
+		let glab =
+			fake_glab(tmp.path(), &format!("cat '{}'", fixture("glab-mr-list.json").display()));
+
+		let out = forge::pull_requests(repo_dir.to_str().unwrap(), None, Some(&glab));
+		let args = std::fs::read_to_string(tmp.path().join("glab-args.log")).unwrap();
+		assert!(args.lines().any(|l| l == "path=octo/billing"), "{args}");
+		assert_eq!(out.pull_requests.iter().map(|m| m.number).collect::<Vec<_>>(), vec![44]);
+	}
+
+	#[test]
+	fn a_gitlab_com_subdomain_is_asked_through_gitlab_com() {
+		assert_eq!(api_host("altssh.gitlab.com"), "gitlab.com");
+		assert_eq!(api_host("gitlab.com"), "gitlab.com");
+		assert_eq!(bare("gitlab.corp:8443"), "gitlab.corp");
 	}
 
 	#[test]

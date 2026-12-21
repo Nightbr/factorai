@@ -1772,7 +1772,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			const onForge = !['noForge', 'noRepository', 'detached'].includes(answer.status);
 			return {
 				...answer,
-				forge: answer.forge ?? (onForge ? 'gitHub' : null),
+				forge: answer.forge !== undefined ? answer.forge : onForge ? 'gitHub' : null,
 				pullRequests: answer.pullRequests.map((pr) => ({
 					...pr,
 					mergeStatus: pr.mergeStatus ?? null,

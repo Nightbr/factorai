@@ -1541,8 +1541,13 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
   `mergeRequests(sourceBranches: [branch], state: all, first: 50, sort:
   UPDATED_DESC)` with each one's `detailedMergeStatus`, diff stats, source
   project, and its head pipeline's jobs (retried ones left out). The project
-  asked is the one behind a remote named `upstream` on the same host, else the
-  push remote's; an MR is kept when its source project is the push remote's.
+  asked is the one behind a remote named `upstream` on the same host, else
+  `origin`'s when the branch is pushed elsewhere, else the push remote's; an MR
+  is kept when its source project is the push remote's. A `project: null`
+  answer refreshes the host cache before it is called signed out or failed.
+- **A missing CLI counts as asked** in both host caches, so `find_binary`'s
+  login-shell tier does not run on every poll of a checkout on no forge; a
+  timed-out auth check keeps the hosts already known.
   20 seconds, like `gh pr list`.
 - **Tests** run a fake `glab` script against the same fixtures folder.
 

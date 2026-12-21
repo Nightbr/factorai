@@ -90,12 +90,17 @@ pub fn check(override_path: Option<&Path>) -> ForgeCliStatus {
 	};
 	let version = agent_cli::version_for(&bin);
 	let (state, hosts) = match auth_status(&bin) {
-		Some(auth) => (auth.state(), auth.hosts),
+		Some(auth) => {
+			remember_hosts(&auth.hosts);
+			(auth.state(), auth.hosts)
+		}
 		// No answer in time: the hosts are unknown, and the likeliest cause is
-		// the network `gh auth status` was waiting on.
-		None => (ForgeCliState::Unreachable, vec![]),
+		// the network `gh auth status` was waiting on. What was known stays.
+		None => {
+			mark_hosts_asked();
+			(ForgeCliState::Unreachable, vec![])
+		}
 	};
-	remember_hosts(&hosts);
 	ForgeCliStatus { state, binary_path: Some(bin.to_string_lossy().into_owned()), version, hosts }
 }
 
@@ -166,7 +171,10 @@ fn refresh_hosts(gh_override: Option<&Path>) -> bool {
 	if !stale {
 		return false;
 	}
+	// No `gh` counts as asked too, so the probe's login shells are not run
+	// again for every checkout on no forge.
 	let Ok(bin) = agent_cli::find_binary(GH, gh_override) else {
+		mark_hosts_asked();
 		return false;
 	};
 	match auth_status(&bin) {
@@ -219,8 +227,14 @@ fn github(
 	}
 	if out.code != Some(0) {
 		let status = classify_failure(out.code, &out.stderr);
-		let message = (status == PullRequestsStatus::Failed).then(|| out.stderr.trim().to_string());
-		return PullRequests { status, forge: None, branch, pull_requests: vec![], message };
+		let message = (status == PullRequestsStatus::Failed).then(|| failure_message(&out));
+		return PullRequests {
+			status,
+			forge: None,
+			branch,
+			pull_requests: vec![],
+			message: message.flatten(),
+		};
 	}
 	let head_repo = head.remote_url.as_deref().and_then(repo_slug);
 	match parse_pr_list(&out.stdout, head_repo.as_ref()) {
@@ -295,6 +309,12 @@ pub fn url_host(url: &str) -> Option<String> {
 	let host_port = authority.rsplit_once('@').map_or(authority, |(_, h)| h);
 	let host = host_port.split(':').next()?;
 	(!host.is_empty()).then(|| host.to_ascii_lowercase())
+}
+
+/// What a failed CLI said: its stderr, else its stdout (`glab api` prints the
+/// error body there), else nothing, so the tab falls back to its own words.
+pub(crate) fn failure_message(out: &Output) -> Option<String> {
+	[out.stderr.trim(), out.stdout.trim()].into_iter().find(|s| !s.is_empty()).map(str::to_string)
 }
 
 /// The branch a PR's head would carry, and the URL of the remote it lives on.
@@ -813,6 +833,22 @@ mod tests {
 
 	fn read_fixture(name: &str) -> String {
 		std::fs::read_to_string(fixture(name)).expect("fixture")
+	}
+
+	#[test]
+	fn a_failure_message_falls_back_to_stdout_and_then_to_none() {
+		let out = |stderr: &str, stdout: &str| Output {
+			stdout: stdout.to_string(),
+			stderr: stderr.to_string(),
+			code: Some(1),
+			timed_out: false,
+		};
+		assert_eq!(failure_message(&out(" boom \n", "x")).as_deref(), Some("boom"));
+		assert_eq!(
+			failure_message(&out("", "{\"message\":\"403\"}")).as_deref(),
+			Some("{\"message\":\"403\"}")
+		);
+		assert_eq!(failure_message(&out(" ", "\n")), None);
 	}
 
 	#[test]
