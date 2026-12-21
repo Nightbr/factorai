@@ -70,39 +70,35 @@ impl TitleScanner {
 		self.scan(bytes, classify)
 	}
 
-	/// Walk the chunk, hand every complete `OSC 0`/`OSC 2` payload to `pick`,
-	/// and answer with the last one it accepted.
-	///
-	/// Generic over `pick` rather than hard-wired to `classify`: F23's first
-	/// version had a second entry point here that read a title's *text* to
-	/// label a shell's chip, and the carry handling — the delicate part — was
-	/// shared. F24 removed that reader; the shape stays so the next one shares
-	/// it too.
 	fn scan<T>(&mut self, bytes: &[u8], pick: impl Fn(&[u8]) -> Option<T>) -> Option<T> {
-		// Work over carry + new bytes so a sequence split across reads is seen
-		// whole. The common case is an empty carry and no copy.
-		let buf: Vec<u8> = if self.carry.is_empty() {
-			bytes.to_vec()
-		} else {
-			let mut v = std::mem::take(&mut self.carry);
-			v.extend_from_slice(bytes);
-			v
-		};
-
 		let mut picked = None;
+		self.frames(bytes, |code, payload, _| {
+			if matches!(code, 0 | 2) {
+				if let Some(v) = pick(payload) {
+					picked = Some(v);
+				}
+			}
+		});
+		picked
+	}
+
+	/// One pass for titles and program status in wire order (ADR-0082).
+	/// The raw frame lets the responder require an exact query and cap its size.
+	pub(super) fn frames(&mut self, bytes: &[u8], mut visit: impl FnMut(u16, &[u8], &[u8])) {
+		let mut joined;
+		let buf = if self.carry.is_empty() {
+			bytes
+		} else {
+			joined = std::mem::take(&mut self.carry);
+			joined.extend_from_slice(bytes);
+			&joined
+		};
 		let mut i = 0;
 
-		while let Some(start) = find_osc_start(&buf, i) {
-			match parse_osc(&buf, start) {
+		while let Some(start) = find_osc_start(buf, i) {
+			match parse_osc(buf, start) {
 				OscScan::Complete { code, payload, end } => {
-					// 0 is SET_TITLE_AND_ICON, which is what the CLI uses; 2 is
-					// SET_TITLE. Accepting both costs nothing and means a CLI
-					// that switches to the narrower sequence still works.
-					if code == 0 || code == 2 {
-						if let Some(v) = pick(payload) {
-							picked = Some(v);
-						}
-					}
+					visit(code, payload, &buf[start..end]);
 					i = end;
 				}
 				OscScan::Incomplete => {
@@ -112,7 +108,7 @@ impl TitleScanner {
 					if tail.len() <= MAX_CARRY {
 						self.carry = tail.to_vec();
 					}
-					return picked;
+					return;
 				}
 				OscScan::NotOsc => {
 					// `ESC` not followed by `]` — skip just the ESC so a `]`
@@ -121,13 +117,11 @@ impl TitleScanner {
 				}
 			}
 		}
-
-		picked
 	}
 }
 
 /// Which state a title payload implies, or `None` to leave the state alone.
-fn classify(payload: &[u8]) -> Option<TerminalStatus> {
+pub(super) fn classify(payload: &[u8]) -> Option<TerminalStatus> {
 	// Lossy is right here: a replacement char is still "some glyph", which is
 	// still "working", and a title is never a reason to drop a chunk.
 	let text = String::from_utf8_lossy(payload);

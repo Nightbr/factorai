@@ -3,6 +3,7 @@
 use std::path::Path;
 
 use anyhow::Context;
+use factorai_lib::services::osc_status::{Attention, ClaudeStatus, Source, State};
 use factorai_lib::services::{osc_title::TitleScanner, terminal::TerminalStatus};
 use serde_json::Value;
 
@@ -20,6 +21,10 @@ fn captured_osc_status_versus_the_title_and_process_rule() -> anyhow::Result<()>
 			captures += 1;
 			for width in [1, 7, usize::MAX] {
 				let mut scanner = TitleScanner::default();
+				let mut reader = ClaudeStatus::default();
+				let mut observed = Source::Title(TerminalStatus::Working);
+				let mut replies = Vec::new();
+				let mut expected = Vec::new();
 				let mut title = TerminalStatus::Working;
 				let mut pending = Vec::new();
 				for event in run["events"].as_array().context("missing events")? {
@@ -29,13 +34,49 @@ fn captured_osc_status_versus_the_title_and_process_rule() -> anyhow::Result<()>
 								event[2].as_str().context("missing frame")?.as_bytes(),
 							);
 						}
+						Some("in") => {
+							expected.push(event[2].as_str().context("missing reply")?.as_bytes())
+						}
 						Some("check") => {
 							for chunk in pending.chunks(width) {
+								if let Some(next) = reader.push(chunk, |bytes| {
+									if run["answer"] == true {
+										replies.push(bytes.to_vec());
+										return true;
+									}
+									false
+								}) {
+									observed = next;
+								}
 								if let Some(next) = scanner.push(chunk) {
 									title = next;
 								}
 							}
 							pending.clear();
+							assert_eq!(replies, expected);
+							if expected.is_empty() {
+								assert_eq!(observed, Source::Title(title));
+							} else {
+								let root = match event[5].as_str() {
+									Some("working") => State::Working,
+									Some("idle") => State::Idle,
+									Some("done") => State::Done,
+									Some("blocked:permission") => {
+										State::Blocked(Attention::Permission)
+									}
+									Some("blocked:question") => State::Blocked(Attention::Question),
+									other => anyhow::bail!("unexpected captured state {other:?}"),
+								};
+								let child_work = event[6]
+									.as_object()
+									.context("missing children")?
+									.values()
+									.any(|v| v == "working");
+								assert_eq!(
+									observed,
+									Source::Reports { root: Some(root), child_work }
+								);
+							}
 							let background =
 								event[3].as_bool().context("missing process sample")?;
 							let verdict = if title == TerminalStatus::WaitingInput && background {
@@ -60,6 +101,6 @@ fn captured_osc_status_versus_the_title_and_process_rule() -> anyhow::Result<()>
 			}
 		}
 	}
-	assert!(captures > 0);
+	assert!(captures >= 50);
 	Ok(())
 }

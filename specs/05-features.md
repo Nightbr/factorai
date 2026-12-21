@@ -2037,7 +2037,28 @@ no `running` either — the name is now `working`, because its *meaning* changed
 and a silent redefinition is worse than a rename. A live PTY sitting at the
 prompt used to be `running`; it is `waiting_input`.
 
-### Backend — the terminal title, not the output
+### Backend — Claude status reports (ADR-0082)
+
+The [capture matrix](../scripts/qa/osc-status.md) defines two paths.
+Only the live Claude PTY reader may answer the first exact OSC 7501 query
+at startup, before forwarding the chunk to xterm. The same reader owns a
+hidden or tabless session. Replaying a buffer cannot generate input.
+
+- No successful negotiation means the title and process rules below still apply.
+- After an answer, plain titles lose their glyph. Wait for a valid root
+  report from `claude-code`. Silence, malformed frames, foreign reports and
+  child events cannot replace that root. Initial absence and root clear mean
+  unknown. Exit always wins and restart forgets all state.
+- A root block carries a separate request for permission, a question, sign-in
+  or generic input. Only a newer valid root or exit removes it. This is a
+  display hint. No report, banner or read action grants permission.
+- Check the process tree for idle, done, error and blocked roots, and when
+  work includes a reported worker. A qualifying shell means
+  `awaiting_process` even with a request. Without one a working root stays
+  `working`, and idle, done, error and blocked read `waiting_input`.
+  Child IDs identify records within a PTY only. Never infer a PID from one.
+
+### Backend — legacy title fallback
 
 Claude Code sets the terminal title through `OSC 0` and encodes its own state in
 the first character:
@@ -2090,15 +2111,15 @@ these hold for at least one child of `claude`:
 Otherwise the session is `waiting_input`. **Every doubt answers
 `waiting_input`**: a false calm mark hides a session that is blocked on you.
 
-**Known limit: a session blocked on you can still read `awaiting_process`.**
+**Legacy limit without negotiation.**
 The title reads `✳` while a permission prompt is open, and when Claude ends
 its turn with a question. If a background shell that passes the four tests
 above is alive then, the session shows the calm ring while it waits on you,
 for as long as the shell lives, up to the 30 minute cap. Neither the title nor
-the process tree can tell the two apart, and nothing mitigates it yet: see
+the process tree can tell the two apart, with no explicit reason available. See
 ADR-0077 § Consequences, Negative.
 
-When it is read: on the title's change from working to idle, then every 1.5s
+On the legacy path the tree is read on the title's change from working to idle, then every 1.5s
 while the title stays idle, so the dot turns amber when the script exits.
 Never while working. Linux and WSL read `/proc`; macOS reads libproc and
 `sysctl`, with `lsof` for listening sockets. **Claude only**: Codex sessions
@@ -7168,6 +7189,10 @@ each PTY carries its own, so two provisional sessions never claim one file.
 
 ### Status
 
+The agent descriptor selects the Status capability (ADR-0060, ADR-0082).
+Claude uses F10 with an optional structured reply. Codex keeps the title
+classifier and ID adoption below. An absent capability never negotiates.
+
 The `run-state` title item renders one of `Starting`, `Working`, `Thinking`,
 `Waiting`, `Ready`, and the whole title becomes `[ ! ] Action Required`
 (blinking with `[ . ] Action Required`) when Codex needs the human [source:
@@ -7193,7 +7218,7 @@ full turn, as `osc_title.rs`'s tests do for Claude.
 `unknown` is a fourth status, not a default. It is drawn as the hollow
 `status-unknown` dot (DESIGN.md § Status Dot) everywhere a dot is drawn, with
 the title *live, status unknown*. A Codex session shows it only between spawn
-and its first title, which is under a second; a Claude session never does. The
+and its first title, which is under a second; a Claude session can also show it after a negotiated query or clear (F10). The
 blue `background` treatment applies to `working` only, as before.
 
 ### Discovery
