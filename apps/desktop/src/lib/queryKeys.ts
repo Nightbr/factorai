@@ -94,4 +94,6 @@ export const queryKeys = {
 	/** Where an agent's binary is and what version it reports (F11, F30).
 	 *  Invalidated when its override is saved, since the answer depends on it. */
 	agentCli: (agent: AgentId) => ['agent-cli', agent] as const,
+	/** `check_gh_cli` (F33). One key: there is one `gh`. */
+	ghCli: () => ['gh-cli'] as const,
 };

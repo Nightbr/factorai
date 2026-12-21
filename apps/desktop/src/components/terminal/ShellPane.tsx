@@ -10,7 +10,7 @@ import {
 	type PooledTerm,
 	showOnly,
 } from '@components/terminal/Terminal';
-import { closePane } from '@components/terminal/shells';
+import { closePane, takeShellInput } from '@components/terminal/shells';
 import { useFileLinks } from '@hooks/useFileLinks';
 import {
 	availableWidth,
@@ -142,6 +142,10 @@ function ensureShell(
 	// reload can find this PTY through `terminal_list`.
 	return cmd.shellSpawn({ clientKey: paneKey, projectId, cwd, cols, rows }).then((id) => {
 		useShellStore.getState().attach(paneKey, id);
+		// Typed, never run: no newline, so Enter stays the human's (F33). The PTY
+		// buffers it until the shell reads its first line.
+		const input = takeShellInput(paneKey);
+		if (input) void cmd.terminalWrite(id, input);
 		return id;
 	});
 }

@@ -2455,6 +2455,33 @@ its session on the strip, unselected
 default** and stored as no row when off, the way `updates.channel` stores
 stable; a routine may override it.
 
+**Integrations.** Added 2026-12-21 for #92, between Routines and Advanced: the
+forge CLIs factorai reads pull requests through (F33, ADR-0082). One card per
+forge. **GitHub** shows the `gh` it found, its version, a badge for the state
+(`Connected`, `Not signed in`, `Unreachable`, `Not detected`) and one line per
+account `gh auth status` lists, each marked signed in or not. Under that, the
+one next step for a state that is not `connected`:
+
+| State | Next step |
+|---|---|
+| `notInstalled` | **Open cli.github.com** in the browser, and **Check again** |
+| `signedOut` | `gh auth login` and **Open a terminal**, which opens a footer shell in the project in front (F23) with the command **typed and not run**, and closes the modal so Enter is yours; and **Check again** |
+| `unreachable` | **Check again** |
+
+factorai never runs the sign-in itself and never sees its token: `gh` stores
+it. With no project in front there is no footer to open a shell in, so the
+button is disabled and the row says to run the command in any terminal.
+
+The card also carries the **`gh` override path**, the same field the agents'
+cards have, validated on blur and stored as `github.binary`. The state is read
+**each time the section opens**, not on a poll, because `gh auth status` goes
+to the network. A **GitLab** card stands beside it, dashed and inert, saying
+merge requests arrive later through `glab`.
+
+Below the cards, one switch: **Show pull requests on sessions**, on by default,
+in `prefsStore` because only the renderer reads it (ADR-0013). Off, the panel
+has no PR tab and nothing asks `gh` anything.
+
 **Advanced.** Added 2026-09-23, directly above About, with one row: the **update
 channel**, a `Select` of Stable and Alpha (F14, ADR-0064). A SQLite setting,
 because the update check that reads it runs in Rust; stable is written as *no row*,
@@ -7789,6 +7816,6 @@ probe. `gh` runs with prompts, colour and update notices turned off, and with
 the AppImage's own library paths removed from its environment
 ([`03-backend-rust.md`](./03-backend-rust.md) § `TerminalManager`).
 
-**Not yet** (later PRs of #92): Settings › Integrations, the PR tab in the
-panel, the PR chip on sidebar rows and tabs, and the links from a PR back to
+**Settings › Integrations** (F11) shows what `check_gh_cli` found and offers
+the sign-in. **Not yet** (later PRs of #92): the PR tab in the panel, the PR chip on sidebar rows and tabs, and the links from a PR back to
 its sessions.

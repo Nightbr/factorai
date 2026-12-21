@@ -104,6 +104,11 @@ interface PrefsState {
 	 *  somebody who pressed Save long before it existed. See
 	 *  `lib/notifications.ts` for the table and the merge. */
 	notifyKinds: NotificationKindOverrides;
+	/** Show pull requests on sessions (F33): the panel's PR tab, and later the
+	 *  chips. **On by default**: with `gh` missing or signed out nothing is
+	 *  queried anyway, and the tab explains why. Renderer-only, since only the
+	 *  renderer decides whether to ask (ADR-0013). */
+	showPullRequests: boolean;
 
 	/** The diff footer's own toggle (F13), which sets the same value the Editor
 	 *  section defaults: flipping it there is a choice about how you read diffs,
@@ -141,6 +146,7 @@ const DEFAULT_PREFS: Prefs = {
 	notifyEnabled: true,
 	// Nothing overridden: each kind's default is its row in `NOTIFICATION_KINDS`.
 	notifyKinds: {},
+	showPullRequests: true,
 };
 
 export const usePrefsStore = create<PrefsState>()(
@@ -174,6 +180,7 @@ export const usePrefsStore = create<PrefsState>()(
 				keymapOverrides: s.keymapOverrides,
 				notifyEnabled: s.notifyEnabled,
 				notifyKinds: s.notifyKinds,
+				showPullRequests: s.showPullRequests,
 			}),
 		},
 	),
@@ -194,5 +201,6 @@ export function currentPrefs(): Prefs {
 		keymapOverrides: s.keymapOverrides,
 		notifyEnabled: s.notifyEnabled,
 		notifyKinds: s.notifyKinds,
+		showPullRequests: s.showPullRequests,
 	};
 }
