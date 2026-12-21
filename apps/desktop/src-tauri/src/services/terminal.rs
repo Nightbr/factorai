@@ -2529,6 +2529,17 @@ mod tests {
 		std::fs::write(&path, "{}\n").unwrap();
 	}
 
+	#[cfg(windows)]
+	fn powershell(script: &str) -> Vec<String> {
+		vec![
+			crate::services::shell_path::user_shell().to_string_lossy().into_owned(),
+			"-NoLogo".into(),
+			"-NoProfile".into(),
+			"-Command".into(),
+			script.into(),
+		]
+	}
+
 	#[test]
 	fn permission_and_input_work_while_background_credit_is_exhausted() -> anyhow::Result<()> {
 		let (mgr, data, _) = make_manager();
@@ -2635,7 +2646,7 @@ mod tests {
 	#[test]
 	#[cfg(windows)]
 	fn windows_conpty_streams_resizes_and_kills_the_entire_job() {
-		use crate::services::{ide::lockfile::pid_is_alive, shell_path::user_shell};
+		use crate::services::ide::lockfile::pid_is_alive;
 		let dir = tempfile::tempdir().expect("project");
 		let (mgr, data, exit) = make_manager_in(dir.path().join(".claude"));
 		let mut req = shell_req("test");
@@ -2648,14 +2659,7 @@ mod tests {
  Write-Host "INPUT_$line"
  Wait-Process -Id $p.Id
  "#;
-		let argv = vec![
-			user_shell().to_string_lossy().into_owned(),
-			"-NoLogo".into(),
-			"-NoProfile".into(),
-			"-Command".into(),
-			script.into(),
-		];
-		let id = mgr.spawn_inner(req, Some(argv)).expect("spawn PowerShell");
+		let id = mgr.spawn_inner(req, Some(powershell(script))).expect("spawn PowerShell");
 		let pid = mgr.terminals.get(&id).and_then(|h| h.pid).expect("root pid");
 		let read_until = |marker: &str| {
 			let deadline = Instant::now() + Duration::from_secs(20);
@@ -2715,11 +2719,28 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn short_shell_flushes_every_byte_before_the_only_exit() {
+		let argv = vec!["/bin/sh".into(), "-c".into(), "printf 'first\nlast'".into()];
+		assert_eq!(output_before_exit(argv, Duration::from_secs(3)), b"first\r\nlast");
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_conpty_flushes_the_last_write_before_the_only_exit() {
+		let argv = powershell("Write-Host -NoNewline FIRST_AND_LAST");
+		let bytes = output_before_exit(argv, Duration::from_secs(20));
+		// ConPTY adds screen control sequences around the program's output.
+		let output = String::from_utf8_lossy(&bytes);
+		assert!(output.contains("FIRST_AND_LAST"), "missing final output in {output:?}");
+	}
+
+	fn output_before_exit(argv: Vec<String>, timeout: Duration) -> Vec<u8> {
+		let dir = tempfile::tempdir().expect("project");
 		let (tx, rx) = std::sync::mpsc::channel();
 		let data = tx.clone();
 		let mgr = TerminalManager::with_callbacks(
-			PathBuf::from(NO_STORE),
+			dir.path().join(".claude"),
 			Arc::new(move |e| {
 				let bytes = B64.decode(e.bytes_b64).expect("base64");
 				data.send((e.id, Some(bytes))).expect("data");
@@ -2727,20 +2748,17 @@ mod tests {
 			Arc::new(|_| {}),
 			Arc::new(move |e| tx.send((e.id, None)).expect("exit")),
 		);
-		let id = mgr
-			.spawn_with_argv(
-				opts(80, 24),
-				Some(vec!["/bin/sh".into(), "-c".into(), "printf 'first\nlast'".into()]),
-			)
-			.expect("spawn");
+		let mut req = opts(80, 24);
+		req.cwd = Some(dir.path().to_string_lossy().into_owned());
+		let id = req.terminal_id.clone();
+		assert_eq!(mgr.spawn_with_argv(req, Some(argv)).expect("spawn"), id);
 		let mut output = Vec::new();
 		loop {
-			let (event_id, chunk) = rx.recv_timeout(Duration::from_secs(3)).expect("event");
+			let (event_id, chunk) = rx.recv_timeout(timeout).expect("event");
 			assert_eq!(event_id, id);
 			let Some(chunk) = chunk else { break };
 			output.extend(chunk);
 		}
-		assert_eq!(output, b"first\r\nlast");
 		assert_eq!(mgr.live_count(), 0);
 		drop(mgr);
 		// All producers must disconnect without posting another event.
@@ -2748,6 +2766,7 @@ mod tests {
 			rx.recv_timeout(Duration::from_secs(1)),
 			Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
 		);
+		output
 	}
 
 	/// The end of the chain `services::shell_path` starts: a session's `PATH` is

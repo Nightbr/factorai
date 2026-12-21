@@ -153,7 +153,8 @@ jobs:
         run: >-
           cargo test --locked --lib -- windows services::file_watch:: services::git::
           services::ide:: services::profiles:: services::watcher:: agents::claude::
-          services::jsonl:: services::updates::
+          services::jsonl:: services::updates:: services::forge:: services::glab::
+          services::osc_status::
 
   wsl-server:
     uses: ./.github/workflows/wsl-server.yml
