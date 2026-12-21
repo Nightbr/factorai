@@ -2058,6 +2058,11 @@ hidden or tabless session. Replaying a buffer cannot generate input.
   `working`, and idle, done, error and blocked read `waiting_input`.
   Child IDs identify records within a PTY only. Never infer a PID from one.
 
+Keep the Claude root idle, done or error signal and Codex action-required
+title separately for F28. Include changes in the atomic status event and
+snapshot even when execution and the pending request stay the same. This
+additional evidence affects navigation only.
+
 ### Backend — legacy title fallback
 
 Claude Code sets the terminal title through `OSC 0` and encodes its own state in
@@ -3961,6 +3966,7 @@ section that edits them.
 | Shortcut             | Action                                    |
 | -------------------- | ----------------------------------------- |
 | `Mod + K`            | Search: the command palette — from anywhere |
+| `Mod + Shift + A`    | Next session needing attention            |
 | `Mod + F`            | Find, in a focused viewer                 |
 | `Mod + N`            | New session in the active project         |
 | `Mod + W`            | Close the focused tab                     |
@@ -6763,6 +6769,45 @@ affordable **because it is a default**: the Keyboard section is where somebody
 who wants that key back moves this row. A key nobody can press is not affordable,
 which is the asymmetry that decided it.
 
+### Next session needing attention (ADR-0084)
+
+`Mod+Shift+A` runs the rebindable `nextAttention` action, including from
+a focused terminal. The chord is free in the app map and macOS menu. The
+bundled xterm maps Control with an unshifted letter to a control byte and
+does not assign this shifted letter. The normal override and recording rules
+apply. Finish or dismiss an open dialog before jumping.
+
+Build one ordered list across workspace projects, including live sessions
+before indexing and routines without a tab. Each session appears once, at
+its strongest signal. Footer shells have no session. Use this order.
+
+1. Permission requests, including during background work.
+2. Explicit questions.
+3. Sign-in, generic input and Codex `Action Required`. Never infer a specific
+   decision from the Codex title.
+4. An explicit Claude root error or an agent process that exited on its own
+   with a known nonzero code. Ignore deliberate kills and unknown exit codes.
+5. An unread reply for a stopped session or a session at a prompt.
+6. Readiness alone for agents reporting only a ready title (including the
+   Claude legacy title and Codex `Ready`). Explicit Claude idle or done with
+   no unread reply needs no visit.
+
+Never promote work in progress, an unknown state or a pure background wait
+for having unread text. Within a tier take the newest evidence first
+(live status activity, failed exit time or reply timestamp), then session id
+ascending. From outside the list visit the first target. From a member take
+its successor, wrapping once. Skip the current session. If none remains,
+keep focus and say “No other sessions need attention”. Recompute on each
+press. Never answer a prompt, write input or change the close and quit rules.
+
+A live visit can only attach to the chosen terminal. If it disappears, do
+not spawn a replacement. A stopped target opens a read-only dialog with
+the exit code if it failed and the exact unread reply if available (F10).
+Closing the dialog dismisses that exit for this run. Restarting, closing
+the session or removing the project also drops the exit. Never persist an
+exit across window reloads. Reading and F31 notification delivery stay
+independent.
+
 ### Stepping through the strip
 
 `Mod+PageDown` and `Mod+PageUp` move one tab along, and **which strip is the
@@ -7723,9 +7768,10 @@ and the collapsed rail's search icon. None of them expands the rail.
 - **Projects**: icon and name.
 - **Routines**: name and project, with "off" when the routine is switched off.
 
-**An empty field** shows the sessions whose agent is waiting on you first, then
-the eight most recently active, then up to eight projects by recent activity.
-Routines appear only for a query.
+**An empty field** leads with F28’s ordered sessions needing attention,
+including the current one. Show the reason beside each. Follow with up to
+eight other recent sessions and eight projects by recent activity.
+Routine definitions appear only for a query.
 
 **Typing** matches every session in the workspace, not only the recent ones,
 and every project and routine. The match is fuzzy: every character in order,
@@ -7751,7 +7797,10 @@ of the primitive, so every type-to-jump surface carries the same strip.
 
 ### What Enter does
 
-- **A session** switches to it. A session with a stopped tab is restarted
+- **An attention row** in the empty field follows F28, including the
+  read-only path for a stopped target. Recheck the target before acting.
+- **Other sessions**, including typed results, keep the ordinary open
+  behaviour. A session with a stopped tab is restarted
   first, as next / previous tab do (F16); a session with no tab opens as a
   sidebar click opens it.
 - **A project** opens its page.
