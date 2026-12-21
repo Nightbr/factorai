@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import { fixtureTwoProjectsManySessions, installMockBridge } from './fixtures';
 
 /**
@@ -127,4 +127,116 @@ test('@smoke the terminal that is not showing is off screen, and keeps its box',
 	);
 	expect(swapped.filter((s) => s.offLeft)).toHaveLength(1);
 	expect(swapped.every((s) => s.hidden === s.offLeft)).toBe(true);
+});
+
+async function openFirst(page: Page) {
+	await installMockBridge(page, fixtureTwoProjectsManySessions());
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Expand zulu' }).click();
+	await page.getByRole('link', { name: /Zulu task 11/ }).click();
+	await expect(page.locator('.xterm textarea')).toBeFocused();
+	return page.evaluate(() => {
+		const call = window.__FACTORAI_TEST_CALLS__?.find((c) => c.name === 'terminal_spawn');
+		return (call?.args?.opts as { terminalId: string }).terminalId;
+	});
+}
+
+async function parkFirst(page: Page) {
+	await page.getByRole('link', { name: /Zulu task 10/ }).click();
+	await expect(page.locator('.xterm:visible textarea')).toBeFocused();
+	const parked = page.locator('.xterm').filter({ visible: false });
+	await parked.locator('.xterm-screen').evaluate(
+		(screen) =>
+			new Promise<void>((resolve) => {
+				const observer = new IntersectionObserver(([entry]) => {
+					if (entry.isIntersecting) return;
+					observer.disconnect();
+					resolve();
+				});
+				observer.observe(screen);
+			}),
+	);
+	return parked;
+}
+
+test('@smoke hidden scrolling consumes output without redrawing, then shows fresh rows immediately', async ({
+	page,
+}) => {
+	const id = await openFirst(page);
+	const parked = await parkFirst(page);
+	const probe = await parked.evaluateHandle((term) => {
+		const host = term.parentElement!;
+		const rows = term.querySelector('.xterm-rows')!;
+		const state = { writes: 0, firstFrame: '' };
+		const observer = new MutationObserver((changes) => (state.writes += changes.length));
+		observer.observe(rows, { childList: true, subtree: true });
+		const reveal = new MutationObserver(() => {
+			if (host.style.visibility === 'hidden') return;
+			reveal.disconnect();
+			requestAnimationFrame(() => (state.firstFrame = rows.textContent ?? ''));
+		});
+		reveal.observe(host, { attributes: true, attributeFilter: ['style'] });
+		return { state, observer };
+	});
+
+	const through = await page.evaluate((id) => {
+		const text = 'first line\r\n' + 'scrolling\r\n'.repeat(150) + 'latest prompt';
+		window.__FACTORAI_EMIT__?.('terminal:data', {
+			id,
+			epoch: id,
+			through: text.length,
+			bytesB64: btoa(text),
+		});
+		return text.length;
+	}, id);
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					window.__FACTORAI_TEST_CALLS__?.find((c) => c.name === 'terminal_output_ack')?.args?.acks,
+			),
+		)
+		.toEqual([{ id, epoch: id, through }]);
+	// Let the scroll and selection callbacks run after xterm consumes the bytes.
+	const writes = await probe.evaluate(async ({ state, observer }) => {
+		await new Promise<void>((resolve) =>
+			requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+		);
+		observer.disconnect();
+		return state.writes;
+	});
+	expect.soft(writes).toBe(0);
+	await page.getByRole('tab', { name: /Zulu task 11/ }).click();
+	await expect
+		.poll(() => probe.evaluate(({ state }) => state.firstFrame))
+		.toContain('latest prompt');
+	const visible = page.locator('.xterm:visible');
+	await expect(visible.locator('textarea')).toBeFocused();
+	await visible.locator('.xterm-viewport').evaluate((viewport) => (viewport.scrollTop = 0));
+	await expect(visible.locator('.xterm-rows')).toContainText('first line');
+});
+
+test('@smoke a selection survives a switch and clears on a hidden buffer change', async ({
+	page,
+}) => {
+	const id = await openFirst(page);
+	const write = (text: string) =>
+		page.evaluate(
+			({ id, text }) => window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa(text) }),
+			{ id, text },
+		);
+	await write('selected');
+	await page.getByText('selected', { exact: true }).dblclick();
+	const selection = page.locator('.xterm-selection div');
+	await expect(selection.first()).toBeVisible();
+	await parkFirst(page);
+	await page.getByRole('tab', { name: /Zulu task 11/ }).click();
+	await expect(selection.first()).toBeVisible();
+	await parkFirst(page);
+	// Entering the alternate screen clears the existing selection.
+	await write('\x1b[?1049hclean');
+	await expect(selection).toHaveCount(0);
+	await page.getByRole('tab', { name: /Zulu task 11/ }).click();
+	await expect(page.locator('.xterm:visible .xterm-rows')).toContainText('clean');
+	await expect(selection).toHaveCount(0);
 });
