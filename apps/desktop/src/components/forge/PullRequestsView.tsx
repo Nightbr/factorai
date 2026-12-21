@@ -280,11 +280,15 @@ function SessionsOnBranch() {
 		return (resolved?.path ?? projectRoot) === root;
 	});
 	if (!projectId || here.length === 0) return null;
+	// The most recent few: a long-lived checkout such as the project's own has
+	// every session it ever ran, and the card is about the PR, not the history.
+	const shown = here.slice(0, SESSIONS_SHOWN);
+	const more = here.length - shown.length;
 	return (
 		<div className="space-y-0.5">
 			<p className="text-muted-foreground text-xs">Sessions on this branch</p>
 			<ul data-testid="pr-sessions">
-				{here.map((s) => (
+				{shown.map((s) => (
 					<li key={s.id}>
 						<button
 							type="button"
@@ -301,9 +305,15 @@ function SessionsOnBranch() {
 					</li>
 				))}
 			</ul>
+			{more > 0 && (
+				<p className="px-0.5 text-muted-foreground text-xs">{`${more} more in the sidebar`}</p>
+			)}
 		</div>
 	);
 }
+
+/** How many sessions a card lists before it says how many more there are. */
+const SESSIONS_SHOWN = 5;
 
 const ROLLUP: Record<Exclude<CheckRollup, 'none'>, { tone: string; label: string }> = {
 	success: { tone: 'bg-status-working', label: 'Checks passed' },

@@ -7849,7 +7849,8 @@ state icon, number, title, roll-up dot. Expanded: the state, `base ← head`,
 lines added and removed, the last update; the review decision when there is
 one; **the checks, failures first, then running, then passed, then skipped**,
 each opening its page in the browser when it has one; the **sessions of this
-project in the same checkout**, each a link to it; and **Open in browser**.
+project in the same checkout**, each a link to it, the first five in the
+sidebar's order with a count of the rest; and **Open in browser**.
 
 | Answer | The tab says |
 |---|---|
