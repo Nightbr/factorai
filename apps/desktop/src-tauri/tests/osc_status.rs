@@ -1,0 +1,65 @@
+//! Pin the F10 counterfactual against the shipped scanner. The process bit at
+//! each checkpoint came from ADR-0077's reader against that live Claude PID.
+use std::path::Path;
+
+use anyhow::Context;
+use factorai_lib::services::{osc_title::TitleScanner, terminal::TerminalStatus};
+use serde_json::Value;
+
+#[test]
+fn captured_osc_status_versus_the_title_and_process_rule() -> anyhow::Result<()> {
+	let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/osc-7501");
+	let mut captures = 0;
+	for file in std::fs::read_dir(fixtures)? {
+		let path = file?.path();
+		if path.extension().is_none_or(|ext| ext != "json") {
+			continue;
+		}
+		let doc: Value = serde_json::from_slice(&std::fs::read(&path)?)?;
+		for run in doc["runs"].as_array().context("missing runs")? {
+			captures += 1;
+			for width in [1, 7, usize::MAX] {
+				let mut scanner = TitleScanner::default();
+				let mut title = TerminalStatus::Working;
+				let mut pending = Vec::new();
+				for event in run["events"].as_array().context("missing events")? {
+					match event[1].as_str() {
+						Some("out") => {
+							pending.extend_from_slice(
+								event[2].as_str().context("missing frame")?.as_bytes(),
+							);
+						}
+						Some("check") => {
+							for chunk in pending.chunks(width) {
+								if let Some(next) = scanner.push(chunk) {
+									title = next;
+								}
+							}
+							pending.clear();
+							let background =
+								event[3].as_bool().context("missing process sample")?;
+							let verdict = if title == TerminalStatus::WaitingInput && background {
+								TerminalStatus::AwaitingProcess
+							} else {
+								title
+							};
+							assert_eq!(
+								serde_json::to_value(verdict)?,
+								event[4],
+								"{} {} answer={} at {} with reads of {width}",
+								path.display(),
+								run["case"],
+								run["answer"],
+								event[2]
+							);
+						}
+						// No terminal input or human action is output from the CLI.
+						_ => {}
+					}
+				}
+			}
+		}
+	}
+	assert!(captures > 0);
+	Ok(())
+}

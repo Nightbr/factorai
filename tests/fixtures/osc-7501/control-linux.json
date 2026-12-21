@@ -1,0 +1,24 @@
+{
+  "version": "2.1.294",
+  "os": "Linux",
+  "release": "7.2.12-orbstack-00394-gbecdd6130068",
+  "arch": "aarch64",
+  "source": "loopback",
+  "terminal": {
+    "TERM": "xterm-256color",
+    "COLORTERM": "truecolor",
+    "FORCE_COLOR": "3"
+  },
+  "runs": [
+    {"case": "normal", "answer": true, "events": [
+      [187, "out", "\u001b]0;✳ title\u0007"],
+      [656, "check", "ready", false, "waiting_input", "unknown", {}],
+      [656, "submit"],
+      [1084, "out", "\u001b]0;◐ title\u0007"],
+      [1519, "check", "turn", false, "working", "unknown", {}],
+      [2069, "out", "\u001b]0;◑ title\u0007"],
+      [2116, "out", "\u001b]0;✳ title\u0007"],
+      [2557, "check", "result", false, "waiting_input", "unknown", {}]
+    ]}
+  ]
+}
