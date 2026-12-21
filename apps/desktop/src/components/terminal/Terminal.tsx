@@ -6,7 +6,7 @@ import '@xterm/xterm/css/xterm.css';
 import { type RefObject, useEffect, useRef, useState } from 'react';
 import { useUnreadSession } from '@components/session/UnreadReply';
 import { useDisplayedReply, useReplyText } from '@hooks/useDisplayedReply';
-import type { UnreadSession } from '@factorai/types';
+import { toast } from '@factorai/ui';
 import { createFileLinkProvider } from '@components/terminal/fileLinkProvider';
 import {
 	createLinkHover,
@@ -16,7 +16,7 @@ import {
 import { documentXtermTheme } from '@components/terminal/themes';
 import { activateFileLink, fileLinkContext } from '@components/terminal/fileLinkWiring';
 import { useFileLinks } from '@hooks/useFileLinks';
-import type { RoutineFireEvent } from '@factorai/types';
+import type { RoutineFireEvent, UnreadSession } from '@factorai/types';
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys';
 import { base64ToBytes } from '@lib/base64';
 import { formatError } from '@lib/errors';
@@ -803,6 +803,8 @@ function ensureTerminal(
 }
 
 interface TerminalProps {
+	/** A jump under F28 can attach only to the PTY that requested it. */
+	expectedTerminal?: string;
 	sessionId: string;
 	projectId: string;
 	/** The project's folder. **Three states, and the third one matters**
@@ -832,7 +834,13 @@ function VisibleReply({
 	return null;
 }
 
-export function Terminal({ sessionId, projectId, projectCwd, sessionCwd }: TerminalProps) {
+export function Terminal({
+	expectedTerminal,
+	sessionId,
+	projectId,
+	projectCwd,
+	sessionCwd,
+}: TerminalProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const unread = useUnreadSession(sessionId);
 	const [displayed, setDisplayed] = useState<PooledTerm>();
@@ -866,8 +874,6 @@ export function Terminal({ sessionId, projectId, projectCwd, sessionCwd }: Termi
 		// with no tab until now (ADR-0026), and `attach` — where a tab otherwise
 		// comes from — ran when it spawned. Without this the strip never gains the
 		// tab and the session you are looking at is unreachable from it.
-		useTerminalStore.getState().openTab(sessionId, projectId);
-
 		// **A terminal built for the first time waits for the frame after this
 		// one** (PERF-09). Constructing an xterm and fitting it is 55-160ms of
 		// main thread on WebKitGTK, and run here it held back the header the same
@@ -879,6 +885,17 @@ export function Terminal({ sessionId, projectId, projectCwd, sessionCwd }: Termi
 		// is still shown in the same frame, which is the 33ms budget.
 		let teardown: (() => void) | undefined;
 		const mount = () => {
+			// A tabless run can exit or adopt a different id between the shortcut
+			// and this deferred mount. Never fall through to a fresh spawn (F28).
+			if (expectedTerminal) {
+				const store = useTerminalStore.getState();
+				const live = store.bySession[sessionId];
+				if (live?.terminalId !== expectedTerminal || live.status === 'stopped') {
+					toast('This session is no longer available', { id: 'next-attention' });
+					return;
+				}
+				store.openTab(sessionId, projectId);
+			}
 			const entry = getOrCreateTerm(sessionId, container, () => agentTerminalId(sessionId));
 			// Only ever true for a terminal built against a *previous* pane — the
 			// session route's pane survives a tab switch, so switching session moves
@@ -955,7 +972,7 @@ export function Terminal({ sessionId, projectId, projectCwd, sessionCwd }: Termi
 			clearTimeout(deferred);
 			teardown?.();
 		};
-	}, [sessionId, projectId, projectCwd]);
+	}, [sessionId, projectId, projectCwd, expectedTerminal]);
 
 	// `p-2` is also the slack the rows paint into at a fractional zoom — see the
 	// last-column rule in the desktop app's stylesheet, which is written against

@@ -1,3 +1,4 @@
+import type { AttentionTarget } from './attention';
 import type { PaletteRoutine, PaletteSession, Project } from '@factorai/types';
 
 /**
@@ -28,8 +29,9 @@ export interface PaletteInput {
 	sessions: readonly PaletteSession[];
 	projects: readonly PaletteProject[];
 	routines: readonly PaletteRoutine[];
-	/** Sessions whose agent is waiting on the human: they lead the empty state. */
-	needsYou: ReadonlySet<string>;
+	/** Already ordered by F28. May include a session with no transcript yet. */
+	attention: readonly AttentionTarget[];
+	routineOrigins?: Readonly<Record<string, { routineName: string }>>;
 	/**
 	 * What the full-text index found for the query, best first (F4): sessions
 	 * whose conversation matches. Shown as sessions — the palette finds a
@@ -50,7 +52,7 @@ export interface PaletteEntry {
 	label: string;
 	/** The project's name, for a session or a routine. Empty for a project. */
 	detail: string;
-	needsYou: boolean;
+	target?: AttentionTarget;
 	/** False only for a routine that is switched off. */
 	enabled: boolean;
 	/** What was said that matched, for a session found by its conversation
@@ -171,7 +173,6 @@ export function rankPalette(input: PaletteInput): PaletteResult {
 			projectId: s.projectId,
 			label: sessionLabel(s),
 			detail,
-			needsYou: input.needsYou.has(s.id),
 			enabled: true,
 		};
 		return [{ entry, recency: s.updatedAt }];
@@ -182,7 +183,6 @@ export function rankPalette(input: PaletteInput): PaletteResult {
 			projectId: p.id,
 			label: p.displayName,
 			detail: '',
-			needsYou: false,
 			enabled: true,
 		} satisfies PaletteEntry,
 		recency: p.lastSessionAt ?? 0,
@@ -195,7 +195,6 @@ export function rankPalette(input: PaletteInput): PaletteResult {
 			projectId: r.projectId,
 			label: r.name,
 			detail,
-			needsYou: false,
 			enabled: r.enabled,
 		};
 		return [{ entry, recency: 0 }];
@@ -203,11 +202,23 @@ export function rankPalette(input: PaletteInput): PaletteResult {
 
 	const words = input.query.trim().split(/\s+/).filter(Boolean);
 	if (words.length === 0) {
-		const byRecency = [...sessions].sort((a, b) => b.recency - a.recency);
-		const waiting = byRecency.filter((s) => s.entry.needsYou);
-		const recent = byRecency.filter((s) => !s.entry.needsYou).slice(0, EMPTY_RECENT_SESSIONS);
+		const indexed = new Map(sessions.map((s) => [s.entry.id, s.entry]));
+		const promoted = new Set(input.attention.map((t) => t.id));
+		const waiting = input.attention.flatMap((target) => {
+			const detail = names.get(target.projectId);
+			if (detail === undefined) return [];
+			const { id, projectId } = target;
+			const label =
+				indexed.get(id)?.label ?? input.routineOrigins?.[id]?.routineName ?? id.slice(0, 8);
+			return [{ id, projectId, label, detail, enabled: true, target }];
+		});
+		const recent = sessions
+			.filter((s) => !promoted.has(s.entry.id))
+			.sort((a, b) => b.recency - a.recency)
+			.slice(0, EMPTY_RECENT_SESSIONS)
+			.map((s) => s.entry);
 		return {
-			sessions: [...waiting, ...recent].map((s) => s.entry),
+			sessions: [...waiting, ...recent],
 			projects: [...projects]
 				.sort((a, b) => b.recency - a.recency)
 				.slice(0, EMPTY_PROJECTS)

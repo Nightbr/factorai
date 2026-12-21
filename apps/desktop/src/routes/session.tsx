@@ -2,7 +2,7 @@ import { ReadReplyButton } from '@components/session/UnreadReply';
 import type { SessionSummary, TerminalId } from '@factorai/types';
 import { Button, IconButton } from '@factorai/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { createRoute, useNavigate } from '@tanstack/react-router';
+import { createRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import {
 	BookOpen,
 	GitBranch,
@@ -168,6 +168,9 @@ function SessionView() {
 	// store rather than here because the tab strip restarts sessions too (F16),
 	// and it cannot reach a `useState` in this component.
 	const restartEpoch = useTerminalStore((s) => s.restartEpoch[sessionId] ?? 0);
+	const visit = useLocation({ select: (location) => location.state.attentionVisit });
+	const expectedTerminal =
+		visit?.id === sessionId && visit.epoch === restartEpoch ? visit.terminalId : undefined;
 	// Read as two scalars and assembled in the handler, not through a selector
 	// that builds an object — that would hand zustand a new reference on every
 	// store read.
@@ -473,6 +476,7 @@ function SessionView() {
 				<div className="min-h-0 flex-1">
 					<Terminal
 						key={restartEpoch}
+						expectedTerminal={expectedTerminal}
 						sessionId={sessionId}
 						projectId={projectId}
 						projectCwd={projectCwd}

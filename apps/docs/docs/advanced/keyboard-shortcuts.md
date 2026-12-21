@@ -14,6 +14,7 @@ import Shot from '@site/src/components/Shot';
 | --- | --- |
 | `Mod + N` | New session in the active project |
 | `Mod + K` | Search: open the command palette, from anywhere |
+| `Mod + Shift + A` | Next session needing attention |
 | `Mod + F` | Find in the focused viewer |
 | `Mod + Shift + E` | Toggle the file panel |
 | `Mod + W` | Close the focused tab: the session, or the file while the viewer has focus |

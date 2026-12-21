@@ -73,6 +73,20 @@ their project's list.
 The right-click menu also has **Copy transcript path** and **Delete session**. Deleting asks,
 stops the session, and moves the transcript to the system trash, where you can restore it.
 
+## Next session needing attention
+
+Press `Mod+Shift+A` to step through sessions across projects, including routines
+that have no tab. You can change the shortcut in **Settings → Keyboard**.
+Open **Search** with `Mod+K` and leave the field empty to see the same order.
+Permissions come first, followed by questions, other requests, failures,
+unread results and agents that only report readiness. Visiting a request
+leaves the decision to you.
+
+An envelope marks an unread reply. Select **Unread** in the project list to
+read it without starting the agent. The shortcut and the attention rows in
+Search also open stopped results read-only. Press Escape to return. To resume
+a stopped session, open its tab or search for it by name.
+
 ## Search
 
 <Shot
@@ -81,8 +95,8 @@ stops the session, and moves the transcript to the system trash, where you can r
 />
 
 `Mod+K`, or **Search** at the top of the sidebar, opens the command palette. Type a few letters
-of a session, a project or a routine and press Enter to go there; with nothing typed it lists the
-sessions waiting on you, then your most recent ones. Arrows move, Enter opens, Escape closes, as
+of a session, a project or a routine and press Enter to go there. With nothing typed it lists the
+sessions needing attention, then your most recent ones. Arrows move, Enter opens, Escape closes, as
 the strip under the list reminds you.
 
 A session is found by its title or by what was said in it. Sessions that match only by their
