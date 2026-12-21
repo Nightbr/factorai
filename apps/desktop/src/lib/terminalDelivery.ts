@@ -4,21 +4,24 @@ import type {
 	TerminalId,
 	TerminalOutputAck,
 } from '@factorai/types';
+import { base64ToBytes } from './base64';
 import { terminalReceipts } from './terminalReceipts';
 
 type Off = () => void;
 type ExitListener = (event: TerminalExitEvent) => void;
 
+type Output = TerminalDataEvent | (TerminalOutputAck & { bytes: Uint8Array });
+
 interface Bridge {
 	ack: (batch: TerminalOutputAck[]) => Promise<void>;
 	resume: (ids: TerminalId[], epoch: string) => Promise<void>;
-	data: (receive: (event: TerminalDataEvent) => void) => Promise<Off>;
+	data: (receive: (event: Output) => void) => Promise<Off>;
 	exit: (receive: ExitListener) => Promise<Off>;
 	kill: (id: TerminalId) => Promise<void>;
 }
 
 interface Route {
-	data: (bytesB64: string, consumed: () => void) => void;
+	data: (bytes: Uint8Array, consumed: () => void) => void;
 	exit: ExitListener;
 	ready: () => void;
 	failed: (error: unknown) => void;
@@ -46,7 +49,8 @@ export function createTerminalDelivery(bridge: Bridge) {
 		receipts.forget(id);
 	}
 
-	function receive({ id, epoch: source, through, bytesB64 }: TerminalDataEvent) {
+	function receive(event: Output) {
+		const { id, epoch: source, through } = event;
 		// A previous renderer's pending launch can miss the live snapshot.
 		// Rust retains its bytes. Verify ownership before requesting a replay.
 		if (source && unbound(id)) {
@@ -58,7 +62,7 @@ export function createTerminalDelivery(bridge: Bridge) {
 		if (!routes.has(id)) restored.get(id)?.();
 		const route = routes.get(id);
 		if (!route) return;
-		route.data(bytesB64, () => {
+		route.data('bytes' in event ? event.bytes : base64ToBytes(event.bytesB64), () => {
 			if (source && routes.get(id) === route) receipts.consumed({ id, epoch: source, through });
 		});
 	}

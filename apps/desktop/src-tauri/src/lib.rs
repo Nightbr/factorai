@@ -363,6 +363,8 @@ pub fn run() {
 			}
 		})
 		.invoke_handler(tauri::generate_handler![
+			#[cfg(feature = "terminal-bench")]
+			terminal_bench::bench_subscribe,
 			commands::profiles::list_profiles,
 			commands::profiles::create_profile,
 			commands::profiles::rename_profile,

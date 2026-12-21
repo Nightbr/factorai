@@ -718,7 +718,14 @@ export function recordMockCall(name: string, args?: Record<string, unknown>): vo
 export const terminalDelivery = createTerminalDelivery({
 	ack: (acks) => invoke<void>('terminal_output_ack', { acks }),
 	resume: (ids, epoch) => invoke<void>('terminal_output_resume', { ids, epoch }),
-	data: (receive) => listen<TerminalDataEvent>('terminal:data', receive),
+	data: async (receive) => {
+		if (import.meta.env.VITE_TERMINAL_BENCH === '1' && isTauri()) {
+			const { subscribe } = await import('./terminalBenchTransport');
+			const off = await subscribe(receive);
+			if (off) return off;
+		}
+		return listen<TerminalDataEvent>('terminal:data', receive);
+	},
 	exit: (receive) => listen<TerminalExitEvent>('terminal:exit', receive),
 	kill: (id) => cmd.terminalKill(id),
 });

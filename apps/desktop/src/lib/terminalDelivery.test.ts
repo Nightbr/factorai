@@ -45,7 +45,7 @@ it('routes split bytes and exit during simultaneous launches before either promi
 	const observer = await bus.onExit(({ id }) => log.push(`observer ${id}`));
 	const a = sink();
 	const b = sink();
-	a.data.mockImplementation((bytes: string) => log.push(bytes));
+	a.data.mockImplementation((bytes: Uint8Array) => log.push(bytes.join(',')));
 	a.exit.mockImplementation(() => log.push('marker'));
 	bus.connect('a', a, async () => {
 		bus.data('a', '4g==');
@@ -56,9 +56,9 @@ it('routes split bytes and exit during simultaneous launches before either promi
 	});
 	const detach = bus.connect('b', b, async () => () => {});
 	await vi.waitFor(() => expect(b.ready).toHaveBeenCalledOnce());
-	expect(log).toEqual(['4g==', 'gqw=', 'marker', 'attached a', 'observer a']);
+	expect(log).toEqual(['226', '130,172', 'marker', 'attached a', 'observer a']);
 	expect(a.ready).not.toHaveBeenCalled();
-	expect(b.data).toHaveBeenCalledExactlyOnceWith('YQ==', expect.any(Function));
+	expect(b.data).toHaveBeenCalledExactlyOnceWith(new Uint8Array([97]), expect.any(Function));
 	expect(b.exit).not.toHaveBeenCalled();
 	bus.data('a');
 	bus.exit('a');
