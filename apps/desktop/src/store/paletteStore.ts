@@ -27,7 +27,7 @@ interface PaletteState {
 	setOpen: (open: boolean) => void;
 }
 
-export type PaletteStep = 'root' | 'newSessionIn';
+type PaletteStep = 'root' | 'newSessionIn';
 
 export const usePaletteStore = create<PaletteState>()((set) => ({
 	open: false,
