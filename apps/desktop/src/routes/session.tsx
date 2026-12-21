@@ -248,14 +248,11 @@ function SessionView() {
 	return (
 		<main className="flex h-full flex-col bg-terminal">
 			<header className="flex items-center gap-3 border-b border-border bg-card px-4 py-2">
-				{/* The only animated dot in the app: one per screen, describing the
-				    session you are actually looking at (see StatusDot). A sub-agent
-				    has no process to describe, so it gets the marker instead. */}
 				{isSubAgent ? (
 					<BookOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 				) : (
 					<>
-						<StatusDot status={mark} pulse />
+						<StatusDot status={mark} sessionId={sessionId} />
 						<RequestLabel status={mark} full />
 						{live?.attention && live.status === 'awaiting_process' && (
 							<span className="truncate text-muted-foreground text-xs">

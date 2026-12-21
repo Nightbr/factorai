@@ -1,4 +1,3 @@
-import { UnreadMark } from '@components/session/UnreadReply';
 import { type SessionIndicator, indicator } from '@lib/sessionIndicator';
 import { RequestLabel } from '@components/layout/StatusDot';
 import {
@@ -450,12 +449,16 @@ function SessionTab({
 			{/* The badge is the only thing that says whether this session is running.
 			    No dimming, no italics: at 14px a second treatment says the same thing
 			    twice and makes the strip harder to read, not easier (F16). */}
-			<ProjectIcon name={project?.displayName ?? projectId} size={16} status={status} />
+			<ProjectIcon
+				name={project?.displayName ?? projectId}
+				size={16}
+				status={status}
+				sessionId={id}
+			/>
 			{/* A routine started this one (F22). Beside the avatar rather than in
 			    the title, so it stays visible when a long title truncates. */}
 			{routine && <RoutineOrigin name={routine.routineName} />}
 			<span className="min-w-0 flex-1 truncate">{title}</span>
-			<UnreadMark id={id} />
 			<RequestLabel status={status} />
 			{/* Only where the pointer already is, or on the active tab: a row of
 			    permanent × buttons is a row of accidents waiting. */}

@@ -1,3 +1,4 @@
+import { useUnreadSessions } from '@components/session/UnreadReply';
 import { requestTitle, requestText, type SessionIndicator } from '@lib/sessionIndicator';
 import type { TerminalAttention, TerminalStatus } from '@factorai/types';
 import { cn } from '@factorai/ui';
@@ -48,60 +49,53 @@ export function RequestLabel({
 	);
 }
 
-/**
- * Small coloured dot for a session's PTY status.
- *
- * **Still by default.** The pulse is opt-in because the app now shows this dot
- * in several places at once — sidebar projects, sidebar sessions, tabs — and a
- * dozen things breathing at their own rate is a christmas tree, not a signal.
- * It earns the animation in the session header, where there is exactly one and
- * it describes what you are looking at.
- */
+function appearance(status: SessionIndicator | undefined, background: boolean) {
+	if (!status) return { label: undefined, shape: 'rounded-full bg-foreground' };
+	if (typeof status === 'object') {
+		return { label: requestTitle(status), shape: 'rotate-45 rounded-[1px] bg-status-waiting' };
+	}
+	if (background && status === 'working') {
+		return {
+			label: 'Working in the background — no tab open',
+			shape: 'rounded-full bg-status-background',
+		};
+	}
+	return { label: LABEL[status], shape: cn('rounded-full', COLOR[status]) };
+}
+
+/** The centre reports execution or a request. Only the outer ring moves
+ * until the current reply has been seen (F10, DESIGN.md § Status Dot). */
 export function StatusDot({
 	status,
+	sessionId,
 	className,
-	pulse = false,
 	background = false,
 }: {
-	status: SessionIndicator;
+	status?: SessionIndicator;
+	/** Omitted on aggregate project badges. */
+	sessionId?: string;
 	className?: string;
-	pulse?: boolean;
-	/** The session is running with **no tab** — a routine's, until somebody
-	 *  opens it (F22).
-	 *
-	 *  A modifier on `working`, not a fourth status: where a session runs is
-	 *  orthogonal to what it is doing, and `waiting_input` keeps its amber
-	 *  wherever it runs, because "your move" is true either way. */
 	background?: boolean;
 }) {
-	if (typeof status !== 'string') {
-		const title = requestTitle(status);
-		return (
-			<span
-				role="img"
-				aria-label={title}
-				title={title}
-				className={cn(
-					'inline-block size-2 shrink-0 rotate-45 rounded-[1px] bg-status-waiting',
-					className,
-				)}
-			/>
-		);
-	}
-	const inBackground = background && status === 'working';
+	const unread = useUnreadSessions();
+	const unseen = sessionId !== undefined && unread.has(sessionId);
+	if (!status && !unseen) return null;
+	const { label, shape } = appearance(status, background);
+	const title = unseen ? [label, 'Unread reply'].filter(Boolean).join(' · ') : label;
 	return (
 		<span
-			title={inBackground ? 'Working in the background — no tab open' : LABEL[status]}
-			// `cn` (tailwind-merge), not string concatenation: a caller passing
-			// `size-1.5` has to actually beat the `size-2` below, and two classes of
-			// equal specificity are resolved by stylesheet order, not by which one
-			// the caller wrote last.
-			className={cn(
-				'inline-block size-2 shrink-0 rounded-full',
-				inBackground ? 'bg-status-background' : COLOR[status],
-				pulse && status === 'working' && 'animate-running-pulse',
-				className,
+			role="img"
+			aria-label={title}
+			title={title}
+			data-unread={unseen || undefined}
+			className={cn('relative inline-block size-2 shrink-0', shape, className)}
+		>
+			{unseen && (
+				<span
+					aria-hidden
+					className="pointer-events-none absolute -inset-[3px] rounded-full border border-foreground/85 motion-safe:animate-unread-pulse"
+				/>
 			)}
-		/>
+		</span>
 	);
 }

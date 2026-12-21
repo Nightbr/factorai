@@ -8,7 +8,6 @@ import {
 	DialogTitle,
 } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Mail } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from 'react';
 import { useDisplayedReply, useReplyText } from '@hooks/useDisplayedReply';
 import { queryKeys } from '@lib/queryKeys';
@@ -51,20 +50,6 @@ export function UnreadProvider({ children }: { children: ReactNode }) {
 	);
 }
 
-export function UnreadMark({ id }: { id: string }) {
-	const activity = useUnreadSession(id);
-	return activity ? (
-		<span
-			role="img"
-			aria-label="Unread reply"
-			title="Unread reply"
-			className="shrink-0 text-foreground"
-		>
-			<Mail className="size-3.5" aria-hidden />
-		</span>
-	) : null;
-}
-
 export function ReadReplyButton({ id, title }: { id: string; title: string }) {
 	const activity = useUnreadSession(id);
 	const open = useOpenReply();
@@ -73,12 +58,12 @@ export function ReadReplyButton({ id, title }: { id: string; title: string }) {
 		<Button
 			size="sm"
 			variant="ghost"
-			className="h-6 shrink-0 gap-1.5 px-2 text-xs"
+			className="h-6 shrink-0 px-2 text-xs"
 			aria-label={`Read latest reply from ${title}`}
 			title="Read the latest reply without starting a terminal"
 			onClick={() => open({ activity, title })}
 		>
-			<Mail className="size-3.5" aria-hidden /> Unread
+			Unread
 		</Button>
 	);
 }

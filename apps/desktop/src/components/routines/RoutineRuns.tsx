@@ -1,4 +1,3 @@
-import { UnreadMark } from '@components/session/UnreadReply';
 import { EmptyHero } from '@components/layout/EmptyHero';
 import { StatusDot } from '@components/layout/StatusDot';
 import type { Project, Routine, SessionSummary } from '@factorai/types';
@@ -254,13 +253,12 @@ export function RoutineRuns({ projects, projectId, routineId, onFilter }: Routin
 								{/* The gutter is always there, so titles align whether or not
 								    a run is live. */}
 								<span className="flex w-2 shrink-0 justify-center">
-									{marks[run.sessionId] && (
-										<StatusDot
-											status={marks[run.sessionId].status}
-											background={marks[run.sessionId].background}
-											className="size-1.5"
-										/>
-									)}
+									<StatusDot
+										sessionId={run.sessionId}
+										status={marks[run.sessionId]?.status}
+										background={marks[run.sessionId]?.background}
+										className="size-1.5"
+									/>
 								</span>
 								<span className="min-w-0 flex-1">
 									<span className="block truncate text-sm">{run.title}</span>
@@ -271,7 +269,6 @@ export function RoutineRuns({ projects, projectId, routineId, onFilter }: Routin
 										)}
 									</span>
 								</span>
-								<UnreadMark id={run.sessionId} />
 							</Link>
 							<span className="max-w-[40%] shrink-0 truncate pr-4 text-xs">
 								{run.routineId && run.routineName ? (

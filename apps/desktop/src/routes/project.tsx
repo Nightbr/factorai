@@ -420,8 +420,8 @@ function SessionRow({ group, projectId, expanded, onToggle }: SessionRowProps) {
 						<ChevronRight className={`transition-transform ${expanded ? 'rotate-90' : ''}`} />
 					</IconButton>
 				) : (
-					<span className={GUTTER} aria-hidden>
-						{live && <StatusDot status={live.status} background={live.background} />}
+					<span className={GUTTER}>
+						<StatusDot sessionId={session.id} status={live?.status} background={live?.background} />
 					</span>
 				)}
 				<Link
@@ -449,7 +449,9 @@ function SessionRow({ group, projectId, expanded, onToggle }: SessionRowProps) {
 					    So does the dot itself on the one row that cannot show it on
 					    the left: a session with sub-agents, whose gutter holds the
 					    disclosure chevron. */}
-					{hasAgents && live && <StatusDot status={live.status} background={live.background} />}
+					{hasAgents && (
+						<StatusDot sessionId={session.id} status={live?.status} background={live?.background} />
+					)}
 					{session.routineId && (
 						<RoutineOrigin
 							name={session.routineName}
