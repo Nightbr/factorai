@@ -1584,3 +1584,48 @@ reload and cancellation checks. Peak charges stayed within 512 KiB per
 PTY and 2 MiB per window. The subsequent native regression check holds
 the next burst until the previously hidden session shows its last
 consumed line. This check runs after the timed phases.
+
+### macOS replay integrity (#166)
+
+[Regression and captures](https://github.com/Nightbr/factorai/pull/169) ·
+[How to diagnose a rejection](../scripts/qa/README.md#diagnosing-a-rejected-replay)
+
+A macOS run of #163 reported 7,888,897 bytes for the million lines.
+Rust had already counted the extra byte before emitting to the renderer.
+The old capture cannot identify its position or value.
+
+**Isolation, 2026-12-21.** A standalone PTY running the same synthetic
+producer reproduced the length error. Line 91,933 ended in CR CR LF.
+The next experiment sent the million lines directly from `/usr/bin/seq`
+to a macOS 26.6.2 PTY, with no factorai process in the path. Each cell
+below counts mismatches in 12 runs. One reader scanned each block
+immediately. The other periodically paused for 240 µs. Both requested
+up to 8,192 bytes at a time.
+
+| Producer and PTY output settings | Scan | Paused reads |
+| --- | ---: | ---: |
+| LF, OPOST and ONLCR (original) | 2 | 12 |
+| Explicit CRLF, OPOST only | 0 | 0 |
+| Explicit CRLF, raw (new) | 0 | 0 |
+| LF, raw, checked against LF | 0 | 0 |
+
+All 111 extra bytes were repeated CRs with ONLCR enabled. All other
+bytes matched. This reproduces the failure mode independently of the
+app and cannot establish the exact cause of the historical run.
+
+**Fix.** Leave the local producer in raw mode. Format the carriage
+return explicitly and let `seq` append LF. Keep the independent reference
+and reject any byte difference. Real agent and shell PTYs are unchanged.
+Output processing affects producer time, so use the same producer on
+both sides of a timing comparison.
+
+Both `3bf56c7` and `0e562c3` passed two macOS release runs per producer
+under load. One explicit replay took 4,174 ms, exceeding the proposed
+3 s budget. Three repeats without the extra load or diagnostics took
+721, 712 and 707 ms.
+
+With diagnostics enabled, macOS and Linux release builds agreed at the
+reader, flusher and xterm over both events and raw channels. Inserting a
+single extra CR after line 91,933 in a disposable producer caused the
+runner to reject the replay. Both Rust probes located the repeated CR
+at zero-based byte offset 632,424.
