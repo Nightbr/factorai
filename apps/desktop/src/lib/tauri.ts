@@ -8,6 +8,8 @@ import type {
 	GitRev,
 	GitStatus,
 	GitWorktree,
+	GhStatus,
+	PullRequests,
 	ImageContents,
 	ImportCandidate,
 	IdeOpenFileEvent,
@@ -266,6 +268,18 @@ export const cmd = {
 	 *  missing checkout is a row with those flags set. An empty array means "not
 	 *  a repository", the success `gitStatus` reports as `repoRoot: null`. */
 	gitWorktrees: (projectPath: string) => invoke<GitWorktree[]>('git_worktrees', { projectPath }),
+	/** Where `gh` is, its version and the hosts it is signed in to, honouring
+	 *  the `ghBinaryPath` override (F33, ADR-0082). Spawns `gh auth status`,
+	 *  which reaches the network. */
+	checkGhCli: () => invoke<GhStatus>('check_gh_cli'),
+	/** Probe one path as if it were the `gh` override, without saving it. No
+	 *  fallback to the probe, no network. */
+	validateGhBinary: (path: string) => invoke<ClaudeCliStatus>('validate_gh_binary', { path }),
+	/** Every PR whose head is the branch checked out at `checkoutPath` — the
+	 *  checkout the panel shows (F21), not the project root (F33). Never
+	 *  rejects for gh missing, signed out or offline: those are `status`. */
+	forgePullRequests: (checkoutPath: string) =>
+		invoke<PullRequests>('forge_pull_requests', { checkoutPath }),
 	/** One page of the commit graph, lanes already assigned in Rust (F18).
 	 *  `offset` pages through a full re-walk rather than resuming a cursor, so
 	 *  page 4's lanes cannot disagree with page 1's. */
@@ -824,6 +838,10 @@ interface TestFixture {
 	gitWorktrees?: Record<string, GitWorktree[]>;
 	/** Commit details keyed by SHA, for the F18 detail pane. */
 	gitCommits?: Record<string, GitCommitDetail>;
+	/** What `check_gh_cli` reports (F33). Absent → `gh` is not installed. */
+	ghStatus?: GhStatus;
+	/** PRs per checkout path (F33). A checkout with no entry is not on GitHub. */
+	pullRequests?: Record<string, PullRequests>;
 	/** Version to report as downloaded and staged, for the F14 update badge.
 	 *  The real updater is a Tauri plugin and inert in the browser, so this is
 	 *  the only way to reach the `ready` state from a test. */
@@ -1684,6 +1702,33 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				installed: false,
 				binaryPath: null,
 				version: null,
+			}) as unknown as T;
+		}
+		case 'check_gh_cli':
+			return (fx?.ghStatus ?? {
+				state: 'notInstalled',
+				binaryPath: null,
+				version: null,
+				hosts: [],
+			}) as unknown as T;
+		case 'validate_gh_binary': {
+			// Any path ending in `/gh` resolves, as `agentStatusFor` treats the
+			// agents: enough for the override field's blur check to be exercised.
+			const path = String(args?.path ?? '');
+			const ok = path.endsWith('/gh');
+			return {
+				installed: ok,
+				binaryPath: ok ? path : null,
+				version: ok ? (fx?.ghStatus?.version ?? null) : null,
+			} as unknown as T;
+		}
+		case 'forge_pull_requests': {
+			const checkoutPath = String(args?.checkoutPath ?? '');
+			return (fx?.pullRequests?.[checkoutPath] ?? {
+				status: 'notGitHub',
+				branch: null,
+				pullRequests: [],
+				message: null,
 			}) as unknown as T;
 		}
 		case 'validate_agent_binary':

@@ -74,6 +74,13 @@ pub fn claude_binary_override(db: &Db) -> Option<PathBuf> {
 	binary_override(db, crate::agents::CLAUDE)
 }
 
+/// The user's `gh` override (F33, ADR-0082). Swallows a read failure into
+/// `None` for the reason `binary_override` does: an unreadable preference
+/// means "probe", not "broken".
+pub fn gh_binary_override(db: &Db) -> Option<PathBuf> {
+	db.with(|conn| get(conn, SettingKey::GhBinaryPath)).ok().flatten().map(PathBuf::from)
+}
+
 /// Which agent a project with no assigned profile runs (F30 § "Which agent a
 /// project runs", rule 3). An unset or unknown value is Claude: a value no
 /// release ever wrote is not a reason to refuse every new session.
