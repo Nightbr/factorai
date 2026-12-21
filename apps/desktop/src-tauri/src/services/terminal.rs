@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -36,6 +36,7 @@ use crate::services::ide::ui_state::UiState;
 use crate::services::osc_status::{Attention, ClaudeStatus, Signal, Source};
 use crate::services::osc_title::TitleScanner;
 use crate::services::proc_tree;
+use crate::services::terminal_output::OutputWindow;
 
 pub type TerminalId = String;
 
@@ -447,9 +448,7 @@ impl TerminalHandle {
 }
 
 struct TerminalHandle {
-	/// A descendant can inherit the slave and keep the reader blocked past
-	/// the child's exit. Only the waiter starts the final drain deadline.
-	drain_deadline: OnceLock<Instant>,
+	output: Arc<OutputWindow>,
 	/// **`None` for a shell** (ADR-0032). Every pass that means "the session" is
 	/// therefore asked what it means for a shell instead of being trusted to
 	/// filter on [`TerminalKind`] — see that type.
@@ -528,6 +527,7 @@ struct TerminalHandle {
 
 #[derive(Clone)]
 pub struct TerminalManager {
+	pub output: Arc<OutputWindow>,
 	terminals: Arc<DashMap<TerminalId, Arc<TerminalHandle>>>,
 	on_data: DataCb,
 	on_status: StatusCb,
@@ -592,6 +592,8 @@ pub struct TerminalManager {
 
 impl TerminalManager {
 	pub fn for_app(app: AppHandle, claude_dir: PathBuf, ui: Arc<UiState>) -> Self {
+		let output = Arc::new(OutputWindow::default());
+		let delivery = output.clone();
 		let app_data = app.clone();
 		let app_status = app.clone();
 		let app_exit = app.clone();
@@ -600,6 +602,7 @@ impl TerminalManager {
 		let app_adopted = app.clone();
 		let app_worktree = app;
 		Self {
+			output,
 			terminals: Arc::new(DashMap::new()),
 			claude_dir,
 			codex_dir: agents::ambient_dir(codex_desc()),
@@ -614,7 +617,10 @@ impl TerminalManager {
 				let _ = app_adopted.emit("session:adopted", e);
 			}),
 			on_data: Arc::new(move |e| {
-				let _ = app_data.emit("terminal:data", e);
+				if let Err(error) = app_data.emit("terminal:data", &e) {
+					warn!(id = %e.id, %error, "retrying terminal output");
+					delivery.retry(&e.id, &e.epoch, e.through);
+				}
 			}),
 			on_status: Arc::new(move |e| {
 				let _ = app_status.emit("terminal:status", e);
@@ -642,9 +648,21 @@ impl TerminalManager {
 		on_status: StatusCb,
 		on_exit: ExitCb,
 	) -> Self {
+		let output = Arc::new(OutputWindow::default());
+		let delivery = output.clone();
 		Self {
+			output,
 			terminals: Arc::new(DashMap::new()),
-			on_data,
+			// A synchronous consumer has consumed the bytes when it returns.
+			on_data: Arc::new(move |e| {
+				let ack = TerminalOutputAck {
+					id: e.id.clone(),
+					epoch: e.epoch.clone(),
+					through: e.through,
+				};
+				on_data(e);
+				delivery.acknowledge(&[ack]);
+			}),
 			on_status,
 			on_exit,
 			claude_dir,
@@ -1632,7 +1650,7 @@ impl TerminalManager {
 		info!(%id, argv = ?argv, cwd = ?cwd_path, "spawned terminal");
 
 		let handle = Arc::new(TerminalHandle {
-			drain_deadline: OnceLock::new(),
+			output: self.output.clone(),
 			session_id: req.session_id.clone(),
 			project_id: req.project_id.clone(),
 			kind,
@@ -1668,6 +1686,7 @@ impl TerminalManager {
 			agent_tools,
 		});
 
+		self.output.open(&id);
 		slot.insert(handle.clone());
 
 		// A bridge that never bound is announced immediately: every `openFile`
@@ -1720,8 +1739,11 @@ impl TerminalManager {
 	}
 
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
-		let handle =
-			self.terminals.get(id).ok_or_else(|| AppError::NotFound(format!("terminal {id}")))?;
+		let handle = self
+			.terminals
+			.get(id)
+			.map(|h| Arc::clone(&h))
+			.ok_or_else(|| AppError::NotFound(format!("terminal {id}")))?;
 		let mut w = handle.writer.lock();
 		w.write_all(data).map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
 		handle.last_activity.store(now_ms(), Ordering::Relaxed);
@@ -1752,7 +1774,11 @@ impl TerminalManager {
 		// Recorded before the signal, so the waiter cannot report the exit before
 		// this is true. The other order is a race with a fast-dying child.
 		handle.killed.store(true, Ordering::Relaxed);
-		let _ = handle.killer.lock().kill();
+		if handle.status.lock().status == TerminalStatus::Stopped {
+			self.output.cancel(id);
+		} else {
+			let _ = handle.killer.lock().kill();
+		}
 		Ok(())
 	}
 
@@ -1820,6 +1846,7 @@ impl TerminalManager {
 		debug!(count = ids.len(), "kill_all");
 		for id in &ids {
 			let _ = self.kill(id);
+			self.output.cancel(id);
 		}
 		std::thread::sleep(Duration::from_millis(500));
 		for id in &ids {
@@ -1854,8 +1881,6 @@ impl Drop for TerminalManager {
 /// coalescing 100s of small reads into one event has a major effect on
 /// IPC overhead when `claude --resume` is replaying a long history.
 const FLUSH_WINDOW: Duration = Duration::from_millis(16);
-/// Maximum payload per data event.
-const FLUSH_BYTES: usize = 32 * 1024;
 
 /// Flush window for a session the human is **not** looking at (PERF-14,
 /// `specs/10-performance.md`).
@@ -1894,12 +1919,7 @@ fn spawn_reader(
 	on_adopted: AdoptedCb,
 	ui: Arc<UiState>,
 ) -> std::thread::JoinHandle<()> {
-	let buffer: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::with_capacity(FLUSH_BYTES)));
-	let eof = Arc::new(AtomicBool::new(false));
-
-	// Reader thread: blocking PTY reads → push into shared buffer.
-	let buf_r = buffer.clone();
-	let eof_r = eof.clone();
+	let output = handle.output.clone();
 	let owner = Arc::downgrade(&handle);
 	// The flusher asks this which session it is serving, per tick.
 	let handle_f = handle.clone();
@@ -1948,13 +1968,9 @@ fn spawn_reader(
 							}
 							None => {}
 						}
-						let mut buffer = buf_r.lock();
-						if drain_expired(&handle_r) {
+						if !output.push(&id_r, &tmp[..n]) {
 							break;
 						}
-						buffer.extend_from_slice(&tmp[..n]);
-						#[cfg(feature = "terminal-bench")]
-						crate::terminal_bench::buffered(buffer.len());
 					}
 					Err(e) => {
 						warn!(id = %id_r, error = %e, "terminal read error");
@@ -1962,7 +1978,7 @@ fn spawn_reader(
 					}
 				}
 			}
-			eof_r.store(true, Ordering::Release);
+			output.eof(&id_r);
 		})
 		.expect("spawn term-reader thread");
 
@@ -1978,25 +1994,26 @@ fn spawn_reader(
 				std::thread::sleep(flush_window(&ui, handle_f.session_id.as_deref()));
 				#[cfg(feature = "terminal-bench")]
 				crate::terminal_bench::wakeup();
-				let (chunk, done) = {
-					let mut buf = buffer.lock();
-					let done = eof.load(Ordering::Acquire) || drain_expired(&handle_f);
-					if buf.is_empty() && !done {
-						continue;
-					}
-					(std::mem::take(&mut *buf), done)
-				};
-				emit_data(&id, &chunk, &on_data);
-				if done {
+				let output = &handle_f.output;
+				let mut remaining = output.unsent(&id);
+				while remaining > 0 {
+					let Some(piece) = output.next(&id, remaining) else { break };
+					remaining -= piece.bytes.len();
+					#[cfg(feature = "terminal-bench")]
+					crate::terminal_bench::delivered(piece.bytes.len());
+					(on_data)(TerminalDataEvent {
+						id: id.clone(),
+						epoch: piece.epoch,
+						through: piece.through,
+						bytes_b64: B64.encode(piece.bytes),
+					});
+				}
+				if output.finished(&id) {
 					break;
 				}
 			}
 		})
 		.expect("spawn term-flush thread")
-}
-
-fn drain_expired(handle: &TerminalHandle) -> bool {
-	handle.drain_deadline.get().is_some_and(|deadline| Instant::now() >= *deadline)
 }
 
 /// Record a status the title implied, and emit only on a real change.
@@ -2182,17 +2199,6 @@ fn spawn_idle_watch(id: TerminalId, handle: Weak<TerminalHandle>, on_status: Sta
 		.expect("spawn term-idle thread");
 }
 
-fn emit_data(id: &TerminalId, bytes: &[u8], on_data: &DataCb) {
-	// Split very large chunks into FLUSH_BYTES-sized pieces so a single
-	// emit doesn't pin the renderer with a multi-MB base64 string.
-	for piece in bytes.chunks(FLUSH_BYTES) {
-		#[cfg(feature = "terminal-bench")]
-		crate::terminal_bench::delivered(piece.len());
-		let payload = TerminalDataEvent { id: id.clone(), bytes_b64: B64.encode(piece) };
-		(on_data)(payload);
-	}
-}
-
 fn spawn_waiter(
 	id: TerminalId,
 	mut child: Box<dyn Child + Send + Sync>,
@@ -2212,10 +2218,14 @@ fn spawn_waiter(
 			// A process exit is not EOF. Let the reader finish and order the
 			// last data emit before exit, without holding the manager's lock.
 			let killed = handle.killed.load(Ordering::Relaxed);
-			let _ = handle.drain_deadline.set(Instant::now() + Duration::from_millis(500));
+			handle.output.exited(&id);
+			if killed {
+				handle.output.cancel(&id);
+			}
 			if flusher.join().is_err() {
 				warn!(%id, "terminal flusher panicked");
 			}
+			handle.output.remove(&id);
 			terminals.remove(&id);
 			(on_exit)(TerminalExitEvent { id, code: exit_code, killed });
 		})
