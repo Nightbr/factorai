@@ -250,7 +250,7 @@ actions never write the second.
 per query from the sessions of every discovered directory linked to the folder:
 they change whenever the indexer runs, and a stale count is worse than a join.
 
-**The host owns the database** (ADR-0087). One database per distribution,
+**The host owns the database** (ADR-0089). One database per distribution,
 one on Windows. The window selects the host, so identical project paths or
 agent session IDs in two distributions cannot alias. A project on the Windows
 drive belongs in the Windows window. The old WSLg drive badge is retired.

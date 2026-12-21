@@ -1,4 +1,4 @@
-# Exercise the packaged app on a fresh Windows runner (ADR-0087).
+# Exercise the packaged app on a fresh Windows runner (ADR-0089).
 $ErrorActionPreference = 'Stop'
 if ($env:GITHUB_ACTIONS -ne 'true') { throw 'Use an isolated GitHub Windows runner' }
 $packages = @(Get-ChildItem target/release/bundle/nsis/*-setup.exe)

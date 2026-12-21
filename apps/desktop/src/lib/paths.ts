@@ -1,4 +1,4 @@
-// A WSL window receives POSIX paths even on Windows (ADR-0087). Detect
+// A WSL window receives POSIX paths even on Windows (ADR-0089). Detect
 // Windows roots rather than changing the meaning of '\\' in a Linux filename.
 const WINDOWS_ROOT = /^(?:[a-z]:[\\/]|\\\\[^\\]+\\[^\\]+(?:\\|$))/i;
 

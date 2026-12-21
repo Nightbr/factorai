@@ -47,7 +47,7 @@ const MAX_HEAD: usize = 8 * 1024;
 type Published = Arc<Mutex<HashMap<String, Served>>>;
 
 // A WSL video is read in bounded ranges over stdio. The browser only
-// contacts the native shell's loopback server, including under NAT (ADR-0087).
+// contacts the native shell's loopback server, including under NAT (ADR-0089).
 pub type ReadRange = Arc<
 	dyn Fn(u64, usize) -> futures_util::future::BoxFuture<'static, std::io::Result<Vec<u8>>>
 		+ Send

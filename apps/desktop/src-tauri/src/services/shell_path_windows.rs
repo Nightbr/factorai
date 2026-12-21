@@ -1,4 +1,4 @@
-//! Native sessions inherit the Windows PATH (ADR-0087). The drive colon
+//! Native sessions inherit the Windows PATH (ADR-0089). The drive colon
 //! belongs to a path, so none of the Unix login-shell parsing applies.
 use std::ffi::{OsStr, OsString};
 use std::path::PathBuf;

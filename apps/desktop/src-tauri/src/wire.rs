@@ -1,4 +1,4 @@
-//! One LF-delimited JSON frame per command, reply or event (ADR-0087).
+//! One LF-delimited JSON frame per command, reply or event (ADR-0089).
 //! Both binaries ship together. Fail a version mismatch before running commands.
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

@@ -29,7 +29,7 @@ name: Release
 # v0.10.1 both jobs lost it: two draft releases for one tag, Linux's assets in
 # one and macOS's in the other.
 #
-# Both channels include Windows (ADR-0087). An alpha is a prerelease, stays
+# Both channels include Windows (ADR-0089). An alpha is a prerelease, stays
 # off Latest, and copies its `latest.json` into the `alpha-channel` pointer
 # release after publishing. Alpha installs poll that because GitHub's
 # `/releases/latest` skips prereleases and stable installs poll that.
@@ -512,7 +512,7 @@ jobs:
             }
 
             // Windows looks for the installer-specific key first and then
-            // windows-x86_64. Both must match the signed NSIS asset (ADR-0087).
+            // windows-x86_64. Both must match the signed NSIS asset (ADR-0089).
             const { assertWindowsUpdate } = await import(
               `${process.env.GITHUB_WORKSPACE}/scripts/release/lib.mjs`
             );

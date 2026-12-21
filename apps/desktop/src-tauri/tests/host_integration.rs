@@ -1,4 +1,4 @@
-//! Exercise the real distribution binary with neither a display nor Tauri (ADR-0087).
+//! Exercise the real distribution binary with neither a display nor Tauri (ADR-0089).
 #![cfg(all(target_os = "linux", not(feature = "desktop")))]
 
 use std::io::{BufRead, BufReader, Write};
