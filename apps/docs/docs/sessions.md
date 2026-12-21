@@ -31,14 +31,16 @@ A session is one agent process (`claude` or `codex`) and its transcript; see [Ag
   alt="The sidebar with every project expanded: a green dot on the working billing-api session, amber on the docs-site session waiting for input, grey on the stopped homelab session, and the same colour badged on each project's avatar"
 />
 
-Shown on the session, its tab and its project's avatar. A session you are not looking at
-turning amber also sends a [desktop notification](notifications).
+Look for the same status on the session, its tab and its project’s avatar.
+You can set [desktop notifications](notifications) separately for requests
+and background commands.
 
-| Dot | Meaning |
+| Mark | Meaning |
 | --- | --- |
-| Green | Working. |
-| Amber | Waiting for you: a permission prompt, a question, a turn handed back. |
-| Hollow amber | Stopped, but a background script the agent started is still running; it wakes itself when the script finishes. Nothing is asked of you yet. |
+| Green dot | Working. |
+| Amber dot | Waiting for your next prompt. |
+| Amber diamond | A request needs your attention. It takes priority even if a command is still running. |
+| Amber waveform | A background command started by Claude Code is still running. You can leave it to finish. Closing the session stops it. |
 | Blue | Working with no tab open: a routine running in the background. |
 | Grey | Stopped. |
 | Hollow grey | Live, but the agent has not said what it is doing yet: a Codex session in its first second. |
