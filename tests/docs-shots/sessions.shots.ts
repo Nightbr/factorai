@@ -1,10 +1,10 @@
+import type { TerminalAttention, TerminalStatus } from '@factorai/types';
 import { expect, test, type Page } from '@playwright/test';
 import { installMockBridge, type TestFixture } from '../smoke/fixtures';
 import { agentWrites, around, expandProjects, shot, windowShot } from './capture';
 import { IDS, world } from './world';
 
 type SearchHit = NonNullable<TestFixture['searchHits']>[number];
-type Status = 'working' | 'waiting_input' | 'stopped';
 
 const w = () => world();
 
@@ -22,12 +22,18 @@ async function open(page: Page, title: string, ptyId: string) {
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 }
 
-async function status(page: Page, id: string, s: Status) {
-	await page.evaluate(
-		({ id, s }) =>
-			window.__FACTORAI_EMIT__?.('terminal:status', { id, status: s, lastActivity: Date.now() }),
-		{ id, s },
-	);
+async function status(
+	page: Page,
+	id: string,
+	status: TerminalStatus,
+	attention: TerminalAttention | null = null,
+) {
+	await page.evaluate((payload) => window.__FACTORAI_EMIT__?.('terminal:status', payload), {
+		id,
+		status,
+		attention,
+		lastActivity: Date.now(),
+	});
 }
 
 async function rest(page: Page) {
@@ -50,7 +56,7 @@ const TRANSCRIPT = [
 	'',
 ].join('\n');
 
-test('sessions: tabs and the session header', async ({ page }) => {
+test('sessions: the full window for the README', async ({ page }) => {
 	await installMockBridge(page, w());
 	await page.goto('/');
 	await expandProjects(page);
@@ -62,14 +68,76 @@ test('sessions: tabs and the session header', async ({ page }) => {
 	await status(page, 'pty-stripe', 'working');
 	await agentWrites(page, 'pty-stripe', TRANSCRIPT);
 	await rest(page);
-	// The tab strip, the header under it and the first lines of the agent's
-	// output: enough terminal to say what the tab holds.
-	await shot(page, 'sessions-tabs', { x: 0, y: 0, width: 880, height: 270 });
-	// The README's picture of the same moment, the whole window (ADR-0071).
 	await windowShot(page, 'sessions');
-	// Every dot the sidebar can show at once: working, waiting, stopped.
-	const sidebar = await around([page.getByTestId('sidebar')], 0);
-	await shot(page, 'sessions-status', { ...sidebar, y: 96, height: 520 });
+});
+
+test('sessions: status marks and a request during a background command', async ({ page }) => {
+	await page.setViewportSize({ width: 900, height: 720 });
+	await installMockBridge(page, w());
+	await page.goto('/');
+	await expandProjects(page);
+	await open(page, 'Stripe retries', 'pty-stripe');
+	await open(page, 'Flaky e2e', 'pty-checkout');
+	await open(page, 'Proration', 'pty-plan');
+	await status(page, 'pty-stripe', 'awaiting_process');
+	await status(page, 'pty-checkout', 'waiting_input');
+	await status(page, 'pty-plan', 'working');
+	await page.getByTestId('sidebar').getByText('billing-api', { exact: true }).click();
+	const main = page.getByRole('main');
+	await expect(main.getByTitle('Waiting on a background process')).toBeVisible();
+	await rest(page);
+	await shot(page, 'sessions-status', await around([main.getByRole('list')], 10));
+
+	// The next turn asks for a decision with a command still running (F10).
+	await open(page, 'Flaky e2e', 'pty-checkout');
+	await status(page, 'pty-checkout', 'awaiting_process', 'permission');
+	await agentWrites(
+		page,
+		'pty-checkout',
+		[
+			'Running the checkout tests in the background.',
+			'',
+			'Edit tests/checkout.spec.ts?',
+			'  1. Yes',
+			'  2. No',
+		].join('\n'),
+	);
+	await expect(page.locator('main header')).toContainText('Background process running');
+	await rest(page);
+	await shot(page, 'sessions-tabs', { x: 0, y: 0, width: 900, height: 172 });
+});
+
+test('sessions: unread result and reply reader', async ({ page }) => {
+	const fx = w();
+	const [stripe, checkout] = fx.sessionsByProject[IDS.billing];
+	const reply =
+		'The checkout test passes on all three browsers. The redirect now waits for the invoice to appear.';
+	await page.setViewportSize({ width: 900, height: 720 });
+	await installMockBridge(page, {
+		...fx,
+		unread: [stripe, checkout].map((s) => ({
+			projectId: s.projectId,
+			sessionId: s.id,
+			activityAt: s.updatedAt,
+			activityTurn: s.turnCount,
+			reply: s.id === checkout.id ? reply : 'The retry tests are running.',
+		})),
+	});
+	await page.goto('/');
+	await expandProjects(page);
+	await open(page, 'Stripe retries', 'pty-stripe');
+	await status(page, 'pty-stripe', 'awaiting_process');
+	await page.getByTestId('sidebar').getByText('billing-api', { exact: true }).click();
+	const main = page.getByRole('main');
+	await expect(main.getByRole('button', { name: /Read latest reply/ })).toHaveCount(2);
+	await rest(page);
+	await shot(page, 'sessions-unread', await around([main.getByRole('list')], 10));
+
+	await main.getByRole('button', { name: /Read latest reply from Flaky/ }).click();
+	const reader = page.getByRole('dialog');
+	await expect(reader).toContainText(reply);
+	await rest(page);
+	await shot(page, 'sessions-reply', await around([reader], 0));
 });
 
 test('sessions: the project page lists its sessions', async ({ page }) => {
