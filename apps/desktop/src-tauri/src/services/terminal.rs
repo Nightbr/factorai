@@ -1881,6 +1881,7 @@ fn spawn_reader(
 			// anyway: a read boundary can fall inside an escape sequence.
 			let mut titles = TitleScanner::default();
 			let mut claude = ClaudeStatus::default();
+			let started = Instant::now();
 			let capability = handle_r.agent.and_then(|a| a.status);
 			loop {
 				match reader.read(&mut tmp) {
@@ -1897,8 +1898,15 @@ fn spawn_reader(
 								}
 							}
 							Some(agents::Status::Claude) => {
-								// Keep negotiation off until all consumers can show a request (ADR-0082).
-								if let Some(source) = claude.push(&tmp[..n], |_| false) {
+								// Reply before buffering this read. xterm can answer DA1
+								// in the very same chunk (F10, ADR-0082).
+								if let Some(source) = claude.push(&tmp[..n], |reply| {
+									let mut writer = handle_r.writer.lock();
+									started.elapsed() < Duration::from_secs(10)
+										&& !handle_r.killed.load(Ordering::Relaxed)
+										&& handle_r.status.lock().status != TerminalStatus::Stopped
+										&& writer.write_all(reply).is_ok()
+								}) {
 									observe_claude(&id_r, &handle_r, source, &on_status);
 								}
 							}
@@ -2711,6 +2719,65 @@ mod tests {
 		let first_amber = order.iter().position(|s| *s == TerminalStatus::WaitingInput);
 		let first_await = order.iter().position(|s| *s == TerminalStatus::AwaitingProcess);
 		assert!(first_await < first_amber, "amber came before the background mark: {order:?}");
+	}
+
+	#[test]
+	fn only_claude_answers_once_before_the_device_attributes_reply() -> anyhow::Result<()> {
+		// The renderer sees the query and DA1 together. Simulate its reply with
+		// one byte. Any duplicate, missing or misordered input fails the child.
+		for agent in [Some(agents::CLAUDE), Some(agents::CODEX), None] {
+			let (mgr, data, _) = make_manager();
+			let expected = if agent == Some(agents::CLAUDE) {
+				r"\033]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\033\\X"
+			} else {
+				"X"
+			};
+			let script = format!(
+				r#"
+				stty raw -echo
+				printf '\033]7501;?\007\033]7501;?\033\\\033[c'
+				want=$(printf '{expected}')
+				got=$(dd bs=1 count=${{#want}} 2>/dev/null)
+				[ "$got" = "$want" ] || exit 1
+				printf '\033]7501;state=blocked:app=claude-code:kind=question\007OK'
+				sleep 15
+			"#
+			);
+			let argv = Some(vec!["/bin/sh".into(), "-c".into(), script]);
+			let id = if let Some(name) = agent {
+				let mut request = opts(80, 24);
+				request.agent = Some(name.to_string());
+				mgr.spawn_with_argv(request, argv)?
+			} else {
+				mgr.spawn_inner(shell_req("11111111-aaaa-4bbb-8ccc-dddddddddddd"), argv)?
+			};
+			let wait_for = |suffix: &[u8]| {
+				let deadline = Instant::now() + Duration::from_secs(5);
+				while Instant::now() < deadline {
+					let bytes: Vec<_> = data
+						.lock()
+						.expect("data")
+						.iter()
+						.flat_map(|event| B64.decode(&event.bytes_b64).expect("PTY bytes"))
+						.collect();
+					if bytes.ends_with(suffix) {
+						return true;
+					}
+					std::thread::sleep(Duration::from_millis(10));
+				}
+				false
+			};
+			assert!(wait_for(b"\x1b[c"));
+			mgr.write(&id, b"X")?;
+			assert!(wait_for(b"OK"), "unexpected input for {agent:?}");
+			let live = mgr.list().pop().expect("live");
+			assert_eq!(
+				live.attention,
+				(agent == Some(agents::CLAUDE)).then_some(Attention::Question)
+			);
+			mgr.kill(&id)?;
+		}
+		Ok(())
 	}
 
 	#[test]
