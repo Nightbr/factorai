@@ -41,7 +41,7 @@ export function useSessionNotifications(): void {
 		const tracker = createStatusTracker();
 
 		const ctx: SessionNoticeContext = {
-			statusOf: (sessionId) => useTerminalStore.getState().bySession[sessionId]?.status,
+			live: (sessionId) => useTerminalStore.getState().bySession[sessionId],
 			// `focusManager` is the app's one record of whether the window has
 			// focus: `lib/queryFocus` feeds it Tauri's focus and blur, because
 			// `visibilitychange` says "visible" for a window behind another one.

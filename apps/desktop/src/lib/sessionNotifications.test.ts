@@ -61,6 +61,38 @@ describe('createStatusTracker', () => {
 		expect(tracker.observe({ s1: live('waiting_input') }, 0)).toEqual([]);
 	});
 
+	it('announces an explicit request through boot and a shell without announcing its dismissal', () => {
+		const tracker = createStatusTracker();
+		const entry = live('awaiting_process');
+		const blocked = { ...entry, attention: 'permission' as const };
+		tracker.observe({ s1: live('working') }, 0);
+		expect(tracker.observe({ s1: blocked }, 100)).toEqual([
+			{
+				kind: 'session-needs-input',
+				sessionId: 's1',
+				projectId: 'p1',
+				request: { terminalId: 't1', reason: 'permission' },
+			},
+		]);
+		expect(tracker.observe({ s1: blocked }, 200)).toEqual([]);
+		expect(tracker.observe({ s1: { ...blocked, status: 'waiting_input' } }, 300)).toEqual([]);
+		expect(tracker.observe({ s1: { ...blocked, attention: 'question' } }, 400)).toMatchObject([
+			{ request: { reason: 'question' } },
+		]);
+		expect(tracker.observe({ s1: entry }, 500)).toEqual([]);
+		expect(tracker.observe({ s1: live('waiting_input') }, 600)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 's1', projectId: 'p1' },
+		]);
+	});
+
+	it('keeps an adopted question quiet while its shell exits', () => {
+		const tracker = createStatusTracker();
+		const seen = { ...live('awaiting_process'), adopted: true, attention: 'question' as const };
+		expect(tracker.observe({ s1: seen }, 0)).toEqual([]);
+		expect(tracker.observe({ s1: { ...seen, status: 'waiting_input' } }, 10)).toEqual([]);
+		expect(tracker.observe({ s1: live('waiting_input') }, 20)).toEqual([]);
+	});
+
 	it('reports the turn that ends after the boot edge, not the boot edge', () => {
 		const tracker = createStatusTracker();
 		tracker.observe({ s1: live('working') }, 0);
@@ -160,7 +192,7 @@ describe('createStatusTracker', () => {
 
 describe('sessionNotice', () => {
 	const ctx = (over: Partial<SessionNoticeContext> = {}): SessionNoticeContext => ({
-		statusOf: () => 'waiting_input',
+		live: () => live('waiting_input'),
 		isOnScreen: () => false,
 		sessionLabel: (event) => `title of ${event.sessionId}`,
 		projectLabel: (projectId) => `project ${projectId}`,
@@ -171,6 +203,23 @@ describe('sessionNotice', () => {
 		sessionId: 's1',
 		projectId: 'p1',
 	};
+
+	it('checks the request and its PTY again when the batch closes', () => {
+		const event: SessionEvent = {
+			...needsInput,
+			request: { terminalId: 't1', reason: 'permission' },
+		};
+		const check = (terminalId: string, attention: 'permission' | 'question' | null) =>
+			sessionNotice(
+				event,
+				ctx({ live: () => ({ ...live('awaiting_process', terminalId), attention }) }),
+			);
+		expect(check('t1', 'permission').body).toBe('Permission needed · project p1');
+		expect(check('t1', 'permission').stillRelevant()).toBe(true);
+		expect(check('t1', null).stillRelevant()).toBe(false);
+		expect(check('t1', 'question').stillRelevant()).toBe(false);
+		expect(check('t2', 'permission').stillRelevant()).toBe(false);
+	});
 
 	it('names the session, and says what happened and where', () => {
 		const notice = sessionNotice(needsInput, ctx());
@@ -190,29 +239,29 @@ describe('sessionNotice', () => {
 	});
 
 	it('is not relevant once the session went back to work', () => {
-		expect(sessionNotice(needsInput, ctx({ statusOf: () => 'working' })).stillRelevant()).toBe(
+		expect(sessionNotice(needsInput, ctx({ live: () => live('working') })).stillRelevant()).toBe(
 			false,
 		);
 	});
 
 	it('asks at the moment it is checked, not when it was made', () => {
 		let status: TerminalStatus = 'waiting_input';
-		const notice = sessionNotice(needsInput, ctx({ statusOf: () => status }));
+		const notice = sessionNotice(needsInput, ctx({ live: () => live(status) }));
 		status = 'working';
 		expect(notice.stillRelevant()).toBe(false);
 	});
 
 	it('holds a parked session to the status it claims', () => {
 		const parked: SessionEvent = { ...needsInput, kind: 'session-awaiting-process' };
-		expect(sessionNotice(parked, ctx({ statusOf: () => 'awaiting_process' })).stillRelevant()).toBe(
-			true,
-		);
+		expect(
+			sessionNotice(parked, ctx({ live: () => live('awaiting_process') })).stillRelevant(),
+		).toBe(true);
 		expect(sessionNotice(parked, ctx()).stillRelevant()).toBe(false);
 	});
 
 	it('announces an exit without asking for a status the session no longer has', () => {
 		const ended: SessionEvent = { ...needsInput, kind: 'session-exited' };
-		const notice = sessionNotice(ended, ctx({ statusOf: () => undefined }));
+		const notice = sessionNotice(ended, ctx({ live: () => undefined }));
 		expect(notice.body).toBe('Session ended · project p1');
 		expect(notice.stillRelevant()).toBe(true);
 	});
