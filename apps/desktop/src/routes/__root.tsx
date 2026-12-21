@@ -222,13 +222,17 @@ function RootLayout() {
 		let unStatus: (() => void) | undefined;
 		let unExit: (() => void) | undefined;
 		events
-			.onTerminalStatus((e) => useTerminalStore.getState().setStatus(e.id, e.status, e.attention))
+			.onTerminalStatus((e) =>
+				useTerminalStore
+					.getState()
+					.setStatus(e.id, e.status, e.attention, e.signal, e.lastActivity),
+			)
 			.then((fn) => {
 				unStatus = fn;
 			});
 		events
 			.onTerminalExit((e) => {
-				useTerminalStore.getState().removeByTerminal(e.id);
+				useTerminalStore.getState().removeByTerminal(e.id, e);
 				// **The two ways a shell dies, answered differently** (F23). One it
 				// ended itself loses its chip; one factorai killed — the quit, in
 				// practice — keeps it, dead, holding its cwd. Rust decides which,

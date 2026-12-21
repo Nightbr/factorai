@@ -2,6 +2,8 @@ import type {
 	AgentId,
 	TerminalAttention,
 	TerminalId,
+	TerminalExitEvent,
+	TerminalSignal,
 	TerminalStatus,
 	TerminalStatusDto,
 } from '@factorai/types';
@@ -17,6 +19,8 @@ export interface LiveTerminal {
 	projectId: string;
 	status: TerminalStatus;
 	attention?: TerminalAttention | null;
+	signal?: TerminalSignal | null;
+	lastActivity?: number;
 	/** Which agent runs it (F30), as Rust resolved it at spawn or reported it
 	 *  on reload. Undefined only for an entry attached before the answer. */
 	agent?: AgentId | null;
@@ -62,7 +66,24 @@ interface OpenTab {
 	projectId: string;
 }
 
+export interface FailedExit {
+	terminalId: string;
+	projectId: string;
+	code: number;
+	at: number;
+}
+
+function withoutFailure(failures: Record<string, FailedExit>, id: string) {
+	if (!failures[id]) return failures;
+	const next = { ...failures };
+	delete next[id];
+	return next;
+}
+
 interface TerminalState {
+	/** F28. Only unexpected exits in this window. A tab is optional. */
+	failures: Record<string, FailedExit>;
+	dismissFailure: (sessionId: string, terminalId: string) => void;
 	/** sessionId → live terminal. The single source of truth for "is this
 	 *  session running" across the whole app. Kept current by a global
 	 *  `terminal:status` / `terminal:exit` listener (see routes/__root).
@@ -188,10 +209,15 @@ interface TerminalState {
 		terminalId: TerminalId,
 		status: TerminalStatus,
 		attention?: TerminalAttention | null,
+		signal?: TerminalSignal | null,
+		lastActivity?: number,
 	) => void;
 	/** Drop the *terminal* with this id (`terminal:exit`) — and **keep the
 	 *  tab**, which is now stopped. You did not ask for it to close. */
-	removeByTerminal: (terminalId: TerminalId) => void;
+	removeByTerminal: (
+		terminalId: TerminalId,
+		exit?: Pick<TerminalExitEvent, 'killed' | 'code'>,
+	) => void;
 	/** Close a session: drop the terminal **and** the tab. The only way a tab
 	 *  ever leaves the strip. */
 	detach: (sessionId: string) => void;
@@ -227,6 +253,13 @@ export const useTerminalStore = create<TerminalState>()(
 	persist(
 		(set, get) => ({
 			bySession: {},
+			failures: {},
+			dismissFailure: (sessionId, terminalId) =>
+				set((s) =>
+					s.failures[sessionId]?.terminalId === terminalId
+						? { failures: withoutFailure(s.failures, sessionId) }
+						: s,
+				),
 			tabs: [],
 			routineBySession: {},
 			restartEpoch: {},
@@ -280,6 +313,7 @@ export const useTerminalStore = create<TerminalState>()(
 
 			attach: (sessionId, terminalId, projectId, options) =>
 				set((s) => ({
+					failures: withoutFailure(s.failures, sessionId),
 					bySession: {
 						...s.bySession,
 						// **`unknown` for an agent with no status source** (F30): Rust
@@ -308,6 +342,7 @@ export const useTerminalStore = create<TerminalState>()(
 					};
 					return {
 						bySession: move(s.bySession),
+						failures: move(s.failures),
 						launchAgent: move(s.launchAgent),
 						routineBySession: move(s.routineBySession),
 						worktreeBySession: move(s.worktreeBySession),
@@ -363,6 +398,8 @@ export const useTerminalStore = create<TerminalState>()(
 							projectId: t.projectId,
 							status: t.status,
 							attention: t.attention,
+							signal: t.signal,
+							lastActivity: t.lastActivity,
 							agent: t.agent,
 							adopted: true,
 						};
@@ -386,7 +423,7 @@ export const useTerminalStore = create<TerminalState>()(
 					next.splice(Math.max(0, Math.min(next.length, toIndex)), 0, moved);
 					return { tabs: next };
 				}),
-			setStatus: (terminalId, status, attention = null) =>
+			setStatus: (terminalId, status, attention = null, signal = null, lastActivity = 0) =>
 				set((s) => {
 					const sessionId = findSessionByTerminal(s.bySession, terminalId);
 					if (!sessionId || s.bySession[sessionId].status === 'stopped') return s;
@@ -397,11 +434,13 @@ export const useTerminalStore = create<TerminalState>()(
 								...s.bySession[sessionId],
 								status,
 								attention: status === 'stopped' ? null : attention,
+								signal: status === 'stopped' ? null : signal,
+								lastActivity,
 							},
 						},
 					};
 				}),
-			removeByTerminal: (terminalId) =>
+			removeByTerminal: (terminalId, exit) =>
 				set((s) => {
 					const sessionId = findSessionByTerminal(s.bySession, terminalId);
 					if (!sessionId) return s;
@@ -410,18 +449,37 @@ export const useTerminalStore = create<TerminalState>()(
 					// The tab stays. It goes grey and clicking it restarts the session
 					// — the same thing the session header's Restart does, on the surface
 					// your pointer is already on.
+					if (exit && !exit.killed && exit.code !== null && exit.code !== 0) {
+						const failure = {
+							terminalId,
+							projectId: s.bySession[sessionId].projectId,
+							code: exit.code,
+							at: Date.now(),
+						};
+						return { bySession: next, failures: { ...s.failures, [sessionId]: failure } };
+					}
 					return { bySession: next };
 				}),
 			detach: (sessionId) =>
 				set((s) => {
 					const next = { ...s.bySession };
 					delete next[sessionId];
-					return { bySession: next, tabs: s.tabs.filter((t) => t.sessionId !== sessionId) };
+					return {
+						bySession: next,
+						failures: withoutFailure(s.failures, sessionId),
+						tabs: s.tabs.filter((t) => t.sessionId !== sessionId),
+					};
 				}),
 			closeProject: (projectId) =>
-				set((s) => ({ tabs: s.tabs.filter((t) => t.projectId !== projectId) })),
+				set((s) => ({
+					tabs: s.tabs.filter((t) => t.projectId !== projectId),
+					failures: Object.fromEntries(
+						Object.entries(s.failures).filter(([, f]) => f.projectId !== projectId),
+					),
+				})),
 			requestRestart: (sessionId) =>
 				set((s) => ({
+					failures: withoutFailure(s.failures, sessionId),
 					restartEpoch: { ...s.restartEpoch, [sessionId]: (s.restartEpoch[sessionId] ?? 0) + 1 },
 				})),
 		}),
