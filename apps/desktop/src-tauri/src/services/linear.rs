@@ -5,6 +5,7 @@
 //! GraphQL API. **A failure is a state, never an `Err`**: offline, a revoked key
 //! and a locked keychain are each something the settings card explains.
 
+use std::collections::BTreeMap;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -23,8 +24,8 @@ use crate::error::AppResult;
 use crate::models::{
 	Issue, IssueAnswer, IssueScope, IssueStateKind, LinearState, LinearStatus, SecretHome,
 };
-use crate::services::issues;
 use crate::services::secrets::{SecretError, SecretStore};
+use crate::services::{issue_keys, issues};
 
 const TRACKER: &str = "linear";
 const ENDPOINT: &str = "https://api.linear.app/graphql";
@@ -196,15 +197,15 @@ fn unlinked(markdown: &str) -> String {
 
 /// What was typed in the search field, when it names one issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Reference {
-	key: String,
+pub struct Reference {
+	pub key: String,
 	/// The workspace of a URL. A bare key does not say.
-	workspace: Option<String>,
+	pub workspace: Option<String>,
 }
 
 /// Read `BIL-142`, or a Linear issue URL. Only the shape: `UTF-8` passes, and it
 /// is Linear that says there is no such issue.
-fn reference(text: &str) -> Option<Reference> {
+pub fn reference(text: &str) -> Option<Reference> {
 	let text = text.trim();
 	let (key, workspace) = match text.split_once("linear.app/") {
 		Some(("https://" | "http://" | "", path)) => {
@@ -222,7 +223,7 @@ fn reference(text: &str) -> Option<Reference> {
 }
 
 /// A team's key, a dash and a number.
-fn is_key(text: &str) -> bool {
+pub fn is_key(text: &str) -> bool {
 	let Some((team, number)) = text.split_once('-') else { return false };
 	team.starts_with(|c: char| c.is_ascii_alphabetic())
 		&& team.len() <= 10
@@ -349,6 +350,9 @@ impl Client {
 
 	/// Issues by id. One Linear no longer has is not in the answer.
 	async fn issues(&self, key: &str, ids: &[String]) -> Result<Vec<ApiIssue>, LinearError> {
+		if ids.is_empty() {
+			return Ok(Vec::new());
+		}
 		#[derive(Deserialize)]
 		struct Data {
 			issues: ApiIssues,
@@ -359,6 +363,33 @@ impl Client {
 			     nodes {{ {ISSUE_FIELDS} }} }} }}"
 		);
 		let variables = json!({ "ids": ids, "first": ids.len() });
+		Ok(self.query::<Data>(key, &query, variables).await?.issues.nodes)
+	}
+
+	/// Issues by key, archived ones too. **A key of no team here, or of no issue, is
+	/// not in the answer**, which is how `UTF-8` is told from `BIL-8`.
+	async fn named(&self, key: &str, names: &[&str]) -> Result<Vec<ApiIssue>, LinearError> {
+		if names.is_empty() {
+			return Ok(Vec::new());
+		}
+		#[derive(Deserialize)]
+		struct Data {
+			issues: ApiIssues,
+		}
+		let mut teams: BTreeMap<&str, Vec<u32>> = BTreeMap::new();
+		for (team, number) in names.iter().filter_map(|name| name.split_once('-')) {
+			if let Ok(number) = number.parse() {
+				teams.entry(team).or_default().push(number);
+			}
+		}
+		let of_team = |(team, numbers): (&&str, &Vec<u32>)| json!({ "team": { "key": { "eq": team } }, "number": { "in": numbers } });
+		let filter = json!({ "or": teams.iter().map(of_team).collect::<Vec<_>>() });
+		let query = format!(
+			"query($filter: IssueFilter, $first: Int) {{
+			   issues(first: $first, includeArchived: true, filter: $filter) {{
+			     nodes {{ {ISSUE_FIELDS} }} }} }}"
+		);
+		let variables = json!({ "filter": filter, "first": names.len() });
 		Ok(self.query::<Data>(key, &query, variables).await?.issues.nodes)
 	}
 
@@ -672,8 +703,8 @@ fn answer(state: LinearState, message: Option<String>, issues: Vec<Issue>) -> Is
 	IssueAnswer { state, message, issues }
 }
 
-/// Ask again about every issue linked in a scope, and keep the answer. Nothing
-/// linked is nothing to ask.
+/// Link what the sessions in a scope name, then ask again about every issue linked
+/// there, and keep the answer. With nothing to ask it asks nothing.
 pub async fn refresh(
 	db: Db,
 	secrets: Arc<SecretStore>,
@@ -682,46 +713,65 @@ pub async fn refresh(
 	by_hand: bool,
 	now: i64,
 ) -> AppResult<IssueAnswer> {
-	let reader = db.clone();
-	let ids = off_main(move || {
-		reader.read(|conn| match stored(conn)? {
-			Some(c) => issues::linked_ids(conn, &c.identity.workspace_id, &scope).map(Some),
-			None => Ok(None),
+	let (reader, of) = (db.clone(), scope.clone());
+	let asking = off_main(move || {
+		let Some(connection) = reader.read(stored)? else { return Ok(None) };
+		if let IssueScope::Session(id) = &of {
+			issue_keys::remember_worktree(&reader, id, now)?;
+		}
+		reader.read(|conn| {
+			let named = issue_keys::pending(conn, &connection.identity, &of, by_hand)?;
+			let ids = issues::linked_ids(conn, &connection.identity.workspace_id, &of)?;
+			Ok(Some((connection.identity.workspace_id, named, ids)))
 		})
 	})
 	.await?;
-	let ids = match ids {
+	let (asked_of, named, ids) = match asking {
 		None => return Ok(answer(LinearState::NotConnected, None, Vec::new())),
 		// By hand it still opens the key: that button is also the way back from a
 		// keychain that said no to a search.
-		Some(ids) if ids.is_empty() && !by_hand => {
+		Some((_, named, ids)) if named.is_empty() && ids.is_empty() && !by_hand => {
 			return Ok(answer(LinearState::Connected, None, Vec::new()))
 		}
-		Some(ids) => ids,
+		Some(asking) => asking,
 	};
 	let (connection, key) = match open(&db, secrets, client, by_hand).await? {
 		Opened::Key(connection, key) => (connection, key),
 		Opened::Not(_, state, message) => return Ok(answer(state, message, Vec::new())),
 	};
-	if ids.is_empty() {
+	if connection.identity.workspace_id != asked_of {
+		// Another workspace was connected meanwhile, and these are not its keys.
 		return Ok(answer(LinearState::Connected, None, Vec::new()));
 	}
+	let mut names: Vec<&str> = named.iter().map(|p| p.named.key.as_str()).collect();
+	names.sort_unstable();
+	names.dedup();
+	// Together, and each kept by itself: a failure of one is not the other's.
+	let (by_name, by_id) = tokio::join!(client.named(&key, &names), client.issues(&key, &ids));
 	let workspace = connection.identity.workspace_id;
-	match client.issues(&key, &ids).await {
-		Ok(found) => {
-			let found: Vec<Issue> =
-				found.into_iter().map(|issue| issue.into_issue(&workspace, now)).collect();
-			off_main(move || {
-				db.with_mut(|conn| issues::store_refresh(conn, &workspace, &ids, &found))
-			})
-			.await?;
-			Ok(answer(LinearState::Connected, None, Vec::new()))
-		}
-		Err(e) => {
-			let (state, message) = failed(client, &e);
-			Ok(answer(state, message, Vec::new()))
-		}
-	}
+	let mut error = None;
+	let mut described = |found: Result<Vec<ApiIssue>, LinearError>| -> Option<Vec<Issue>> {
+		let found = found.map_err(|e| error.get_or_insert(e)).ok()?;
+		Some(found.into_iter().map(|issue| issue.into_issue(&workspace, now)).collect())
+	};
+	let (by_name, by_id) = (described(by_name), described(by_id));
+	off_main(move || {
+		db.with_mut(|conn| {
+			if let Some(found) = by_id {
+				issues::store_refresh(conn, &workspace, &ids, &found)?;
+			}
+			if let Some(found) = by_name {
+				issue_keys::settle(conn, &workspace, &named, &found)?;
+			}
+			Ok(())
+		})
+	})
+	.await?;
+	let (state, message) = match &error {
+		Some(e) => failed(client, e),
+		None => (LinearState::Connected, None),
+	};
+	Ok(answer(state, message, Vec::new()))
 }
 
 /// Find issues to link. Stores nothing.

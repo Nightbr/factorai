@@ -509,7 +509,11 @@ pub fn set_session_pinned(
 	if let Some(project_id) = project_id {
 		let _ = app.emit(
 			"sessions:changed",
-			crate::models::SessionsChanged { project_id, session_ids: vec![session_id] },
+			crate::models::SessionsChanged {
+				project_id,
+				session_ids: vec![session_id],
+				issues: false,
+			},
 		);
 	}
 	Ok(())
@@ -561,7 +565,11 @@ pub async fn delete_session(
 	if let Some(project_id) = project_id {
 		let _ = app.emit(
 			"sessions:changed",
-			crate::models::SessionsChanged { project_id, session_ids: vec![session_id] },
+			crate::models::SessionsChanged {
+				project_id,
+				session_ids: vec![session_id],
+				issues: false,
+			},
 		);
 	}
 	Ok(())

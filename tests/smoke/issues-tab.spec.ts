@@ -126,6 +126,44 @@ test.describe('issues tab', () => {
 		).toHaveAttribute('aria-expanded', 'true');
 	});
 
+	test('@smoke an issue the session names is linked while the tab is in front', async ({
+		page,
+	}) => {
+		await installMockBridge(page, connected());
+		await openIssues(page);
+		await expect(page.getByTestId('issues-view')).toContainText('No issue is linked');
+		// The indexer read a line of the transcript, and says whether a key is new.
+		const indexed = (key: string, source: 'branch' | 'prompt', issues: boolean) =>
+			page.evaluate(
+				(o) => {
+					const fixture = window.__FACTORAI_TEST__;
+					if (fixture) fixture.issueKeys = { [o.id]: [{ key: o.key, source: o.source }] };
+					window.__FACTORAI_EMIT__?.('sessions:changed', {
+						projectId: o.projectId,
+						sessionIds: [o.id],
+						issues: o.issues,
+					});
+				},
+				{ key, source, issues, id: SESSION_ID, projectId: FOO_ID },
+			);
+		await indexed('BIL-142', 'branch', true);
+		await expect(page.getByTestId('issue-BIL-142')).toContainText('Linked from the branch');
+		// `UTF-8` in a branch: Linear has no such issue, and nothing is said.
+		await indexed('UTF-8', 'branch', true);
+		// Every line of a transcript sends this event. Without a new key it must not
+		// reach Linear.
+		await indexed('BIL-96', 'prompt', false);
+		await page.waitForTimeout(300);
+		await expect(page.getByTestId('issue-list').locator('> li')).toHaveCount(1);
+		// Behind another window it waits too, and is asked on the way back.
+		await page.evaluate(() => window.__FACTORAI_EMIT__?.('tauri://blur', null));
+		await indexed('BIL-96', 'prompt', true);
+		await page.waitForTimeout(300);
+		await expect(page.getByTestId('issue-list').locator('> li')).toHaveCount(1);
+		await page.evaluate(() => window.__FACTORAI_EMIT__?.('tauri://focus', null));
+		await expect(page.getByTestId('issue-BIL-96')).toBeVisible();
+	});
+
 	test('@smoke Add to prompt types one line and does not send it', async ({ page }) => {
 		const nasty = { ...RETRIES, title: 'Retries\r\nare doubling\u001b invoices' };
 		await installMockBridge(

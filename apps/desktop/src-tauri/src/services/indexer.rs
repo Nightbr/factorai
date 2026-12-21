@@ -11,6 +11,7 @@ use crate::commands::projects::reconcile;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::models::{IndexerPhase, IndexerProgress, SessionsChanged};
+use crate::services::issue_keys;
 use crate::services::jsonl::{
 	derive_title, flatten_message_text, title_display, tool_use_paths, EventIter,
 };
@@ -36,7 +37,8 @@ use crate::services::jsonl::{
 /// 5 — The closing tag and adjacent image label are omitted too.
 /// 6 — A row indexed before the first user message was written, and so titled
 ///     by its id, takes that message's title from a later tail.
-const PARSE_VERSION: i64 = 6;
+/// 7 — The issue keys a session names, into `session_issue_keys` (F34).
+const PARSE_VERSION: i64 = 7;
 
 /// How many recent paths a session keeps. See migration 0010 for why a list at
 /// all, and why the number is not doing any selecting.
@@ -177,6 +179,13 @@ impl LinkedDir {
 pub struct TranscriptSource<'a> {
 	pub agent: &'a str,
 	pub names: &'a HashMap<String, String>,
+}
+
+/// What indexing a transcript that changed says about it.
+pub struct Indexed {
+	pub session_id: String,
+	/// It names an issue it did not name before (F34).
+	pub new_keys: bool,
 }
 
 /// The two readers behind one loop: same events, same byte accounting.
@@ -516,6 +525,7 @@ impl Indexer {
 		let mut on_disk: HashSet<String> = HashSet::new();
 
 		let mut changed_ids: Vec<String> = Vec::new();
+		let mut new_keys = false;
 		for (session_path, parent) in &session_files {
 			if let Some(id) = transcript_id(dir, session_path) {
 				on_disk.insert(id);
@@ -527,7 +537,10 @@ impl Indexer {
 				parent.as_deref(),
 				&source,
 			) {
-				Ok(Some(session_id)) => changed_ids.push(session_id),
+				Ok(Some(indexed)) => {
+					new_keys |= indexed.new_keys;
+					changed_ids.push(indexed.session_id);
+				}
 				Ok(None) => {}
 				Err(e) => warn!(path = ?session_path, error = %e, "session index failed"),
 			}
@@ -555,7 +568,7 @@ impl Indexer {
 						Some(session_id),
 						&TranscriptSource { agent: &dir.agent, names: &names },
 					) {
-						Ok(Some(agent_id)) => changed_ids.push(agent_id),
+						Ok(Some(indexed)) => changed_ids.push(indexed.session_id),
 						Ok(None) => {}
 						Err(e) => warn!(path = ?agent_path, error = %e, "sub-agent index failed"),
 					}
@@ -577,6 +590,7 @@ impl Indexer {
 			(self.on_changed)(SessionsChanged {
 				project_id: dir.project_id.clone(),
 				session_ids: changed_ids,
+				issues: new_keys,
 			});
 		}
 		Ok(())
@@ -657,7 +671,7 @@ impl Indexer {
 		Ok(gone)
 	}
 
-	/// Index one .jsonl. Returns the session id if it was reindexed (or
+	/// Index one .jsonl. Returns the session if it was reindexed (or
 	/// newly indexed), `None` if the cached `(mtime, size)` already matched.
 	/// `subagent_of` marks the file as a sub-agent transcript belonging to
 	/// that parent session.
@@ -667,7 +681,7 @@ impl Indexer {
 		session_path: &Path,
 		subagent_of: Option<&str>,
 		source: &TranscriptSource<'_>,
-	) -> AppResult<Option<String>> {
+	) -> AppResult<Option<Indexed>> {
 		let session_id = match source.agent {
 			crate::agents::CODEX => codex::session_id_of(session_path)
 				.ok_or_else(|| AppError::InvalidInput("not a codex rollout filename".into()))?,
@@ -795,6 +809,8 @@ impl Indexer {
 		// so never moves its own cwd — the shape that reached a user on 2026-08-24,
 		// twice, the second time through `Bash` alone.
 		let mut touched_paths: Vec<String> = Vec::new();
+		// Issue keys, each with when it was first named (F34).
+		let mut named: HashMap<issue_keys::Named, i64> = HashMap::new();
 		// F10, ADR-0083. Timestamp, absolute event ordinal and index into this batch.
 		let mut latest_reply: Option<(i64, i64, usize)> = None;
 		let mut fts_rows: Vec<(String, String)> = Vec::new(); // (role, body)
@@ -833,6 +849,13 @@ impl Indexer {
 			if let Some(ts) = event_ts {
 				first_ts.get_or_insert(ts);
 				last_ts = Some(ts);
+			}
+			// Not a sub-agent's: its prompt is the agent's, and its session is the
+			// parent, which has the same branch.
+			if subagent_of.is_none() {
+				for key in issue_keys::named_by(&ev) {
+					named.entry(key).or_insert(last_ts.unwrap_or(mtime_ms));
+				}
 			}
 			if let Some(c) = &ev.cwd {
 				if cwd.is_none() {
@@ -945,7 +968,7 @@ impl Indexer {
 			}
 		};
 
-		self.db.with_mut(|conn| {
+		let new_keys = self.db.with_mut(|conn| {
 			let tx = conn.transaction()?;
 			tx.execute(
 				"INSERT INTO sessions(id, discovered_id, title, created_at, updated_at, turn_count, file_mtime, file_size, cwd, subagent_of, last_cwd, touched_paths, parse_version, indexed_bytes, title_kind, transcript_path)
@@ -984,6 +1007,7 @@ impl Indexer {
 					transcript_path,
 				],
 			)?;
+			let new_keys = issue_keys::remember(&tx, &session_id, &named)?;
 			if parent_changed && subagent_of.is_some() {
 				// Previously misclassified children could have a top-level unread marker and pin.
 				tx.execute("DELETE FROM session_activity WHERE session_id = ?1", [&session_id])?;
@@ -1012,10 +1036,10 @@ impl Indexer {
 				}
 			}
 			tx.commit()?;
-			Ok(())
+			Ok(new_keys)
 		})?;
 
-		Ok(Some(session_id))
+		Ok(Some(Indexed { session_id, new_keys }))
 	}
 
 	fn emit_progress(&self, processed: u32, total: u32, phase: IndexerPhase) {

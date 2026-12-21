@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rusqlite::{Connection, OptionalExtension as _};
+
 use crate::agents::claude;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
@@ -191,6 +193,36 @@ pub fn worktree(db: &Db, session_id: &str) -> Option<String> {
 	})
 	.ok()
 	.flatten()
+}
+
+/// What says which checkout a session works in (F21), as recorded.
+pub struct WorktreeSignals {
+	pub project_path: String,
+	/// The checkout the agent signalled or the human picked.
+	pub chosen: Option<String>,
+	/// Paths its tools named, oldest first.
+	pub touched: Vec<String>,
+	pub last_cwd: Option<String>,
+}
+
+/// `None` for a session that is not in the index, or in no project.
+pub fn worktree_signals(conn: &Connection, session_id: &str) -> AppResult<Option<WorktreeSignals>> {
+	let sql = "SELECT p.real_path, w.path, s.touched_paths, s.last_cwd
+		 FROM sessions s
+		 JOIN discovered_projects d ON d.id = s.discovered_id
+		 JOIN projects p ON p.id = d.project_id
+		 LEFT JOIN session_worktrees w ON w.session_id = s.id
+		 WHERE s.id = ?1";
+	let signals = conn.query_row(sql, [session_id], |row| {
+		let touched: Option<String> = row.get(2)?;
+		Ok(WorktreeSignals {
+			project_path: row.get(0)?,
+			chosen: row.get(1)?,
+			touched: touched.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default(),
+			last_cwd: row.get(3)?,
+		})
+	});
+	Ok(signals.optional()?)
 }
 
 /// Delete a session: its transcript to the OS trash, its rows out of the index

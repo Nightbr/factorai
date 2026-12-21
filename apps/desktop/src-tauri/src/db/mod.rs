@@ -100,6 +100,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	// The issues linked to a session, as the tracker last described them, and
 	// which tracker a project uses (F34).
 	("0026_session_issues", include_str!("migrations/0026_session_issues.sql")),
+	("0027_session_issue_keys", include_str!("migrations/0027_session_issue_keys.sql")),
 ];
 
 /// Migrations that need the connection to themselves, with foreign keys off.

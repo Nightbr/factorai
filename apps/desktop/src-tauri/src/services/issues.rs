@@ -100,7 +100,20 @@ pub fn link(
 	now: i64,
 ) -> AppResult<bool> {
 	let tx = conn.transaction()?;
-	store(&tx, issue)?;
+	let changed = link_in(&tx, session_id, issue, source, now)?;
+	tx.commit()?;
+	Ok(changed)
+}
+
+/// [`link`], for a caller with a transaction of its own.
+pub fn link_in(
+	tx: &Transaction<'_>,
+	session_id: &str,
+	issue: &Issue,
+	source: IssueSource,
+	now: i64,
+) -> AppResult<bool> {
+	store(tx, issue)?;
 	let on_conflict = match source {
 		IssueSource::Hand => {
 			"DO UPDATE SET source = excluded.source, linked_at = excluded.linked_at,
@@ -117,7 +130,6 @@ pub fn link(
 		),
 		params![session_id, TRACKER, issue.workspace_id, issue.id, source.as_str(), now],
 	)?;
-	tx.commit()?;
 	Ok(changed > 0)
 }
 
@@ -259,17 +271,20 @@ pub fn store_refresh(
 
 /// A session took its agent's id (F30, ADR-0062), so its links follow it.
 pub fn adopt(conn: &Connection, from: &str, to: &str) -> AppResult<()> {
-	conn.execute(
-		"UPDATE OR IGNORE session_issues SET session_id = ?2 WHERE session_id = ?1",
-		[from, to],
-	)?;
-	conn.execute("DELETE FROM session_issues WHERE session_id = ?1", [from])?;
+	for table in ["session_issues", "session_issue_keys"] {
+		conn.execute(
+			&format!("UPDATE OR IGNORE {table} SET session_id = ?2 WHERE session_id = ?1"),
+			[from, to],
+		)?;
+		conn.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [from])?;
+	}
 	Ok(())
 }
 
 /// Forget a deleted session's links, dismissed ones included, and the issues
 /// nothing links any more. Called wherever a session's rows are dropped.
 pub fn forget_session(tx: &Transaction<'_>, session_id: &str) -> rusqlite::Result<()> {
+	tx.execute("DELETE FROM session_issue_keys WHERE session_id = ?1", [session_id])?;
 	let links = tx.execute("DELETE FROM session_issues WHERE session_id = ?1", [session_id])?;
 	if links > 0 {
 		tx.execute(

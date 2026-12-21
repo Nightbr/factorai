@@ -968,7 +968,7 @@ fn a_row_from_an_older_parser_is_reparsed_exactly_once() {
 		// current, so the next scan skips it and the backfill terminates. The
 		// literal tracks `indexer::PARSE_VERSION`, which is private: a test crate
 		// asserting on it by name would make the constant part of the API.
-		assert_eq!(version, 6);
+		assert_eq!(version, 7);
 		Ok(())
 	})
 	.expect("read version");
@@ -1502,4 +1502,120 @@ fn codex_children_stay_read_only_even_when_cached_as_independent_sessions() -> a
 	check()?;
 	idx.full_scan()?;
 	check()
+}
+
+/// `session key source workspace`, in order.
+fn issue_keys(db: &Db) -> Vec<String> {
+	db.with(|conn| {
+		let sql = "SELECT session_id || ' ' || key || ' ' || source || ' ' || workspace_key
+			FROM session_issue_keys ORDER BY 1";
+		let rows = conn.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+		Ok(rows)
+	})
+	.expect("keys")
+}
+
+#[test]
+fn the_keys_a_session_names_are_noted_and_announced_once() {
+	let tmp = TempDir::new().unwrap();
+	let db = open_db(tmp.path());
+	let (claude_dir, cwd, store, _) = fixture_one_session(tmp.path(), &db);
+	let (indexer, changes) = make_indexer(db.clone(), claude_dir);
+	let cwd = cwd.to_string_lossy();
+	let line = |kind: &str, branch: &str, text: &str| {
+		format!(
+			r#"{{"type":"{kind}","timestamp":"2026-01-01T00:00:00Z","cwd":"{cwd}","gitBranch":"{branch}","message":{{"role":"{kind}","content":"{text}"}}}}"#
+		)
+	};
+	let url = "https://linear.app/acme/issue";
+	let mut lines = vec![
+		line("user", "main", &format!("Do {url}/BIL-1/title and BIL-2")),
+		line("assistant", "feat/bil-3-x", &format!("See {url}/BIL-4")),
+	];
+	let write = |lines: &[String]| {
+		write_session(&store, "s", &lines.iter().map(String::as_str).collect::<Vec<_>>());
+	};
+	write(&lines);
+	// Its own prompt is the agent's, and names nothing.
+	let agents = store.join("s/subagents");
+	std::fs::create_dir_all(&agents).expect("mkdir");
+	write_session(&agents, "agent-1", &[&line("user", "main", &format!("Do {url}/BIL-5"))]);
+	let announced = || changes.lock().unwrap().drain(..).any(|c| c.issues);
+
+	indexer.full_scan().expect("scan");
+	assert_eq!(issue_keys(&db), ["s BIL-1 prompt acme", "s BIL-3 branch "]);
+	assert!(announced());
+
+	lines.push(line("user", "feat/bil-3-x", &format!("Again {url}/BIL-1")));
+	write(&lines);
+	indexer.full_scan().expect("scan");
+	assert_eq!(issue_keys(&db).len(), 2);
+	assert!(!announced(), "nothing new to ask Linear");
+
+	lines.push(line("user", "feat/bil-3-x", &format!("Now {url}/BIL-6.")));
+	write(&lines);
+	indexer.full_scan().expect("scan");
+	assert_eq!(issue_keys(&db).len(), 3);
+	assert!(announced(), "a new key in the tail");
+}
+
+#[test]
+fn a_codex_thread_names_the_branch_it_started_on() {
+	let tmp = TempDir::new().unwrap();
+	let db = open_db(tmp.path());
+	let (indexer, _) = make_indexer(db.clone(), tmp.path().join(".claude"));
+	let (codex_dir, _cwd, session_id) = fixture_codex_store(tmp.path(), &db);
+	let day = codex_dir.join("sessions/2026/09/22");
+	let rollout = std::fs::read_dir(day).expect("day").next().expect("one").expect("entry").path();
+	let body = std::fs::read_to_string(&rollout).expect("read");
+	let (first, rest) = body.split_once('\n').expect("lines");
+	let mut meta: serde_json::Value = serde_json::from_str(first).expect("meta");
+	meta["payload"]["git"] = serde_json::json!({ "branch": "ada/bil-7-codex" });
+	std::fs::write(&rollout, format!("{meta}\n{rest}")).expect("write");
+
+	indexer.full_scan().expect("scan");
+	assert_eq!(issue_keys(&db), [format!("{session_id} BIL-7 branch ")]);
+}
+
+/// An agent that works on a worktree by absolute path has another branch in its
+/// transcript than the one its work is on.
+#[test]
+fn the_branch_of_the_worktree_a_session_works_in_is_noted() {
+	use factorai_lib::services::{issue_keys::remember_worktree, sessions};
+	let tmp = TempDir::new().unwrap();
+	let db = open_db(tmp.path());
+	let (claude_dir, cwd, _store, session_id) = fixture_one_session(tmp.path(), &db);
+	let (indexer, _) = make_indexer(db.clone(), claude_dir);
+	let tree = tmp.path().canonicalize().expect("tmp").join("trees/x");
+	let git = |args: &[&str]| {
+		let status = std::process::Command::new("git").arg("-C").arg(&cwd).args(args).output();
+		assert!(status.expect("git").status.success(), "{args:?}");
+	};
+	git(&["init", "-q", "-b", "bil-1-main"]);
+	let who = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+	git(&[&who[..], &["commit", "-q", "--allow-empty", "-m", "x"]].concat());
+	git(&["worktree", "add", "-q", "-b", "feat/bil-9-x", tree.to_str().expect("utf-8")]);
+	indexer.full_scan().expect("scan");
+	let note = || remember_worktree(&db, &session_id, 5).expect("note");
+
+	note();
+	assert!(issue_keys(&db).is_empty(), "the main checkout's branch now is not the session's");
+	// An edit in the worktree, by absolute path. The human's pick of the main
+	// checkout outranks it, as it does in the panel.
+	let edited = serde_json::json!([tree.join("src/lib.rs"), "/dev/null"]).to_string();
+	db.with(|conn| {
+		let sql = "UPDATE sessions SET touched_paths = ?2 WHERE id = ?1";
+		conn.execute(sql, [&session_id, &edited])?;
+		Ok(())
+	})
+	.expect("touch");
+	let pick = |path: &Path| {
+		sessions::set_worktree(&db, &session_id, path.to_str().expect("utf-8"), 1).expect("pick")
+	};
+	pick(&cwd);
+	note();
+	assert!(issue_keys(&db).is_empty(), "the main checkout was chosen");
+	sessions::clear_worktree(&db, &session_id).expect("clear");
+	note();
+	assert_eq!(issue_keys(&db), [format!("{session_id} BIL-9 branch ")]);
 }

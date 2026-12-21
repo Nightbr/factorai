@@ -8265,8 +8265,8 @@ it is missed.
 
 ## F34 — Issues
 
-Issue #93. **Being built in four slices; two have shipped: connecting Linear, and
-the tab.** [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+Issue #93. **Being built in four slices; three have shipped: connecting Linear, the
+tab, and links made from a branch or a prompt.** [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
 
 A session's work usually starts from an issue. The Issues tab shows the ones
@@ -8313,6 +8313,29 @@ can be linked to several sessions, and a session to several issues.
   team keeps its links and shows its new key.
 - **The last known fields are kept**, so the tab draws offline.
 
+**Two things link an issue without a click:**
+
+- **The branch the session works on names it**: `feat/bil-142-retries`,
+  `ada-bil-142`. The branch is every one Claude Code recorded in the transcript,
+  the one a Codex thread started on, and, with the session in front, that of the
+  linked worktree it works in (F21).
+- **Its Linear URL is in one of your prompts**, one you typed while the agent was
+  working included. Yours only: not a command's or a tool's output, a skill's text,
+  AGENTS.md, a summary, a notification, nor what a sub-agent was told.
+
+A bare key in a prompt links nothing, and neither does anything the agent writes:
+people and agents mention issues they are not working on.
+
+**Linear decides what is an issue.** `utf-8` in a branch looks like a key. A key
+links only when the workspace has a team by that name and an issue by that number;
+a URL, only when it is of the connected workspace. A branch that carries the key
+an issue had before it moved to another team does not link.
+
+**Finding a key is offline.** The indexer notes it in `session_issue_keys`
+([`02-data-model.md`](./02-data-model.md)). Linear is asked about it with the rest,
+while the tab is in front, and once: the refresh button asks again about the ones
+that were not issues.
+
 ### The tab
 
 In the panel, just before PR (F12, Q18), with Linear's mark, and **Issues** beside
@@ -8350,8 +8373,9 @@ session.
 | an issue it no longer has | on that issue's card, over its last known fields |
 
 **When it asks.** Every 60 seconds **only while the tab is in front and the window
-has focus**, and on the refresh button: one query for all the linked issues. With
-none linked it asks nothing. A search asks after a 250 ms pause in typing.
+has focus**, and on the refresh button: one query for all the linked issues, and one more for keys nobody has asked about
+yet. With neither it asks nothing. A key found while the tab is in front and the
+window has focus is asked about at once. A search asks after a 250 ms pause in typing.
 
 ### Which tracker
 
@@ -8361,8 +8385,7 @@ tab away, and a stored `issues` then draws Files. The app's own default is in
 Settings › Integrations (F11), and one you chose there is never overwritten by a
 connection.
 
-**Not yet:** links made from a branch name or a prompt, and the agent's
-`linkIssue` tool. The agreed scope is on #93.
+**Not yet:** the agent's `linkIssue` tool. The agreed scope is on #93.
 
 **Out of scope:** OAuth (#176), other trackers (#177), several workspaces, writing
 to Linear, starting a session from an issue, and linking keys that are merely

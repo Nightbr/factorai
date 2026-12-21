@@ -298,6 +298,8 @@ pub enum IndexerPhase {
 pub struct SessionsChanged {
 	pub project_id: String,
 	pub session_ids: Vec<String>,
+	/// One of them names an issue it did not name before (F34).
+	pub issues: bool,
 }
 
 /// One entry in a project directory listing. Mirrors `@factorai/types`
@@ -929,7 +931,7 @@ pub struct Issue {
 }
 
 /// How an issue came to be linked to a session.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IssueSource {
 	Hand,

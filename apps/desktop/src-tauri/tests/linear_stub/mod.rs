@@ -19,39 +19,48 @@ pub type Request = (Option<String>, String);
 
 /// A server that gives each request the next answer, and closes.
 pub fn stub(answers: Vec<(u16, String)>) -> (Client, Receiver<Request>) {
+	let mut answers = answers.into_iter();
+	stub_by(move |_| answers.next())
+}
+
+/// A server that answers by what the body says, until there is no answer. For two
+/// questions asked together, whose order is nobody's business.
+pub fn stub_by(
+	mut answer: impl FnMut(&str) -> Option<(u16, String)> + Send + 'static,
+) -> (Client, Receiver<Request>) {
 	let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
 	let port = listener.local_addr().expect("addr").port();
 	let (seen, requests) = channel();
-	std::thread::spawn(move || {
-		for (status, body) in answers {
-			let (mut stream, _) = listener.accept().expect("accept");
-			let mut reader = BufReader::new(stream.try_clone().expect("clone"));
-			let (mut auth, mut length) = (None, 0);
-			loop {
-				let mut line = String::new();
-				reader.read_line(&mut line).expect("header");
-				let Some((name, value)) = line.trim_end().split_once(": ") else {
-					if line.trim_end().is_empty() {
-						break;
-					}
-					continue;
-				};
-				match name.to_ascii_lowercase().as_str() {
-					"authorization" => auth = Some(value.to_owned()),
-					"content-length" => length = value.parse().expect("length"),
-					_ => {}
+	std::thread::spawn(move || loop {
+		let (mut stream, _) = listener.accept().expect("accept");
+		let mut reader = BufReader::new(stream.try_clone().expect("clone"));
+		let (mut auth, mut length) = (None, 0);
+		loop {
+			let mut line = String::new();
+			reader.read_line(&mut line).expect("header");
+			let Some((name, value)) = line.trim_end().split_once(": ") else {
+				if line.trim_end().is_empty() {
+					break;
 				}
+				continue;
+			};
+			match name.to_ascii_lowercase().as_str() {
+				"authorization" => auth = Some(value.to_owned()),
+				"content-length" => length = value.parse().expect("length"),
+				_ => {}
 			}
-			let mut sent = vec![0; length];
-			reader.read_exact(&mut sent).expect("body");
-			let _ = seen.send((auth, String::from_utf8(sent).expect("utf-8")));
-			write!(
+		}
+		let mut sent = vec![0; length];
+		reader.read_exact(&mut sent).expect("body");
+		let sent = String::from_utf8(sent).expect("utf-8");
+		let Some((status, body)) = answer(&sent) else { return };
+		let _ = seen.send((auth, sent));
+		write!(
 				stream,
 				"HTTP/1.1 {status} Stub\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}",
 				body.len()
 			)
 			.expect("answer");
-		}
 	});
 	(Client::new(format!("http://127.0.0.1:{port}/graphql")), requests)
 }

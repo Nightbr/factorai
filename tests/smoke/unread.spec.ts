@@ -279,7 +279,11 @@ test('@smoke a new reply arriving while reading stays unread and leaves the dial
 		if (!row) throw Error('missing unread session');
 		row.activityTurn++;
 		row.reply = 'The regression suite also passed.';
-		window.__FACTORAI_EMIT__?.('sessions:changed', { projectId: row.projectId, sessionIds: [id] });
+		window.__FACTORAI_EMIT__?.('sessions:changed', {
+			projectId: row.projectId,
+			sessionIds: [id],
+			issues: false,
+		});
 	}, auth);
 	await emit(page, 'tauri://focus', {});
 	await expect
@@ -331,7 +335,11 @@ test('@smoke alternating replies keep both open session lists in tab order', asy
 				fx.unread = fx.unread.map((reply) =>
 					reply.sessionId === id ? { ...reply, activityTurn: turns } : reply,
 				);
-				window.__FACTORAI_EMIT__?.('sessions:changed', { projectId, sessionIds: [id] });
+				window.__FACTORAI_EMIT__?.('sessions:changed', {
+					projectId,
+					sessionIds: [id],
+					issues: false,
+				});
 			},
 			{ projectId: FOO_ID, id, turns },
 		);

@@ -802,6 +802,21 @@ links**: its transcripts are still on disk, and adding it again brings both back
 A link made in a session that was closed before its first message stays too: one
 row that nothing reads.
 
+### `session_issue_keys` — the keys a session names (migration 0027, F34)
+
+| col           | type    | notes                                                |
+| ------------- | ------- | ---------------------------------------------------- |
+| session_id    | TEXT    | PK with the three below. No foreign key, as above    |
+| key           | TEXT    | upper case. Shaped like a key, and no more than that: `UTF-8` is one |
+| source        | TEXT    | `branch` or `prompt`                                 |
+| workspace_key | TEXT    | the workspace a URL names, lower case; `''` for a branch |
+| seen_at       | INTEGER | epoch ms, when it was first named. The link's `linked_at` |
+| asked_in      | TEXT?   | the workspace that has answered for it. NULL: nobody was asked |
+
+Written by the indexer, which asks nobody, and turned into `session_issues` rows
+by the tab's refresh. **A row stays once answered**, so that a transcript read
+again does not ask again. It follows its session and goes with it, as a link does.
+
 ### `project_trackers` — a project's own issue tracker (migration 0026, F34)
 
 | col        | type    | notes                                       |
