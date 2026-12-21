@@ -2077,7 +2077,7 @@ hidden or tabless session. Replaying a buffer cannot generate input.
   | busy | anything | `working` |
   | quiet | a qualifying Bash-tool shell | `awaiting_process` |
   | quiet | a reported agent child | `awaiting_process` |
-  | quiet | only a server or a shell past the age cap | `waiting_input` |
+  | quiet | only a server or a shell past the cap without a matching report | `waiting_input` |
   | quiet | a reported shell child the tree cannot classify | `waiting_input` |
   | quiet | only children of an unknown kind, nothing in the tree | `awaiting_process` |
 
@@ -2144,10 +2144,19 @@ of these hold for at least one child of `claude`:
 - it is a **direct child** of `claude`;
 - **no process in its subtree listens** on a TCP socket. A dev server the agent
   started in the background is not something it waits on;
-- it is **younger than 30 minutes**. Watchers have no socket, so the age cap is
-  the backstop.
+- it is **younger than 30 minutes**, or Claude is still reporting
+  **this Bash task** as working ([ADR-0091](adr/0091-age-of-reported-shells.md)).
+  At and beyond the cap, match the task ID on stdout or stderr to a
+  working Bash child ID from this PTY. Compare the leaf of the report
+  ID. No matching ID means no exception. A cleared report, an unrelated
+  command, an agent or an unknown child cannot extend a watcher.
 
-A listening shell makes it `Server` and an old one `Stale`, unless another
+The age must still be readable. Check for listeners even on the first
+observation of a reported task past the cap. A report alone never proves
+a command is alive. The same rules protect a command during a request,
+whose indicator still takes priority.
+
+A listening shell makes it `Server` and an expired one `Stale`, unless another
 shell is `Work`. Otherwise the session is `waiting_input`. **Every doubt
 answers `waiting_input`**: a false calm mark hides a session that is blocked
 on you.
