@@ -968,7 +968,7 @@ fn a_row_from_an_older_parser_is_reparsed_exactly_once() {
 		// current, so the next scan skips it and the backfill terminates. The
 		// literal tracks `indexer::PARSE_VERSION`, which is private: a test crate
 		// asserting on it by name would make the constant part of the API.
-		assert_eq!(version, 6);
+		assert_eq!(version, 7);
 		Ok(())
 	})
 	.expect("read version");
@@ -1551,6 +1551,12 @@ fn the_keys_a_session_names_are_noted_and_announced_once() {
 	indexer.full_scan().expect("scan");
 	assert_eq!(issue_keys(&db).len(), 2);
 	assert!(!announced(), "nothing new to ask Linear");
+
+	lines.push(line("user", "feat/bil-3-x", &format!("Now {url}/BIL-6.")));
+	write(&lines);
+	indexer.full_scan().expect("scan");
+	assert_eq!(issue_keys(&db).len(), 3);
+	assert!(announced(), "a new key in the tail");
 }
 
 #[test]
@@ -1590,12 +1596,26 @@ fn the_branch_of_the_worktree_a_session_works_in_is_noted() {
 	git(&[&who[..], &["commit", "-q", "--allow-empty", "-m", "x"]].concat());
 	git(&["worktree", "add", "-q", "-b", "feat/bil-9-x", tree.to_str().expect("utf-8")]);
 	indexer.full_scan().expect("scan");
-	let note = || db.with_mut(|conn| remember_worktree(conn, &session_id, 5)).expect("note");
+	let note = || remember_worktree(&db, &session_id, 5).expect("note");
 
 	note();
 	assert!(issue_keys(&db).is_empty(), "the main checkout's branch now is not the session's");
-	let inside = tree.join("src/lib.rs");
-	sessions::set_worktree(&db, &session_id, inside.to_str().expect("utf-8"), 1).expect("signal");
+	// An edit in the worktree, by absolute path. The human's pick of the main
+	// checkout outranks it, as it does in the panel.
+	let edited = serde_json::json!([tree.join("src/lib.rs"), "/dev/null"]).to_string();
+	db.with(|conn| {
+		let sql = "UPDATE sessions SET touched_paths = ?2 WHERE id = ?1";
+		conn.execute(sql, [&session_id, &edited])?;
+		Ok(())
+	})
+	.expect("touch");
+	let pick = |path: &Path| {
+		sessions::set_worktree(&db, &session_id, path.to_str().expect("utf-8"), 1).expect("pick")
+	};
+	pick(&cwd);
+	note();
+	assert!(issue_keys(&db).is_empty(), "the main checkout was chosen");
+	sessions::clear_worktree(&db, &session_id).expect("clear");
 	note();
 	assert_eq!(issue_keys(&db), [format!("{session_id} BIL-9 branch ")]);
 }

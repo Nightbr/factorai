@@ -195,35 +195,34 @@ pub fn worktree(db: &Db, session_id: &str) -> Option<String> {
 	.flatten()
 }
 
-/// Where to look for the linked worktree a session works in: its project's folder,
-/// then the directories it recorded, most telling first. The order is the
-/// panel's own (F21): the checkout the agent signalled, the paths its tools named
-/// from the latest back, then its last directory.
-pub fn worktree_candidates(
-	conn: &Connection,
-	session_id: &str,
-) -> AppResult<Option<(String, Vec<String>)>> {
-	let row = conn
-		.query_row(
-			"SELECT p.real_path, w.path, s.touched_paths, s.last_cwd
-			 FROM sessions s
-			 JOIN discovered_projects d ON d.id = s.discovered_id
-			 JOIN projects p ON p.id = d.project_id
-			 LEFT JOIN session_worktrees w ON w.session_id = s.id
-			 WHERE s.id = ?1",
-			[session_id],
-			|row| {
-				let text = |i| row.get::<_, Option<String>>(i);
-				Ok((row.get::<_, String>(0)?, text(1)?, text(2)?, text(3)?))
-			},
-		)
-		.optional()?;
-	Ok(row.map(|(root, signalled, touched, last_cwd)| {
-		let touched: Vec<String> =
-			touched.and_then(|json: String| serde_json::from_str(&json).ok()).unwrap_or_default();
-		let dirs = signalled.into_iter().chain(touched.into_iter().rev()).chain(last_cwd);
-		(root, dirs.collect())
-	}))
+/// What says which checkout a session works in (F21), as recorded.
+pub struct WorktreeSignals {
+	pub project_path: String,
+	/// The checkout the agent signalled or the human picked.
+	pub chosen: Option<String>,
+	/// Paths its tools named, oldest first.
+	pub touched: Vec<String>,
+	pub last_cwd: Option<String>,
+}
+
+/// `None` for a session that is not in the index, or in no project.
+pub fn worktree_signals(conn: &Connection, session_id: &str) -> AppResult<Option<WorktreeSignals>> {
+	let sql = "SELECT p.real_path, w.path, s.touched_paths, s.last_cwd
+		 FROM sessions s
+		 JOIN discovered_projects d ON d.id = s.discovered_id
+		 JOIN projects p ON p.id = d.project_id
+		 LEFT JOIN session_worktrees w ON w.session_id = s.id
+		 WHERE s.id = ?1";
+	let signals = conn.query_row(sql, [session_id], |row| {
+		let touched: Option<String> = row.get(2)?;
+		Ok(WorktreeSignals {
+			project_path: row.get(0)?,
+			chosen: row.get(1)?,
+			touched: touched.and_then(|json| serde_json::from_str(&json).ok()).unwrap_or_default(),
+			last_cwd: row.get(3)?,
+		})
+	});
+	Ok(signals.optional()?)
 }
 
 /// Delete a session: its transcript to the OS trash, its rows out of the index

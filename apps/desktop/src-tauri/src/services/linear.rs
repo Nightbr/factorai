@@ -350,6 +350,9 @@ impl Client {
 
 	/// Issues by id. One Linear no longer has is not in the answer.
 	async fn issues(&self, key: &str, ids: &[String]) -> Result<Vec<ApiIssue>, LinearError> {
+		if ids.is_empty() {
+			return Ok(Vec::new());
+		}
 		#[derive(Deserialize)]
 		struct Data {
 			issues: ApiIssues,
@@ -366,6 +369,9 @@ impl Client {
 	/// Issues by key, archived ones too. **A key of no team here, or of no issue, is
 	/// not in the answer**, which is how `UTF-8` is told from `BIL-8`.
 	async fn named(&self, key: &str, names: &[&str]) -> Result<Vec<ApiIssue>, LinearError> {
+		if names.is_empty() {
+			return Ok(Vec::new());
+		}
 		#[derive(Deserialize)]
 		struct Data {
 			issues: ApiIssues,
@@ -711,7 +717,7 @@ pub async fn refresh(
 	let asking = off_main(move || {
 		let Some(connection) = reader.read(stored)? else { return Ok(None) };
 		if let IssueScope::Session(id) = &of {
-			reader.with_mut(|conn| issue_keys::remember_worktree(conn, id, now))?;
+			issue_keys::remember_worktree(&reader, id, now)?;
 		}
 		reader.read(|conn| {
 			let named = issue_keys::pending(conn, &connection.identity, &of, by_hand)?;
@@ -737,35 +743,35 @@ pub async fn refresh(
 		// Another workspace was connected meanwhile, and these are not its keys.
 		return Ok(answer(LinearState::Connected, None, Vec::new()));
 	}
-	let asked = async {
-		let mut names: Vec<&str> = named.iter().map(|p| p.named.key.as_str()).collect();
-		names.sort_unstable();
-		names.dedup();
-		let by_name =
-			if names.is_empty() { Vec::new() } else { client.named(&key, &names).await? };
-		let by_id = if ids.is_empty() { Vec::new() } else { client.issues(&key, &ids).await? };
-		Ok::<_, LinearError>((by_name, by_id))
-	};
-	let (by_name, by_id) = match asked.await {
-		Ok(found) => found,
-		Err(e) => {
-			let (state, message) = failed(client, &e);
-			return Ok(answer(state, message, Vec::new()));
-		}
-	};
+	let mut names: Vec<&str> = named.iter().map(|p| p.named.key.as_str()).collect();
+	names.sort_unstable();
+	names.dedup();
+	// Together, and each kept by itself: a failure of one is not the other's.
+	let (by_name, by_id) = tokio::join!(client.named(&key, &names), client.issues(&key, &ids));
 	let workspace = connection.identity.workspace_id;
-	let described = |found: Vec<ApiIssue>| -> Vec<Issue> {
-		found.into_iter().map(|issue| issue.into_issue(&workspace, now)).collect()
+	let mut error = None;
+	let mut described = |found: Result<Vec<ApiIssue>, LinearError>| -> Option<Vec<Issue>> {
+		let found = found.map_err(|e| error.get_or_insert(e)).ok()?;
+		Some(found.into_iter().map(|issue| issue.into_issue(&workspace, now)).collect())
 	};
 	let (by_name, by_id) = (described(by_name), described(by_id));
 	off_main(move || {
 		db.with_mut(|conn| {
-			issues::store_refresh(conn, &workspace, &ids, &by_id)?;
-			issue_keys::settle(conn, &workspace, &named, &by_name)
+			if let Some(found) = by_id {
+				issues::store_refresh(conn, &workspace, &ids, &found)?;
+			}
+			if let Some(found) = by_name {
+				issue_keys::settle(conn, &workspace, &named, &found)?;
+			}
+			Ok(())
 		})
 	})
 	.await?;
-	Ok(answer(LinearState::Connected, None, Vec::new()))
+	let (state, message) = match &error {
+		Some(e) => failed(client, e),
+		None => (LinearState::Connected, None),
+	};
+	Ok(answer(state, message, Vec::new()))
 }
 
 /// Find issues to link. Stores nothing.

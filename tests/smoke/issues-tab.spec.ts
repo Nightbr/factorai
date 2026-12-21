@@ -155,7 +155,12 @@ test.describe('issues tab', () => {
 		await indexed('BIL-96', 'prompt', false);
 		await page.waitForTimeout(300);
 		await expect(page.getByTestId('issue-list').locator('> li')).toHaveCount(1);
+		// Behind another window it waits too, and is asked on the way back.
+		await page.evaluate(() => window.__FACTORAI_EMIT__?.('tauri://blur', null));
 		await indexed('BIL-96', 'prompt', true);
+		await page.waitForTimeout(300);
+		await expect(page.getByTestId('issue-list').locator('> li')).toHaveCount(1);
+		await page.evaluate(() => window.__FACTORAI_EMIT__?.('tauri://focus', null));
 		await expect(page.getByTestId('issue-BIL-96')).toBeVisible();
 	});
 

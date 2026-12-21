@@ -298,8 +298,7 @@ pub enum IndexerPhase {
 pub struct SessionsChanged {
 	pub project_id: String,
 	pub session_ids: Vec<String>,
-	/// What they are about may have changed too: one names an issue it did not
-	/// name before, or an agent linked one (F34).
+	/// One of them names an issue it did not name before (F34).
 	pub issues: bool,
 }
 

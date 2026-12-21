@@ -8319,8 +8319,9 @@ can be linked to several sessions, and a session to several issues.
   `ada-bil-142`. The branch is every one Claude Code recorded in the transcript,
   the one a Codex thread started on, and, with the session in front, that of the
   linked worktree it works in (F21).
-- **Its Linear URL is in one of your prompts.** Yours only: not a tool's output, a
-  skill's text, a summary, a notification, nor what a sub-agent was told.
+- **Its Linear URL is in one of your prompts**, one you typed while the agent was
+  working included. Yours only: not a command's or a tool's output, a skill's text,
+  AGENTS.md, a summary, a notification, nor what a sub-agent was told.
 
 A bare key in a prompt links nothing, and neither does anything the agent writes:
 people and agents mention issues they are not working on.
@@ -8373,8 +8374,8 @@ session.
 
 **When it asks.** Every 60 seconds **only while the tab is in front and the window
 has focus**, and on the refresh button: one query for all the linked issues, and one more for keys nobody has asked about
-yet. With neither it asks nothing. A key found while the tab is in front is asked
-about at once. A search asks after a 250 ms pause in typing.
+yet. With neither it asks nothing. A key found while the tab is in front and the
+window has focus is asked about at once. A search asks after a 250 ms pause in typing.
 
 ### Which tracker
 

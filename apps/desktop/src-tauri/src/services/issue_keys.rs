@@ -6,19 +6,22 @@
 //! is asked which are issues when the tab is in front ([`super::linear::refresh`]),
 //! and [`settle`] links those.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
 use rusqlite::{params, Connection, Transaction};
+use serde_json::Value;
 
+use crate::db::Db;
 use crate::error::AppResult;
-use crate::models::{Issue, IssueScope, IssueSource, SessionEvent};
+use crate::models::{GitWorktree, Issue, IssueScope, IssueSource, SessionEvent};
 use crate::services::jsonl::{flatten_message_text, title_display};
 use crate::services::linear::{self, Identity, Reference};
+use crate::services::sessions::WorktreeSignals;
 use crate::services::{git, issues, sessions};
 
 /// The most keys one refresh asks about. The rest wait for the next.
-const MAX_ASKED: i64 = 100;
+const MAX_ASKED: usize = 100;
 
 /// A key and where it was read. The workspace is a URL's; a branch has none.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -54,7 +57,9 @@ fn in_prompt(text: &str) -> Vec<Named> {
 		.filter_map(|(at, _)| {
 			let url = &text[at..];
 			let end = url.find(|c: char| !c.is_ascii_alphanumeric() && !"./-_".contains(c));
-			let Reference { key, workspace } = linear::reference(&url[..end.unwrap_or(url.len())])?;
+			// What ends a sentence, or emphasis, does not end a URL.
+			let url = url[..end.unwrap_or(url.len())].trim_end_matches(['.', '_', '-']);
+			let Reference { key, workspace } = linear::reference(url)?;
 			Some(Named {
 				key,
 				source: IssueSource::Prompt,
@@ -81,18 +86,47 @@ pub fn named_by(event: &SessionEvent) -> Vec<Named> {
 /// summary of the session so far, a note that a task finished. An issue named in
 /// one of those was not named by them.
 fn human_prompt(event: &SessionEvent) -> Option<String> {
-	let message = event.message.as_ref().filter(|m| m.role == "user")?;
-	let set = |flag: &str| event.extra.get(flag).and_then(|v| v.as_bool()).unwrap_or(false);
+	// Typed while Claude was working, and kept in a shape of its own.
+	let queued = event.extra.get("attachment").filter(|a| a["type"] == "queued_command");
+	let content = match (queued, &event.message) {
+		(Some(queued), _) => &queued["prompt"],
+		(None, Some(message)) if message.role == "user" => &message.content,
+		_ => return None,
+	};
+	let field = |name: &str| queued.and_then(|q| q.get(name)).or_else(|| event.extra.get(name));
+	let set = |name: &str| field(name).and_then(|v| v.as_bool()).unwrap_or(false);
 	if set("isMeta") || set("isCompactSummary") || set("isSidechain") {
 		return None;
 	}
 	// Newer transcripts say who sent it.
-	let sender = event.extra.get("origin").and_then(|o| o.get("kind")).and_then(|k| k.as_str());
+	let sender = field("origin").and_then(|o| o.get("kind")).and_then(|k| k.as_str());
 	if sender.is_some_and(|kind| kind != "human") {
 		return None;
 	}
-	let text = title_display(&flatten_message_text(&message.content))?;
-	(!text.starts_with("<task-notification>")).then_some(text)
+	// Block by block: what an agent injects shares a message with what was typed.
+	let blocks = content.as_array().map_or(std::slice::from_ref(content), Vec::as_slice);
+	let typed: Vec<String> = blocks
+		.iter()
+		.map(|block| match block {
+			Value::String(_) => flatten_message_text(block),
+			_ => flatten_message_text(&Value::Array(vec![block.clone()])),
+		})
+		.filter_map(|text| title_display(&text))
+		.filter(|text| !is_injected(text))
+		.collect();
+	(!typed.is_empty()).then(|| typed.join("\n"))
+}
+
+/// Whether a block is the agent's own, once `title_display` has taken out what it
+/// knows: it opens with a bare tag (`<bash-stdout>`, `<user_shell_command>`,
+/// `<task-notification>`), or is the AGENTS.md Codex sends as a user turn. The tag
+/// is any tag, because both agents add new ones.
+fn is_injected(text: &str) -> bool {
+	let tag = text.strip_prefix('<').and_then(|rest| rest.split_once('>')).map(|(tag, _)| tag);
+	let is_name = |tag: &str| {
+		!tag.is_empty() && tag.chars().all(|c| c.is_ascii_alphanumeric() || "_-".contains(c))
+	};
+	tag.is_some_and(is_name) || text.starts_with("# AGENTS.md instructions")
 }
 
 /// Keep what a session named, and say whether any of it is new.
@@ -117,22 +151,43 @@ pub fn remember(
 /// An agent that drives a worktree by absolute path, or a Codex that moved there,
 /// never has that branch in its transcript (F21). Only a linked one: the main
 /// checkout's branch now says nothing about a session that ended last week.
-pub fn remember_worktree(conn: &mut Connection, session_id: &str, now: i64) -> AppResult<()> {
-	let Some((root, dirs)) = sessions::worktree_candidates(conn, session_id)? else {
+///
+/// Git is asked with no hold on the database.
+pub fn remember_worktree(db: &Db, session_id: &str, now: i64) -> AppResult<()> {
+	let Some(at) = db.read(|conn| sessions::worktree_signals(conn, session_id))? else {
 		return Ok(());
 	};
-	let worktrees = git::worktrees(&root).unwrap_or_default();
-	let linked = |dir: &String| {
-		let inside = |path: &str| Path::new(dir).starts_with(path);
-		let checkout = worktrees.iter().filter(|w| inside(&w.path)).max_by_key(|w| w.path.len())?;
-		(!checkout.is_main).then(|| checkout.branch.clone()).flatten()
+	let worktrees = git::worktrees(&at.project_path).unwrap_or_default();
+	let Some(branch) = working_in(&worktrees, &at).and_then(|w| w.branch.as_deref()) else {
+		return Ok(());
 	};
-	let Some(branch) = dirs.iter().find_map(linked) else { return Ok(()) };
-	let named = in_branch(&branch).into_iter().map(|named| (named, now)).collect();
-	let tx = conn.transaction()?;
-	remember(&tx, session_id, &named)?;
-	tx.commit()?;
-	Ok(())
+	let named: HashMap<Named, i64> =
+		in_branch(branch).into_iter().map(|named| (named, now)).collect();
+	if named.is_empty() {
+		return Ok(());
+	}
+	db.with_mut(|conn| {
+		let tx = conn.transaction()?;
+		remember(&tx, session_id, &named)?;
+		tx.commit()?;
+		Ok(())
+	})
+}
+
+/// The linked worktree a session works in, by the panel's own order (F21). A
+/// checkout somebody chose settles it, **the main one included**. Without one, the
+/// latest path its tools named in a linked worktree, then its last directory.
+fn working_in<'a>(worktrees: &'a [GitWorktree], at: &WorktreeSignals) -> Option<&'a GitWorktree> {
+	let there = || worktrees.iter().filter(|w| w.exists);
+	let chosen = at.chosen.as_ref().and_then(|path| there().find(|w| w.path == *path));
+	if let Some(chosen) = chosen {
+		return Some(chosen).filter(|w| !w.is_main);
+	}
+	let linked = |dir: &String| {
+		let holds = |w: &&GitWorktree| Path::new(dir).starts_with(&w.path);
+		there().filter(holds).max_by_key(|w| w.path.len()).filter(|w| !w.is_main)
+	};
+	at.touched.iter().rev().chain(&at.last_cwd).find_map(linked)
 }
 
 /// One key of one session, to ask about.
@@ -143,9 +198,9 @@ pub struct Pending {
 	pub seen_at: i64,
 }
 
-/// The keys in scope that this workspace has not answered for, oldest first. With
-/// `again`, also the ones it said are not issues: the refresh button may be
-/// pressed because one now is.
+/// The keys in scope that this workspace has not answered for, the latest first.
+/// With `again`, also the ones it said are not issues, after those: the refresh
+/// button may be pressed because one now is.
 pub fn pending(
 	conn: &Connection,
 	workspace: &Identity,
@@ -166,10 +221,10 @@ pub fn pending(
 		   AND (k.asked_in IS NOT ?3 OR (?4 AND NOT EXISTS (
 		     SELECT 1 FROM session_issues l JOIN issues i USING (tracker, workspace_id, issue_id)
 		     WHERE l.session_id = k.session_id AND l.workspace_id = ?3 AND i.key = k.key)))
-		 ORDER BY k.seen_at, k.source LIMIT {MAX_ASKED}"
+		 ORDER BY k.asked_in IS ?3, k.seen_at DESC, k.source DESC"
 	);
 	let url_key = workspace.workspace_key.to_ascii_lowercase();
-	let rows = conn
+	let rows: Vec<Pending> = conn
 		.prepare(&sql)?
 		.query_map(params![id, url_key, workspace.workspace_id, again], |row| {
 			Ok(Pending {
@@ -183,7 +238,12 @@ pub fn pending(
 			})
 		})?
 		.collect::<rusqlite::Result<_>>()?;
-	Ok(rows)
+	// By key and not by row: a hundred sessions on `node-20` are one question.
+	let mut keys: HashSet<String> = HashSet::new();
+	let asked = |p: &Pending| {
+		keys.contains(&p.named.key) || (keys.len() < MAX_ASKED && keys.insert(p.named.key.clone()))
+	};
+	Ok(rows.into_iter().filter(asked).collect())
 }
 
 /// Link the keys that turned out to be issues, and note that all were asked.
@@ -194,11 +254,10 @@ pub fn settle(
 	found: &[Issue],
 ) -> AppResult<()> {
 	let tx = conn.transaction()?;
-	for Pending { session_id, named, seen_at } in asked {
-		if let Some(issue) = found.iter().find(|issue| issue.key == named.key) {
-			issues::link_in(&tx, session_id, issue, named.source, *seen_at)?;
-		}
-		tx.execute(
+	// The oldest first: what named an issue first is what the card says linked it.
+	for Pending { session_id, named, seen_at } in asked.iter().rev() {
+		// No row is a session deleted, or given its agent's id, while Linear answered.
+		let still_here = tx.execute(
 			"UPDATE session_issue_keys SET asked_in = ?5
 			 WHERE session_id = ?1 AND key = ?2 AND source = ?3 AND workspace_key = ?4",
 			params![
@@ -208,7 +267,10 @@ pub fn settle(
 				named.workspace_key,
 				workspace_id
 			],
-		)?;
+		)? > 0;
+		if let Some(issue) = found.iter().find(|issue| still_here && issue.key == named.key) {
+			issues::link_in(&tx, session_id, issue, named.source, *seen_at)?;
+		}
 	}
 	tx.commit()?;
 	Ok(())
@@ -239,10 +301,11 @@ mod tests {
 	#[test]
 	fn a_prompt_names_only_the_urls_in_it() {
 		let text = "Fix https://linear.app/Acme/issue/bil-142/stripe-retries?x=1, see \
-			(linear.app/acme/issue/BIL-7). Not BIL-9, linear.app/acme/project/BIL-3 or linear.app/.";
+			(linear.app/acme/issue/BIL-7), _linear.app/acme/issue/BIL-8_ and \
+			linear.app/acme/issue/BIL-9. Not BIL-1, linear.app/acme/project/BIL-3 or linear.app/.";
 		let named = in_prompt(text);
 		assert_eq!(named[0].workspace_key, "acme");
-		assert_eq!(keys(named), ["BIL-142", "BIL-7"]);
+		assert_eq!(keys(named), ["BIL-142", "BIL-7", "BIL-8", "BIL-9"]);
 	}
 
 	#[test]
@@ -263,7 +326,49 @@ mod tests {
 		}
 		let origin = r#""origin":{"kind":"task-notification"},"#;
 		assert_eq!(turn(origin, format!("Do {url}")), [""; 0]);
-		assert_eq!(turn("", format!("<task-notification>{url}</task-notification>")), [""; 0]);
-		assert_eq!(turn("", format!("<system-reminder>{url}</system-reminder>ok")), [""; 0]);
+		for injected in [
+			"<task-notification>URL</task-notification>",
+			"<bash-stdout>URL</bash-stdout><bash-stderr></bash-stderr>",
+			"<system-reminder>URL</system-reminder>ok",
+			"<user_shell_command>gh pr view URL</user_shell_command>",
+			"<skill>URL</skill>",
+			"# AGENTS.md instructions\n\n<INSTRUCTIONS>URL</INSTRUCTIONS>",
+		] {
+			assert_eq!(turn("", injected.replace("URL", url)), [""; 0], "{injected}");
+		}
+		assert_eq!(turn("", format!("<bash-input>open {url}</bash-input>")), ["BIL-142"]);
+	}
+
+	#[test]
+	fn each_block_of_a_message_is_judged_by_itself() {
+		let url = |key: &str| format!("https://linear.app/acme/issue/{key}");
+		let block = |text: String| serde_json::json!({ "type": "text", "text": text });
+		let event = serde_json::from_value(serde_json::json!({
+			"type": "user",
+			"message": { "role": "user", "content": [
+				block("<environment_context>x</environment_context>".into()),
+				block(format!("<skill>{}</skill>", url("BIL-1"))),
+				block(format!("Do {}", url("BIL-2"))),
+			]},
+		}));
+		assert_eq!(keys(named_by(&event.expect("event"))), ["BIL-2"]);
+	}
+
+	/// A prompt typed while Claude works is not a `user` line.
+	#[test]
+	fn a_queued_prompt_counts_when_a_human_queued_it() {
+		let queued = |kind: &str| {
+			let event = serde_json::from_value(serde_json::json!({
+				"type": "attachment",
+				"attachment": {
+					"type": "queued_command", "commandMode": "prompt", "origin": { "kind": kind },
+					"prompt": "Also https://linear.app/acme/issue/BIL-7",
+				},
+			}));
+			keys(named_by(&event.expect("event")))
+		};
+		assert_eq!(queued("human"), ["BIL-7"]);
+		assert_eq!(queued("task-notification"), [""; 0]);
+		assert_eq!(queued("peer"), [""; 0]);
 	}
 }

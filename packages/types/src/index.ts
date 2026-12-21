@@ -739,8 +739,8 @@ export interface IndexerProgressEvent {
 export interface SessionsChangedEvent {
 	projectId: string;
 	sessionIds: string[];
-	/** One of them names an issue it did not name before, or an agent linked one
-	 *  (F34): there is something new to ask Linear. */
+	/** One of them names an issue it did not name before (F34): there is something
+	 *  new to ask Linear. */
 	issues: boolean;
 }
 

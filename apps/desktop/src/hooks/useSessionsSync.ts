@@ -1,6 +1,6 @@
 import { queryKeys } from '@lib/queryKeys';
 import { events } from '@lib/tauri';
-import { useQueryClient } from '@tanstack/react-query';
+import { focusManager, useQueryClient } from '@tanstack/react-query';
 import { useEffect } from 'react';
 
 /**
@@ -61,8 +61,14 @@ export function useSessionsSync(): void {
 				// have gone. This reads the store and never asks Linear.
 				void queryClient.invalidateQueries({ queryKey: ['issues', 'linked'] });
 				// A new key in a branch or a prompt is a question for Linear, and only
-				// the tab in front asks it.
-				if (issues) void queryClient.invalidateQueries({ queryKey: ['issues', 'refresh'] });
+				// the tab in front asks it. Unlike the rest it leaves the machine, so
+				// it waits for the window to have the focus, which asks what is stale.
+				if (issues) {
+					void queryClient.invalidateQueries({
+						queryKey: ['issues', 'refresh'],
+						refetchType: focusManager.isFocused() ? 'active' : 'none',
+					});
+				}
 				// Prefix, not one project's key: the checkout list is keyed by
 				// *path* and this event carries a project id, and the two cannot be
 				// joined here without a lookup this hook has no business doing.

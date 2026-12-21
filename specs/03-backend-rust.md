@@ -1656,9 +1656,10 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
   because an unlock prompt needs somebody there to answer it.
 - **`refresh`** asks for the linked issues in one query, by id, 250 at most and
   open ones first. An id Linear leaves out of its answer is marked `missing`.
-  Before that, it asks about the keys `issue_keys` noted for the scope and nobody
-  has answered for, 100 at most, in one query by team and number, and links the
-  issues it gets. By hand it also asks again about those that were not issues.
+  Beside that query goes one for the keys `issue_keys` noted for the scope and
+  nobody has answered for, 100 at most, by team and number, which links the issues
+  it gets. By hand it also asks again about those that were not issues, after the
+  new ones. Each answer is kept whatever became of the other.
 - **`search`** looks up what is shaped like a key or a Linear URL, and searches
   for anything else. A key that names no issue (`UTF-8`) is searched for too. A
   URL of another workspace says so instead.
@@ -1689,7 +1690,9 @@ tables, and nothing about the network.
   prompt the human wrote. The indexer calls it for every event it parses, a
   sub-agent's excepted, and `PARSE_VERSION` 7 reads older transcripts again.
 - **`remember_worktree`** adds the branch of the linked worktree a session works
-  in, when the tab asks about that session. Its transcript may never name it.
+  in, when the tab asks about that session. Its transcript may never name it. Which
+  checkout that is follows the panel's order (F21), and git is read with no hold on
+  the database.
 - **`pending` and `settle`** are `linear::refresh`'s two halves: what to ask, and
   what the answer links.
 
