@@ -232,6 +232,12 @@ session, but not every running session is a tab. Anything that read `bySession`
 as "has a tab" is wrong as of that feature, and nothing in the types will say
 so.
 
+Each live entry holds execution (`status`) and a nullable request
+(`attention`) together. Both come from `terminal_list` on adoption and
+`terminal:status` thereafter, keyed by PTY ID. Requests never transfer
+to a restarted session. Close, restart and quit consult execution alone.
+An `awaiting_process` with a permission request still protects its shell.
+
 Persisted as `factorai.terminals` v1, `partialize`d down to `tabs` alone. A
 `terminalId` from a previous run names nothing, and a persisted status would be a
 claim about a process that is gone; restored entries come back with neither, which
