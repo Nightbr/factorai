@@ -834,6 +834,7 @@ interface TestFixture {
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };
 	liveTerminals?: TerminalStatusDto[];
+	terminalListDelayMs?: number;
 	/** Make `terminal_spawn` reject with this `AppError`, as a missing CLI does. */
 	terminalSpawnFails?: { kind: string; message: string };
 	/** Make `list_routine_runs` reject, for the Runs tab's error state (F22). */
@@ -1808,6 +1809,9 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'app_quit_confirmed':
 			return undefined as unknown as T;
 		case 'terminal_list':
+			if (fx?.terminalListDelayMs) {
+				await new Promise((resolve) => setTimeout(resolve, fx.terminalListDelayMs));
+			}
 			return (fx?.liveTerminals ?? []) as unknown as T;
 		// A browser has no web process of ours to lose, so there is never
 		// anything to report (ADR-0059).

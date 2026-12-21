@@ -84,7 +84,7 @@ function RootLayout() {
 	// `terminal_list` had no caller on this side at all.
 	useEffect(() => {
 		const stopWatching = terminalDelivery.watchLive(cmd.terminalList, (live) => {
-			useTerminalStore.getState().adoptLive(live);
+			restoreTerminalOutput(live);
 			// **And the project footer's shells** (ADR-0032). One call, two
 			// stores: the agents are keyed by session id and the shells by the
 			// pane key Rust round-tripped, and neither can see the other's.
@@ -92,7 +92,7 @@ function RootLayout() {
 			// PTY ran on unreachable, and clicking the chip spawned a second one
 			// beside it.
 			useShellStore.getState().adoptLive(live);
-			return restoreTerminalOutput(live);
+			useTerminalStore.getState().adoptLive(live);
 		});
 		// What every shell chip is labelled (F23 as amended by F24). Asked once
 		// and persisted, so on every launch but the first the chips already have

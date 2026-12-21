@@ -451,7 +451,9 @@ after xterm's write callback. Send after 8 ms and retry unconfirmed batches
 on rejection or timeout. Drop stale callbacks on disposal. On reload,
 install both listeners and register the live IDs before requesting the
 unconfirmed suffix under a fresh epoch. Retry a failed resume with the
-same epoch. If an old launch produces output after the reload snapshot,
+same epoch. Wait for the first live snapshot before agent and shell panes
+decide whether to launch. A slow response must not start a second PTY.
+If an old launch produces output after the reload snapshot,
 check the live list again. Adopt only unbound IDs confirmed by Rust,
 without buffering stray events or rebasing a new launch.
 For a live hidden session or shell,

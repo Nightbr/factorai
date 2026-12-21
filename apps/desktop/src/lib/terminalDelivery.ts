@@ -64,8 +64,7 @@ export function createTerminalDelivery(bridge: Bridge) {
 	}
 
 	/** Rebuild a hidden xterm only when its first unconfirmed bytes arrive. */
-	async function restore(ids: TerminalId[], attach: (id: TerminalId) => void) {
-		await ready();
+	function restore(ids: TerminalId[], attach: (id: TerminalId) => void) {
 		const live = ids.filter(unbound);
 		for (const id of live) restored.set(id, () => attach(id));
 		if (live.length) resume(live);
@@ -88,7 +87,7 @@ export function createTerminalDelivery(bridge: Bridge) {
 	 * writes. A launch bound in this renderer always keeps its own route. */
 	function watchLive<T extends { id: TerminalId }>(
 		list: () => Promise<T[]>,
-		adopt: (live: T[]) => Promise<void>,
+		adopt: (live: T[]) => void,
 	): Off {
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let disposed = false;
@@ -103,7 +102,7 @@ export function createTerminalDelivery(bridge: Bridge) {
 				const snapshot = await list();
 				if (disposed) return;
 				const missing = snapshot.filter((t) => unbound(t.id));
-				if (missing.length) await adopt(missing);
+				adopt(missing);
 			} catch (error) {
 				if (disposed) return;
 				console.error('Restoring live terminals failed', error);

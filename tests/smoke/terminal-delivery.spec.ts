@@ -36,6 +36,7 @@ test('@smoke reload binds the live PTY and Codex adoption keeps the same xterm',
 }) => {
 	await installMockBridge(page, {
 		...fixtureOneProjectOneSession(),
+		terminalListDelayMs: 400,
 		liveTerminals: [
 			{
 				id: 'live-pty',
@@ -55,6 +56,9 @@ test('@smoke reload binds the live PTY and Codex adoption keeps the same xterm',
 	await page.goto(url);
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 	await page.reload();
+	await page.waitForFunction(() =>
+		window.__FACTORAI_TEST_CALLS__?.some((c) => c.name === 'terminal_output_resume'),
+	);
 	const screen = page.locator('.xterm:visible .xterm-rows');
 	await expect(screen).toBeVisible();
 	await page.evaluate(

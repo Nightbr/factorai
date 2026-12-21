@@ -190,7 +190,7 @@ it('ignores callbacks after disposal, retries rejected batches and isolates the 
 	view.data.mock.calls[0][1]();
 	const restored = sink();
 	const attach = vi.fn((id: string) => bus.connect(id, restored));
-	await bus.restore(['live'], attach);
+	bus.restore(['live'], attach);
 	const epoch = bus.bridge.resume.mock.calls[0][1];
 	bus.data('live');
 	expect(attach).not.toHaveBeenCalled();

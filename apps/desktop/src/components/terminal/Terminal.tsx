@@ -739,9 +739,9 @@ function getRoutinePane(): HTMLDivElement {
 
 /** A reload loses the hosts, including tabless routines and folded shells.
  * Recreate a consumer on first output without opening a tab (ADR-0086). */
-export function restoreTerminalOutput(live: TerminalStatusDto[]): Promise<void> {
+export function restoreTerminalOutput(live: TerminalStatusDto[]): void {
 	const byId = new Map(live.map((terminal) => [terminal.id, terminal]));
-	return terminalDelivery.restore([...byId.keys()], (id) => {
+	terminalDelivery.restore([...byId.keys()], (id) => {
 		const terminal = byId.get(id);
 		const key = terminal?.sessionId ?? terminal?.clientKey;
 		if (!key || !terminal) return;
@@ -817,6 +817,7 @@ export function Terminal({
 }: TerminalProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
 	const unread = useUnreadSession(sessionId);
+	const liveReady = useTerminalStore((s) => s.liveReady);
 	const [displayed, setDisplayed] = useState<PooledTerm>();
 	// File links in the agent's output (F19). **Session cwd first, then the
 	// project root**: the same string for a fresh session, and different for a
@@ -842,7 +843,7 @@ export function Terminal({
 		// Wait for the answer rather than spawning against a guess (PERF-09).
 		// `undefined` is "`list_projects` has not said yet"; `null` is "it said,
 		// and there is no folder", which is a real answer and does run.
-		if (projectCwd === undefined) return;
+		if (projectCwd === undefined || !liveReady) return;
 
 		// **Looking at a session is what opens it.** A routine's session is live
 		// with no tab until now (ADR-0026), and `attach` — where a tab otherwise
@@ -946,7 +947,7 @@ export function Terminal({
 			clearTimeout(deferred);
 			teardown?.();
 		};
-	}, [sessionId, projectId, projectCwd, expectedTerminal]);
+	}, [sessionId, projectId, projectCwd, expectedTerminal, liveReady]);
 
 	// `p-2` is also the slack the rows paint into at a fractional zoom — see the
 	// last-column rule in the desktop app's stylesheet, which is written against

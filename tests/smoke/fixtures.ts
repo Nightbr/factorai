@@ -72,6 +72,7 @@ export interface TestFixture {
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };
 	liveTerminals?: TerminalStatusDto[];
+	terminalListDelayMs?: number;
 	/** Make `terminal_spawn` reject with this `AppError`, as a missing CLI does. */
 	terminalSpawnFails?: { kind: string; message: string };
 	/** The id `shell_spawn` hands back (F23). Pin it and every pane of a chip
