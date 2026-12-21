@@ -7808,8 +7808,8 @@ each when it can run.
 
 **Typing** matches every session in the workspace, not only the recent ones,
 and every project and routine. The match is fuzzy: every character in order,
-ignoring case, contiguous runs and word starts ranked higher, recency breaking
-ties. Every word of the query must match; a word may match the row's project
+ignoring case, contiguous runs and word starts ranked higher, recency and then the
+shorter label breaking ties ("new session in" means *New session in…*). Every word of the query must match; a word may match the row's project
 name instead, at half weight, so "site fix" finds *Fix the header* in
 `website`. Each group is capped (50 sessions, 10 projects, 10 routines,
 10 actions): a query that matches more needs another word.
