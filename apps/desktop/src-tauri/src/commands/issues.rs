@@ -4,10 +4,13 @@
 //! Reading what is linked never waits for Linear. `refresh_issues` is the call
 //! that does, and what it learns is read back with `linked_issues`.
 
-use tauri::State;
+use tauri::{AppHandle, Emitter as _, Manager as _, State};
 
 use crate::error::AppResult;
-use crate::models::{Issue, IssueAnswer, IssueScope, IssueSource, LinkedIssue, TrackerChoice};
+use crate::models::{
+	Issue, IssueAnswer, IssueScope, IssueSource, LinkedIssue, SessionsChanged, TrackerChoice,
+};
+use crate::services::linear::{AgentLink, SessionNow};
 use crate::services::{issues, linear};
 use crate::state::AppState;
 
@@ -47,6 +50,27 @@ pub fn link_issue(state: State<'_, AppState>, session_id: String, issue: Issue) 
 		issues::link(conn, &session_id, &issue, IssueSource::Hand, crate::epoch_ms())?;
 		Ok(())
 	})
+}
+
+/// The agent's `linkIssue`. The renderer hears of a link it did not make through
+/// `sessions:changed`, which reads what is linked again.
+pub async fn link_for_agent(
+	app: AppHandle,
+	project_id: String,
+	named: String,
+	session: SessionNow,
+) -> AppResult<AgentLink> {
+	let state = app.state::<AppState>();
+	let (db, secrets) = (state.db.clone(), state.secrets.clone());
+	let now = crate::epoch_ms();
+	let link = linear::link_for_agent(db, secrets, &state.linear, &named, session.clone(), now);
+	let link = link.await?;
+	if matches!(link, AgentLink::Linked(_)) {
+		let session_ids = session().into_iter().collect();
+		let changed = SessionsChanged { project_id, session_ids, issues: false };
+		let _ = app.emit("sessions:changed", changed);
+	}
+	Ok(link)
 }
 
 /// Unlink an issue by hand. It holds: nothing but a hand links it again.

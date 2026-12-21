@@ -8,7 +8,7 @@
 //! Only the connected workspace's links are ever read. The others stay, and come
 //! back with their workspace.
 
-use rusqlite::{params, Connection, Row, Transaction};
+use rusqlite::{params, Connection, OptionalExtension as _, Row, Transaction};
 
 use crate::error::AppResult;
 use crate::models::{
@@ -35,6 +35,27 @@ pub fn default_tracker(conn: &Connection) -> AppResult<TrackerChoice> {
 		Some(_) => TrackerChoice::Linear,
 		None => TrackerChoice::None,
 	})
+}
+
+/// The tracker a project uses: its own choice, or the app's default.
+pub fn tracker_of(conn: &Connection, project_id: &str) -> AppResult<TrackerChoice> {
+	let sql = "SELECT tracker FROM project_trackers WHERE project_id = ?1";
+	let own: Option<String> = conn.query_row(sql, [project_id], |row| row.get(0)).optional()?;
+	match own.as_deref().and_then(TrackerChoice::parse) {
+		Some(own) => Ok(own),
+		None => default_tracker(conn),
+	}
+}
+
+/// Whether the human unlinked this issue from this session.
+pub fn is_dismissed(conn: &Connection, session_id: &str, issue: &Issue) -> AppResult<bool> {
+	Ok(conn.query_row(
+		"SELECT EXISTS (SELECT 1 FROM session_issues
+		   WHERE session_id = ?1 AND tracker = ?2 AND workspace_id = ?3 AND issue_id = ?4
+		     AND dismissed_at IS NOT NULL)",
+		params![session_id, TRACKER, issue.workspace_id, issue.id],
+		|row| row.get(0),
+	)?)
 }
 
 /// A project's own choice, or `None` for the app's default.

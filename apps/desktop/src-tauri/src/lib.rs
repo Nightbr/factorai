@@ -245,6 +245,26 @@ pub fn run() {
 							)
 						})
 					},
+				})
+				// `linkIssue` (F34). The state is read per call: the Linear client in
+				// it is made after this manager.
+				.with_issue_linker(services::terminal::IssueLinker {
+					offered: {
+						let db = db.clone();
+						Arc::new(move |project_id| {
+							let tracker = db.read(|c| services::issues::tracker_of(c, project_id));
+							matches!(tracker, Ok(models::TrackerChoice::Linear))
+						})
+					},
+					link: {
+						let app = app.handle().clone();
+						Arc::new(move |project_id, named, session| {
+							let app = app.clone();
+							Box::pin(commands::issues::link_for_agent(
+								app, project_id, named, session,
+							))
+						})
+					},
 				});
 			let live = terminals.clone();
 			let reap = terminals.clone();

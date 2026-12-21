@@ -85,7 +85,8 @@ services/
     mod.rs            #   (F22 slice 3, ADR-0029)
     server.rs         # a streamable-HTTP endpoint per session
     tools.rs          # listRoutines, createRoutine, updateRoutine,
-                      #   setRoutineEnabled — reaching the agent as mcp__factorai__*
+                      #   setRoutineEnabled, linkIssue (F34) — reaching the agent
+                      #   as mcp__factorai__*
   ide/                # the bridge (F20, ADR-0017) — the tools the CLI calls
     mod.rs
     lockfile.rs       # ~/.claude/ide/<port>.lock — the one thing we write there
@@ -1136,6 +1137,13 @@ to the PTY, which is how ADR-0005's teardown covers them without a second
 mechanism. `services/mcp_wire.rs` holds what they share: the JSON-RPC envelope,
 the tool-result-versus-transport-error distinction, and `initialize`.
 
+**A tool may ask the network**, so the tool server's handler returns a future.
+`linkIssue` (F34) does: `IssueLinker`, closures on `TerminalManager` like
+`RoutineStore`, reaches `linear::link_for_agent`. The session's id is read after
+Linear answers, because a Codex session may take its agent's id meanwhile
+(`session:adopted`), and a session that has ended has none. A link it makes emits
+`sessions:changed`.
+
 `--strict-mcp-config` is **never** passed with our `--mcp-config`: it would make
 ours the only MCP servers a session has and silently drop every one the user
 configured. There is a test for that sentence.
@@ -1663,6 +1671,8 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
 - **`search`** looks up what is shaped like a key or a Linear URL, and searches
   for anything else. A key that names no issue (`UTF-8`) is searched for too. A
   URL of another workspace says so instead.
+- **`link_for_agent`** is `linkIssue`: one issue by key, linked with the source
+  `agent`, or the reason it was not, in words for the agent.
 - **`FACTORAI_LINEAR_ENDPOINT`** points a dev build at a stub. A release build
   does not read it.
 - **Tests** (`tests/linear_connection.rs`) run against a stub server on loopback
