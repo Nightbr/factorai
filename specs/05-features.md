@@ -2164,8 +2164,8 @@ you. These are display choices. Guards always read execution.
   every tab being a live PTY and so a row of identical green; that is no longer
   what a live PTY means.
 
-**Motion indicates an unseen reply.** Only the thin outer ring pulses.
-The execution mark stays steady. Respect reduced motion (DESIGN.md § Status
+**No status mark animates.** A thin steady outer ring indicates an unseen
+reply. The execution mark inside keeps its meaning (DESIGN.md § Status
 Dot). Aggregate project badges continue to report execution and requests.
 
 **Tooltip.** The state plus relative last activity: `Waiting for input · 12s
@@ -2259,9 +2259,11 @@ session has never been opened, ran without a tab or has stopped.
 Mark unseen replies on the status dot, waveform or request diamond in the
 sidebar, project list, tab, header, routine runs and palette. When there is
 no execution mark, give the unread ring a neutral centre. Keep an accessible
-text alternative. Seeing the current reply removes the ring and its pulse
+text alternative. Seeing the current reply removes the ring
 without affecting execution, attention or row order. Read the latest
 reply from the project list or session header without starting a process.
+The read-only view renders the reply as Markdown (GFM). Raw HTML stays inert.
+Web links open in the browser; relative links and images stay text.
 The read-only view holds the version opened even if another reply arrives.
 
 Only a visible, focused window can acknowledge a reply. Either the read-only
