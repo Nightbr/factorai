@@ -12,17 +12,66 @@ import { binaryOverride } from '@lib/settingsDraft';
 import { cmd, openExternally } from '@lib/tauri';
 import type { BinaryProbe } from '@components/settings/AgentsSection';
 
-const SIGN_IN = 'gh auth login';
-const INSTALL_URL = 'https://cli.github.com';
+/** Which forge CLI a card, a draft field or a probe is about. */
+export type ForgeCliId = 'gh' | 'glab';
+
+/** What differs between the two forge cards; everything else is shared. */
+interface ForgeCli {
+	id: ForgeCliId;
+	/** The card's test id and the `settings-integration-<card>` it lives in. */
+	card: 'github' | 'gitlab';
+	name: string;
+	icon: ComponentType<SVGProps<SVGSVGElement>>;
+	cliName: string;
+	/** What the forge calls them, for the sentences that say what is hidden. */
+	items: string;
+	signIn: string;
+	installUrl: string;
+	installLabel: string;
+	queryKey: readonly unknown[];
+	check: () => Promise<ForgeCliStatus>;
+	validate: (path: string) => Promise<ClaudeCliStatus>;
+}
+
+const FORGES: ForgeCli[] = [
+	{
+		id: 'gh',
+		card: 'github',
+		name: 'GitHub',
+		icon: IconGitHub,
+		cliName: 'GitHub CLI',
+		items: 'Pull requests',
+		signIn: 'gh auth login',
+		installUrl: 'https://cli.github.com',
+		installLabel: 'Open cli.github.com',
+		queryKey: queryKeys.ghCli(),
+		check: () => cmd.checkGhCli(),
+		validate: (path) => cmd.validateGhBinary(path),
+	},
+	{
+		id: 'glab',
+		card: 'gitlab',
+		name: 'GitLab',
+		icon: IconGitLab,
+		cliName: 'GitLab CLI',
+		items: 'Merge requests',
+		signIn: 'glab auth login',
+		installUrl: 'https://gitlab.com/gitlab-org/cli#installation',
+		installLabel: 'Open the glab install guide',
+		queryKey: queryKeys.glabCli(),
+		check: () => cmd.checkGlabCli(),
+		validate: (path) => cmd.validateGlabBinary(path),
+	},
+];
 
 interface IntegrationsSectionProps {
-	/** The `gh` override field's text, verbatim — the parent's draft owns it. */
-	ghBinary: string;
-	onGhBinary: (next: string) => void;
-	/** The last probe of the override, held by the parent because Save reads
-	 *  it: a path known to be bad disables the button, as for the agents. */
-	probe: BinaryProbe | null;
-	onProbed: (probe: BinaryProbe | null) => void;
+	/** Each override field's text, verbatim — the parent's draft owns them. */
+	binaries: Record<ForgeCliId, string>;
+	onBinary: (id: ForgeCliId, next: string) => void;
+	/** The last probe of each override, held by the parent because Save reads
+	 *  them: a path known to be bad disables the button, as for the agents. */
+	probes: Record<ForgeCliId, BinaryProbe | null>;
+	onProbed: (id: ForgeCliId, probe: BinaryProbe | null) => void;
 	showPullRequests: boolean;
 	onShowPullRequests: (next: boolean) => void;
 	/** Called once a shell has been opened for the sign-in, so the modal can get
@@ -31,57 +80,45 @@ interface IntegrationsSectionProps {
 }
 
 /**
- * The forge CLIs factorai reads pull requests through (F11, F33, ADR-0082).
+ * The forge CLIs factorai reads pull and merge requests through (F11, F33,
+ * ADR-0082).
  *
  * factorai stores no token, so this section configures nothing secret: it says
- * where `gh` is, who it is signed in as, and how to fix it when it is neither.
- * Signing in is `gh`'s own flow, typed into a footer shell for the human to
- * run.
+ * where `gh` and `glab` are, who they are signed in as, and how to fix it when
+ * they are neither. Signing in is the CLI's own flow, typed into a footer shell
+ * for the human to run.
  */
 export function IntegrationsSection({
-	ghBinary,
-	onGhBinary,
-	probe,
+	binaries,
+	onBinary,
+	probes,
 	onProbed,
 	showPullRequests,
 	onShowPullRequests,
 	onLeave,
 }: IntegrationsSectionProps) {
-	const gh = useQuery({
-		queryKey: queryKeys.ghCli(),
-		queryFn: () => cmd.checkGhCli(),
-		// **Re-checked each time the section opens**: someone who just ran
-		// `gh auth login` in a terminal comes back here to see it took. Not on a
-		// poll — `gh auth status` reaches the network.
-		staleTime: 0,
-		refetchOnMount: 'always',
-		refetchOnWindowFocus: false,
-		retry: false,
-	});
-
 	return (
 		<div className="space-y-4">
 			{/* One group per kind of integration, headed like Profiles' agent groups.
 			    Forges are the only kind today; issue trackers and the rest join as
 			    groups of their own, each present only once it has a card (F11). */}
 			<IntegrationGroup id="forges" title="Forge platforms">
-				<GitHubCard
-					status={gh.data}
-					pending={gh.isPending}
-					fetching={gh.isFetching}
-					onRecheck={() => void gh.refetch()}
-					ghBinary={ghBinary}
-					onGhBinary={onGhBinary}
-					probe={probe}
-					onProbed={onProbed}
-					onLeave={onLeave}
-				/>
-				<GitLabCard />
+				{FORGES.map((forge) => (
+					<ForgeCard
+						key={forge.id}
+						forge={forge}
+						binary={binaries[forge.id]}
+						onBinary={(next) => onBinary(forge.id, next)}
+						probe={probes[forge.id]}
+						onProbed={(next) => onProbed(forge.id, next)}
+						onLeave={onLeave}
+					/>
+				))}
 				<div className="divide-y divide-border">
 					<SettingRow
 						label="Show pull requests on sessions"
 						htmlFor="settings-show-prs"
-						description="A PR tab in the panel lists the pull requests on the branch of the checkout you are looking at. It asks gh once a minute while the tab is open."
+						description="A tab in the panel lists the pull requests (merge requests on GitLab) on the branch of the checkout you are looking at. It asks gh or glab once a minute while the tab is open."
 					>
 						<Switch
 							id="settings-show-prs"
@@ -176,30 +213,6 @@ function IntegrationCard({
 	);
 }
 
-function GitLabCard() {
-	const [open, setOpen] = useState(false);
-	return (
-		<IntegrationCard
-			id="gitlab"
-			icon={IconGitLab}
-			name="GitLab"
-			muted
-			open={open}
-			onOpen={setOpen}
-			badge={
-				<span className="rounded bg-secondary px-1 py-px text-muted-foreground text-xs uppercase tracking-wide">
-					Later
-				</span>
-			}
-		>
-			<p className="py-2.5 text-muted-foreground text-xs">
-				A later release reads GitLab merge requests through the glab CLI, the way GitHub&apos;s are
-				read through gh. Nothing to set up yet.
-			</p>
-		</IntegrationCard>
-	);
-}
-
 const STATE_BADGE: Record<ForgeCliStatus['state'], { label: string; tone: string }> = {
 	connected: { label: 'Connected', tone: 'bg-status-working/15 text-status-working' },
 	signedOut: { label: 'Not signed in', tone: 'bg-status-waiting/15 text-status-waiting' },
@@ -207,42 +220,51 @@ const STATE_BADGE: Record<ForgeCliStatus['state'], { label: string; tone: string
 	notInstalled: { label: 'Not detected', tone: 'bg-secondary text-muted-foreground' },
 };
 
-function GitHubCard({
-	status,
-	pending,
-	fetching,
-	onRecheck,
-	ghBinary,
-	onGhBinary,
+function ForgeCard({
+	forge,
+	binary,
+	onBinary,
 	probe,
 	onProbed,
 	onLeave,
 }: {
-	status: ForgeCliStatus | undefined;
-	pending: boolean;
-	fetching: boolean;
-	onRecheck: () => void;
-	ghBinary: string;
-	onGhBinary: (next: string) => void;
+	forge: ForgeCli;
+	binary: string;
+	onBinary: (next: string) => void;
 	probe: BinaryProbe | null;
 	onProbed: (probe: BinaryProbe | null) => void;
 	onLeave: () => void;
 }) {
+	const query = useQuery({
+		queryKey: forge.queryKey,
+		queryFn: forge.check,
+		// **Re-checked each time the section opens**: someone who just signed in
+		// in a terminal comes back here to see it took. Not on a poll — the CLI's
+		// auth status reaches the network.
+		staleTime: 0,
+		refetchOnMount: 'always',
+		refetchOnWindowFocus: false,
+		retry: false,
+	});
+	const status = query.data;
+	const pending = query.isPending;
+	const fetching = query.isFetching;
+	const onRecheck = () => void query.refetch();
 	const [checking, setChecking] = useState(false);
 	const { projectId, root } = useActiveCheckout();
 	const badge = status ? STATE_BADGE[status.state] : null;
-	// **Open by itself when there is something to do**: `gh` not connected, or
+	// **Open by itself when there is something to do**: the CLI not connected, or
 	// an override set (the agents' rule). Collapsed when all is well. Once you
 	// fold or unfold it, your choice stands.
 	const [chosen, setChosen] = useState<boolean | null>(null);
 	// The override as the modal opened with it, read once like an agent card's:
 	// clearing the field must not fold the card out from under the cursor.
-	const [hadOverride] = useState(() => binaryOverride(ghBinary) !== null);
+	const [hadOverride] = useState(() => binaryOverride(binary) !== null);
 	const needsYou = hadOverride || (status !== undefined && status.state !== 'connected');
 	const open = chosen ?? needsYou;
 
 	async function probeOnBlur() {
-		const path = binaryOverride(ghBinary);
+		const path = binaryOverride(binary);
 		if (!path) {
 			onProbed(null);
 			return;
@@ -250,7 +272,7 @@ function GitHubCard({
 		if (probe?.path === path) return;
 		setChecking(true);
 		try {
-			onProbed({ path, status: await cmd.validateGhBinary(path) });
+			onProbed({ path, status: await forge.validate(path) });
 		} catch {
 			const none: ClaudeCliStatus = { installed: false, binaryPath: null, version: null };
 			onProbed({ path, status: none });
@@ -261,18 +283,18 @@ function GitHubCard({
 
 	function signIn() {
 		if (!projectId || !root) return;
-		openShellWithInput(projectId, root, SIGN_IN);
+		openShellWithInput(projectId, root, forge.signIn);
 		onLeave();
 	}
 
-	const current = binaryOverride(ghBinary);
+	const current = binaryOverride(binary);
 	const answer = probe && probe.path === current ? probe.status : null;
 
 	return (
 		<IntegrationCard
-			id="github"
-			icon={IconGitHub}
-			name="GitHub"
+			id={forge.card}
+			icon={forge.icon}
+			name={forge.name}
 			version={status?.version}
 			muted={!pending && status?.state === 'notInstalled'}
 			open={open}
@@ -281,7 +303,7 @@ function GitHubCard({
 				badge &&
 				!pending && (
 					<span
-						data-testid="settings-gh-state"
+						data-testid={`settings-${forge.id}-state`}
 						className={`rounded px-1 py-px text-xs uppercase tracking-wide ${badge.tone}`}
 					>
 						{badge.label}
@@ -290,13 +312,13 @@ function GitHubCard({
 			}
 		>
 			<SettingRow
-				label="GitHub CLI"
+				label={forge.cliName}
 				description={
 					pending
 						? 'Looking…'
 						: status?.binaryPath
-							? 'factorai reads pull requests through gh and stores no token. Signing in is gh’s own.'
-							: 'No gh binary found. Pull requests stay hidden until there is one.'
+							? `factorai reads ${forge.items.toLowerCase()} through ${forge.id} and stores no token. Signing in is ${forge.id}’s own.`
+							: `No ${forge.id} binary found. ${forge.items} stay hidden until there is one.`
 				}
 				stacked
 			>
@@ -317,7 +339,7 @@ function GitHubCard({
 
 			{status && status.hosts.length > 0 && (
 				<SettingRow label="Accounts" stacked>
-					<ul className="space-y-0.5" data-testid="settings-gh-hosts">
+					<ul className="space-y-0.5" data-testid={`settings-${forge.id}-hosts`}>
 						{status.hosts.map((h) => (
 							<li
 								key={`${h.host}:${h.login ?? ''}`}
@@ -338,6 +360,7 @@ function GitHubCard({
 
 			{status && status.state !== 'connected' && (
 				<NextStep
+					forge={forge}
 					status={status}
 					canOpenShell={Boolean(projectId && root)}
 					onSignIn={signIn}
@@ -348,33 +371,33 @@ function GitHubCard({
 
 			<SettingRow
 				label="Override path"
-				htmlFor="settings-gh-binary"
+				htmlFor={`settings-${forge.id}-binary`}
 				description="Leave empty to keep auto-detecting. A path here is used as-is."
 				stacked
 			>
 				<Input
-					id="settings-gh-binary"
-					data-testid="settings-gh-binary"
+					id={`settings-${forge.id}-binary`}
+					data-testid={`settings-${forge.id}-binary`}
 					// Empty, with the detected path as the placeholder — prefilling it
 					// would pin auto-detection the first time Save is pressed (F11).
-					placeholder={status?.binaryPath ?? '/path/to/gh'}
+					placeholder={status?.binaryPath ?? `/path/to/${forge.id}`}
 					spellCheck={false}
 					autoComplete="off"
 					className="font-mono text-xs"
-					value={ghBinary}
-					onChange={(e) => onGhBinary(e.target.value)}
+					value={binary}
+					onChange={(e) => onBinary(e.target.value)}
 					onBlur={() => void probeOnBlur()}
 				/>
 				{checking && <p className="text-muted-foreground text-xs">Checking…</p>}
 				{!checking && answer && !answer.installed && (
-					<p data-testid="settings-gh-binary-error" className="text-destructive text-xs">
+					<p data-testid={`settings-${forge.id}-binary-error`} className="text-destructive text-xs">
 						Nothing runnable at that path.
 					</p>
 				)}
 				{!checking && answer?.installed && (
 					<p className="flex items-center gap-1.5 text-primary text-xs">
 						<Check className="size-3.5 shrink-0" aria-hidden />
-						{answer.version ? `gh ${answer.version}` : 'Found, but it reported no version'}
+						{answer.version ? `${forge.id} ${answer.version}` : 'Found, but it reported no version'}
 					</p>
 				)}
 			</SettingRow>
@@ -382,14 +405,16 @@ function GitHubCard({
 	);
 }
 
-/** What to do about a `gh` that cannot answer yet — one row, one action. */
+/** What to do about a CLI that cannot answer yet — one row, one action. */
 function NextStep({
+	forge,
 	status,
 	canOpenShell,
 	onSignIn,
 	onRecheck,
 	fetching,
 }: {
+	forge: ForgeCli;
 	status: ForgeCliStatus;
 	canOpenShell: boolean;
 	onSignIn: () => void;
@@ -405,13 +430,13 @@ function NextStep({
 	if (status.state === 'notInstalled') {
 		return (
 			<SettingRow
-				label="Install the GitHub CLI"
+				label={`Install the ${forge.cliName}`}
 				description="Then check again. factorai finds it on your PATH, in a login shell, or in the usual install folders."
 				stacked
 			>
 				<div className="flex flex-wrap gap-2">
-					<Button size="sm" onClick={() => void openExternally(INSTALL_URL)}>
-						Open cli.github.com
+					<Button size="sm" onClick={() => void openExternally(forge.installUrl)}>
+						{forge.installLabel}
 					</Button>
 					{recheck}
 				</div>
@@ -422,21 +447,21 @@ function NextStep({
 	if (status.state === 'signedOut') {
 		return (
 			<SettingRow
-				label="Sign in with gh"
+				label={`Sign in with ${forge.id}`}
 				description={
 					canOpenShell
-						? 'Opens a terminal in this project with the command typed. Press Enter there to run it. The token stays with gh.'
+						? `Opens a terminal in this project with the command typed. Press Enter there to run it. The token stays with ${forge.id}.`
 						: 'Open a project first to get a terminal here, or run the command in any terminal.'
 				}
 				stacked
 			>
 				<div className="flex flex-wrap items-center gap-2">
 					<code className="rounded bg-secondary px-1.5 py-0.5 font-mono text-secondary-foreground text-xs">
-						{SIGN_IN}
+						{forge.signIn}
 					</code>
 					<Button
 						size="sm"
-						data-testid="settings-gh-sign-in"
+						data-testid={`settings-${forge.id}-sign-in`}
 						disabled={!canOpenShell}
 						onClick={onSignIn}
 					>
@@ -451,7 +476,7 @@ function NextStep({
 	return (
 		<SettingRow
 			label="No host answered"
-			description="gh is signed in but could not reach its host: offline, or a VPN is down. Pull requests stay hidden until it answers."
+			description={`${forge.id} is signed in but could not reach its host: offline, or a VPN is down. ${forge.items} stay hidden until it answers.`}
 			stacked
 		>
 			{recheck}

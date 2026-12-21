@@ -90,6 +90,8 @@ export interface SettingsValues extends Prefs {
 	/** The `gh` override's text, verbatim (F33, ADR-0082). SQLite, because Rust
 	 *  spawns `gh`; empty means keep probing, as for the agents. */
 	ghBinary: string;
+	/** The `glab` override's text, verbatim, for the same reason. */
+	glabBinary: string;
 }
 
 /** A stored channel as a channel: anything but `alpha` is stable, the rule
@@ -131,6 +133,7 @@ export const SECTION_FOR: Record<keyof SettingsValues, SettingsSection> = {
 	theme: 'appearance',
 	keymapOverrides: 'keyboard',
 	ghBinary: 'integrations',
+	glabBinary: 'integrations',
 	showPullRequests: 'integrations',
 };
 
@@ -212,7 +215,12 @@ function sameValue(
 	draft: SettingsValues,
 	key: keyof SettingsValues,
 ): boolean {
-	if (key === 'claudeBinary' || key === 'codexBinary' || key === 'ghBinary') {
+	if (
+		key === 'claudeBinary' ||
+		key === 'codexBinary' ||
+		key === 'ghBinary' ||
+		key === 'glabBinary'
+	) {
 		return binaryOverride(saved[key]) === binaryOverride(draft[key]);
 	}
 	// Normalised for the same reason: `6 ` and `6` are the same setting, and a

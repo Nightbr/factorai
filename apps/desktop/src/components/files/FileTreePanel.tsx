@@ -7,6 +7,7 @@ import {
 	Files,
 	FolderGit2,
 	GitGraph,
+	GitPullRequest,
 	type LucideIcon,
 	RefreshCw,
 	X,
@@ -20,6 +21,7 @@ import {
 	useState,
 } from 'react';
 import IconGitHub from '~icons/simple-icons/github';
+import IconGitLab from '~icons/simple-icons/gitlab';
 import { IconButton } from '@factorai/ui';
 import { ChangesView } from '@components/files/ChangesView';
 import { PullRequestsView, RollupDot } from '@components/forge/PullRequestsView';
@@ -30,6 +32,7 @@ import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useGitDecorations } from '@hooks/useGitDecorations';
 import { useGitStatus } from '@hooks/useGitStatus';
 import { usePullRequests } from '@hooks/usePullRequests';
+import { forgeTerms } from '@lib/forgeTerms';
 import { checkoutLabel } from '@hooks/useWorktrees';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
@@ -142,13 +145,15 @@ function PanelBody() {
 	// project id, which no longer identifies one tree.
 	const { projectId, root, worktree, isLinked, isLoading } = useActiveCheckout();
 	const storedTab = usePanelStore((s) => s.tab);
-	const { data: pullRequests, isGitHub, settling } = usePullRequests();
+	const { data: pullRequests, onForge, settling } = usePullRequests();
 	// A stored `pr` on a checkout with no PR tab draws Files rather than an
-	// empty panel, and comes back by itself on the next GitHub checkout (F33).
-	// While the answer is still on its way it holds, showing "Asking GitHub…",
-	// so a checkout switch does not flash Files for a `gh` round trip.
+	// empty panel, and comes back by itself on the next forge checkout (F33).
+	// While the answer is still on its way it holds, so a checkout switch does
+	// not flash Files for a `gh` or `glab` round trip.
 	const holdPr = storedTab === 'pr' && settling;
-	const showPrTab = isGitHub || holdPr;
+	const showPrTab = onForge || holdPr;
+	const forge = pullRequests?.forge ?? null;
+	const terms = forgeTerms(forge);
 	const tab = storedTab === 'pr' && !showPrTab ? 'files' : storedTab;
 	const setOpen = usePanelStore((s) => s.setOpen);
 	const collapseAll = usePanelStore((s) => s.collapseAll);
@@ -186,14 +191,18 @@ function PanelBody() {
 					<TabButton tab="files" label="Files" icon={Files} active={tab === 'files'} />
 					<ChangesTab active={tab === 'changes'} />
 					<TabButton tab="graph" label="Graph" icon={GitGraph} active={tab === 'graph'} />
-					{/* Only on a GitHub checkout (F33). Its active name is "PR" rather
-					    than the label: four tabs, one named, at 288px. */}
+					{/* Only on a GitHub or GitLab checkout (F33), drawn as that forge:
+					    its mark, and "PR" or "MR" as the active name rather than the
+					    label (four tabs, one named, at 288px). A generic mark while the
+					    first answer is on its way. */}
 					{showPrTab && (
 						<TabButton
 							tab="pr"
-							label="Pull requests"
-							shortLabel="PR"
-							icon={IconGitHub}
+							label={terms.items}
+							shortLabel={terms.short}
+							icon={
+								forge === 'gitLab' ? IconGitLab : forge === 'gitHub' ? IconGitHub : GitPullRequest
+							}
 							active={tab === 'pr'}
 							badge={<RollupDot rollup={openRollup(pullRequests)} />}
 						/>

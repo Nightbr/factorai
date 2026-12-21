@@ -408,7 +408,8 @@ export type SettingKey =
 	| 'routinesOpenTab'
 	| 'updateChannel'
 	/** Absolute path to `gh` (F33, ADR-0082). Unset → the three-tier probe. */
-	| 'ghBinaryPath';
+	| 'ghBinaryPath'
+	| 'glabBinaryPath';
 
 /**
  * The update channel an install follows (F14, ADR-0064). Stored under
@@ -951,12 +952,13 @@ export interface GitGraph {
  *  signed in to it (ADR-0082). */
 export type RemoteHost = 'gitHub' | 'gitLab' | 'other';
 
-/** What `check_gh_cli` found (F33, ADR-0082). Mirrors the Rust struct. */
+/** What `check_gh_cli` or `check_glab_cli` found (F33, ADR-0082). Mirrors
+ *  the Rust struct. */
 export interface ForgeCliStatus {
 	state: ForgeCliState;
 	binaryPath: string | null;
 	version: string | null;
-	/** Every host `gh auth status` reports, signed in or not. */
+	/** Every host the CLI's auth status reports, signed in or not. */
 	hosts: ForgeHost[];
 }
 
@@ -967,7 +969,7 @@ export type ForgeCliState = 'notInstalled' | 'signedOut' | 'connected' | 'unreac
 export interface ForgeHost {
 	host: string;
 	login: string | null;
-	/** The account `gh` uses for this host when it has several. */
+	/** The account the CLI uses for this host when it has several. */
 	active: boolean;
 	/** The login was checked against the host and is valid. */
 	ok: boolean;
@@ -978,12 +980,16 @@ export interface ForgeHost {
  *  explain, not to toast. */
 export interface PullRequests {
 	status: PullRequestsStatus;
+	/** Which forge answered, once the remote's host is known to be one: GitHub
+	 *  draws a PR tab, GitLab an MR tab. Null for `noForge`, `noRepository` and
+	 *  `detached`. */
+	forge: Forge | null;
 	/** The branch looked up — the upstream's name when the local branch tracks
 	 *  one. Null when detached or not a repository. */
 	branch: string | null;
 	/** Open first, then by last update, newest first. */
 	pullRequests: PullRequest[];
-	/** `gh`'s own words, for `failed` only. */
+	/** The CLI's own words, for `failed` only. */
 	message: string | null;
 }
 
@@ -991,7 +997,10 @@ export type PullRequestsStatus =
 	| 'ready'
 	| 'noRepository'
 	| 'detached'
+	/** The remote is on no forge we read: not GitHub, not GitLab, nor a host
+	 *  `gh` or `glab` is signed in to. */
 	| 'noForge'
+	/** The forge's CLI (`gh` or `glab`) was not found. */
 	| 'cliMissing'
 	| 'signedOut'
 	| 'unreachable'
@@ -1012,6 +1021,9 @@ export interface PullRequest {
 	/** RFC 3339, as GitHub sends it. */
 	updatedAt: string;
 	reviewDecision: ReviewDecision | null;
+	/** GitLab's merge status, in place of a review decision. Null on GitHub,
+	 *  and on an MR that is no longer open. */
+	mergeStatus: MergeStatus | null;
 	checks: PullRequestCheck[];
 	rollup: CheckRollup;
 }
@@ -1019,6 +1031,25 @@ export interface PullRequest {
 export type PullRequestState = 'open' | 'closed' | 'merged';
 
 export type ReviewDecision = 'approved' | 'changesRequested' | 'reviewRequired';
+
+/** A forge factorai reads through its own CLI (ADR-0082). */
+export type Forge = 'gitHub' | 'gitLab';
+
+/** What stands between an open GitLab MR and its merge: GitLab's
+ *  `detailedMergeStatus`, folded into the cases worth a different sentence.
+ *  `blocked`: any other rule of the project's. */
+export type MergeStatus =
+	| 'mergeable'
+	| 'needsApproval'
+	| 'changesRequested'
+	| 'conflict'
+	| 'needsRebase'
+	| 'pipelineRunning'
+	| 'pipelineMustPass'
+	| 'discussionsOpen'
+	| 'draft'
+	| 'checking'
+	| 'blocked';
 
 /** One check run or commit status on the PR's head. */
 export interface PullRequestCheck {

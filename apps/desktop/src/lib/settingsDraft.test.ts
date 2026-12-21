@@ -34,6 +34,7 @@ const SAVED: SettingsValues = {
 	notifyEnabled: true,
 	notifyKinds: {},
 	ghBinary: '',
+	glabBinary: '',
 	showPullRequests: true,
 };
 
@@ -88,6 +89,7 @@ describe('dirtySections', () => {
 			if (key === 'claudeBinary') draft.claudeBinary = '/usr/local/bin/claude';
 			else if (key === 'codexBinary') draft.codexBinary = '/usr/local/bin/codex';
 			else if (key === 'ghBinary') draft.ghBinary = '/opt/homebrew/bin/gh';
+			else if (key === 'glabBinary') draft.glabBinary = '/usr/local/bin/glab';
 			else if (key === 'routinesCatchupHours') draft.routinesCatchupHours = '12';
 			else if (key === 'routinesMaxConcurrent') draft.routinesMaxConcurrent = '4';
 			else if (key === 'keymapOverrides') draft.keymapOverrides = { openSettings: null };
