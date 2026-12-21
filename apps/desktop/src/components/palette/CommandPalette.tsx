@@ -389,6 +389,9 @@ function PaletteBody({
 				onValueChange={setQuery}
 				placeholder="Search sessions, projects, routines, actions…"
 				data-testid="palette-input"
+				// For the way back from the project step; on opening, Radix
+				// focuses it anyway.
+				autoFocus
 			/>
 			<CommandList data-testid="palette-list">
 				{nothing && trimmed && (
@@ -440,6 +443,9 @@ function ProjectStep({ onRan }: { onRan: () => void }) {
 				onValueChange={setQuery}
 				placeholder="New session in…"
 				data-testid="palette-input"
+				// A new field, in a dialog that is already open: Radix focused
+				// the first one only, on opening.
+				autoFocus
 				onKeyDown={(event) => {
 					if (event.key === 'Backspace' && query === '') {
 						event.preventDefault();
