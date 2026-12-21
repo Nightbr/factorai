@@ -959,6 +959,8 @@ interface TestFixture {
 	issues?: Issue[];
 	/** What is linked, per session. The link and unlink mocks write back into it. */
 	issueLinks?: Record<string, { issueId: string; source: IssueSource; linkedAt: number }[]>;
+	/** The keys each session names, which `refresh_issues` links. */
+	issueKeys?: Record<string, { key: string; source: IssueSource }[]>;
 	/** What `search_issues` answers instead of `connected`. */
 	issueSearch?: Pick<IssueAnswer, 'state' | 'message'>;
 	/** What `refresh_issues` answers instead of `connected`. */
@@ -1918,6 +1920,18 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			return mockLinkedIssues(fx, args?.scope as IssueScope) as unknown as T;
 		case 'refresh_issues': {
 			const state = fx?.linearStatus?.state ?? 'notConnected';
+			const scope = args?.scope as IssueScope | undefined;
+			const named = scope?.kind === 'session' ? (fx?.issueKeys?.[scope.id] ?? []) : [];
+			// What the session names and Linear knows becomes a link, once.
+			for (const { key, source } of named) {
+				const issue = fx?.issues?.find((i) => i.key === key);
+				const links = (scope && fx?.issueLinks?.[scope.id]) ?? [];
+				if (!fx || !scope || !issue || links.some((l) => l.issueId === issue.id)) continue;
+				fx.issueLinks = {
+					...fx.issueLinks,
+					[scope.id]: [{ issueId: issue.id, source, linkedAt: Date.now() }, ...links],
+				};
+			}
 			return { state, message: null, ...fx?.issueRefresh, issues: [] } as unknown as T;
 		}
 		case 'search_issues': {

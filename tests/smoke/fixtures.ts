@@ -132,6 +132,8 @@ export interface TestFixture {
 	issues?: Issue[];
 	/** What is linked, per session. The link and unlink mocks write back into it. */
 	issueLinks?: Record<string, { issueId: string; source: IssueSource; linkedAt: number }[]>;
+	/** The keys each session names, which `refresh_issues` links. */
+	issueKeys?: Record<string, { key: string; source: IssueSource }[]>;
 	/** What `search_issues` and `refresh_issues` answer instead of `connected`. */
 	issueSearch?: Pick<IssueAnswer, 'state' | 'message'>;
 	issueRefresh?: Pick<IssueAnswer, 'state' | 'message'>;

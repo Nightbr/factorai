@@ -9,7 +9,7 @@ use factorai_lib::models::{
 };
 use factorai_lib::services::linear::{self, Client};
 use factorai_lib::services::secrets::SecretError;
-use factorai_lib::services::{issues, profiles, settings};
+use factorai_lib::services::{issue_keys, issues, profiles, settings};
 use linear_stub::{acme, offline, refused, stub, workspace, world, World};
 use serde_json::{json, Value};
 
@@ -400,4 +400,103 @@ fn a_project_keeps_the_tracker_chosen_for_it_until_it_is_cleared() {
 		w.db.with(|conn| issues::set_project_tracker(conn, "p", choice)).expect("choose");
 		assert_eq!(tracker(), choice);
 	}
+}
+
+/// What the indexer would have noted for a session.
+fn named(db: &Db, id: &str, of: &[(&str, IssueSource, &str)]) {
+	let named = of.iter().zip(1..).map(|((key, source, workspace), at)| {
+		let (key, workspace_key) = ((*key).to_owned(), (*workspace).to_owned());
+		(issue_keys::Named { key, source: *source, workspace_key }, at)
+	});
+	db.with_mut(|conn| {
+		let tx = conn.transaction()?;
+		issue_keys::remember(&tx, id, &named.collect())?;
+		tx.commit()?;
+		Ok(())
+	})
+	.expect("remember");
+}
+
+#[tokio::test]
+async fn a_named_key_links_when_linear_knows_it_and_is_asked_about_once() {
+	let (_tmp, w) = world();
+	let (client, requests) = stub(vec![
+		acme("Acme"),
+		nodes(&[node("BIL-1", "started"), node("BIL-2", "started")]),
+		nodes(&[node("BIL-1", "started"), node("BIL-2", "started")]),
+		nodes(&[node("UTF-8", "started")]),
+		nodes(&[node("BIL-1", "started"), node("BIL-2", "started")]),
+	]);
+	w.connect(&client, "k").await;
+	named(
+		&w.db,
+		"s1",
+		&[
+			("BIL-1", IssueSource::Branch, ""),
+			("UTF-8", IssueSource::Branch, ""),
+			("BIL-1", IssueSource::Prompt, "acme"),
+			("BIL-2", IssueSource::Prompt, "acme"),
+			("BIL-3", IssueSource::Prompt, "globex"),
+		],
+	);
+	let _connect = requests.recv().expect("connect");
+
+	assert_eq!(refresh(&w, &client, session("s1"), false).await, (LinearState::Connected, None));
+	let asked: Value = serde_json::from_str(&requests.recv().expect("keys").1).expect("json");
+	let of = |team: &str, numbers: Value| json!({ "team": { "key": { "eq": team } }, "number": { "in": numbers } });
+	assert_eq!(
+		asked["variables"]["filter"],
+		json!({ "or": [of("BIL", json!([1, 2])), of("UTF", json!([8]))] }),
+		"not BIL-3, which is in another workspace"
+	);
+	let links = linked(&w.db, &session("s1"));
+	let by: Vec<_> = links.iter().map(|l| (l.issue.key.as_str(), l.links[0].source)).collect();
+	assert_eq!(by, [("BIL-2", IssueSource::Prompt), ("BIL-1", IssueSource::Branch)]);
+
+	// The next poll asks about the linked ones only, by id.
+	refresh(&w, &client, session("s1"), false).await;
+	assert!(requests.recv().expect("poll").1.contains("id-BIL-1"));
+
+	// The button asks again about what was not an issue, and only about that.
+	unlink(&w.db, "s1", "BIL-1");
+	refresh(&w, &client, session("s1"), true).await;
+	let asked: Value = serde_json::from_str(&requests.recv().expect("again").1).expect("json");
+	assert_eq!(asked["variables"]["filter"], json!({ "or": [of("UTF", json!([8]))] }));
+	assert_eq!(keys(&w.db, &session("s1")), ["BIL-2", "UTF-8"], "the unlink holds");
+}
+
+#[tokio::test]
+async fn an_unanswered_key_is_asked_about_again() {
+	let (_tmp, w) = world();
+	let (client, _requests) =
+		stub(vec![acme("Acme"), refused(), nodes(&[node("BIL-1", "started")])]);
+	w.connect(&client, "k").await;
+	named(&w.db, "s1", &[("BIL-1", IssueSource::Branch, "")]);
+	assert_eq!(refresh(&w, &client, session("s1"), false).await.0, LinearState::KeyRejected);
+	assert!(keys(&w.db, &session("s1")).is_empty());
+	refresh(&w, &client, session("s1"), false).await;
+	assert_eq!(keys(&w.db, &session("s1")), ["BIL-1"]);
+}
+
+#[test]
+fn named_keys_follow_a_session_and_go_with_it() {
+	let (_tmp, w) = world();
+	let rows = |id: &str| -> i64 {
+		w.db.read(|conn| {
+			let sql = "SELECT count(*) FROM session_issue_keys WHERE session_id = ?1";
+			Ok(conn.query_row(sql, [id], |r| r.get(0))?)
+		})
+		.expect("count")
+	};
+	named(&w.db, "minted", &[("BIL-1", IssueSource::Branch, "")]);
+	w.db.with(|conn| issues::adopt(conn, "minted", "own")).expect("adopt");
+	assert_eq!((rows("minted"), rows("own")), (0, 1));
+	w.db.with_mut(|conn| {
+		let tx = conn.transaction()?;
+		issues::forget_session(&tx, "own")?;
+		tx.commit()?;
+		Ok(())
+	})
+	.expect("forget");
+	assert_eq!(rows("own"), 0);
 }

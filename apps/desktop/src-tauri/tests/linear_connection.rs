@@ -4,9 +4,9 @@
 mod linear_stub;
 
 use factorai_lib::models::{IssueScope, IssueSource, LinearState, LinearStatus, SecretHome};
-use factorai_lib::services::issues;
 use factorai_lib::services::linear::{self, Client};
 use factorai_lib::services::secrets::SecretError;
+use factorai_lib::services::{issue_keys, issues};
 use linear_stub::{acme, offline, refused, stub, workspace, world, World};
 
 async fn ask(w: &World, client: &Client) -> LinearStatus {
@@ -194,4 +194,24 @@ async fn the_real_api_answers_every_query_we_send() {
 	let linked = w.db.read(|conn| issues::linked(conn, &scope)).expect("linked");
 	assert!(linked.len() == 1 && linked[0].issue.fetched_at == 5, "refreshed");
 	assert!(!linked[0].issue.missing, "still there");
+
+	// As many keys as one refresh asks about, all but one of no team.
+	let of = |key: String| {
+		let source = IssueSource::Branch;
+		(issue_keys::Named { key, source, workspace_key: String::new() }, 1)
+	};
+	let made_up = (1..100).map(|n| of(format!("ZQ{n}X-8")));
+	let named = made_up.chain([of(issue.key.clone())]).collect();
+	w.db.with_mut(|conn| {
+		let tx = conn.transaction()?;
+		issue_keys::remember(&tx, "s2", &named)?;
+		tx.commit()?;
+		Ok(())
+	})
+	.expect("remember");
+	let scope = IssueScope::Session("s2".into());
+	let keys = linear::refresh(w.db.clone(), w.secrets.clone(), &client, scope.clone(), false, 5);
+	assert!(keys.await.expect("refresh").state == LinearState::Connected, "keys");
+	let linked = w.db.read(|conn| issues::linked(conn, &scope)).expect("linked");
+	assert!(linked.len() == 1 && linked[0].issue.id == issue.id, "the one that is an issue");
 }

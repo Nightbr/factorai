@@ -51,7 +51,7 @@ export function useSessionsSync(): void {
 		let cancelled = false;
 		let unlisten: (() => void) | undefined;
 		events
-			.onSessionsChanged(({ projectId }) => {
+			.onSessionsChanged(({ projectId, issues }) => {
 				void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(projectId) });
 				void queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
 				// A routine's session got indexed, renamed or deleted: the Runs tab
@@ -60,6 +60,9 @@ export function useSessionsSync(): void {
 				// A project page lists its sessions' issues (F34), and a session may
 				// have gone. This reads the store and never asks Linear.
 				void queryClient.invalidateQueries({ queryKey: ['issues', 'linked'] });
+				// A new key in a branch or a prompt is a question for Linear, and only
+				// the tab in front asks it.
+				if (issues) void queryClient.invalidateQueries({ queryKey: ['issues', 'refresh'] });
 				// Prefix, not one project's key: the checkout list is keyed by
 				// *path* and this event carries a project id, and the two cannot be
 				// joined here without a lookup this hook has no business doing.

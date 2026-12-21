@@ -496,6 +496,11 @@ fn map_line(line: Line) -> Option<SessionEvent> {
 				if let Some(id) = line.payload.get("id").and_then(|v| v.as_str()) {
 					ev.session_id = Some(id.to_string());
 				}
+				// Under Claude's name for it, so one reader serves both. Codex
+				// writes the branch once, when the thread starts.
+				if let Some(branch) = line.payload.pointer("/git/branch") {
+					ev.extra.insert("gitBranch".into(), branch.clone());
+				}
 			}
 			Some(ev)
 		}

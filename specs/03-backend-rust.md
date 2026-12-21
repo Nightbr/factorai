@@ -74,6 +74,8 @@ services/
   linear.rs           # Linear's GraphQL API, and the connection (F34)
   issues.rs           # which issues a session is about, and the last known
                       #   state of each (F34). No network
+  issue_keys.rs       # the keys a branch or a prompt names, for linear.rs to
+                      #   ask about (F34). No network
   git.rs              # repository status, blobs, graph (ADR-0009)
   routines.rs         # the store, the scheduler, and RoutineRunner — the
                       #   wall-clock tick, the cap, catch-up (F22, ADR-0026)
@@ -505,7 +507,7 @@ check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<Upda
 | Event                  | Payload                              | Source              |
 | ---------------------- | ------------------------------------ | ------------------- |
 | `indexer:progress`     | `{ processed, total, phase }`        | IndexerService      |
-| `sessions:changed`     | `{ projectId, sessionIds: [...] }`   | watcher             |
+| `sessions:changed`     | `{ projectId, sessionIds: [...], issues }` — `issues`: one names an issue it did not name before (F34) | watcher |
 | `terminal:data`        | `{ id, epoch, through, bytesB64: base64 }`              | TerminalManager     |
 | `terminal:status`      | `{ id, status, attention, signal, lastActivity }`       | TerminalManager     |
 | `terminal:exit`        | `{ id, code, killed }`               | TerminalManager     |
@@ -1654,6 +1656,9 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
   because an unlock prompt needs somebody there to answer it.
 - **`refresh`** asks for the linked issues in one query, by id, 250 at most and
   open ones first. An id Linear leaves out of its answer is marked `missing`.
+  Before that, it asks about the keys `issue_keys` noted for the scope and nobody
+  has answered for, 100 at most, in one query by team and number, and links the
+  issues it gets. By hand it also asks again about those that were not issues.
 - **`search`** looks up what is shaped like a key or a Linear URL, and searches
   for anything else. A key that names no issue (`UTF-8`) is searched for too. A
   URL of another workspace says so instead.
@@ -1674,6 +1679,19 @@ tables, and nothing about the network.
   when that workspace is connected again.
 - **`adopt`** moves a session's links when its id changes (`session:adopted`).
 - **Tests** are in `tests/linked_issues.rs`, against the same stub.
+
+### `issue_keys`
+
+`services/issue_keys.rs`, F34. The `session_issue_keys` table.
+
+- **`named_by`** reads one transcript event: the branch in `gitBranch`, which
+  `agents/codex.rs` fills from a rollout's first line, and the Linear URLs of a
+  prompt the human wrote. The indexer calls it for every event it parses, a
+  sub-agent's excepted, and `PARSE_VERSION` 7 reads older transcripts again.
+- **`remember_worktree`** adds the branch of the linked worktree a session works
+  in, when the tab asks about that session. Its transcript may never name it.
+- **`pending` and `settle`** are `linear::refresh`'s two halves: what to ask, and
+  what the answer links.
 
 ### `settings`
 

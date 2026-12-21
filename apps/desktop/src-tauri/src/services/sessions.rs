@@ -8,6 +8,8 @@
 
 use std::path::{Path, PathBuf};
 
+use rusqlite::{Connection, OptionalExtension as _};
+
 use crate::agents::claude;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
@@ -191,6 +193,37 @@ pub fn worktree(db: &Db, session_id: &str) -> Option<String> {
 	})
 	.ok()
 	.flatten()
+}
+
+/// Where to look for the linked worktree a session works in: its project's folder,
+/// then the directories it recorded, most telling first. The order is the
+/// panel's own (F21): the checkout the agent signalled, the paths its tools named
+/// from the latest back, then its last directory.
+pub fn worktree_candidates(
+	conn: &Connection,
+	session_id: &str,
+) -> AppResult<Option<(String, Vec<String>)>> {
+	let row = conn
+		.query_row(
+			"SELECT p.real_path, w.path, s.touched_paths, s.last_cwd
+			 FROM sessions s
+			 JOIN discovered_projects d ON d.id = s.discovered_id
+			 JOIN projects p ON p.id = d.project_id
+			 LEFT JOIN session_worktrees w ON w.session_id = s.id
+			 WHERE s.id = ?1",
+			[session_id],
+			|row| {
+				let text = |i| row.get::<_, Option<String>>(i);
+				Ok((row.get::<_, String>(0)?, text(1)?, text(2)?, text(3)?))
+			},
+		)
+		.optional()?;
+	Ok(row.map(|(root, signalled, touched, last_cwd)| {
+		let touched: Vec<String> =
+			touched.and_then(|json: String| serde_json::from_str(&json).ok()).unwrap_or_default();
+		let dirs = signalled.into_iter().chain(touched.into_iter().rev()).chain(last_cwd);
+		(root, dirs.collect())
+	}))
 }
 
 /// Delete a session: its transcript to the OS trash, its rows out of the index

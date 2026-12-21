@@ -112,7 +112,11 @@ async function indexSession(page: Page, title: string): Promise<void> {
 				},
 				...(fx.sessionsByProject[projectId] ?? []),
 			];
-			window.__FACTORAI_EMIT__?.('sessions:changed', { projectId, sessionIds: [sessionId] });
+			window.__FACTORAI_EMIT__?.('sessions:changed', {
+				projectId,
+				sessionIds: [sessionId],
+				issues: false,
+			});
 		},
 		{ projectId: ALPHA_ID, sessionId: NEW_ID, sessionTitle: title },
 	);
