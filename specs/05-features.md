@@ -2479,41 +2479,41 @@ default** and stored as no row when off, the way `updates.channel` stores
 stable; a routine may override it.
 
 **Integrations.** Added 2026-12-21 for #92, between Routines and Advanced: the
-forge CLIs factorai reads pull requests through (F33, ADR-0082).
+forge CLIs factorai reads pull and merge requests through (F33, ADR-0082).
 
 **Grouped by kind of integration**, each group headed like Profiles' agent
 groups. **Forge platforms** is the only group today; issue trackers (Linear and
 the like) and other kinds join as groups of their own, and a group is drawn only
 once it has a card. One card per integration, **folded to its header the way an
-agent's card is** (F30): chevron, mark, name, version, badge. GitHub's card
-**opens by itself when it needs you** (`gh` not connected, or an override set)
-and starts folded when all is well; once you fold or unfold it, your choice
-stands while the modal is open.
+agent's card is** (F30): chevron, mark, name, version, badge. A card **opens by
+itself when it needs you** (its CLI not connected, or an override set) and
+starts folded when all is well; once you fold or unfold it, your choice stands
+while the modal is open.
 
-**GitHub** shows the `gh` it found, its version, a badge for the state
-(`Connected`, `Not signed in`, `Unreachable`, `Not detected`) and one line per
-account `gh auth status` lists, each marked signed in or not. Under that, the
-one next step for a state that is not `connected`:
+Two cards, drawn from one component: **GitHub**, through `gh`, and **GitLab**,
+through `glab` (#142). Each shows the CLI it found, its version, a badge for the
+state (`Connected`, `Not signed in`, `Unreachable`, `Not detected`) and one line
+per account the CLI's auth status lists, each marked signed in or not. Under
+that, the one next step for a state that is not `connected`:
 
 | State | Next step |
 |---|---|
-| `notInstalled` | **Open cli.github.com** in the browser, and **Check again** |
-| `signedOut` | `gh auth login` and **Open a terminal**, which opens a footer shell in the project in front (F23) with the command **typed and not run** once its prompt is drawn (typed sooner, the terminal echoes it once and the line editor again), and closes the modal so Enter is yours; and **Check again** |
+| `notInstalled` | **Open cli.github.com** (GitHub) or **Open the glab install guide** (GitLab) in the browser, and **Check again** |
+| `signedOut` | `gh auth login` or `glab auth login` and **Open a terminal**, which opens a footer shell in the project in front (F23) with the command **typed and not run** once its prompt is drawn (typed sooner, the terminal echoes it once and the line editor again), and closes the modal so Enter is yours; and **Check again** |
 | `unreachable` | **Check again** |
 
-factorai never runs the sign-in itself and never sees its token: `gh` stores
+factorai never runs the sign-in itself and never sees its token: the CLI stores
 it. With no project in front there is no footer to open a shell in, so the
 button is disabled and the row says to run the command in any terminal.
 
-The card also carries the **`gh` override path**, the same field the agents'
-cards have, validated on blur and stored as `github.binary`. The state is read
-**each time the section opens**, not on a poll, because `gh auth status` goes
-to the network. A **GitLab** card stands beside it, muted and folded, with a
-`Later` badge; unfolded, it says merge requests arrive later through `glab`.
+Each card also carries its **override path**, the same field the agents' cards
+have, validated on blur and stored as `github.binary` or `gitlab.binary`. The
+state is read **each time the section opens**, not on a poll, because the auth
+status goes to the network.
 
 Below the cards, inside Forge platforms, one switch: **Show pull requests on sessions**, on by default,
 in `prefsStore` because only the renderer reads it (ADR-0013). Off, the panel
-has no PR tab and nothing asks `gh` anything.
+has no PR tab and nothing asks `gh` or `glab` anything.
 
 **Advanced.** Added 2026-09-23, directly above About, with one row: the **update
 channel**, a `Select` of Stable and Alpha (F14, ADR-0064). A SQLite setting,
@@ -2553,7 +2553,7 @@ Advanced section.
 [`03-backend-rust.md`](./03-backend-rust.md) § `settings`. The keys: the claude
 and codex binary paths, the default agent, F22's `routines.catchup_hours`,
 `routines.max_concurrent` and `routines.open_tab`, F14's `updates.channel`
-(ADR-0064), and F33's `github.binary` (ADR-0082).
+(ADR-0064), and F33's `github.binary` and `gitlab.binary` (ADR-0082).
 
 The override is read by **`find_claude_binary(override)`** rather than
 `TerminalManager`'s existing `binary_override` field. That field is documented for
@@ -3518,7 +3518,8 @@ The icon says **where the ref lives**: a laptop for a local branch, the forge's
 own mark for a remote one, a tag for a tag. The forge comes from `origin`'s
 configured URL, read in Rust — a config read, never a request to the forge, and
 an unrecognised host gets a generic cloud rather than a guess. A GitHub Enterprise host counts as GitHub once `gh` is signed in to it
-(F33): the forge reads a cache of `gh`'s hosts, and still never spawns `gh`. GitHub and GitLab
+(F33): the forge reads a cache of `gh`'s hosts, and still never spawns `gh`. A self-managed GitLab
+counts as GitLab the same way, from `glab`'s hosts (#142). GitHub and GitLab
 marks come from `@iconify-json/simple-icons` through the same build-time
 compilation the file-type icons use (ADR-0006); lucide has no brand set.
 
@@ -7784,7 +7785,8 @@ itself with `gh pr create`. This feature shows, beside the session, the PRs
 for the branch its checkout is on: their state, their checks and their review.
 It only reads. Creating, reviewing or merging a PR is #32.
 
-GitHub first, through `gh`. GitLab through `glab` follows on the same model.
+GitHub through `gh`; GitLab through `glab` (#142), on the same model. A GitLab
+pull request is a merge request, and the tab says so: see § GitLab.
 
 ### Which PRs belong to a checkout
 
@@ -7816,8 +7818,8 @@ looking at.
   sees their own cross-repository PRs and not the parent's namesakes. When either
   side is unknown, only PRs whose head is in the base repository are kept.
 
-Two more ways to link a PR to a session come later in #92: a PR URL the session
-printed into its transcript, and a link added by hand.
+Two more ways to link a PR to a session come later, in #143: a PR URL the
+session printed into its transcript, and a link added by hand.
 
 ### What counts as GitHub
 
@@ -7841,13 +7843,16 @@ app. It answers with one of these states:
 | `noRepository` | The checkout is not in a git repository. |
 | `detached` | `HEAD` is detached or unborn, so there is no branch to ask about. |
 | `noForge` | The remote is on another host. The panel offers no PR tab. |
-| `cliMissing` | The remote is GitHub and no `gh` was found. |
-| `signedOut` | `gh` exits 4, or says to run `gh auth login`. |
+| `cliMissing` | The remote is GitHub and no `gh` was found, or GitLab and no `glab`. |
+| `signedOut` | `gh` exits 4, or says to run `gh auth login`. `glab` answers 401, or cannot see the project while signed out of its host. |
 | `unreachable` | No answer in 20 seconds, or a network error. |
-| `noDefaultRepo` | Several remotes, and `gh` asks for `gh repo set-default`. |
-| `failed` | Anything else, with `gh`'s message. |
+| `noDefaultRepo` | Several remotes, and `gh` asks for `gh repo set-default`. Never on GitLab. |
+| `failed` | Anything else, with the CLI's message. |
 
-`check_gh_cli` reports `gh` itself: `notInstalled`, `signedOut`, `connected`
+Every answer also names its **`forge`**, `gitHub` or `gitLab`, once the remote
+is known to be on one; none for `noForge`, `noRepository` and `detached`.
+
+`check_gh_cli` and `check_glab_cli` report the CLI itself: `notInstalled`, `signedOut`, `connected`
 (at least one host has a valid login) or `unreachable` (a host's check timed
 out). It lists every host with its login, whether it is the active account, and
 whether its login is valid.
@@ -7856,8 +7861,8 @@ whether its login is valid.
 
 Number, title, URL, state (`open`, `closed`, `merged`), draft flag, head and
 base branch, lines added and removed, last update, review decision
-(`approved`, `changesRequested`, `reviewRequired`, or none), and every check
-on its head.
+(`approved`, `changesRequested`, `reviewRequired`, or none), GitLab's merge
+status (below; none on GitHub), and every check on its head.
 
 A check is a GitHub Actions check run or a commit status. Each has a name, a
 status (`pending`, `success`, `failure`, `neutral` for skipped, cancelled or
@@ -7880,14 +7885,43 @@ the AppImage's own library paths removed from its environment
 **Settings › Integrations** (F11) shows what `check_gh_cli` found and offers
 the sign-in.
 
+### GitLab
+
+Added 2026-12-21 for #142. The same rules, one CLI over; what differs:
+
+- **What counts as GitLab**: `gitlab.com` or a subdomain of it, or a host
+  `glab auth status` lists, so a self-managed instance works once `glab` is
+  signed in there. The hosts are cached as `gh`'s are.
+- **Which project is asked.** `glab` has no default-repo rule, so factorai
+  picks: the project behind a remote named `upstream` on the same host (a fork's
+  usual parent), otherwise the push remote's. An MR is kept when its source
+  project is the push remote's, which is the fork rule above in GitLab's terms.
+- **One call**: `glab api graphql`, the project's merge requests whose source
+  branch is the branch, all states, 50 at most. An MR that is `opened` or
+  `locked` is open.
+- **Checks are the jobs of the MR's latest pipeline**, retried runs left out.
+  Passed is `success`; failed is `failure`, or `neutral` when the job is allowed
+  to fail; cancelled, skipped and manual jobs are `neutral`; everything else
+  (created, pending, running, waiting) is `pending`. A job links to its page.
+- **The merge status stands in for a review decision.** GitLab's
+  `detailedMergeStatus` is folded into: ready to merge, needs approval, changes
+  requested, has conflicts, needs a rebase, pipeline running, pipeline must
+  pass, unresolved threads, draft, checking, or blocked for any other rule. It
+  is given only while the MR is open, and a draft's is not drawn because the
+  state already says so.
+- **Finding `glab`**: the same tiers, with the `gitlab.binary` override. An
+  older `glab` without `auth status --output json` is read from its text.
+
 ### The PR tab
 
-A fourth tab in the panel (F12, Q18), after Graph, drawn with GitHub's mark and
-named **PR** while active (its `aria-label` and tooltip say "Pull requests").
-**It exists only on a GitHub checkout**: the answer is one of `ready`,
-`cliMissing`, `signedOut`, `unreachable`, `noDefaultRepo` or `failed`. On
-`noForge`, `noRepository` or `detached` the strip keeps three tabs, and a
-stored `pr` draws Files until the next GitHub checkout. The switch in Settings ›
+A fourth tab in the panel (F12, Q18), after Graph, drawn with the forge's mark
+and named **PR** while active (its `aria-label` and tooltip say "Pull
+requests"); on GitLab, **MR** and "Merge requests", and a card's number reads
+`!42` rather than `#42`. **It exists only on a GitHub or GitLab checkout**: the
+answer is one of `ready`, `cliMissing`, `signedOut`, `unreachable`,
+`noDefaultRepo` or `failed`. On `noForge`, `noRepository` or `detached` the
+strip keeps three tabs, and a stored `pr` draws Files until the next forge
+checkout. The switch in Settings ›
 Integrations removes it everywhere and stops every call.
 
 Beside the mark, **a dot for the checks of the first PR when it is open**
@@ -7898,8 +7932,8 @@ A merged or closed PR draws none: its checks are history, not news.
 The tab lists **every PR whose head is the branch**, open first and newest
 first, as cards. The first is expanded; the rest are collapsed. A card's row:
 state icon, number, title, roll-up dot. Expanded: the state, `base ← head`,
-lines added and removed, the last update; the review decision when there is
-one; **the checks, failures first, then running, then passed, then skipped**,
+lines added and removed, the last update; the review decision (GitHub) or the
+merge status (GitLab) when there is one; **the checks, failures first, then running, then passed, then skipped**,
 each opening its page in the browser when it has an `http(s)` link; the **sessions of this
 project in the same checkout** (headed so: a session records its checkout,
 not its branch), each a link to it, the first five in the
@@ -7908,23 +7942,28 @@ sidebar's order with a count of the rest; and **Open in browser**.
 | Answer | The tab says |
 |---|---|
 | `ready`, no PR | No pull request has `<branch>` as its head |
-| `cliMissing` | gh is not installed, and **Open Settings › Integrations** |
-| `signedOut` | gh is not signed in, and the same button |
-| `unreachable` | GitHub did not answer; it asks again in a minute |
+| `cliMissing` | gh (or glab) is not installed, and **Open Settings › Integrations** |
+| `signedOut` | gh (or glab) is not signed in, and the same button |
+| `unreachable` | GitHub (or GitLab) did not answer; it asks again in a minute |
 | `noDefaultRepo` | run `gh repo set-default` in a terminal |
-| `failed` | `gh`'s own words |
+| `failed` | the CLI's own words |
 
 **When it asks.** Once when the panel opens, since the first answer is what
-decides whether the tab exists (`noForge` costs no `gh` process). Then every
+decides whether the tab exists (`noForge` costs no `gh` or `glab` process). Then every
 60s **only while the PR tab is in front and the window has focus**, again on a
 change of branch (the query is keyed by it), and on the refresh button. Nothing
 asks while the panel is closed.
 
 **While an answer is on its way** — the first one, or a new checkout's or
-branch's — a stored `pr` keeps the PR tab and shows *Asking GitHub…*; only a
-settled answer that is not GitHub's moves the panel to Files, and the tab drawn
+branch's — a stored `pr` keeps the PR tab, drawn with a generic pull-request
+mark since the forge is not known yet, and shows *Looking for pull requests…*;
+only a settled answer from no forge moves the panel to Files, and the tab drawn
 selected is always the one whose body is shown. The minute's poll runs only
-while the last answer came from GitHub.
+while the last answer came from a forge.
 
-**Not yet** (later PRs of #92): the PR chip on sidebar rows and session tabs,
-and GitLab through `glab`.
+**Dropped** (owner decision, 2026-12-21, closing #92): the PR chip on sidebar
+rows and session tabs, to keep them light. It comes back as its own issue if
+it is missed.
+
+**Not yet:** linking a PR to a session from a URL it printed, or by hand
+(#143).
