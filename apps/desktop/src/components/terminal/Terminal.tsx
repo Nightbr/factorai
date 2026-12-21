@@ -16,7 +16,7 @@ import {
 import { documentXtermTheme } from '@components/terminal/themes';
 import { activateFileLink, fileLinkContext } from '@components/terminal/fileLinkWiring';
 import { useFileLinks } from '@hooks/useFileLinks';
-import type { RoutineFireEvent, UnreadSession } from '@factorai/types';
+import type { RoutineFireEvent, TerminalStatusDto, UnreadSession } from '@factorai/types';
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys';
 import { base64ToBytes } from '@lib/base64';
 import { formatError } from '@lib/errors';
@@ -598,7 +598,7 @@ export function attachStream(
 	entry: PooledTerm,
 	kind: 'agent' | 'shell',
 	failLabel: string,
-	launch: (id: string, cols: number, rows: number) => Promise<() => void>,
+	launch?: (id: string, cols: number, rows: number) => Promise<() => void>,
 	prompt?: { start: (id: string) => void; output: () => void; cancel: () => void },
 ): void {
 	if (entry.ptyAttached) return;
@@ -606,12 +606,16 @@ export function attachStream(
 	const { term } = entry;
 	const existing = entry.terminalId();
 	const id = existing ?? newTerminalId(kind);
+	const focus = () => {
+		void cmd.terminalOutputFocus(id);
+	};
+	entry.host.addEventListener('focusin', focus);
 	const off = terminalDelivery.connect(
 		id,
 		{
-			data(bytes) {
+			data(bytes, consumed) {
 				prompt?.output();
-				term.write(base64ToBytes(bytes));
+				term.write(base64ToBytes(bytes), consumed);
 			},
 			exit({ code }) {
 				entry.startingId = undefined;
@@ -621,17 +625,20 @@ export function attachStream(
 			ready() {
 				entry.startingId = undefined;
 				prompt?.start(id);
+				if (entry.host.contains(document.activeElement)) focus();
+				if (entry.host.parentElement === routinePane && existing) return;
 				// A fit during spawn or an adopted PTY can have a different size.
 				pushSize(id, term.cols, term.rows);
 			},
 			failed(error) {
 				entry.startingId = undefined;
 				prompt?.cancel();
+				entry.host.removeEventListener('focusin', focus);
 				entry.ptyAttached = false;
 				term.write(`\r\n\x1b[31m${failLabel}: ${formatError(error)}\x1b[0m\r\n`);
 			},
 		},
-		existing
+		existing || !launch
 			? undefined
 			: () => {
 					entry.startingId = id;
@@ -639,6 +646,7 @@ export function attachStream(
 				},
 	);
 	entry.releaseStream = () => {
+		entry.host.removeEventListener('focusin', focus);
 		off();
 		prompt?.cancel();
 	};
@@ -727,6 +735,19 @@ function getRoutinePane(): HTMLDivElement {
 	document.body.appendChild(pane);
 	routinePane = pane;
 	return pane;
+}
+
+/** A reload loses the hosts, including tabless routines and folded shells.
+ * Recreate a consumer on first output without opening a tab (ADR-0086). */
+export function restoreTerminalOutput(live: TerminalStatusDto[]): Promise<void> {
+	const byId = new Map(live.map((terminal) => [terminal.id, terminal]));
+	return terminalDelivery.restore([...byId.keys()], (id) => {
+		const terminal = byId.get(id);
+		const key = terminal?.sessionId ?? terminal?.clientKey;
+		if (!key || !terminal) return;
+		const entry = getOrCreateTerm(key, getRoutinePane(), () => id);
+		attachStream(entry, terminal.kind, 'Could not restore the terminal');
+	});
 }
 
 /**

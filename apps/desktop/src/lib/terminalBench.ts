@@ -132,9 +132,10 @@ async function shortProcess(projectId: string, cwd: string) {
 	const off = terminalDelivery.connect(
 		terminalId,
 		{
-			data(bytes) {
+			data(bytes, consumed) {
 				text += atob(bytes);
 				order.push('data');
+				consumed();
 			},
 			exit: (e) => order.push(`exit:${String(e.code)}`),
 			ready: () => {},

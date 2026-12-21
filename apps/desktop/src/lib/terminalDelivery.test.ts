@@ -11,6 +11,8 @@ function setup() {
 	};
 	const off = vi.fn();
 	const bridge = {
+		ack: vi.fn(async (_batch: import('@factorai/types').TerminalOutputAck[]) => {}),
+		resume: vi.fn(async (_ids: string[], _epoch: string) => {}),
 		data: vi.fn(async (receive: typeof data) => {
 			data = receive;
 			return off;
@@ -25,7 +27,7 @@ function setup() {
 		...createTerminalDelivery(bridge),
 		bridge,
 		off,
-		data: (id: string, bytesB64 = 'YQ==') => data({ id, bytesB64 }),
+		data: (id: string, bytesB64 = 'YQ==') => data({ id, bytesB64, epoch: id, through: 1 }),
 		exit: (id: string) => exit({ id, code: 1, killed: false }),
 	};
 }
@@ -55,7 +57,7 @@ it('routes split bytes and exit during simultaneous launches before either promi
 	await vi.waitFor(() => expect(b.ready).toHaveBeenCalledOnce());
 	expect(log).toEqual(['4g==', 'gqw=', 'marker', 'attached a', 'observer a']);
 	expect(a.ready).not.toHaveBeenCalled();
-	expect(b.data).toHaveBeenCalledExactlyOnceWith('YQ==');
+	expect(b.data).toHaveBeenCalledExactlyOnceWith('YQ==', expect.any(Function));
 	expect(b.exit).not.toHaveBeenCalled();
 	bus.data('a');
 	bus.exit('a');

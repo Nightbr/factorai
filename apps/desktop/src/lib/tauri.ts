@@ -80,6 +80,20 @@ async function listen<T>(name: string, handler: (payload: T) => void): Promise<U
 	return mockListen<T>(name, handler);
 }
 
+// Blocking writes run off the UI thread. Serialize only input to the same
+// PTY, so a paste cannot reorder later keystrokes or stall another session.
+const inputs = new Map<TerminalId, Promise<void>>();
+function terminalWrite(id: TerminalId, data: string): Promise<void> {
+	const write = () => invoke<void>('terminal_write', { id, data });
+	const next = inputs.get(id)?.then(write, write) ?? write();
+	inputs.set(id, next);
+	const done = () => {
+		if (inputs.get(id) === next) inputs.delete(id);
+	};
+	void next.then(done, done);
+	return next;
+}
+
 export const cmd = {
 	/** The workspace: folders you added. Never anything Claude merely touched. */
 	listProjects: () => invoke<Project[]>('list_projects'),
@@ -382,7 +396,8 @@ export const cmd = {
 	startSession: (projectId: string, agent?: AgentId) =>
 		invoke<string>('start_session', { projectId, agent }),
 	terminalSpawn: (opts: SpawnOpts) => invoke<Spawned>('terminal_spawn', { opts }),
-	terminalWrite: (id: TerminalId, data: string) => invoke<void>('terminal_write', { id, data }),
+	terminalWrite,
+	terminalOutputFocus: (id: TerminalId) => invoke<void>('terminal_output_focus', { id }),
 	terminalResize: (id: TerminalId, cols: number, rows: number) =>
 		invoke<void>('terminal_resize', { id, cols, rows }),
 	terminalKill: (id: TerminalId) => invoke<void>('terminal_kill', { id }),
@@ -692,6 +707,8 @@ export function recordMockCall(name: string, args?: Record<string, unknown>): vo
 }
 
 export const terminalDelivery = createTerminalDelivery({
+	ack: (acks) => invoke<void>('terminal_output_ack', { acks }),
+	resume: (ids, epoch) => invoke<void>('terminal_output_resume', { ids, epoch }),
 	data: (receive) => listen<TerminalDataEvent>('terminal:data', receive),
 	exit: (receive) => listen<TerminalExitEvent>('terminal:exit', receive),
 	kill: (id) => cmd.terminalKill(id),
@@ -1781,6 +1798,9 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_name':
 			return 'zsh' as unknown as T;
+		case 'terminal_output_ack':
+		case 'terminal_output_resume':
+		case 'terminal_output_focus':
 		case 'terminal_write':
 		case 'terminal_resize':
 		case 'terminal_kill':
