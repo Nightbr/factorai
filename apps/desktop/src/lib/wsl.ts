@@ -1,5 +1,5 @@
 /** The shell sets these before imports so persisted tabs hydrate from the
- *  selected distribution, even on the first frame (ADR-0082). */
+ *  selected distribution, even on the first frame (ADR-0086). */
 declare global {
 	interface Window {
 		__FACTORAI_DISTRO__?: string;

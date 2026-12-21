@@ -1,4 +1,4 @@
-# Installed Windows smoke test for ADR-0082. Run under Windows PowerShell 5.1.
+# Installed Windows smoke test for ADR-0086. Run under Windows PowerShell 5.1.
 # The caller owns the instance and closes it. Never select or start a distro.
 param(
     [Parameter(Mandatory = $true)][int]$AppId,

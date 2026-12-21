@@ -61,7 +61,7 @@ apps/desktop/public/pdfjs/
 # see a second copy of the whole source and report duplicates.
 .claude/worktrees/
 
-# The headless Linux backend staged for the Windows bundle (ADR-0082).
+# The headless Linux backend staged for the Windows bundle (ADR-0086).
 apps/desktop/src-tauri/factorai-server
 
 # Release metadata for the About pane (F29), written by scripts/write-build-info.mjs

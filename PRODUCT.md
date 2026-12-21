@@ -107,7 +107,7 @@ table that is not built yet. Treat it as the thinnest of the four verbs.
   nothing.
 - English only. No localization in v1.
 - Windows projects work without WSL. Opening a distribution is an explicit
-  user action. Its projects and agent logins stay separate (ADR-0082).
+  user action. Its projects and agent logins stay separate (ADR-0086).
 - Specifically the official `claude` CLI, not a multi-provider session manager.
   There is a real tension between that and the broader "build software with
   agents" framing; it is named deliberately rather than resolved, and holds until

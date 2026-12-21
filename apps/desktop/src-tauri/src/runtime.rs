@@ -1,5 +1,5 @@
 //! The shared commands need a state reference, an event sink and a task runtime.
-//! Only the desktop needs the rest of Tauri (ADR-0082).
+//! Only the desktop needs the rest of Tauri (ADR-0086).
 #[cfg(feature = "desktop")]
 pub use tauri::{async_runtime, AppHandle, Emitter, State};
 

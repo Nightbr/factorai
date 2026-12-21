@@ -3,7 +3,7 @@ import { cmd } from '@lib/tauri';
 
 type Installer = Pick<Update, 'downloadAndInstall' | 'download' | 'install'>;
 
-/** Return the action reserved for a confirmed restart (F14, ADR-0082).
+/** Return the action reserved for a confirmed restart (F14, ADR-0086).
  *  The plugin keeps the verified bytes on the Update resource. On Windows,
  *  invoking install launches NSIS and exits even with live sessions. */
 export async function stageUpdate(
