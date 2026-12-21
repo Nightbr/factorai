@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { installMockBridge } from './fixtures';
+import { FOO_ID, fixtureOneProjectOneSession, installMockBridge } from './fixtures';
 
 test.use({
 	colorScheme: 'dark',
@@ -154,6 +154,80 @@ test('@smoke a failed WSL startup shows the connection error without adding a pr
 	await expect(page.getByRole('alert')).toContainText('Could not start Debian.');
 	expect(await calls(page, 'add_project')).toEqual([]);
 	expect(await calls(page, 'reconnect_host')).toEqual([]);
+});
+
+test('@smoke WSL reconnect only acknowledges output for the new window', async ({ page }) => {
+	await page.addInitScript(() => Object.assign(window, { __FACTORAI_DISTRO__: 'Debian' }));
+	const id = 'wsl-pty';
+	const sessionId = 'session-uuid-001';
+	await installMockBridge(page, {
+		...fixtureOneProjectOneSession(),
+		liveTerminals: [
+			{
+				id,
+				sessionId,
+				projectId: FOO_ID,
+				kind: 'agent',
+				agent: 'claude',
+				status: 'working',
+				clientKey: null,
+				attention: null,
+				signal: null,
+				lastActivity: Date.now(),
+				cwd: '/home/alice/code/foo',
+			},
+		],
+	});
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${sessionId}`);
+	const screen = page.locator('.xterm:visible .xterm-rows');
+	async function epoch() {
+		await expect(screen).toBeVisible();
+		await expect.poll(() => calls(page, 'terminal_output_resume')).toHaveLength(1);
+		return (await calls(page, 'terminal_output_resume'))?.[0].args?.epoch;
+	}
+	const first = await epoch();
+	expect(first).toBeTruthy();
+	await page.evaluate(
+		({ id, first }) => {
+			window.__FACTORAI_EMIT__?.('terminal:data', {
+				id,
+				epoch: first,
+				through: 3,
+				bytesB64: btoa('old'),
+			});
+			window.__FACTORAI_EMIT__?.('host:disconnected', 'WSL stopped.');
+		},
+		{ id, first },
+	);
+	await expect(screen).toContainText('old');
+	await page.getByRole('button', { name: 'Reconnect' }).click();
+	await page.getByRole('button', { name: 'Reconnect and reload' }).click();
+	await expect.poll(() => calls(page, 'reconnect_host')).toHaveLength(1);
+	expect(await calls(page, 'terminal_output_ack')).toEqual([]);
+	await page.reload();
+	const next = await epoch();
+	expect(next).not.toBe(first);
+	await page.evaluate(
+		({ id, first, next }) => {
+			for (const [source, text] of [
+				[first, 'old'],
+				[next, 'new'],
+			]) {
+				window.__FACTORAI_EMIT__?.('terminal:data', {
+					id,
+					epoch: source,
+					through: 3,
+					bytesB64: btoa(String(text)),
+				});
+			}
+		},
+		{ id, first, next },
+	);
+	await expect(screen).toContainText('new');
+	await expect(screen).not.toContainText('old');
+	await expect
+		.poll(() => calls(page, 'terminal_output_ack'))
+		.toEqual([{ name: 'terminal_output_ack', args: { acks: [{ id, epoch: next, through: 3 }] } }]);
 });
 
 test('@smoke the distro picker refuses a drive and accepts its own UNC folder', async ({

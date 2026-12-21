@@ -120,7 +120,10 @@ window gets POSIX paths even though its webview runs on Windows. The
 folder picker and external application launcher run on Windows in both
 kinds of window. At that boundary translate between the distribution's
 UNC share and POSIX paths. A disconnected window checks `host_error` at
-startup and listens for `host:disconnected` while open.
+startup and listens for `host:disconnected` while open. A confirmed
+disconnect stops the old window's terminal list, resume and receipt retries.
+The visible output remains until the user chooses to reconnect and reload.
+The fresh renderer uses its own delivery epoch (ADR-0086).
 
 ## Starting a session
 

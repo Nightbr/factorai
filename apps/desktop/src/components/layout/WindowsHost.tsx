@@ -15,7 +15,7 @@ import {
 import { useAddProject } from '@hooks/useAddProject';
 import { formatError } from '@lib/errors';
 import { queryKeys } from '@lib/queryKeys';
-import { cmd, events } from '@lib/tauri';
+import { cmd, events, terminalDelivery } from '@lib/tauri';
 import { distro } from '@lib/wsl';
 import { useAddProjectStore } from '@store/addProjectStore';
 import { useMutation, useQuery } from '@tanstack/react-query';
@@ -151,14 +151,20 @@ export function WslConnection() {
 
 	useEffect(() => {
 		let live = true;
+		function disconnected(reason: string) {
+			if (!live) return;
+			live = false;
+			terminalDelivery.disconnect();
+			setError(reason);
+		}
 		// Subscribe before asking for the latched failure to close the startup race.
-		const subscription = events.onHostDisconnected(setError);
+		const subscription = events.onHostDisconnected(disconnected);
 		void subscription
 			.then(() => cmd.hostError())
 			.then((reason) => {
 				if (!live) return;
 				if (reason) {
-					setError(reason);
+					disconnected(reason);
 					return;
 				}
 				const project = window.__FACTORAI_PROJECT__;

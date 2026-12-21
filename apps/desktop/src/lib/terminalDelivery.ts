@@ -38,6 +38,15 @@ export function createTerminalDelivery(bridge: Bridge) {
 	const restored = new Map<TerminalId, () => void>();
 	const epoch = crypto.randomUUID();
 	let onUnbound: (() => void) | undefined;
+	let disconnected = false;
+
+	/** A definitive host loss ends this renderer's delivery epoch (ADR-0087).
+	 * Keep the visible terminals intact. Reconnect reloads the window. */
+	function disconnect() {
+		disconnected = true;
+		restored.clear();
+		for (const id of routes.keys()) receipts.forget(id);
+	}
 
 	function unbound(id: TerminalId) {
 		return !routes.has(id) && !restored.has(id);
@@ -50,6 +59,7 @@ export function createTerminalDelivery(bridge: Bridge) {
 	}
 
 	function receive(event: Output) {
+		if (disconnected) return;
 		const { id, epoch: source, through } = event;
 		// A previous renderer's pending launch can miss the live snapshot.
 		// Rust retains its bytes. Verify ownership before requesting a replay.
@@ -63,12 +73,15 @@ export function createTerminalDelivery(bridge: Bridge) {
 		const route = routes.get(id);
 		if (!route) return;
 		route.data('bytes' in event ? event.bytes : base64ToBytes(event.bytesB64), () => {
-			if (source && routes.get(id) === route) receipts.consumed({ id, epoch: source, through });
+			if (!disconnected && source && routes.get(id) === route) {
+				receipts.consumed({ id, epoch: source, through });
+			}
 		});
 	}
 
 	/** Rebuild a hidden xterm only when its first unconfirmed bytes arrive. */
 	function restore(ids: TerminalId[], attach: (id: TerminalId) => void) {
+		if (disconnected) return;
 		const live = ids.filter(unbound);
 		for (const id of live) restored.set(id, () => attach(id));
 		if (live.length) resume(live);
@@ -102,13 +115,13 @@ export function createTerminalDelivery(bridge: Bridge) {
 			timer = undefined;
 			try {
 				await ready();
-				if (disposed) return;
+				if (disposed || disconnected) return;
 				const snapshot = await list();
-				if (disposed) return;
+				if (disposed || disconnected) return;
 				const missing = snapshot.filter((t) => unbound(t.id));
 				adopt(missing);
 			} catch (error) {
-				if (disposed) return;
+				if (disposed || disconnected) return;
 				console.error('Restoring live terminals failed', error);
 				schedule(1000);
 			}
@@ -224,6 +237,7 @@ export function createTerminalDelivery(bridge: Bridge) {
 		void ready()
 			.then(async () => {
 				if (routes.get(id) !== route) return;
+				if (disconnected) throw new Error('Reconnect to the workspace to start a terminal.');
 				if (launch) {
 					const publish = await launch();
 					if (routes.get(id) !== route) {
@@ -239,5 +253,5 @@ export function createTerminalDelivery(bridge: Bridge) {
 		return dispose;
 	}
 
-	return { connect, onExit, restore, ready, watchLive };
+	return { connect, disconnect, onExit, restore, ready, watchLive };
 }
