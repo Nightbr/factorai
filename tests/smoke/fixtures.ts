@@ -37,6 +37,7 @@ import type {
 	TerminalStatusDto,
 	SidebarRow,
 	ForgeCliStatus,
+	LinearStatus,
 	PullRequests,
 } from '@factorai/types';
 import { readFile } from 'node:fs/promises';
@@ -119,6 +120,10 @@ export interface TestFixture {
 	 *  installed. */
 	ghStatus?: ForgeCliStatus;
 	glabStatus?: ForgeCliStatus;
+	/** What `linear_status` and `linear_connect` report (F34). Absent → not
+	 *  connected, and a connect that works. */
+	linearStatus?: LinearStatus;
+	linearConnect?: LinearStatus;
 	/** PRs (or GitLab MRs) per checkout path (F33). No entry → `noForge`. An
 	 *  answer without `forge` is GitHub's, and a PR without `mergeStatus` has
 	 *  none. */

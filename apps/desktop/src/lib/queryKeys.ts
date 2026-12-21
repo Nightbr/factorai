@@ -101,6 +101,8 @@ export const queryKeys = {
 	ghCli: () => ['gh-cli'] as const,
 	/** `check_glab_cli` (F11, F33). One key: there is one `glab`. */
 	glabCli: () => ['glab-cli'] as const,
+	/** `linear_status` (F34). One key: there is one connected workspace. */
+	linear: () => ['linear'] as const,
 	/** `forge_pull_requests` for one checkout on one branch (F33). Keyed by the
 	 *  checkout, not the project, because a worktree is its own branch and its
 	 *  own PRs; and by the branch, so a checkout of another one asks again. */

@@ -2345,6 +2345,7 @@ it. That is what makes this worth a surface rather than three one-off toggles.
 | Layout state — widths, open/closed, which tab, expanded paths | `panelStore` / `sidebarStore` / `zoomStore`, localStorage | Nobody sets a panel width in a settings page; they drag it |
 | User preferences the renderer alone reads | **`prefsStore`** (`factorai.prefs`), localStorage | Synchronous, so no hydration flash |
 | Anything **Rust** must read | the SQLite `settings` table | Rust already has the pool, and it is ACID |
+| A credential | the system keychain, or a private file where there is none | Never a preference store, and never SQLite (ADR-0092) |
 
 See [ADR-0013](adr/0013-preferences-storage-split.md), which also records
 why **`tauri-plugin-store` is removed** rather than finally used.
@@ -2535,19 +2536,20 @@ default** and stored as no row when off, the way `updates.channel` stores
 stable; a routine may override it.
 
 **Integrations.** Added 2026-12-21 for #92, between Routines and Advanced: the
-forge CLIs factorai reads pull and merge requests through (F33, ADR-0082).
+forge CLIs factorai reads pull and merge requests through (F33, ADR-0082), and
+the issue tracker it reads issues from (F34, ADR-0092).
 
 **Grouped by kind of integration**, each group headed like Profiles' agent
-groups. **Forge platforms** is the only group today; issue trackers (Linear and
-the like) and other kinds join as groups of their own, and a group is drawn only
-once it has a card. One card per integration, **folded to its header the way an
+groups. **Forge platforms** and **Issue trackers** are the two groups today;
+other kinds join as groups of their own, and a group is drawn only once it has a
+card. One card per integration, **folded to its header the way an
 agent's card is** (F30): chevron, mark, name, version, badge. A card **opens by
 itself when it needs you** (its CLI not connected, or an override set) and
 starts folded when all is well; once you fold or unfold it, your choice stands
 while the modal is open.
 
-Two cards, drawn from one component: **GitHub**, through `gh`, and **GitLab**,
-through `glab` (#142). Each shows the CLI it found, its version, a badge for the
+Under Forge platforms, two cards drawn from one component: **GitHub**, through
+`gh`, and **GitLab**, through `glab` (#142). Each shows the CLI it found, its version, a badge for the
 state (`Connected`, `Not signed in`, `Unreachable`, `Not detected`) and one line
 per account the CLI's auth status lists, each marked signed in or not. Under
 that, the one next step for a state that is not `connected`:
@@ -2570,6 +2572,35 @@ status goes to the network.
 Below the cards, inside Forge platforms, one switch: **Show pull requests on sessions**, on by default,
 in `prefsStore` because only the renderer reads it (ADR-0013). Off, the panel
 has no PR tab and nothing asks `gh` or `glab` anything.
+
+Under Issue trackers, one card: **Linear** (#93, ADR-0092). There is no CLI to
+lean on, so this is the one place factorai takes a credential: a **personal API
+key**, in a password field, with a link to the page of Linear's settings that
+creates one and a line saying the Read permission is enough. **Connect** checks
+the key with Linear and only then keeps it. A refused key stays in the field to
+be corrected, and a connection that already existed is left as it was.
+
+**This card writes as you click, like Profiles**: it takes nothing from the
+draft, shows no dirty dot, and Cancel does not undo it.
+
+| State | Badge | The card shows |
+|---|---|---|
+| `notConnected` | Not connected | the key field |
+| `connected` | Connected | the workspace, its `linear.app/…` address and the user, and **Disconnect** |
+| `keyRejected` | Key refused | the same, that Linear refused the key, and the field for a new one |
+| `unreachable` | Unreachable | the same, what went wrong, and **Check again** |
+| `keyUnavailable` | Key unavailable | the same, what the keychain said, **Check again**, and the field |
+
+**A key kept in the private file** (a Linux system with no keychain) adds a
+notice in every state: the key is unencrypted, and installing and unlocking GNOME
+Keyring or KWallet, then connecting again, moves it. The card counts that as
+needing you, so it opens by itself.
+
+**Disconnect** deletes the key and always ends disconnected. When the keychain
+would not delete it, the card says the key is still stored and to revoke it in
+Linear. There is no confirmation: nothing in Linear changes, and a new key
+connects again. Like the forge cards, the state is read each time the section
+opens, not on a poll.
 
 **Advanced.** Added 2026-09-23, directly above About, with one row: the **update
 channel**, a `Select` of Stable and Alpha (F14, ADR-0064). A SQLite setting,
@@ -8220,3 +8251,44 @@ it is missed.
 
 **Not yet:** linking a PR to a session from a URL it printed, or by hand
 (#143).
+
+---
+
+## F34 — Issues
+
+Issue #93. **Being built in four slices; the first, connecting Linear, shipped
+2026-12-21.** [ADR-0092](adr/0092-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+Linear is read over its own API, with a key kept in the system keychain.
+
+A session's work usually starts from an issue. The Issues tab will show the ones
+linked to the session in front, and let you find and link more. Linear is the
+first tracker; GitHub Issues follows (#177).
+
+### The connection
+
+**One workspace.** Connecting another replaces the first and deletes its key.
+The tables carry the workspace, so a second one later is not a migration.
+
+**Who you are is known without the key.** `tracker_connections`
+([`02-data-model.md`](./02-data-model.md)) holds the workspace, the user and
+where the key went, so nothing opens the keychain to draw a name.
+
+**When Linear is asked.** Today, only when Settings › Integrations opens, on
+Connect and on **Check again**. Never at launch.
+
+**What each failure means**
+
+| State | Linear or the keychain said |
+|---|---|
+| `keyRejected` | `401`, `403`, or a GraphQL error coded `AUTHENTICATION_ERROR` or `FORBIDDEN`: revoked, or not allowed to read |
+| `unreachable` | no answer within 15 seconds, a `RATELIMITED` error, or a body factorai cannot read |
+| `keyUnavailable` | the keychain is locked, dismissed or gone, or the private file is |
+
+Linear answers `200` with an `errors` array as readily as it answers `401`, so
+the body is read whatever the status is.
+
+The card is Settings › Integrations' (F11).
+
+**Not yet:** the tab, search and linking by hand, a project's own tracker, links
+made from a branch name or a prompt, and the agent's `linkIssue` tool. The
+agreed scope is on #93.
