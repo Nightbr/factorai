@@ -1,8 +1,17 @@
 import type { DirEntry } from '@factorai/types';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
-import { ChevronsDownUp, FolderGit2, RefreshCw, X } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import {
+	ChevronsDownUp,
+	FileDiff,
+	Files,
+	FolderGit2,
+	GitGraph,
+	type LucideIcon,
+	RefreshCw,
+	X,
+} from 'lucide-react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { IconButton } from '@factorai/ui';
 import { ChangesView } from '@components/files/ChangesView';
 import { FileTreeNode } from '@components/files/FileTreeNode';
@@ -10,6 +19,7 @@ import { FileTreeProvider } from '@components/files/fileTreeContext';
 import { GraphView } from '@components/graph/GraphView';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useGitDecorations } from '@hooks/useGitDecorations';
+import { useGitStatus } from '@hooks/useGitStatus';
 import { checkoutLabel } from '@hooks/useWorktrees';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
@@ -148,13 +158,14 @@ function PanelBody() {
 	return (
 		<>
 			<header className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
-				{/* Three tabs, hardcoded — not a registry (Q18, amended when the graph
-				    took a third slot). Appended rather than reordered, so Files and
-				    Changes keep the positions muscle memory already has. */}
-				<div className="flex flex-1 items-center gap-0.5" role="tablist" aria-label="Panel">
-					<TabButton tab="files" label="Files" />
-					<TabButton tab="changes" label="Changes" />
-					<TabButton tab="graph" label="Graph" />
+				{/* Hardcoded — not a registry (Q18). Icons, with the active tab's name
+				    beside its icon (Q18, amended 2026-12-21): the header always says
+				    where you are, and the strip has room for a fourth tab. Appended
+				    rather than reordered, so muscle memory keeps its positions. */}
+				<div className="flex min-w-0 flex-1 items-center gap-0.5" role="tablist" aria-label="Panel">
+					<TabButton tab="files" label="Files" icon={Files} />
+					<TabButton tab="changes" label="Changes" icon={FileDiff} badge={<ChangesCount />} />
+					<TabButton tab="graph" label="Graph" icon={GitGraph} />
 				</div>
 				{tab === 'files' && (
 					<>
@@ -291,7 +302,22 @@ function RefreshButton({ label, queryKey }: { label: string; queryKey: readonly 
 	);
 }
 
-function TabButton({ tab, label }: { tab: PanelTab; label: string }) {
+/**
+ * One panel tab: an icon, and its name beside it while it is the active one
+ * (Q18). The name is the `aria-label` and the tooltip either way, so a screen
+ * reader and a hover say "Changes" whether or not the word is drawn.
+ */
+function TabButton({
+	tab,
+	label,
+	icon: Icon,
+	badge,
+}: {
+	tab: PanelTab;
+	label: string;
+	icon: LucideIcon;
+	badge?: ReactNode;
+}) {
 	const active = usePanelStore((s) => s.tab === tab);
 	const setTab = usePanelStore((s) => s.setTab);
 
@@ -300,13 +326,37 @@ function TabButton({ tab, label }: { tab: PanelTab; label: string }) {
 			type="button"
 			role="tab"
 			aria-selected={active}
-			className={`rounded px-1.5 py-0.5 font-medium text-sm transition-colors ${
-				active ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'
+			aria-label={label}
+			title={label}
+			className={`flex h-7 shrink-0 items-center gap-1 rounded px-1.5 font-medium text-sm transition-colors ${
+				active ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'
 			}`}
 			onClick={() => setTab(tab)}
 		>
-			{label}
+			<Icon className="size-4 shrink-0" aria-hidden />
+			{active && <span>{label}</span>}
+			{badge}
 		</button>
+	);
+}
+
+/**
+ * How many changed files the checkout has, on the Changes tab whichever tab is
+ * open — so a glance at the header says whether there is anything to review.
+ * Reads the status the tree's decorations already poll, so it costs no query.
+ */
+function ChangesCount() {
+	const { status } = useGitStatus();
+	const total = status?.total ?? 0;
+	if (total === 0) return null;
+	return (
+		<span
+			data-testid="changes-count"
+			aria-hidden
+			className="rounded-full bg-border px-1.5 font-mono text-secondary-foreground text-xs"
+		>
+			{total > 99 ? '99+' : total}
+		</span>
 	);
 }
 

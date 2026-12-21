@@ -49,6 +49,33 @@ test.describe('changes tab', () => {
 		await expect(binaryRow).toContainText('bin');
 	});
 
+	test('@smoke the tabs are icons, the active one is named, and Changes counts', async ({
+		page,
+	}) => {
+		// Q18 amended 2026-12-21: icons, with the active tab's name drawn beside
+		// its icon. Every tab keeps its name as its accessible name and tooltip.
+		await installMockBridge(page, fixtureWithChanges());
+		await page.goto(PROJECT);
+		await openPanel(page);
+
+		const files = page.getByRole('tab', { name: 'Files' });
+		const changes = page.getByRole('tab', { name: 'Changes' });
+		await expect(files).toHaveAttribute('aria-selected', 'true');
+		await expect(files).toContainText('Files');
+		await expect(changes).toHaveAttribute('title', 'Changes');
+		await expect(changes).not.toContainText('Changes');
+
+		// The count is there whichever tab is open.
+		const count = page.getByTestId('changes-count');
+		await expect(count).toHaveText(/^\d+$/);
+		const n = Number(await count.textContent());
+		expect(n).toBeGreaterThan(0);
+
+		await changes.click();
+		await expect(changes).toContainText('Changes');
+		await expect(files).not.toContainText('Files');
+	});
+
 	test('@smoke a row opens the diff for its own group', async ({ page }) => {
 		await installMockBridge(page, fixtureWithChanges());
 		await page.goto(PROJECT);
