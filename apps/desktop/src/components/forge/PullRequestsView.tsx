@@ -48,8 +48,10 @@ export function PullRequestsView() {
 	if (data.pullRequests.length === 0) {
 		return <Empty>{`No ${terms.item} has ${data.branch ?? 'this branch'} as its head.`}</Empty>;
 	}
+	// The scroll container already gives `py-1 pr-2` (its right padding is the
+	// scrollbar gutter); `py-1 pl-2` here brings every side of a card to 8px.
 	return (
-		<ul className="space-y-1 px-2" data-testid="pr-list">
+		<ul className="space-y-1 py-1 pl-2" data-testid="pr-list">
 			{data.pullRequests.map((pr, i) => (
 				<PullRequestCard key={pr.number} pr={pr} terms={terms} defaultOpen={i === 0} />
 			))}
