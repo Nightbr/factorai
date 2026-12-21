@@ -53,10 +53,14 @@ requests and background commands.
 
 ### When a command runs in the background
 
-The waveform appears when factorai detects a background shell started by
-Claude Code. It skips servers listening on a TCP port and stops counting
-a command after 30 minutes. The command can keep running after the waveform
-disappears. Codex sessions do not report this state.
+The waveform appears while Claude Code waits for a background command.
+If Claude still reports that same command as running, the waveform and
+close warning stay in place past 30 minutes. When factorai cannot match
+the report to the command, it stops counting the command after 30 minutes.
+The command itself can keep running.
+
+Servers listening on a TCP port do not count. Codex sessions do not
+report this state.
 
 ## Tabs
 

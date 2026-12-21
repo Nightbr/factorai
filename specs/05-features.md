@@ -2077,7 +2077,7 @@ hidden or tabless session. Replaying a buffer cannot generate input.
   | busy | anything | `working` |
   | quiet | a qualifying Bash-tool shell | `awaiting_process` |
   | quiet | a reported agent child | `awaiting_process` |
-  | quiet | only a server or a shell past the age cap | `waiting_input` |
+  | quiet | only a server or a shell past the cap without a matching report | `waiting_input` |
   | quiet | a reported shell child the tree cannot classify | `waiting_input` |
   | quiet | only children of an unknown kind, nothing in the tree | `awaiting_process` |
 
@@ -2144,10 +2144,19 @@ of these hold for at least one child of `claude`:
 - it is a **direct child** of `claude`;
 - **no process in its subtree listens** on a TCP socket. A dev server the agent
   started in the background is not something it waits on;
-- it is **younger than 30 minutes**. Watchers have no socket, so the age cap is
-  the backstop.
+- it is **younger than 30 minutes**, or Claude is still reporting
+  **this Bash task** as working ([ADR-0091](adr/0091-age-of-reported-shells.md)).
+  At and beyond the cap, match the task ID on stdout or stderr to a
+  working Bash child ID from this PTY. Compare the leaf of the report
+  ID. No matching ID means no exception. A cleared report, an unrelated
+  command, an agent or an unknown child cannot extend a watcher.
 
-A listening shell makes it `Server` and an old one `Stale`, unless another
+The age must still be readable. Check for listeners even on the first
+observation of a reported task past the cap. A report alone never proves
+a command is alive. The same rules protect a command during a request,
+whose indicator still takes priority.
+
+A listening shell makes it `Server` and an expired one `Stale`, unless another
 shell is `Work`. Otherwise the session is `waiting_input`. **Every doubt
 answers `waiting_input`**: a false calm mark hides a session that is blocked
 on you.
@@ -7335,7 +7344,7 @@ the correct outcome. The ambient directory is `$CODEX_HOME` if set, else
 
 ```
 codex \
-  -c 'tui.terminal_title=["run-state","thread-id"]' \
+  -c 'tui.terminal_title=["run-state","thread-id","spinner"]' \
   -c 'mcp_servers.factorai.url="http://127.0.0.1:<port>/mcp"' \
   -c 'mcp_servers.factorai.bearer_token_env_var="FACTORAI_MCP_TOKEN"' \
   ["<prompt>"]
@@ -7356,10 +7365,11 @@ Codex never raises its own "different directory" prompt [source:
   capture forced a per-tool prompt and verified `tools/call` after Allow.
 - **`--strict-mcp-config` has no Codex equivalent and none is wanted**: `-c`
   merges over the user's `config.toml`, so their own servers survive.
-- **factorai owns the title of a Codex session it runs.** `tui.terminal_title`
-  is forced because both the status dot and the id adoption read it; a user's
-  own setting would have gone to a terminal tab factorai is drawing anyway. The
-  Agents card says so in one line.
+- **factorai owns the title of a Codex session it runs.** On both new
+  sessions and resumes keep `run-state` first and `thread-id` second,
+  then include `spinner` so Codex can signal an approval
+  ([ADR-0092](adr/0092-codex-approval-titles.md)). The override applies
+  only to the launched CLI. The Agents card says so in one line.
 - **No policy flags.** `--sandbox`, `--ask-for-approval`, `--full-auto` are
   never passed. Codex's own `config.toml` — the user's, in the profile's
   directory — owns what the agent may do, exactly as Claude's settings own
@@ -7411,8 +7421,8 @@ Claude uses F10 with an optional structured reply. Codex keeps the title
 classifier and ID adoption below. An absent capability never negotiates.
 
 Read the first field before ` | `. A trailing spinner and the thread ID
-do not affect classification. **[checked, 0.179.0]** With the two spawn
-items above, a new thread wrote `Ready`, `Ready | <prefix>...`,
+do not affect classification. **[checked, 0.179.0]** With the original
+two items, `run-state` and `thread-id`, a new thread wrote `Ready`, `Ready | <prefix>...`,
 `Starting | <prefix>...` and `Ready | <prefix>...` before any input.
 The rollout appeared on the first turn. The title stayed `Working`
 through the visible MCP approval prompt and tool execution, then returned
@@ -7420,7 +7430,7 @@ to `Ready`. That prompt was invisible to the title classifier.
 
 The [0.179.0 title renderer](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/chatwidget/status_surfaces.rs#L369-L437)
 requires the `spinner` item for `Action Required`. Repeating the same tool
-request with that third item produced alternating `[ . ] Action Required`
+request with the current three items produced alternating `[ . ] Action Required`
 and `[ ! ] Action Required` fields, each followed by the thread prefix.
 After approval the title returned to `Working` with a spinner. The older
 0.155.1 capture also showed a spinner during work. The table maps the
