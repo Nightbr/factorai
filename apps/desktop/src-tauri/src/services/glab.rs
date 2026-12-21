@@ -675,6 +675,7 @@ fn merge_status(raw: &str) -> MergeStatus {
 
 #[cfg(test)]
 mod tests {
+	#[cfg(unix)]
 	use std::os::unix::fs::PermissionsExt;
 	use std::path::PathBuf;
 
@@ -802,6 +803,7 @@ mod tests {
 
 	/// A `glab` that answers from the fixtures, and records the arguments of
 	/// its last `api` call.
+	#[cfg(unix)]
 	fn fake_glab(dir: &Path, api: &str) -> PathBuf {
 		let p = dir.join("glab");
 		let log = dir.join("glab-args.log");
@@ -835,6 +837,7 @@ mod tests {
 		repo
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_gitlab_checkout_lists_its_merge_requests_through_glab() {
 		let tmp = tempfile::TempDir::new().unwrap();
@@ -856,6 +859,7 @@ mod tests {
 		assert!(args.contains(&"branch=fix/duplicate-invoices"), "{args:?}");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_fork_asks_the_upstream_project_for_its_own_mrs() {
 		let tmp = tempfile::TempDir::new().unwrap();
@@ -872,6 +876,7 @@ mod tests {
 		assert_eq!(out.pull_requests.iter().map(|m| m.number).collect::<Vec<_>>(), vec![44]);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_fork_pushed_to_another_remote_asks_origin() {
 		// `origin` is the parent, the branch is pushed to the fork, and there
@@ -914,6 +919,7 @@ mod tests {
 		assert_eq!(out.forge, Some(Forge::GitLab));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn check_reports_binary_version_and_hosts() {
 		let tmp = tempfile::TempDir::new().unwrap();

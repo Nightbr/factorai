@@ -127,6 +127,12 @@ pub fn pull_requests(
 	gh_override: Option<&Path>,
 	glab_override: Option<&Path>,
 ) -> PullRequests {
+	// The panel refreshes in the background. Discovering a repository
+	// across a WSL share would start its distribution (ADR-0086).
+	#[cfg(windows)]
+	if super::windows_files::is_wsl_share(Path::new(checkout)) {
+		return status_only(PullRequestsStatus::NoRepository, None);
+	}
 	let Ok(repo) = Repository::discover(checkout) else {
 		return status_only(PullRequestsStatus::NoRepository, None);
 	};
@@ -294,6 +300,12 @@ fn mark_hosts_asked() {
 /// the scp-like `[user@]host:path`, and a plain path (no host).
 pub fn url_host(url: &str) -> Option<String> {
 	let url = url.trim();
+	// A drive prefix looks like an scp remote and can trigger an auth
+	// probe for a local repository (F33).
+	#[cfg(windows)]
+	if Path::new(url).is_absolute() {
+		return None;
+	}
 	let rest = match url.find("://") {
 		Some(i) => &url[i + 3..],
 		None => {
@@ -822,6 +834,7 @@ fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+	#[cfg(unix)]
 	use std::os::unix::fs::PermissionsExt;
 	use std::path::PathBuf;
 
@@ -863,6 +876,36 @@ mod tests {
 		assert_eq!(url_host("/srv/git/repo.git"), None);
 		assert_eq!(url_host("../sibling"), None);
 		assert_eq!(url_host("file:///srv/git/repo.git"), None);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_local_remotes_and_wsl_checkouts_do_not_probe_forges() {
+		for path in [r"C:\code\repo", "D:/repo", r"\\?\C:\repo"] {
+			assert_eq!(url_host(path), None);
+		}
+		let remote = r"\\wsl.localhost\Ubuntu\home\user\repo";
+		assert_eq!(pull_requests(remote, None, None).status, PullRequestsStatus::NoRepository);
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_forge_process_runs_in_checkout_with_noninteractive_environment() {
+		let tmp = tempfile::tempdir().expect("project");
+		let cwd = tmp.path().join("checkout with spaces");
+		std::fs::create_dir(&cwd).expect("checkout");
+		let script = "[Console]::Write((Split-Path -Leaf (Get-Location).Path)); \
+		              [Console]::Error.Write($env:GH_PROMPT_DISABLED + '/' + $env:GLAB_SEND_TELEMETRY)";
+		let output = run(
+			&crate::services::shell_path::user_shell(),
+			&["-NoProfile", "-NonInteractive", "-Command", script],
+			Some(&cwd),
+			AUTH_TIMEOUT,
+		)
+		.expect("run PowerShell");
+		assert_eq!(output.code, Some(0), "{}", output.stderr);
+		assert_eq!(output.stdout, "checkout with spaces");
+		assert_eq!(output.stderr, "1/false");
 	}
 
 	#[test]
@@ -987,6 +1030,7 @@ mod tests {
 
 	/// A `gh` that answers from the fixtures, and records the arguments of its
 	/// last `pr list` so a test can see which branch was asked about.
+	#[cfg(unix)]
 	fn fake_gh(dir: &Path, pr_list: &str) -> PathBuf {
 		let p = dir.join("gh");
 		let log = dir.join("args.log");
@@ -1017,6 +1061,7 @@ mod tests {
 		repo.remote("origin", origin).unwrap();
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn lists_the_prs_of_the_checked_out_branch() {
 		let tmp = tempfile::TempDir::new().unwrap();
@@ -1034,6 +1079,7 @@ mod tests {
 		assert!(args.contains("--state all"), "{args}");
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_branch_tracking_the_base_is_asked_for_by_its_own_name() {
 		// `git worktree add -b feat/x origin/main` leaves feat/x tracking
@@ -1062,6 +1108,7 @@ mod tests {
 		assert_eq!(out.branch.as_deref(), Some("main"));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_signed_out_gh_is_a_state_not_an_error() {
 		let tmp = tempfile::TempDir::new().unwrap();
@@ -1075,6 +1122,7 @@ mod tests {
 		assert!(out.pull_requests.is_empty());
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn another_forge_is_not_github_and_gh_is_never_asked_for_prs() {
 		let tmp = tempfile::TempDir::new().unwrap();
@@ -1123,6 +1171,7 @@ mod tests {
 		);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn check_reports_binary_version_and_hosts() {
 		let tmp = tempfile::TempDir::new().unwrap();
