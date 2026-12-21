@@ -2,9 +2,9 @@
  * Window-level `error` / `unhandledrejection` handling — the failures no React
  * error boundary can see (specs/05-features.md F17).
  *
- * A boundary catches throws during **render**. It cannot catch an event
- * handler, a `setTimeout`, or a rejected promise, because none of those happen
- * inside React's render phase. So those need a handler here, outside React —
+ * A boundary catches a throw from a **render or an effect**. It cannot catch an
+ * event handler, a `setTimeout`, or a rejected promise, because React is not
+ * what called them. So those need a handler here, outside React —
  * and what that handler does matters enormously, because it is the last thing
  * standing between a stray rejection and the user's session.
  *
