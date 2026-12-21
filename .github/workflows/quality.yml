@@ -152,9 +152,11 @@ jobs:
       - name: Test native sessions, paths, git, watchers and the IDE bridge
         run: >-
           cargo test --locked --lib -- windows services::file_watch:: services::git::
-          services::ide:: services::profiles:: services::watcher:: agents::claude::
+          services::ide:: services::profiles:: services::watcher:: agents::claude:: agents::codex::
           services::jsonl:: services::updates:: services::forge:: services::glab::
           services::osc_status:: services::terminal:: services::terminal_output::
+      - name: Check that Codex child rollouts stay read-only on Windows
+        run: cargo test --locked --test indexer_integration -- codex_children_stay_read_only
 
   wsl-server:
     uses: ./.github/workflows/wsl-server.yml

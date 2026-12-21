@@ -32,7 +32,7 @@ fn write_session(project_dir: &Path, session_id: &str, lines: &[&str]) -> PathBu
 fn make_folder(tmp: &Path, name: &str) -> PathBuf {
 	let dir = tmp.join("code").join(name);
 	std::fs::create_dir_all(&dir).expect("mkdir folder");
-	dir.canonicalize().expect("canonicalize")
+	dunce::canonicalize(dir).expect("canonicalize")
 }
 
 /// Claude's store directory for a folder.
@@ -1262,6 +1262,9 @@ fn fixture_codex_store(tmp: &Path, db: &Db) -> (PathBuf, PathBuf, String) {
 	let fixture = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/codex");
 	let codex_dir = tmp.join(".codex");
 	let cwd = make_folder(tmp, "pong");
+	// The rollout contains the path both as a field and inside messages.
+	// Keep Windows backslashes escaped in both places (F30).
+	let escaped = serde_json::to_string(&cwd).expect("encode cwd");
 	let day = codex_dir.join("sessions/2026/09/22");
 	std::fs::create_dir_all(&day).expect("mkdir sessions");
 	let mut session_id = String::new();
@@ -1270,7 +1273,7 @@ fn fixture_codex_store(tmp: &Path, db: &Db) -> (PathBuf, PathBuf, String) {
 		let body = std::fs::read_to_string(&src).expect("read rollout");
 		std::fs::write(
 			day.join(src.file_name().unwrap()),
-			body.replace("/home/alice/code/pong", cwd.to_str().unwrap()),
+			body.replace("/home/alice/code/pong", escaped.trim_matches('"')),
 		)
 		.expect("write rollout");
 		session_id = factorai_lib::agents::codex::session_id_of(&src).expect("rollout id");
