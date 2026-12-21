@@ -185,6 +185,48 @@ cumulative Rust delivery counts and a nearest-rank summary.
    the retained suffix with the title sequence consumed. Hold a final
    write and stop the shell. Require the killed exit and zero credit in use.
 
+### Reading the typing trace
+
+For each `quiet` and `loaded` phase, pair `samples[i]` with `draws[i]`.
+The old sample columns still mean input to write, consumption and the
+frame probe's final timer. The draw record adds these times in ms.
+
+| Field | Observation |
+| --- | --- |
+| `start` | Input on the renderer's `performance.now()` clock |
+| `drawMs` | Elapsed until xterm fires `onRender` with the marker in the DOM |
+| `seenMs` | Elapsed until the benchmark's animation frame sees the marker |
+
+Compute differences per key. The summary reports `consumeToDrawMs`,
+`drawToProbeMs` and `probeToTimerMs`. The two frame callbacks can run in
+either order. A probe that ran before xterm drew waits for another frame.
+Neither observation times physical presentation.
+
+`gaps` lists the start and end of timer intervals of at least 50 ms on
+the same clock as `start`. Subtract 16 ms for drift. A phase includes
+stream startup and drain. Compare the intervals to actual key windows
+before attributing a delay to typing. `hiddenRenders` counts public
+xterm render callbacks on the other nine terminals during the key loop.
+Some selection and scroll work bypasses that callback.
+
+For native profiling, use a separate run with WebKit's Timelines
+instrument and look between the `p9-load-start` and `p9-load-end`
+timestamps. The first burst can stall just **before** the start marker,
+so keep the preceding 250 ms. Inspect the stack for synchronous layout,
+alongside script and garbage collection events. Avoid adding nested
+timeline durations together.
+
+The driver gives every window a fresh cache. For the Mesa comparison
+in [the Linux findings](../../specs/10-performance.md#linux-typing-trace-161),
+use a disposable copy of the runner. Set `MESA_SHADER_CACHE_DIR` in
+`capture`'s child environment to an empty temporary directory outside
+the benchmark home. Run twice with that directory, then repeat with a
+fresh directory for each pair. Keep the two conditions separate from
+the normal benchmark. An environment variable set only in the parent
+shell will not reach the child.
+
+### Counters and memory
+
 Through the million-line phase, `readerPeakBytes` measures the largest
 unsent buffer for one reader and `xtermPeakBytes` counts writes pending
 across the pool. In the raw phases, `streamPeak` and `windowPeak` include
