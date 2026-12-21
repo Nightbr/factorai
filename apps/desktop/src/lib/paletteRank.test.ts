@@ -295,6 +295,20 @@ describe('rankPalette, actions', () => {
 		expect(result.actions.map((a) => a.id)).not.toContain('toggleSidebar');
 	});
 
+	it('breaks a tie with the shorter label: the query covers more of it', () => {
+		const result = rankPalette(
+			input({
+				query: 'new session in',
+				projects,
+				actions: [
+					{ id: 'newSession', label: 'New session in the active project', onEmpty: true },
+					{ id: 'newSessionIn', label: 'New session in…', onEmpty: true },
+				],
+			}),
+		);
+		expect(result.actions.map((a) => a.id)).toEqual(['newSessionIn', 'newSession']);
+	});
+
 	it('leads with the group holding the best match', () => {
 		const result = rankPalette(
 			input({

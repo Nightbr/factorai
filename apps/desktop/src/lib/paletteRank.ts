@@ -180,8 +180,14 @@ interface Scored {
 }
 
 function best(scored: Scored[], cap: number): PaletteEntry[] {
+	// Equal scores: the more recent first, then the shorter label, which the
+	// query covers more of — "new session in" means *New session in…* before
+	// *New session in the active project*.
 	return scored
-		.sort((a, b) => b.score - a.score || b.recency - a.recency)
+		.sort(
+			(a, b) =>
+				b.score - a.score || b.recency - a.recency || a.entry.label.length - b.entry.label.length,
+		)
 		.slice(0, cap)
 		.map((s) => s.entry);
 }
