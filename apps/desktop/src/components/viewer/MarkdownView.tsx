@@ -185,7 +185,7 @@ export const MarkdownView = memo(function MarkdownView({
 					onClick={(e) => {
 						e.preventDefault();
 						if (!href) return;
-						if (/^https?:|^mailto:/.test(href)) {
+						if (/^(https?|mailto):/i.test(href)) {
 							// External link: hand it to the browser, never navigate the
 							// webview itself out of the app.
 							void openExternally(href);

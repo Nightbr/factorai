@@ -100,7 +100,7 @@ function ReplyBody({ activity }: { activity: UnreadSession }) {
 			ref={body}
 			className={cn(
 				MARKDOWN_PROSE,
-				'max-h-[60vh] max-w-none select-text overflow-y-auto break-words',
+				'max-h-[60vh] max-w-none select-text overflow-y-auto break-words prose-p:whitespace-pre-line',
 			)}
 		>
 			{reply.isPending ? (
@@ -123,10 +123,11 @@ const REMARK_PLUGINS = [remarkGfm];
 /** Agent replies are markdown (F10). Raw HTML stays inert text: no
  *  `rehype-raw`, as in the file viewer (F7). Web links open in the browser.
  *  A relative link has no file to resolve against, and a remote image would
- *  fetch on open, so both stay text. */
+ *  fetch on open, so both stay text. A soft line break is kept, as the
+ *  terminal showed it. */
 const REPLY_COMPONENTS: Components = {
 	a: ({ href, children }) =>
-		href && /^https?:|^mailto:/.test(href) ? (
+		href && /^(https?|mailto):/i.test(href) ? (
 			<a
 				href={href}
 				onClick={(e) => {
@@ -139,5 +140,7 @@ const REPLY_COMPONENTS: Components = {
 		) : (
 			<span>{children}</span>
 		),
-	img: ({ alt }) => (alt ? <span>{alt}</span> : null),
+	// Never empty: a badge is an image inside a link, and an empty link is an
+	// invisible tab stop with no name.
+	img: ({ alt }) => <span>{alt || 'image'}</span>,
 };

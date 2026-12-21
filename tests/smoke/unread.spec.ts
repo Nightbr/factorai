@@ -74,9 +74,14 @@ test('@smoke the reply dialog renders the markdown an agent wrote', async ({ pag
 		'## Summary',
 		'',
 		'The middleware now rejects **expired** sessions:',
+		'Tokens are checked first.',
 		'',
 		'- checks `exp` on every request',
 		'- see [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)',
+		'',
+		'See [notes](./NOTES.md) and ![chart](https://example.com/c.png).',
+		'',
+		'[![](https://ci.example.com/badge.svg)](https://ci.example.com/run)',
 		'',
 		'<script>alert(1)</script>',
 	].join('\n');
@@ -89,8 +94,22 @@ test('@smoke the reply dialog renders the markdown an agent wrote', async ({ pag
 	await expect(dialog.locator('strong')).toHaveText('expired');
 	await expect(dialog.getByRole('listitem')).toHaveCount(2);
 	await expect(dialog.locator('code')).toHaveText('exp');
-	await expect(dialog.getByRole('link', { name: 'RFC 7519' })).toBeVisible();
 	await expect(dialog).not.toContainText('**');
+	// A soft line break stays a line break (innerText follows white-space).
+	expect(await dialog.getByText(/rejects expired sessions/).innerText()).toContain(
+		'sessions:\nTokens',
+	);
+	// Web links open in the browser and never navigate the webview.
+	const url = page.url();
+	await dialog.getByRole('link', { name: 'RFC 7519' }).click();
+	expect(page.url()).toBe(url);
+	// A relative link and an image stay text; a badge link keeps a name.
+	await expect(dialog.getByRole('link', { name: 'notes' })).toHaveCount(0);
+	await expect(dialog).toContainText('See notes and chart.');
+	await expect(dialog.locator('img')).toHaveCount(0);
+	await expect(dialog.getByRole('link', { name: 'image' })).toBeVisible();
+	// Raw HTML is shown as literal text, never as an element.
+	await expect(dialog).toContainText('<script>alert(1)</script>');
 	await expect(dialog.locator('script')).toHaveCount(0);
 });
 
