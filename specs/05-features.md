@@ -2543,6 +2543,13 @@ project it shows follows the route (`/projects/$id` or
   the fact that a 288px panel is either there or it is not. The colour was
   restating the unmissable, and once F11's gear landed beside it the two
   neighbouring icons disagreed about what a header icon looks like.
+- **The tabs are icons, and the active one also shows its name.** Changed
+  2026-12-21 for #92 (Q18): lucide `Files`, `FileDiff` and `GitGraph`, each with
+  its name as `aria-label` and tooltip, so a hover and a screen reader say it
+  whether or not the word is drawn. The active tab sits on the `secondary`
+  ground with its name beside the icon. Changes carries the checkout's
+  changed-file count in a badge pill (`99+` past 99), whatever tab is open; it
+  reads the status the tree's decorations already poll, so it costs no query.
 - Panel header: a `Files | Changes | Graph` tab strip (F13, F18), then collapse-all,
   refresh, close. **Refresh spins while its refetch is in flight** — added
   2026-08-20; before that a click on a large repository was indistinguishable

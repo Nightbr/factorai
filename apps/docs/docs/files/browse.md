@@ -7,8 +7,10 @@ import Shot from '@site/src/components/Shot';
 
 # Tree, viewer and editing
 
-The right-hand panel has three tabs: **Files**, **Changes** and **Graph**. This page covers the
-**Files** tab; [Changes](changes.md) and [Graph](graph.md) have their own. Toggle the panel with
+The right-hand panel has three tabs: **Files**, **Changes** and **Graph**. Each tab is an icon,
+and the open one also shows its name; hover an icon to see the others'. The Changes icon carries
+the number of changed files. This page covers the **Files** tab; [Changes](changes.md) and
+[Graph](graph.md) have their own. Toggle the panel with
 `Mod+Shift+E` or the panel button at the right of the top bar. It resizes between 256 and 600px.
 
 ## The tree
