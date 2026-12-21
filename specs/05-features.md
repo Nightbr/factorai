@@ -7330,15 +7330,17 @@ are separate mechanisms. The probe covered CLI exit only.
 
 ### A new Codex session, and the id it gets
 
-ADR-0062 as amended. `+` mints a provisional uuid and routes to it; the PTY
-starts `codex` with the title items above; from its first title the TUI writes
-`Ready | <prefix>...` — **a prefix**: the `thread-id` item is truncated to 29
-characters plus an ellipsis **[checked]**. The prefix is known before the first
-message, but the id is complete only in the rollout's filename, and the rollout
-appears at the first turn **[checked]**. So the adoption is: remember the
-prefix from the title; on every title change while unadopted, at most twice a
-second, look for a rollout under the store whose id starts with the prefix and
-whose `session_meta.cwd` is this session's folder; the first hit is the id.
+ADR-0062 as amended. `+` mints a provisional uuid and routes to it.
+The PTY starts `codex` with the title items above. The first title can
+be just `Ready`. In the [0.179.0 tool trace](../tests/fixtures/codex/0.179.0/tool.jsonl),
+`Ready | <prefix>...` arrived 26 ms later, still before input. The
+`thread-id` item contains 29 characters followed by three dots. The
+first turn creates the rollout with the complete id in its filename.
+
+Remember the prefix once a title supplies it. On each title change while
+unadopted, at most twice a second, look for a rollout whose id starts with
+the prefix and whose `session_meta.cwd` matches the session's folder.
+Use the first match.
 `session:adopted` then rebinds route, tab, pool and store once — **including
 the pooled terminal's keystroke target**, which is a lookup by session id read
 on every key; left on the provisional id it answers nothing and every key after
@@ -7385,10 +7387,10 @@ Neither phase identifies which decision the user faces.
 word is theirs and it means the opposite of ours, which is why the mapping is a
 table and not a substring match on `wait`.
 
-`unknown` is a fourth status, not a default. It is drawn as the hollow
-`status-unknown` dot (DESIGN.md § Status Dot) everywhere a dot is drawn, with
-the title *live, status unknown*. A Codex session shows it only between spawn
-and its first title, which is under a second; a Claude session can also show it after a negotiated query or clear (F10). The
+Draw `unknown` as the hollow `status-unknown` dot (DESIGN.md § Status
+Dot) with the title *live, status unknown*. Codex can show it while
+waiting for its first recognizable title. Startup timing varies.
+Claude can also show it after a negotiated query or clear (F10). The
 blue `background` treatment applies to `working` only, as before.
 
 ### Discovery
