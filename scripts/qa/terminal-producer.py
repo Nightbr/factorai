@@ -43,6 +43,10 @@ while True:
         if os.read(0, 1) != b"<":
             break
         send(b"%06d END" % block)
+    elif key == b"~":
+        for block in range(768):
+            send(b"%06d" % block + b"p" * 1016)
+        send(b"DRAINED")
     elif key == b"!":
         # macOS defaults to scientific notation near the end of this range.
         subprocess.run(["/usr/bin/seq", "-f", "%.0f", "1", "1000000"], check=True)

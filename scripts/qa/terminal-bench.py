@@ -148,15 +148,24 @@ def check_short(short):
     require(order.index("data") < order.index("exit:0"), "exit overtook final data")
 
 
+def check_pressure(pressure, drained, records):
+    require(all(r["windowPeak"] <= 2 * 1024 * 1024 and r["streamPeak"] <= 512 * 1024
+                for r in records), "over output budget")
+    require(1536 * 1024 - 8192 <= pressure["blocked"] <= 1536 * 1024
+            and 0 <= pressure["echoMs"] < 5000, "missing saturation or focused echo")
+    require(drained["pending"] == drained["charged"] == 0 and len(drained["streams"]) == 9,
+            "incomplete pressure drain")
+
+
 def summarize(run):
     records = run["records"]
     names = [r["phase"] for r in records]
     require(run["exit"] == 0 and run["rssKiB"], "app failed or RSS unavailable")
     require(
-        names == ["short", "ready", "idle", "quiet", "switches", "loaded", "busy", "complete"],
+        names == ["short", "ready", "idle", "quiet", "switches", "loaded", "busy", "pressure", "drained", "complete"],
         f"incomplete phases: {names}",
     )
-    short, ready, idle, quiet, switches, loaded, busy, _ = records
+    short, ready, idle, quiet, switches, loaded, busy, pressure, drained, _ = records
     check_short(short)
     duration = idle["at"] - ready["at"]
     require(duration >= 1990 and idle["emittedBytes"] == ready["emittedBytes"], "not idle")
@@ -166,11 +175,11 @@ def summarize(run):
     stats = {
         "idleWakeupsPerSec": round(1000 * (idle["wakes"] - ready["wakes"]) / duration, 1),
         "switchFrameMs": distribution(switches["switches"]),
-        "timerDriftMs": distribution([d for r in records[2:] for d in r["drift"]]),
+        "timerDriftMs": distribution([d for r in records[2:7] for d in r["drift"]]),
         "busyMs": round(busy["busyMs"], 2),
         "appPeakKiB": max(run["rssKiB"]),
-        "readerPeakBytes": max(r["readerPeak"] for r in records),
-        "xtermPeakBytes": max(r["peak"] for r in records),
+        "readerPeakBytes": max(r["readerPeak"] for r in records[:7]),
+        "xtermPeakBytes": max(r["peak"] for r in records[:7]),
     }
     active = b"OK\r\n"
     for phase in (quiet, loaded):
@@ -187,7 +196,9 @@ def summarize(run):
     check_feed(loaded["foreground"], active)
     streams = loaded["streams"]
     require(len(streams) == len(loaded["during"]) == 9, "missing background stream")
-    for feed, moved in zip(streams, loaded["during"]):
+    check_pressure(pressure, drained, records)
+    burst = b"".join(b"%06d" % i + b"p" * 1016 + b"\r\n" for i in range(768)) + b"DRAINED\r\n"
+    for index, (feed, moved) in enumerate(zip(streams, loaded["during"])):
         # OK + CRLF, then numbered blocks, then six digits + " END" + CRLF.
         blocks = (feed["bytes"] - 16) // 1024
         # Allow scheduling jitter but reject a run with mostly idle peers.
@@ -196,12 +207,15 @@ def summarize(run):
             "inactive or invalid stream",
         )
         payload = b"".join(b"%06d" % i + b"x" * 1016 + b"\r\n" for i in range(blocks))
-        check_feed(feed, b"OK\r\n" + payload + b"%06d END\r\n" % blocks)
+        initial = b"OK\r\n" + payload + b"%06d END\r\n" % blocks
+        check_feed(feed, initial)
+        check_feed(drained["streams"][index], initial + burst)
     seq = subprocess.check_output(
         ["/usr/bin/seq", "-f", "%.0f", "1", "1000000"], env={"LC_ALL": "C"}
     ).replace(b"\n", b"\r\n")
     require(seq.count(b"\n") == 1000000, "unexpected seq output")
     check_feed(busy["foreground"], active + seq)
+    check_feed(drained["foreground"], active + seq + b"OK\r\n")
     feeds = streams + [busy["foreground"]]
     require(
         busy["pending"] == 0
@@ -212,7 +226,7 @@ def summarize(run):
     stats["overProposedTarget"] = {
         "loadedFrame50ms": sum(s[2] > 50 for s in loaded["samples"]),
         "switchFrame33ms": sum(s > 33 for s in switches["switches"]),
-        "timerDrift100ms": sum(d > 100 for r in records[2:] for d in r["drift"]),
+        "timerDrift100ms": sum(d > 100 for r in records[2:7] for d in r["drift"]),
         "busy3000ms": busy["busyMs"] > 3000,
     }
     return stats

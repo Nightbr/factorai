@@ -65,6 +65,8 @@ struct State {
 impl State {
 	fn release(&mut self, count: usize) {
 		self.used -= count;
+		#[cfg(feature = "terminal-bench")]
+		crate::terminal_bench::charged(self.used);
 		if self.used <= SHARED - PTY {
 			self.paused = false;
 		}
@@ -113,6 +115,8 @@ impl OutputWindow {
 
 	pub fn acknowledge(&self, acks: &[TerminalOutputAck]) {
 		let mut state = self.state.lock();
+		#[cfg(feature = "terminal-bench")]
+		crate::terminal_bench::ack_batch();
 		let mut freed = 0;
 		for ack in acks {
 			if let Some(stream) = state.streams.get_mut(&ack.id) {
@@ -156,7 +160,13 @@ impl OutputWindow {
 				stream.waiting = false;
 				stream.bytes.extend(data);
 				#[cfg(feature = "terminal-bench")]
-				crate::terminal_bench::buffered(stream.bytes.len() - stream.sent);
+				{
+					crate::terminal_bench::buffered(
+						stream.bytes.len() - stream.sent,
+						stream.bytes.len(),
+					);
+					crate::terminal_bench::charged(total);
+				}
 				state.used = total;
 				if queued {
 					state.line.retain(|key| key != id);
@@ -193,7 +203,10 @@ impl OutputWindow {
 		stream.sent += size;
 		let through = stream.consumed + stream.sent as u64;
 		stream.boundaries.push_back(through);
-		Some(Piece { bytes, epoch: stream.epoch.clone(), through })
+		let epoch = stream.epoch.clone();
+		#[cfg(feature = "terminal-bench")]
+		crate::terminal_bench::in_flight(state.streams.values().map(|s| s.sent).sum());
+		Some(Piece { bytes, epoch, through })
 	}
 
 	/// Only the flusher emits. A failed emit can rewind its last reservation
