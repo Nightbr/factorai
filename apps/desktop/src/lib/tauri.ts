@@ -959,6 +959,8 @@ interface TestFixture {
 	issues?: Issue[];
 	/** What is linked, per session. The link and unlink mocks write back into it. */
 	issueLinks?: Record<string, { issueId: string; source: IssueSource; linkedAt: number }[]>;
+	/** What `search_issues` answers instead of `connected`. */
+	issueSearch?: Pick<IssueAnswer, 'state' | 'message'>;
 	/** What `refresh_issues` answers instead of `connected`. */
 	issueRefresh?: Pick<IssueAnswer, 'state' | 'message'>;
 	/** PRs per checkout path (F33). A checkout with no entry is on no forge.
@@ -1929,12 +1931,15 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 					? i.assignedToMe && open(i)
 					: i.key.toLowerCase() === key || i.title.toLowerCase().includes(text),
 			);
-			return { state: 'connected', message: null, issues } as unknown as T;
+			const failed = fx?.issueSearch;
+			return (failed
+				? { ...failed, issues: [] }
+				: { state: 'connected', message: null, issues }) as unknown as T;
 		}
 		case 'link_issue': {
 			const { sessionId, issue } = args as { sessionId: string; issue: Issue };
 			if (fx) {
-				const links = fx.issueLinks?.[sessionId] ?? [];
+				const links = (fx.issueLinks?.[sessionId] ?? []).filter((l) => l.issueId !== issue.id);
 				fx.issueLinks = {
 					...fx.issueLinks,
 					[sessionId]: [{ issueId: issue.id, source: 'hand', linkedAt: Date.now() }, ...links],

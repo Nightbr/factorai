@@ -11,6 +11,8 @@ import { cmd } from '@lib/tauri';
 /** How long typing must pause before Linear is asked. */
 const SEARCH_DEBOUNCE_MS = 250;
 
+const optionId = (issue: Issue) => `issue-option-${issue.id}`;
+
 /**
  * The field that links an issue (F34), and what it finds in place of the cards.
  *
@@ -41,7 +43,8 @@ export function IssueSearch({
 		queryKey: queryKeys.issueSearch(asked),
 		queryFn: () => cmd.searchIssues(asked),
 		enabled: open,
-		staleTime: 30_000,
+		// A failure is an answer too, and one not to keep.
+		staleTime: (query) => (query.state.data?.state === 'connected' ? 30_000 : 0),
 		placeholderData: keepPreviousData,
 		retry: false,
 	});
@@ -49,6 +52,8 @@ export function IssueSearch({
 	const at = Math.min(active, issues.length - 1);
 	const waiting = search.isPending || search.isPlaceholderData || asked !== text.trim();
 	const said = search.error ? formatError(search.error) : search.data?.message;
+
+	const nothing = waiting ? 'Asking Linear…' : asked === '' ? 'No open issue.' : 'No issue found.';
 
 	function close() {
 		setText('');
@@ -65,7 +70,11 @@ export function IssueSearch({
 			e.preventDefault();
 			if (!open) return onOpen(true);
 			const step = e.key === 'ArrowDown' ? 1 : -1;
-			setActive(Math.max(0, Math.min(issues.length - 1, at + step)));
+			const next = Math.max(0, Math.min(issues.length - 1, at + step));
+			setActive(next);
+			// The focus stays here, so nothing else brings the row into view.
+			const row = issues[next] && document.getElementById(optionId(issues[next]));
+			row?.scrollIntoView({ block: 'nearest' });
 		} else if (e.key === 'Enter' && open && !waiting) {
 			const issue = issues[at];
 			if (issue && !linkedIds.has(issue.id)) onLink(issue);
@@ -80,7 +89,7 @@ export function IssueSearch({
 				aria-expanded={open}
 				aria-controls="issue-results"
 				aria-autocomplete="list"
-				aria-activedescendant={open && issues[at] ? `issue-option-${issues[at].id}` : undefined}
+				aria-activedescendant={open && issues[at] ? optionId(issues[at]) : undefined}
 				data-testid="issue-search"
 				placeholder="Link an issue: search, key or URL"
 				spellCheck={false}
@@ -93,7 +102,12 @@ export function IssueSearch({
 					onOpen(true);
 				}}
 				onFocus={() => onOpen(true)}
-				onBlur={close}
+				onClick={() => onOpen(true)}
+				// Another window taking the focus blurs the field too, and leaves it
+				// the active element. What was typed stays for the way back.
+				onBlur={(e) => {
+					if (document.activeElement !== e.currentTarget) close();
+				}}
 				onKeyDown={onKeyDown}
 			/>
 			{open && (
@@ -104,12 +118,10 @@ export function IssueSearch({
 					>
 						{asked === '' ? 'Assigned to you' : 'Results'}
 					</p>
-					{said && <p className="px-1 py-1 text-muted-foreground text-xs">{said}</p>}
-					{!said && issues.length === 0 && (
-						<p className="px-1 py-1 text-muted-foreground text-xs">
-							{waiting ? 'Asking Linear…' : asked === '' ? 'No open issue.' : 'No issue found.'}
-						</p>
-					)}
+					{/* Always there, so that a screen reader is told when it changes. */}
+					<p role="status" className="px-1 text-muted-foreground text-xs">
+						{said ?? (issues.length > 0 ? '' : nothing)}
+					</p>
 					<div
 						id="issue-results"
 						role="listbox"
@@ -121,11 +133,12 @@ export function IssueSearch({
 							const linked = linkedIds.has(issue.id);
 							const Mark = linked ? Check : Plus;
 							return (
+								// A raw button because it is a full-width row, and an option.
 								<button
 									key={issue.id}
 									type="button"
 									tabIndex={-1}
-									id={`issue-option-${issue.id}`}
+									id={optionId(issue)}
 									role="option"
 									aria-selected={i === at}
 									aria-label={`${issue.key} ${issue.title}${linked ? ', linked' : ''}`}

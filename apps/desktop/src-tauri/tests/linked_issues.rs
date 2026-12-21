@@ -362,3 +362,42 @@ async fn the_default_tracker_is_linear_once_connected_unless_chosen() {
 	linear::disconnect(&w.db, &w.secrets).expect("disconnect");
 	assert_eq!(default(), TrackerChoice::None);
 }
+
+/// The button is also the way back from a search the keychain refused.
+#[tokio::test]
+async fn the_refresh_button_opens_a_refused_key_with_nothing_linked() {
+	let (_tmp, w) = world();
+	let (client, _requests) = stub(vec![acme("Acme")]);
+	w.connect(&client, "k").await;
+	*w.keychain.fails.lock() = Some(SecretError::Refused("it is locked".into()));
+	let (client, requests) = stub(vec![]);
+
+	let (state, _) = refresh(&w, &client, session("s1"), true).await;
+	assert_eq!(state, LinearState::KeyUnavailable);
+	*w.keychain.fails.lock() = None;
+	let (state, _) = refresh(&w, &client, session("s1"), true).await;
+	assert_eq!(state, LinearState::Connected);
+	assert!(requests.try_recv().is_err(), "there is no issue to ask about");
+}
+
+#[test]
+fn a_project_keeps_the_tracker_chosen_for_it_until_it_is_cleared() {
+	let (_tmp, w) = world();
+	w.db.with(|conn| {
+		conn.execute(
+			"INSERT INTO projects (id, real_path, display_name, opened_at) VALUES ('p', '/p', 'p', 0)",
+			[],
+		)?;
+		Ok(())
+	})
+	.expect("project");
+	let tracker = || {
+		let projects = w.db.read(factorai_lib::commands::projects::list_projects_in);
+		projects.expect("projects")[0].tracker
+	};
+	assert_eq!(tracker(), None);
+	for choice in [Some(TrackerChoice::None), Some(TrackerChoice::Linear), None] {
+		w.db.with(|conn| issues::set_project_tracker(conn, "p", choice)).expect("choose");
+		assert_eq!(tracker(), choice);
+	}
+}

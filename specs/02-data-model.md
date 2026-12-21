@@ -495,7 +495,7 @@ nothing else — it exists so a migration runs once.
 
 | col   | type    | notes                                        |
 | ----- | ------- | -------------------------------------------- |
-| key   | TEXT PK | dotted namespace: `claude.binary`, `codex.binary`, `agent.default`, `routines.catchup_hours`, `routines.max_concurrent`, `routines.open_tab` (`true`, or no row for off), `updates.channel`. One `SettingKey` variant per key, never a parameterised one (F30 § "Storage") |
+| key   | TEXT PK | dotted namespace: `claude.binary`, `codex.binary`, `agent.default`, `routines.catchup_hours`, `routines.max_concurrent`, `routines.open_tab` (`true`, or no row for off), `updates.channel`, `github.binary`, `gitlab.binary`, `issues.default_tracker` (`linear`, `none`). One `SettingKey` variant per key, never a parameterised one (F30 § "Storage") |
 | value | TEXT    | the value itself; **no row means unset**     |
 
 For things that need ACID and queries — and, since F11, **specifically for the
@@ -797,7 +797,10 @@ last session that names it is deleted.
 | dismissed_at                      | INTEGER? | unlinked by hand; the row stays so that only a hand links it again |
 
 A link follows its session when an agent changes the session's id, and goes when
-the session is deleted.
+the session is deleted or its transcript is. **Removing a project keeps its
+links**: its transcripts are still on disk, and adding it again brings both back.
+A link made in a session that was closed before its first message stays too: one
+row that nothing reads.
 
 ### `project_trackers` — a project's own issue tracker (migration 0026, F34)
 

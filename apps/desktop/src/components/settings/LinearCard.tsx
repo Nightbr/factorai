@@ -80,6 +80,8 @@ export function LinearCard() {
 	 *  a project that chose no tracker has one (F34). */
 	function connectionChanged() {
 		void queryClient.invalidateQueries({ queryKey: queryKeys.defaultTracker() });
+		// Removed and not invalidated: these are issues of the workspace before.
+		queryClient.removeQueries({ queryKey: queryKeys.issueSearches() });
 		void queryClient.invalidateQueries({ queryKey: queryKeys.issues() });
 	}
 

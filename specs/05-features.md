@@ -2645,7 +2645,8 @@ Advanced section.
 [`03-backend-rust.md`](./03-backend-rust.md) § `settings`. The keys: the claude
 and codex binary paths, the default agent, F22's `routines.catchup_hours`,
 `routines.max_concurrent` and `routines.open_tab`, F14's `updates.channel`
-(ADR-0064), and F33's `github.binary` and `gitlab.binary` (ADR-0082).
+(ADR-0064), F33's `github.binary` and `gitlab.binary` (ADR-0082), and F34's
+`issues.default_tracker`.
 
 The override is read by **`find_claude_binary(override)`** rather than
 `TerminalManager`'s existing `binary_override` field. That field is documented for
@@ -8204,7 +8205,7 @@ Added 2026-12-21 for #142. The same rules, one CLI over; what differs:
 
 ### The PR tab
 
-A fourth tab in the panel (F12, Q18), after Graph, drawn with the forge's mark
+The last tab in the panel (F12, Q18), drawn with the forge's mark
 and named **PR** while active (its `aria-label` and tooltip say "Pull
 requests"); on GitLab, **MR** and "Merge requests", and a card's number reads
 `!42` rather than `#42`. **It exists only on a GitHub or GitLab checkout**: the

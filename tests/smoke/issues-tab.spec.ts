@@ -117,7 +117,13 @@ test.describe('issues tab', () => {
 
 		await card.getByRole('button', { name: 'Unlink BIL-142' }).click();
 		await expect(page.getByTestId('issue-BIL-142')).toHaveCount(0);
-		await expect(page.getByTestId('issue-BIL-96')).toBeVisible();
+		// The one that is first now is the one unfolded.
+		await expect(
+			page
+				.getByTestId('issue-BIL-96')
+				.getByRole('button', { name: /BIL-96/ })
+				.first(),
+		).toHaveAttribute('aria-expanded', 'true');
 	});
 
 	test('@smoke Add to prompt types one line and does not send it', async ({ page }) => {
@@ -143,6 +149,54 @@ test.describe('issues tab', () => {
 			);
 		await expect.poll(writes).toContain(typed);
 		expect(await writes()).not.toMatch(/[\r\n]/);
+
+		// Its question takes single keys, and the digits of a key would answer it.
+		// Claude reports a reason, Codex only a signal.
+		const report = (over: { attention?: string; signal?: string }) =>
+			page.evaluate(
+				(o) =>
+					window.__FACTORAI_EMIT__?.('terminal:status', {
+						id: 't-1',
+						status: 'waiting_input',
+						attention: null,
+						signal: null,
+						lastActivity: Date.now(),
+						...o,
+					}),
+				over,
+			);
+		const button = page.getByRole('button', { name: 'Add to prompt' });
+		for (const over of [{ attention: 'permission' }, { signal: 'action_required' }]) {
+			await report(over);
+			await expect(button).toBeDisabled();
+			await report({});
+			await expect(button).toBeEnabled();
+		}
+		await page.evaluate(() =>
+			window.__FACTORAI_EMIT__?.('terminal:exit', { id: 't-1', code: 0, killed: false }),
+		);
+		await expect(button).toBeDisabled();
+	});
+
+	test('@smoke the field says why a search failed, and keeps its text behind another window', async ({
+		page,
+	}) => {
+		await installMockBridge(
+			page,
+			connected({ issueSearch: { state: 'keyUnavailable', message: 'The keychain is locked.' } }),
+		);
+		await openIssues(page);
+		const field = page.getByRole('combobox', { name: 'Link an issue' });
+		await field.fill('retr');
+		await expect(page.getByRole('status').filter({ hasText: 'locked' })).toBeVisible();
+		// What the browser does when the window loses the focus: the field is told,
+		// and is still the active element.
+		await field.evaluate((el) => el.dispatchEvent(new FocusEvent('focusout', { bubbles: true })));
+		await expect(field).toHaveValue('retr');
+		await field.press('Escape');
+		await expect(page.getByText('Results')).toHaveCount(0);
+		await field.click();
+		await expect(page.getByText('Assigned to you')).toBeVisible();
 	});
 
 	test('@smoke a project page lists its sessions’ issues, each with its sessions', async ({

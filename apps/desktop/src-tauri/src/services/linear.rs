@@ -692,13 +692,20 @@ pub async fn refresh(
 	.await?;
 	let ids = match ids {
 		None => return Ok(answer(LinearState::NotConnected, None, Vec::new())),
-		Some(ids) if ids.is_empty() => return Ok(answer(LinearState::Connected, None, Vec::new())),
+		// By hand it still opens the key: that button is also the way back from a
+		// keychain that said no to a search.
+		Some(ids) if ids.is_empty() && !by_hand => {
+			return Ok(answer(LinearState::Connected, None, Vec::new()))
+		}
 		Some(ids) => ids,
 	};
 	let (connection, key) = match open(&db, secrets, client, by_hand).await? {
 		Opened::Key(connection, key) => (connection, key),
 		Opened::Not(_, state, message) => return Ok(answer(state, message, Vec::new())),
 	};
+	if ids.is_empty() {
+		return Ok(answer(LinearState::Connected, None, Vec::new()));
+	}
 	let workspace = connection.identity.workspace_id;
 	match client.issues(&key, &ids).await {
 		Ok(found) => {

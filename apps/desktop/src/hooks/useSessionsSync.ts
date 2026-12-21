@@ -57,6 +57,9 @@ export function useSessionsSync(): void {
 				// A routine's session got indexed, renamed or deleted: the Runs tab
 				// (F22) lists across projects, so the prefix.
 				void queryClient.invalidateQueries({ queryKey: queryKeys.routineRuns() });
+				// A project page lists its sessions' issues (F34), and a session may
+				// have gone. This reads the store and never asks Linear.
+				void queryClient.invalidateQueries({ queryKey: ['issues', 'linked'] });
 				// Prefix, not one project's key: the checkout list is keyed by
 				// *path* and this event carries a project id, and the two cannot be
 				// joined here without a lookup this hook has no business doing.

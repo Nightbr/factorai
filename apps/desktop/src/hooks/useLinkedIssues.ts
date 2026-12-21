@@ -34,6 +34,8 @@ export function useIssueScope(): IssueScope | null {
 export function useLinkedIssues(scope: IssueScope): {
 	linked: LinkedIssue[] | undefined;
 	answer: IssueAnswer | undefined;
+	/** The store or the command failed. What Linear answers is never one. */
+	error: Error | null;
 } {
 	const queryClient = useQueryClient();
 	const stored = useQuery({
@@ -54,7 +56,7 @@ export function useLinkedIssues(scope: IssueScope): {
 		retry: false,
 	});
 	const linked = useMemo(() => (stored.data ? openFirst(stored.data) : undefined), [stored.data]);
-	return { linked, answer: refresh.data };
+	return { linked, answer: refresh.data, error: stored.error ?? refresh.error };
 }
 
 /** The refresh button: the same question, and one that may ask the human to
@@ -64,6 +66,8 @@ export function useRefreshIssues(): () => void {
 	const scope = useIssueScope();
 	return () => {
 		if (!scope) return;
+		// A search that failed is asked again too.
+		void queryClient.invalidateQueries({ queryKey: queryKeys.issueSearches() });
 		void queryClient
 			.fetchQuery({
 				queryKey: queryKeys.issueRefresh(scope),

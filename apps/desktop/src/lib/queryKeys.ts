@@ -111,6 +111,8 @@ export const queryKeys = {
 	linkedIssues: (scope: IssueScope) => ['issues', 'linked', scope.kind, scope.id] as const,
 	/** `refresh_issues`: whether Linear answered, and what it said if not. */
 	issueRefresh: (scope: IssueScope) => ['issues', 'refresh', scope.kind, scope.id] as const,
+	/** Every search, for a connection that changed or a refresh. */
+	issueSearches: () => ['issues', 'search'] as const,
 	/** `search_issues`, for what is typed. */
 	issueSearch: (text: string) => ['issues', 'search', text] as const,
 	/** `forge_pull_requests` for one checkout on one branch (F33). Keyed by the

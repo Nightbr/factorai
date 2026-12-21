@@ -41,7 +41,7 @@ export function IssuesView() {
 
 function ScopedIssues({ scope }: { scope: IssueScope }) {
 	const queryClient = useQueryClient();
-	const { linked, answer } = useLinkedIssues(scope);
+	const { linked, answer, error } = useLinkedIssues(scope);
 	const view = useRef<HTMLDivElement>(null);
 	const [searching, setSearching] = useState(false);
 	const linkedIds = useMemo(() => new Set(linked?.map((l) => l.issue.id)), [linked]);
@@ -49,20 +49,24 @@ function ScopedIssues({ scope }: { scope: IssueScope }) {
 		queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(scope) });
 	const link = useMutation({
 		mutationFn: (issue: Issue) => cmd.linkIssue(scope.id, issue),
+		onMutate: (): void => unlink.reset(),
 		onSettled,
 	});
 	const unlink = useMutation({
 		mutationFn: (issue: Issue) => cmd.unlinkIssue(scope.id, issue),
+		onMutate: (): void => link.reset(),
 		// The card that had the focus is gone. The view takes it, not the field,
 		// which would open its results over the cards that are left.
 		onSuccess: () => view.current?.focus(),
 		onSettled,
 	});
 
-	if (!linked || (!answer && linked.length === 0)) return <Empty>Looking for issues…</Empty>;
+	if (error && !linked) return <Empty>{formatError(error)}</Empty>;
+	if (!linked || (!answer && !error && linked.length === 0))
+		return <Empty>Looking for issues…</Empty>;
 	if (answer?.state === 'notConnected') return <NotConnected />;
 	const inSession = scope.kind === 'session';
-	const failure = link.error ?? unlink.error;
+	const failure = link.error ?? unlink.error ?? error;
 
 	return (
 		<div ref={view} tabIndex={-1} data-testid="issues-view" className="outline-none">
@@ -127,7 +131,9 @@ function NotConnected() {
 /** Why Linear is not answering, over what it said last. */
 function Problem({ answer, linked }: { answer: IssueAnswer; linked: LinkedIssue[] }) {
 	if (answer.state === 'connected') return null;
-	const since = Math.min(...linked.map((l) => l.issue.fetchedAt));
+	// One Linear no longer has stopped being described when it went.
+	const known = linked.filter((l) => !l.issue.missing);
+	const since = Math.min(...known.map((l) => l.issue.fetchedAt));
 	const last = Number.isFinite(since) ? ` Showing what it said ${formatRelative(since)}.` : '';
 	return (
 		<div data-testid="issues-problem" className="space-y-2 px-3 py-2">
@@ -156,7 +162,9 @@ function IssueCard({
 	sessionId: string | null;
 	onUnlink: () => void;
 }) {
-	const [open, setOpen] = useState(defaultOpen);
+	// Until it is folded or unfolded by hand, a card follows its place in the list.
+	const [chosen, setChosen] = useState<boolean | null>(null);
+	const open = chosen ?? defaultOpen;
 	const bodyId = `issue-${issue.id}-body`;
 	const link = links[0];
 	const source = link && SOURCE[link.source];
@@ -168,7 +176,7 @@ function IssueCard({
 				type="button"
 				aria-expanded={open}
 				aria-controls={bodyId}
-				onClick={() => setOpen((v) => !v)}
+				onClick={() => setChosen(!open)}
 				className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left"
 			>
 				<ChevronRight
@@ -248,7 +256,8 @@ function isLinearUrl(url: string): boolean {
 function AddToPrompt({ sessionId, issue }: { sessionId: string; issue: Issue }) {
 	const live = useTerminalStore((s) => s.bySession[sessionId]);
 	const running = live !== undefined && live.status !== 'stopped';
-	const asking = running && Boolean(live.attention);
+	// Codex says so with a signal, Claude with a named reason (`lib/attention.ts`).
+	const asking = running && (Boolean(live.attention) || live.signal === 'action_required');
 	const why = !running
 		? 'Start the session to add it to the prompt'
 		: asking
@@ -289,6 +298,7 @@ function LinkedSessions({ linked }: { linked: LinkedIssue['links'] }) {
 			<ul data-testid="issue-sessions">
 				{linked.map((l) => (
 					<li key={l.sessionId}>
+						{/* Raw for the same reason as the card's header: a full-width row. */}
 						<button
 							type="button"
 							className="w-full truncate rounded px-0.5 text-left text-secondary-foreground text-xs hover:text-foreground"

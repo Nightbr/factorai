@@ -1707,6 +1707,7 @@ Keys, as of F11:
 | `claudeBinaryPath` | `claude.binary` | `find_claude_binary` | Absolute path. Unset → the three-tier probe |
 | `routinesCatchupHours` | `routines.catchup_hours` | `RoutineRunner` | App-wide catch-up default (F22); a routine may override it in its own row |
 | `routinesMaxConcurrent` | `routines.max_concurrent` | `RoutineRunner` | How many routine sessions may start at once; the rest queue |
+| `issuesDefaultTracker` | `issues.default_tracker` | `default_tracker` | `linear` or `none` (F34). Unset is Linear once it is connected |
 | `updateChannel` | `updates.channel` | `check_update` | `alpha`, or unset for stable (F14, ADR-0064). Anything else reads as stable |
 
 **The serde name and the row key differ on purpose.** The dotted namespace is
