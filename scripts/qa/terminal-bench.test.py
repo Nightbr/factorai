@@ -61,7 +61,12 @@ class TerminalBenchTests(unittest.TestCase):
         producer = Path(__file__).with_name("terminal-producer.py")
         master, slave = os.openpty()
         try:
+            # Queue input without echo before the child starts, but leave
+            # newline conversion on for the producer to turn off itself.
             tty.setraw(slave, termios.TCSANOW)
+            attrs = termios.tcgetattr(slave)
+            attrs[1] = termios.OPOST | termios.ONLCR
+            termios.tcsetattr(slave, termios.TCSANOW, attrs)
             with subprocess.Popen(
                 [sys.executable, producer], stdin=slave, stdout=slave, start_new_session=True,
                 env={"LC_ALL": "C"},
@@ -72,9 +77,12 @@ class TerminalBenchTests(unittest.TestCase):
                     deadline = time.monotonic() + 20
                     while not data.endswith(b"1000000\r\nOK\r\n"):
                         remaining = deadline - time.monotonic()
-                        self.assertTrue(remaining > 0 and select.select([master], [], [], remaining)[0],
-                                        "timeout waiting for the synthetic replay")
+                        self.assertTrue(
+                            remaining > 0 and select.select([master], [], [], remaining)[0],
+                            "timeout waiting for the synthetic replay",
+                        )
                         data.extend(os.read(master, 8192))
+                        self.assertLessEqual(len(data), 7888896 + 8)
                     self.assertFalse(termios.tcgetattr(slave)[1] & termios.OPOST)
                 finally:
                     if child.poll() is None:
@@ -87,6 +95,28 @@ class TerminalBenchTests(unittest.TestCase):
         ).replace(b"\n", b"\r\n")
         self.assertEqual(len(data), 7888896 + 8)
         self.assertTrue(data == b"OK\r\n" + expected + b"OK\r\n")
+
+    def test_replay_diagnosis_is_optional_but_mismatches_are_fatal(self):
+        check = bench["check_replay"]
+        seq = b"1\r\n"
+        prefix = b"OK\r\n"
+        foreground = dict(bytes=7, consumed=7, hash=bench["digest"](prefix + seq))
+        loaded = dict(emittedBytes=100)
+        busy = dict(emittedBytes=103, foreground=foreground)
+        check(loaded, busy, prefix, seq, False)
+        with self.assertRaisesRegex(ValueError, "reader mismatch"):
+            check(loaded, busy, prefix, seq, True)
+        stage = dict(bytes=3, hash=bench["digest"](seq), repeatedCr=0, firstRepeatedCrAt=None)
+        busy["replay"] = dict(reader=stage, flusher=stage)
+        check(loaded, busy, prefix, seq, True)
+        for name in ("reader", "flusher"):
+            for bad in (dict(stage, hash=0), dict(stage, bytes=4, repeatedCr=1, firstRepeatedCrAt=2)):
+                with self.assertRaisesRegex(ValueError, name + " mismatch"):
+                    check(loaded, dict(busy, replay={**busy["replay"], name: bad}), prefix, seq, True)
+        with self.assertRaisesRegex(ValueError, "length mismatch"):
+            check(loaded, dict(busy, emittedBytes=104), prefix, seq, False)
+        with self.assertRaisesRegex(ValueError, "corrupt PTY output"):
+            check(loaded, dict(busy, foreground=dict(foreground, hash=0)), prefix, seq, True)
 
     def test_short_process_can_beat_spawn_but_exit_must_follow_data(self):
         check = bench["check_short"]

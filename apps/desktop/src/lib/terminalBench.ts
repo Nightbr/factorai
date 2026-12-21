@@ -303,6 +303,7 @@ async function workload(router: RegisteredRouter, query: QueryClient) {
 	await until(() => background.every((f) => f.tail.endsWith('END\r\n')), 'stream drain');
 	await sample('loaded', {
 		...loaded,
+		replayId: active.entry.terminalId(),
 		loadMs,
 		during,
 		streams: background.map((f) => f.totals()),
