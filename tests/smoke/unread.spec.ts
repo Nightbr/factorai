@@ -84,6 +84,15 @@ test('@smoke reading a reply leaves the background process icon in place', async
 	await expect(mark).toHaveAccessibleName('Waiting on a background process · Unread reply');
 	await expect(mark.locator('svg')).toBeVisible();
 	await expect(mark.locator('span')).toBeVisible();
+	// Leave room for the ring at the widest point of its 1.12x pulse (DESIGN.md).
+	const tab = page.getByTestId('session-tabs');
+	const ring = tab.locator('[data-unread="true"] span');
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await expect(ring).toBeVisible();
+	const bounds = await ring.boundingBox();
+	const title = await tab.getByText('Refactor the auth middleware').boundingBox();
+	if (!bounds || !title) throw Error('missing tab ring or title');
+	expect(bounds.x + bounds.width * 1.06).toBeLessThan(title.x);
 	await output(page, authReply);
 	await expect(mark).toHaveAccessibleName('Waiting on a background process');
 	await expect(mark.locator('span')).toHaveCount(0);

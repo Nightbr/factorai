@@ -416,7 +416,7 @@ function SessionTab({
 			// dimming landed on the snapshot. dnd-kit translates the real element, so
 			// the ghost, the clone and the dimming all go away: it lifts (shadow,
 			// above its neighbours) and the others slide under it.
-			className={`group flex h-7.5 max-w-60 shrink-0 cursor-pointer touch-none items-center gap-1.5 rounded px-2 text-sm ${
+			className={`group flex h-7.5 max-w-60 shrink-0 cursor-pointer touch-none items-center gap-2 rounded px-2 text-sm ${
 				isDragging
 					? 'z-10 bg-secondary text-foreground shadow-lg'
 					: isActive

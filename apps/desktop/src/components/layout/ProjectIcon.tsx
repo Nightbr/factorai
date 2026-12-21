@@ -52,19 +52,7 @@ export function ProjectIcon({ name, size = 24, status, sessionId }: ProjectIconP
 			>
 				{initials}
 			</span>
-			{status && (
-				<StatusDot
-					status={status}
-					sessionId={sessionId}
-					// The larger waveform sits slightly further inside the corner to
-					// leave space for the unread ring in a 30px tab (DESIGN.md § Status Dot).
-					className={
-						status === 'awaiting_process'
-							? 'absolute -top-1 -right-1 size-3 bg-card ring-1 ring-card'
-							: '-translate-y-[45%] absolute top-0 right-0 size-1.5 translate-x-1/2 ring-2 ring-card'
-					}
-				/>
-			)}
+			{status && <StatusDot status={status} sessionId={sessionId} badge />}
 		</span>
 	);
 }

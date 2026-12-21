@@ -730,8 +730,8 @@ how a truthful "we don't know" is drawn without inventing a state.
 
 **Background command (`awaiting_process`, ADR-0088).** Use a steady
 12px activity waveform in `status-awaiting` amber. Centre it in the existing
-status slot. On a project or tab avatar give the waveform a card-coloured
-backing so it stays legible against the swatch. Its title is *Waiting on a
+status slot. On a project or tab avatar use a 10px waveform with a
+card-coloured backing to keep the initials legible. Its title is *Waiting on a
 background process*. A filled amber dot still means it is your turn.
 Project badges rank the waveform below a prompt and above green.
 

@@ -67,12 +67,15 @@ export function StatusDot({
 	sessionId,
 	className,
 	background = false,
+	badge = false,
 }: {
 	status?: SessionIndicator;
 	/** Omitted on aggregate project badges. */
 	sessionId?: string;
 	className?: string;
 	background?: boolean;
+	/** Over the top-right corner of a project avatar (F1, F16). */
+	badge?: boolean;
 }) {
 	const unread = useUnreadSessions();
 	const unseen = sessionId !== undefined && unread.has(sessionId);
@@ -86,14 +89,23 @@ export function StatusDot({
 			aria-label={title}
 			title={title}
 			data-unread={unseen || undefined}
-			className={cn('relative inline-block size-2 shrink-0', shape, className)}
+			className={cn(
+				'relative inline-block size-2 shrink-0',
+				shape,
+				badge && 'absolute ring-card',
+				badge &&
+					(awaiting
+						? '-top-1 -right-1 size-2.5 bg-card ring-1'
+						: '-translate-y-[45%] top-0 right-0 size-1.5 translate-x-1/2 ring-2'),
+				className,
+			)}
 		>
 			{/* Keep the 6px or 8px slot stable as execution changes (F10, ADR-0088). */}
 			{awaiting && (
 				<Activity
 					aria-hidden
-					strokeWidth={2.75}
-					className="absolute top-1/2 left-1/2 size-3 -translate-1/2"
+					strokeWidth={badge ? 3 : 2.75}
+					className={cn('absolute top-1/2 left-1/2 -translate-1/2', badge ? 'size-2.5' : 'size-3')}
 				/>
 			)}
 			{unseen && (
@@ -101,7 +113,8 @@ export function StatusDot({
 					aria-hidden
 					className={cn(
 						'pointer-events-none absolute rounded-full border border-foreground/85 motion-safe:animate-unread-pulse',
-						awaiting ? 'top-1/2 left-1/2 size-4 -translate-1/2' : '-inset-[3px]',
+						awaiting ? 'top-1/2 left-1/2 -translate-1/2' : '-inset-[3px]',
+						awaiting && (badge ? 'size-3.5' : 'size-4'),
 					)}
 				/>
 			)}
