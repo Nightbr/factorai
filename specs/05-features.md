@@ -3440,7 +3440,7 @@ the surfaces beside it do not notice.
 | Shell pane | inside the split | the chip strip | another chip opens |
 | Shell footer | round the strip | the session above it | the project changes |
 | File panel | inside its column | the session, the top bar's toggle | the project changes |
-| A tab of the file panel | under the tab strip | the other tabs | the tab or the checkout changes |
+| A tab of the file panel | under the tab strip | the other tabs | the tab or the checkout changes, and in Issues the session |
 | Viewer, in its column, in the split and expanded | under the file tabs or the modal's header, and round the pane | the other open files | the file or its diff changes |
 | Settings | round the form, and round each section under the nav | the other sections, their unsaved edits, Save | the section changes, or Settings opens again |
 
@@ -4161,7 +4161,7 @@ bindings register at whoever owns the focus (ADR-0046).
   A failure's title is "Could not …", and under it the backend's reason without
   the `AppError` kind. The same title twice is one toast.
 - **What is a toast**: starting, closing and pinning a session; removing a
-  project and assigning its profile; the sidebar's order and its groups; every
+  project, assigning its profile and choosing its issue tracker; the sidebar's order and its groups; every
   copy; opening or revealing something outside the app. **A copy that worked
   keeps its tick where it happened.**
 - **What stays inline**: a failure with a place of its own beside what caused
@@ -8266,7 +8266,7 @@ it is missed.
 ## F34 — Issues
 
 Issue #93. **Being built in four slices; two have shipped: connecting Linear, and
-the tab.** [ADR-0093](adr/0093-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+the tab.** [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
 
 A session's work usually starts from an issue. The Issues tab shows the ones

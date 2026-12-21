@@ -311,7 +311,11 @@ function PanelBody() {
 			    away with the content. */}
 			{/* Under the tab strip rather than round it, so a tab that will not draw is
 			    one you can leave (F17). */}
-			<SurfaceBoundary name={bodyName[tab]} resetKey={`${tab}:${root ?? ''}`}>
+			<SurfaceBoundary
+				name={bodyName[tab]}
+				// Issues are a session's, and two sessions can share a checkout.
+				resetKey={`${tab}:${root ?? ''}:${tab === 'issues' ? activeSessionId : ''}`}
+			>
 				{tab === 'graph' ? (
 					<GraphView />
 				) : (

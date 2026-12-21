@@ -1,5 +1,5 @@
 //! Connecting Linear, end to end but for the network and the keychain
-//! (F34, ADR-0093).
+//! (F34, ADR-0094).
 
 mod linear_stub;
 

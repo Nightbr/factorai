@@ -196,6 +196,7 @@ function TrackerSubmenu({ project }: { project: Project }) {
 			void queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
 			void queryClient.invalidateQueries({ queryKey: queryKeys.sidebar() });
 		},
+		onError: (err) => toastFailure('Could not change the issue tracker', err),
 	});
 	const entries: { value: TrackerChoice | null; name: string }[] = [
 		{ value: null, name: 'Default' },

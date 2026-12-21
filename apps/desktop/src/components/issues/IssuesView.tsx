@@ -24,8 +24,9 @@ import { useSettingsModal } from '@hooks/useSettingsModal';
 import { formatError } from '@lib/errors';
 import { formatRelative } from '@lib/format';
 import { promptLine } from '@lib/issues';
+import { openOutside } from '@lib/openOutside';
 import { queryKeys } from '@lib/queryKeys';
-import { cmd, openExternally } from '@lib/tauri';
+import { cmd } from '@lib/tauri';
 import { useTerminalStore } from '@store/terminalStore';
 
 /**
@@ -232,7 +233,7 @@ function IssueCard({
 						size="sm"
 						className="gap-1.5"
 						disabled={!isLinearUrl(issue.url)}
-						onClick={() => void openExternally(issue.url)}
+						onClick={() => openOutside(issue.url)}
 					>
 						<ExternalLink aria-hidden /> Open
 					</Button>

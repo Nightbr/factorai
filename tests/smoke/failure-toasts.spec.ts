@@ -55,6 +55,15 @@ async function openSession(page: Page) {
 }
 
 test.describe('failures you asked for', () => {
+	test('@smoke a tracker that was not set', async ({ page }) => {
+		await installMockBridge(page, failing(fixtureOneProjectOneSession(), 'set_project_tracker'));
+		await page.goto('/');
+		await projectMenu(page);
+		await page.getByTestId(`project-tracker-${FOO_ID}`).hover();
+		await page.getByTestId(`project-tracker-none-${FOO_ID}`).click();
+		await expectFailure(page, 'Could not change the issue tracker');
+	});
+
 	test('@smoke a session that would not start', async ({ page }) => {
 		await installMockBridge(page, failing(fixtureOneProjectOneSession(), 'start_session'));
 		await page.goto('/');
