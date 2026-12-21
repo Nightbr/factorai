@@ -7918,7 +7918,13 @@ Issue #92; the agreed scope is on the issue.
 A session's work usually ends in a pull request, and the agent often opens it
 itself with `gh pr create`. This feature shows, beside the session, the PRs
 for the branch its checkout is on: their state, their checks and their review.
-It only reads. Creating, reviewing or merging a PR is #32.
+It only reads.
+
+**Out of scope** (owner decision, 2026-12-21, closing #32): creating or merging
+a PR from factorai. Opening a PR is the agent's job, through `gh pr create` or
+`glab mr create`; merging stays on the forge, one click away through **Open in
+browser**. Reading a PR's review threads in the app is #173, undecided until the
+need is proven.
 
 GitHub through `gh`; GitLab through `glab` (#142), on the same model. A GitLab
 pull request is a merge request, and the tab says so: see § GitLab.
