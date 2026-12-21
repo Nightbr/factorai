@@ -557,8 +557,8 @@ exists, checked in this order:
 
 An empty or whitespace-only rename falls through rather than blanking the row.
 
-**Sub-agent rows.** A sub-agent transcript (`<session>/subagents/agent-*.jsonl`,
-`subagent_of` set — see `specs/02-data-model.md`) is folded into the project
+**Sub-agent rows.** A Claude sub-agent transcript or a Codex child rollout
+(`subagent_of` set, see `specs/02-data-model.md`) is folded into the project
 page **under the session that spawned it**, and is **collapsed by default**.
 
 - The parent row gets a disclosure chevron in a left gutter and an
@@ -577,7 +577,8 @@ page **under the session that spawned it**, and is **collapsed by default**.
 - Expansion is per-session, **local to the page and not persisted** — same
   stance F12 takes for the file tree, and for the same reason.
 
-Groups order by the parent's recency. An **orphaned** sub-agent (parent
+Show deeper descendants in the same collapsed group as their nearest
+top-level ancestor. Groups order by the parent's recency. An **orphaned** sub-agent (parent
 transcript deleted) keeps its marking and leads its own group: filing it under
 a parent that isn't in the list would hide it completely, and it is still
 readable. `groupSessions` in `lib/sessionGroups.ts` is that fold, unit-tested
@@ -713,9 +714,8 @@ the tab standing rather than orphan a running `claude` (ADR-0005).
 - Running: says the session will be **stopped** first, and the button reads
   `Stop & delete`. Losing a running agent is a different loss from losing a
   finished transcript, and the button that does it says so.
-- With sub-agents: names how many go with it. They are not reachable once their
-  parent is gone, so a count is the honest thing to show before the click rather
-  than a surprise after it.
+- With nested Claude sub-agents, name how many go with it. Codex child
+  rollouts are separate files and stay readable as orphans.
 
 **The menu holds this one item.** A session row's other verbs are already the
 row itself — clicking it opens the session — so a menu padded out to look like
@@ -804,7 +804,9 @@ v1 event viewer:
 
 **Backend.** `get_session_tail(session_id, limit)`, and nothing else — it is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
-transcript path through its `subagent_of` parent.
+transcript through its parent's directory for Claude or its own indexed
+rollout path for Codex. Wait for the session list before launching a terminal
+from a deep link so a child cannot start a second agent.
 
 There was an offset-paged `get_session` beside it, kept "available for future
 use" after the viewer went. It was never called again and was **deleted on
@@ -7437,8 +7439,15 @@ A rollout line is `{"timestamp": "…", "ordinal": n?, "type": "<kind>",
   title. The user's words after an image supply the name; an image-only name
   falls through to the first message with words, then the id. A label used in
   ordinary prose is kept.
-- **Sub-agents.** `session_meta.parent_thread_id` set, or `source: subagent`,
-  → `subagent_of`. Rendered as F-Sub-agent transcripts are today.
+- **Sub-agents.** Read `parent_thread_id` from the rollout header or
+  `source.subagent.thread_spawn.parent_thread_id`. An explicit sub-agent
+  source (`source.subagent`, `source: "subagent"` or `thread_source: "subagent"`)
+  without a parent uses the root `session_id` when distinct. Otherwise
+  show a read-only orphan. A shared title, history or `forked_from_id`
+  alone never marks a child. See the [Codex metadata types](https://github.com/openai/codex/blob/main/codex-rs/protocol/src/protocol.rs).
+  Apply F2 and F3 to cached rows too, clearing stale unread activity. Skip
+  children during title adoption and refuse to resume them even if a stale
+  tab requests it before reindexing.
 
 ### Storage
 

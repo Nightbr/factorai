@@ -240,7 +240,7 @@ pub fn find_by_prefix(codex_dir: &Path, prefix: &str, cwd: &Path) -> Option<(Str
 		.collect();
 	hits.sort_by(|a, b| b.1.cmp(&a.1));
 	hits.into_iter().find(|(_, p)| {
-		read_meta(p).is_some_and(|m| Path::new(&m.cwd) == cwd) || read_meta(p).is_none()
+		read_meta(p).is_none_or(|m| m.parent_thread_id.is_none() && Path::new(&m.cwd) == cwd)
 	})
 }
 
@@ -276,7 +276,27 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
 	if line.kind != "session_meta" {
 		return None;
 	}
-	serde_json::from_value(line.payload).ok()
+	// F30. Older thread spawns record the relationship inside source.
+	// A user fork shares history too, so forked_from_id is never evidence.
+	let source = &line.payload["source"];
+	let spawned = source.pointer("/subagent/thread_spawn/parent_thread_id");
+	let child = source == "subagent"
+		|| source.get("subagent").is_some()
+		|| line.payload["thread_source"] == "subagent";
+	let root = line.payload["session_id"].as_str().map(str::to_owned);
+	let nested = spawned.and_then(|v| v.as_str()).map(str::to_owned);
+	let mut meta: Meta = serde_json::from_value(line.payload).ok()?;
+	meta.parent_thread_id = meta
+		.parent_thread_id
+		.or(nested)
+		.filter(|parent| !parent.is_empty() && parent != &meta.id)
+		.or_else(|| {
+			child.then(|| {
+				root.filter(|id| id != &meta.id && is_uuid(id))
+					.unwrap_or_else(|| format!("codex:orphan:{}", meta.id))
+			})
+		});
+	Some(meta)
 }
 
 /// Every folder this store holds a thread for, keyed by the folder itself

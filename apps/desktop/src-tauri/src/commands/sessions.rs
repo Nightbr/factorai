@@ -3,7 +3,7 @@ use std::collections::HashMap;
 use rusqlite::params;
 use tauri::{Emitter, State};
 
-use crate::agents::claude;
+use crate::agents::{claude, codex};
 use crate::commands::off_main;
 use crate::error::{AppError, AppResult};
 use crate::models::UnreadSession;
@@ -314,18 +314,10 @@ pub async fn get_session_tail(
 ) -> AppResult<SessionPage> {
 	let limit = limit.unwrap_or(100);
 
-	let (key, parent_id, total) = lookup_store_key_and_total(&state, &session_id)?;
-	let offset = total.saturating_sub(limit);
-	let path = transcript_path(&state.claude_dir, &key, parent_id.as_deref(), &session_id);
-
+	let db = state.db.clone();
 	off_main(move || {
-		// `skip` on the iterator would deserialise every event it passes over.
-		// The bytes still have to be read either way — a JSONL file has no index
-		// — but turning them into `SessionEvent`s only to drop them is the part
-		// that costs, and it is the part that grows with the transcript.
-		let events: Vec<SessionEvent> =
-			EventIter::open(&path)?.skip_events(offset).take(limit).collect();
-		Ok(SessionPage { id: session_id, events, offset, limit, total })
+		let transcript = db.read(|conn| indexed_transcript(conn, &session_id))?;
+		transcript.tail(session_id, limit)
 	})
 	.await
 }
@@ -346,9 +338,9 @@ pub fn session_transcript_path(
 	state: State<'_, AppState>,
 	session_id: String,
 ) -> AppResult<String> {
-	let (key, parent_id, _) = lookup_store_key_and_total(&state, &session_id)?;
-	let path = transcript_path(&state.claude_dir, &key, parent_id.as_deref(), &session_id);
-	Ok(path.to_string_lossy().to_string())
+	state
+		.db
+		.read(|conn| Ok(indexed_transcript(conn, &session_id)?.path.to_string_lossy().into_owned()))
 }
 
 /// Full-text search across the workspace (spec F4). `project_id` optionally
@@ -369,31 +361,57 @@ pub fn search_sessions(
 	state.db.read(|conn| search::search(conn, &query, project_id.as_deref(), limit))
 }
 
-/// The agent store directory a session's transcript lives in, the parent
-/// session if it is a sub-agent run, and its event count. The key is what was
-/// recorded when the session was indexed, so it is exact — never a re-encode
-/// of a path.
-fn lookup_store_key_and_total(
-	state: &State<'_, AppState>,
+/// A Codex child has its own rollout. Only Claude children live in their
+/// parent's directory. Resolve both commands against the same row (F2, F3).
+struct IndexedTranscript {
+	path: std::path::PathBuf,
+	total: usize,
+	codex: bool,
+}
+
+fn indexed_transcript(
+	conn: &rusqlite::Connection,
 	session_id: &str,
-) -> AppResult<(String, Option<String>, usize)> {
-	state.db.with(|conn| {
-		conn.query_row(
-			"SELECT d.key, s.subagent_of, s.turn_count
-			 FROM sessions s
-			 JOIN discovered_projects d ON d.id = s.discovered_id
-			 WHERE s.id = ?1",
-			params![session_id],
-			|row| {
-				Ok((
-					row.get::<_, String>(0)?,
-					row.get::<_, Option<String>>(1)?,
-					row.get::<_, i64>(2)? as usize,
-				))
-			},
-		)
-		.map_err(|_| AppError::NotFound(format!("session {session_id}")))
+) -> AppResult<IndexedTranscript> {
+	conn.query_row(
+		"SELECT d.key, s.subagent_of, s.turn_count, s.transcript_path, p.config_dir
+		 FROM sessions s
+		 JOIN discovered_projects d ON d.id = s.discovered_id
+		 JOIN profiles p ON p.id = d.profile_id
+		 WHERE s.id = ?1",
+		params![session_id],
+		|row| {
+			let recorded: Option<String> = row.get(3)?;
+			let codex = recorded.is_some();
+			let path = if let Some(path) = recorded {
+				path.into()
+			} else {
+				let dir = row.get::<_, String>(4)?;
+				let key = row.get::<_, String>(0)?;
+				let parent: Option<String> = row.get(1)?;
+				transcript_path(std::path::Path::new(&dir), &key, parent.as_deref(), session_id)
+			};
+			Ok(IndexedTranscript { path, total: row.get(2)?, codex })
+		},
+	)
+	.map_err(|e| match e {
+		rusqlite::Error::QueryReturnedNoRows => AppError::NotFound(format!("session {session_id}")),
+		other => other.into(),
 	})
+}
+
+impl IndexedTranscript {
+	fn tail(&self, id: String, limit: usize) -> AppResult<SessionPage> {
+		let total = self.total;
+		let offset = total.saturating_sub(limit);
+		let events: Vec<SessionEvent> = if self.codex {
+			// Only mapped events count towards the offset (F30).
+			codex::RolloutIter::open_at(&self.path, 0)?.skip(offset).take(limit).collect()
+		} else {
+			EventIter::open(&self.path)?.skip_events(offset).take(limit).collect()
+		};
+		Ok(SessionPage { id, events, offset, limit, total })
+	}
 }
 
 /// Forget which checkout a session was working in (F21).

@@ -124,7 +124,9 @@ export function countHidden(sessions: SessionSummary[], shown: number): number {
 export function countSubagents(sessions: SessionSummary[]): Record<string, number> {
 	const counts: Record<string, number> = {};
 	for (const session of sessions) {
-		if (session.subagentOf === null) continue;
+		// Codex children have separate rollout files (F30). Only Claude's
+		// nested transcripts go to the trash with their parent.
+		if (session.subagentOf === null || session.agent === 'codex') continue;
 		counts[session.subagentOf] = (counts[session.subagentOf] ?? 0) + 1;
 	}
 	return counts;
