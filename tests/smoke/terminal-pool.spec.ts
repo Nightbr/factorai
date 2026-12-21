@@ -137,7 +137,9 @@ async function openFirst(page: Page) {
 	await expect(page.locator('.xterm textarea')).toBeFocused();
 	return page.evaluate(() => {
 		const call = window.__FACTORAI_TEST_CALLS__?.find((c) => c.name === 'terminal_spawn');
-		return (call?.args?.opts as { terminalId: string }).terminalId;
+		const opts = call?.args?.opts as { terminalId: string } | undefined;
+		if (!opts) throw new Error('Missing terminal spawn');
+		return opts.terminalId;
 	});
 }
 
@@ -165,22 +167,25 @@ test('@smoke hidden scrolling consumes output without redrawing, then shows fres
 	const id = await openFirst(page);
 	const parked = await parkFirst(page);
 	const probe = await parked.evaluateHandle((term) => {
-		const host = term.parentElement!;
-		const rows = term.querySelector('.xterm-rows')!;
-		const state = { writes: 0, firstFrame: '' };
-		const observer = new MutationObserver((changes) => (state.writes += changes.length));
+		const host = term.parentElement;
+		const rows = term.querySelector('.xterm-rows');
+		if (!host || !rows) throw new Error('Missing terminal host or rows');
+		let writes = 0;
+		const observer = new MutationObserver((changes) => (writes += changes.length));
 		observer.observe(rows, { childList: true, subtree: true });
-		const reveal = new MutationObserver(() => {
-			if (host.style.visibility === 'hidden') return;
-			reveal.disconnect();
-			requestAnimationFrame(() => (state.firstFrame = rows.textContent ?? ''));
+		const firstFrame = new Promise<string | null>((resolve) => {
+			const reveal = new MutationObserver(() => {
+				if (host.style.visibility === 'hidden') return;
+				reveal.disconnect();
+				requestAnimationFrame(() => resolve(rows.textContent));
+			});
+			reveal.observe(host, { attributes: true, attributeFilter: ['style'] });
 		});
-		reveal.observe(host, { attributes: true, attributeFilter: ['style'] });
-		return { state, observer };
+		return { firstFrame, observer, writes: () => writes };
 	});
 
 	const through = await page.evaluate((id) => {
-		const text = 'first line\r\n' + 'scrolling\r\n'.repeat(150) + 'latest prompt';
+		const text = `first line\r\n${'scrolling\r\n'.repeat(150)}latest prompt`;
 		window.__FACTORAI_EMIT__?.('terminal:data', {
 			id,
 			epoch: id,
@@ -198,18 +203,16 @@ test('@smoke hidden scrolling consumes output without redrawing, then shows fres
 		)
 		.toEqual([{ id, epoch: id, through }]);
 	// Let the scroll and selection callbacks run after xterm consumes the bytes.
-	const writes = await probe.evaluate(async ({ state, observer }) => {
+	const writes = await probe.evaluate(async ({ writes, observer }) => {
 		await new Promise<void>((resolve) =>
 			requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
 		);
 		observer.disconnect();
-		return state.writes;
+		return writes();
 	});
 	expect.soft(writes).toBe(0);
 	await page.getByRole('tab', { name: /Zulu task 11/ }).click();
-	await expect
-		.poll(() => probe.evaluate(({ state }) => state.firstFrame))
-		.toContain('latest prompt');
+	expect(await probe.evaluate(({ firstFrame }) => firstFrame)).toContain('latest prompt');
 	const visible = page.locator('.xterm:visible');
 	await expect(visible.locator('textarea')).toBeFocused();
 	await visible.locator('.xterm-viewport').evaluate((viewport) => (viewport.scrollTop = 0));
