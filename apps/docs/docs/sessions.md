@@ -26,31 +26,52 @@ A session is one agent process (`claude` or `codex`) and its transcript; see [Ag
 
 ## Status
 
+Look for the mark beside the session title or on its tab. In the example
+below, you can leave the Stripe tests running. The checkout session is ready
+for your next prompt, and the agent working on proration is still busy.
+
 <Shot
   src={require('../../../assets/images/guide/sessions-status@2x.png').default}
-  alt="The sidebar with every project expanded: a green dot on the working billing-api session, amber on the docs-site session waiting for input, grey on the stopped homelab session, and the same colour badged on each project's avatar"
+  alt="Three session rows. Stripe retries has an amber waveform, the checkout test has a solid amber dot and proration has a green dot."
 />
-
-Look for the same status on the session, its tab and its project’s avatar.
-You can set [desktop notifications](notifications) separately for requests
-and background commands.
 
 | Mark | Meaning |
 | --- | --- |
-| Green dot | Working. |
-| Amber dot | Waiting for your next prompt. |
-| Amber diamond | A request needs your attention. It takes priority even if a command is still running. |
-| Amber waveform | A background command started by Claude Code is still running. You can leave it to finish. Closing the session stops it. |
-| Blue | Working with no tab open: a routine running in the background. |
-| Grey | Stopped. |
-| Hollow grey | Live, but the agent has not said what it is doing yet: a Codex session in its first second. |
+| Amber diamond | The agent needs a decision. Check the label for a permission request, question, sign-in or other input. |
+| Amber dot | The agent is waiting for input. |
+| Amber waveform | A background command started by Claude Code is running. Closing the session stops it. |
+| Green dot | The agent is working. |
+| Blue dot | A [routine](routines) is working without an open tab. |
+| Grey dot | The session has stopped. |
+| Hollow grey circle | The session is live and its status is still unknown. |
+| Ring around a mark | You have an [unread reply](#unread-replies). The mark inside still shows the session’s status. |
+
+The project avatar shows which session needs you most. A request takes
+priority over an ordinary prompt, and both take priority over a background
+command. You can set [desktop notifications](notifications) separately for
+requests and background commands.
+
+### When a command runs in the background
+
+The waveform appears when factorai detects a background shell started by
+Claude Code. It skips servers listening on a TCP port and stops counting
+a command after 30 minutes. The command can keep running after the waveform
+disappears. Codex sessions do not report this state.
 
 ## Tabs
 
+A request can arrive while a command is running. Here the checkout tests
+are still running when Claude Code asks to edit a file. The tab shows
+**Permission** and the header shows both **Permission needed** and
+**Background process running**.
+
 <Shot
   src={require('../../../assets/images/guide/sessions-tabs@2x.png').default}
-  alt="Three session tabs across the top bar, each with its project's avatar and status; the active tab's session header shows billing-api, the agent, a pin and the session title above the agent's terminal output"
+  alt="The active checkout tab has an amber diamond and a Permission label. The header reports a running background process above a prompt to edit the checkout test."
 />
+
+Answer in the terminal. If the command is still running after you dismiss
+the request, the waveform returns.
 
 - Each open session has a tab that stays after the process exits. Drag to reorder.
   The sidebar and project list follow your tab order within each pinned or
@@ -86,11 +107,29 @@ Permissions come first, followed by questions, other requests, failures,
 unread results and agents that only report readiness. Visiting a request
 leaves the decision to you.
 
-A ring around a session’s status mark pulses gently until you see the
-reply. With reduced motion, the ring stays still. Select **Unread** in the project list to
-read it without starting the agent. The shortcut and the attention rows in
-Search also open stopped results read-only. Press Escape to return. To resume
-a stopped session, open its tab or search for it by name.
+## Unread replies
+
+A ring pulses around the status mark until you see the latest reply. With
+reduced motion, the ring stays still. Here the Stripe tests are still
+running, and the checkout session has closed. Both have a reply to read.
+
+<Shot
+  src={require('../../../assets/images/guide/sessions-unread@2x.png').default}
+  alt="Unread buttons beside two sessions. A ring surrounds the Stripe waveform and a neutral dot beside the closed checkout session."
+/>
+
+Select **Unread** in the project list or session header to read the latest
+reply without starting a terminal. Press Esc to return. Reading clears
+that reply’s ring and leaves any running command or pending request alone.
+
+<Shot
+  src={require('../../../assets/images/guide/sessions-reply@2x.png').default}
+  alt="The Latest reply dialog for the closed checkout session reports that the test passed in all three browsers."
+/>
+
+The attention shortcut and the attention rows in Search also open stopped
+results for reading. To resume a stopped session, open its tab or search
+for it by name.
 
 ## Search
 
