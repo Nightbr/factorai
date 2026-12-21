@@ -1,3 +1,4 @@
+import { ReadReplyButton } from '@components/session/UnreadReply';
 import { EmptyHero } from '@components/layout/EmptyHero';
 import { StatusDot } from '@components/layout/StatusDot';
 import { RoutineOrigin } from '@components/routines/RoutineOrigin';
@@ -411,7 +412,7 @@ function SessionRow({ group, projectId, expanded, onToggle }: SessionRowProps) {
 
 	return (
 		<li>
-			<div className="group flex items-center transition-colors hover:bg-secondary">
+			<div className="group relative flex items-center transition-colors hover:bg-secondary">
 				{hasAgents ? (
 					<IconButton
 						className={GUTTER}
@@ -435,7 +436,7 @@ function SessionRow({ group, projectId, expanded, onToggle }: SessionRowProps) {
 							? `${label} · ran ${formatStamp(new Date(session.routineStartedAt), clock24)}`
 							: undefined
 					}
-					className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-4"
+					className="flex min-w-0 flex-1 items-center gap-3 py-3 pr-10"
 				>
 					{/* **The dot has a column of its own, always reserved.** Inline
 					    before the title it moved every name beside it by 16px, so a
@@ -469,9 +470,12 @@ function SessionRow({ group, projectId, expanded, onToggle }: SessionRowProps) {
 						// list means "a terminal opens".
 						<span className="shrink-0 text-muted-foreground/60 text-xs">read-only</span>
 					) : (
-						<ChevronRight className="size-4 shrink-0 text-muted-foreground" />
+						<ChevronRight className="absolute right-4 size-4 text-muted-foreground" />
 					)}
 				</Link>
+				<span className="mr-10 empty:hidden">
+					<ReadReplyButton id={session.id} title={label} />
+				</span>
 			</div>
 
 			{expanded && (

@@ -745,6 +745,12 @@ title on one line. When both apply, show “Background process running” in
 muted text in the header and include it in the tooltip.
 The mark is informational. Only the CLI takes an answer.
 
+**Unread replies** use a small envelope in the foreground colour alongside
+the dot or diamond (F10, ADR-0083). It has a text alternative. In the project
+list and session header use the envelope with a 12px “Unread” button that
+opens the reply without starting a terminal. The dialog keeps line breaks,
+wraps long lines and lets the reader select the text.
+
 **A fourth colour, and not a fourth state: `background` blue** — `working` for a
 session running with **no tab**, which today means a routine's until somebody
 opens it (F22). Blue because the ramp is a scale of how involved you are, and

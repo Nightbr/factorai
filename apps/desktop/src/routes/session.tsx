@@ -1,3 +1,4 @@
+import { ReadReplyButton } from '@components/session/UnreadReply';
 import type { SessionSummary, TerminalId } from '@factorai/types';
 import { Button, IconButton } from '@factorai/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -405,6 +406,7 @@ function SessionView() {
 				<span className="min-w-0 flex-1 truncate text-muted-foreground text-xs" title={sessionId}>
 					{isSubAgent ? 'sub-agent' : sessionLabel(sessionId, sessionsQ.data)}
 				</span>
+				<ReadReplyButton id={sessionId} title={sessionLabel(sessionId, sessionsQ.data)} />
 				{/* **The bridge is broken for this session** (F20). Nothing is drawn
 				    while it works: a badge for a healthy bridge is a label that is
 				    always on, and that is a label you stop reading. This is the one
