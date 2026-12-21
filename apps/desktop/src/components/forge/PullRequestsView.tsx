@@ -168,12 +168,16 @@ function PullRequestCard({ pr, defaultOpen }: { pr: PullRequest; defaultOpen: bo
 				<RollupDot rollup={pr.rollup} />
 			</button>
 			<div id={bodyId} hidden={!open} className="space-y-2 border-border border-t px-2 py-2">
-				<p className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
+				{/* Two lines rather than one that wraps: at 288px the branch pair alone
+				    fills a line, and a wrap leaves its separators dangling. */}
+				<p
+					className="truncate font-mono text-muted-foreground text-xs"
+					title={`${pr.baseRef} ← ${pr.headRef}`}
+				>
+					{pr.baseRef} ← {pr.headRef}
+				</p>
+				<p className="flex items-center gap-x-1.5 text-muted-foreground text-xs">
 					<span className={state.tone}>{state.label}</span>
-					<span aria-hidden>·</span>
-					<span className="font-mono">
-						{pr.baseRef} ← {pr.headRef}
-					</span>
 					<span aria-hidden>·</span>
 					<span className="font-mono">
 						<span className="text-status-working">+{pr.additions}</span>{' '}
