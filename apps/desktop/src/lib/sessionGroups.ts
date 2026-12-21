@@ -1,4 +1,13 @@
-import type { SessionSummary, TerminalStatus } from '@factorai/types';
+import type { SessionSummary, TerminalAttention, TerminalStatus } from '@factorai/types';
+
+import { indicator, type SessionIndicator } from './sessionIndicator';
+
+type LiveSession = {
+	projectId: string;
+	status: TerminalStatus;
+	attention?: TerminalAttention | null;
+};
+type MarkedSession = { projectId: string; status: SessionIndicator };
 
 export interface SessionGroup {
 	/** The row that leads the group — a real session, or an orphaned sub-agent. */
@@ -99,6 +108,7 @@ const STATUS_RANK: readonly TerminalStatus[] = [
 	// becomes your move by itself, which a working session may not.
 	'awaiting_process',
 	'working',
+	'unknown',
 	'stopped',
 ];
 
@@ -111,12 +121,13 @@ const STATUS_RANK: readonly TerminalStatus[] = [
  * for a session whose process died while you were watching it.
  */
 export function projectStatus(
-	bySession: Record<string, { projectId: string; status: TerminalStatus }>,
+	bySession: Record<string, MarkedSession>,
 	projectId: string,
-): TerminalStatus | undefined {
+): SessionIndicator | undefined {
 	let best: TerminalStatus | undefined;
 	for (const live of Object.values(bySession)) {
 		if (live.projectId !== projectId) continue;
+		if (typeof live.status !== 'string') return live.status;
 		if (best === undefined || STATUS_RANK.indexOf(live.status) < STATUS_RANK.indexOf(best)) {
 			best = live.status;
 		}
@@ -130,7 +141,7 @@ export function projectStatus(
  *  is what knip is for. */
 interface PendingSession {
 	sessionId: string;
-	status: TerminalStatus;
+	status: SessionIndicator;
 }
 
 /**
@@ -150,7 +161,7 @@ interface PendingSession {
  * this file stays free of store imports like the rest of `lib/`.
  */
 export function pendingSessions(
-	bySession: Record<string, { projectId: string; status: TerminalStatus }>,
+	bySession: Record<string, LiveSession>,
 	projectId: string,
 	indexed: SessionSummary[] | undefined,
 ): PendingSession[] {
@@ -158,7 +169,7 @@ export function pendingSessions(
 	const known = new Set(indexed.map((s) => s.id));
 	return Object.entries(bySession)
 		.filter(([sessionId, live]) => live.projectId === projectId && !known.has(sessionId))
-		.map(([sessionId, live]) => ({ sessionId, status: live.status }));
+		.map(([sessionId, live]) => ({ sessionId, status: indicator(live) }));
 }
 
 /**
@@ -181,13 +192,13 @@ export function pendingSessions(
  */
 export function openSessions(
 	tabs: ReadonlyArray<{ sessionId: string; projectId: string }>,
-	bySession: Record<string, { projectId: string; status: TerminalStatus }>,
-): Record<string, { projectId: string; status: TerminalStatus }> {
-	const out: Record<string, { projectId: string; status: TerminalStatus }> = {};
+	bySession: Record<string, LiveSession>,
+): Record<string, MarkedSession> {
+	const out: Record<string, MarkedSession> = {};
 	for (const tab of tabs) {
 		out[tab.sessionId] = {
 			projectId: tab.projectId,
-			status: bySession[tab.sessionId]?.status ?? 'stopped',
+			status: indicator(bySession[tab.sessionId]),
 		};
 	}
 	return out;
@@ -220,9 +231,7 @@ export function tabsInKnownProjects<T extends { projectId: string }>(
 
 /** One session's mark in a list: what it is doing, and whether it is doing it
  *  with no tab open. */
-export interface SessionMark {
-	projectId: string;
-	status: TerminalStatus;
+export interface SessionMark extends MarkedSession {
 	/** Live, with nothing on the strip — a routine's session until somebody
 	 *  opens it (F22). Drawn blue rather than green. */
 	background: boolean;
@@ -242,7 +251,7 @@ export interface SessionMark {
  */
 export function sessionMarks(
 	tabs: ReadonlyArray<{ sessionId: string; projectId: string }>,
-	bySession: Record<string, { projectId: string; status: TerminalStatus }>,
+	bySession: Record<string, LiveSession>,
 ): Record<string, SessionMark> {
 	const marks: Record<string, SessionMark> = {};
 	for (const [sessionId, live] of Object.entries(openSessions(tabs, bySession))) {
@@ -250,7 +259,7 @@ export function sessionMarks(
 	}
 	for (const [sessionId, live] of Object.entries(bySession)) {
 		if (marks[sessionId]) continue;
-		marks[sessionId] = { ...live, background: true };
+		marks[sessionId] = { projectId: live.projectId, status: indicator(live), background: true };
 	}
 	return marks;
 }

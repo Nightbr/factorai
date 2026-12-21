@@ -1,4 +1,5 @@
-import type { TerminalStatus } from '@factorai/types';
+import { requestTitle, requestText, type SessionIndicator } from '@lib/sessionIndicator';
+import type { TerminalAttention, TerminalStatus } from '@factorai/types';
 import { cn } from '@factorai/ui';
 
 const COLOR: Record<TerminalStatus, string> = {
@@ -25,6 +26,28 @@ const LABEL: Record<TerminalStatus, string> = {
 	unknown: 'Live, status unknown',
 };
 
+const SHORT: Record<TerminalAttention, string> = {
+	permission: 'Permission',
+	question: 'Question',
+	auth: 'Sign-in',
+	input: 'Input',
+};
+
+export function RequestLabel({
+	status,
+	full = false,
+}: {
+	status: SessionIndicator;
+	full?: boolean;
+}) {
+	if (typeof status === 'string') return null;
+	return (
+		<span className="shrink-0 text-status-waiting text-xs" title={requestTitle(status)}>
+			{full ? requestText[status.attention] : SHORT[status.attention]}
+		</span>
+	);
+}
+
 /**
  * Small coloured dot for a session's PTY status.
  *
@@ -40,7 +63,7 @@ export function StatusDot({
 	pulse = false,
 	background = false,
 }: {
-	status: TerminalStatus;
+	status: SessionIndicator;
 	className?: string;
 	pulse?: boolean;
 	/** The session is running with **no tab** — a routine's, until somebody
@@ -51,6 +74,20 @@ export function StatusDot({
 	 *  wherever it runs, because "your move" is true either way. */
 	background?: boolean;
 }) {
+	if (typeof status !== 'string') {
+		const title = requestTitle(status);
+		return (
+			<span
+				role="img"
+				aria-label={title}
+				title={title}
+				className={cn(
+					'inline-block size-2 shrink-0 rotate-45 rounded-[1px] bg-status-waiting',
+					className,
+				)}
+			/>
+		);
+	}
 	const inBackground = background && status === 'working';
 	return (
 		<span

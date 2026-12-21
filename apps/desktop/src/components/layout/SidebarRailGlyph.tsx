@@ -1,7 +1,8 @@
+import { type SessionIndicator } from '@lib/sessionIndicator';
 import { ProjectIcon } from '@components/layout/ProjectIcon';
 import { ProjectMenu } from '@components/layout/ProjectMenu';
 import { SessionList } from '@components/layout/SidebarProject';
-import type { Project, TerminalStatus } from '@factorai/types';
+import type { Project } from '@factorai/types';
 import {
 	ContextMenu,
 	ContextMenuTrigger,
@@ -31,7 +32,7 @@ interface SidebarRailGlyphProps {
 	 *  when it has none (F10). Badged on the avatar, which is the whole reason a
 	 *  rail can afford to drop the rows: knowing which project has a live
 	 *  terminal comes for free with the icon. */
-	liveStatus?: TerminalStatus;
+	liveStatus?: SessionIndicator;
 }
 
 /**

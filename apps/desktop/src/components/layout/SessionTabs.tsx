@@ -1,3 +1,5 @@
+import { type SessionIndicator, indicator } from '@lib/sessionIndicator';
+import { RequestLabel } from '@components/layout/StatusDot';
 import {
 	type CloseGesture,
 	CloseSessionConfirm,
@@ -14,7 +16,7 @@ import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dn
 // below, and dnd-kit's `CSS` helper would shadow it at module scope — a
 // `CSS.escape is not a function` the moment you switch session.
 import { CSS as DndCss } from '@dnd-kit/utilities';
-import type { Project, SessionSummary, TerminalStatus } from '@factorai/types';
+import type { Project, SessionSummary } from '@factorai/types';
 import { useShortcuts } from '@hooks/useShortcuts';
 import { stepTab, tabAtDigit } from '@lib/keymap';
 import { queryKeys } from '@lib/queryKeys';
@@ -102,7 +104,7 @@ export function SessionTabs() {
 			tabsInKnownProjects(openTabs, projectsQ.data).map((t) => ({
 				id: t.sessionId,
 				projectId: t.projectId,
-				status: bySession[t.sessionId]?.status ?? ('stopped' as const),
+				status: indicator(bySession[t.sessionId]),
 			})),
 		[openTabs, projectsQ.data, bySession],
 	);
@@ -351,7 +353,7 @@ interface SessionTabProps {
 	projectId: string;
 	/** `stopped` when nothing is running — which is every restored tab, and every
 	 *  session whose process has exited since. */
-	status: TerminalStatus;
+	status: SessionIndicator;
 	project: Project | undefined;
 	title: string;
 	isActive: boolean;
@@ -452,6 +454,7 @@ function SessionTab({
 			    the title, so it stays visible when a long title truncates. */}
 			{routine && <RoutineOrigin name={routine.routineName} />}
 			<span className="min-w-0 flex-1 truncate">{title}</span>
+			<RequestLabel status={status} />
 			{/* Only where the pointer already is, or on the active tab: a row of
 			    permanent × buttons is a row of accidents waiting. */}
 			<button

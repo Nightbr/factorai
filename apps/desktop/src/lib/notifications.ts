@@ -151,6 +151,8 @@ export function targetOf(extra: unknown): NotificationTarget | null {
 
 /** One thing worth telling the human, as whatever noticed it hands it in. */
 export interface Notice {
+	/** Keep decisions above the summary cutoff (F31). */
+	needsDecision?: boolean;
 	kind: NotificationKind;
 	/** What it is about. A later notice with the same subject replaces an
 	 *  earlier one inside a window: a session that needed you and then exited
@@ -249,6 +251,7 @@ export function composeBanner(notices: Notice[], prefs: NotificationPrefs): Bann
 		sources.size === 1 && source
 			? SOURCE_SUMMARY[source](kept.length)
 			: `${kept.length} notifications`;
+	kept.sort((a, b) => Number(Boolean(b.needsDecision)) - Number(Boolean(a.needsDecision)));
 	const lines = kept.slice(0, SUMMARY_LINES).map((notice) => notice.summary);
 	const rest = kept.length - lines.length;
 	if (rest > 0) lines.push(`and ${rest} more`);

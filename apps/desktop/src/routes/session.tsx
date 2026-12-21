@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { CloseSessionConfirm, needsCloseConfirm } from '@components/dialog/CloseSessionConfirm';
-import { StatusDot } from '@components/layout/StatusDot';
+import { RequestLabel, StatusDot } from '@components/layout/StatusDot';
+import { indicator } from '@lib/sessionIndicator';
 import { CheckoutMenu } from '@components/session/CheckoutMenu';
 import { SubAgentTranscript } from '@components/session/SubAgentTranscript';
 import { disposeTerminal, restartSession, Terminal } from '@components/terminal/Terminal';
@@ -239,6 +240,7 @@ function SessionView() {
 		void navigate({ to: '/projects/$id', params: { id: projectId } });
 	}
 
+	const mark = indicator(live);
 	return (
 		<main className="flex h-full flex-col bg-terminal">
 			<header className="flex items-center gap-3 border-b border-border bg-card px-4 py-2">
@@ -248,7 +250,15 @@ function SessionView() {
 				{isSubAgent ? (
 					<BookOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 				) : (
-					<StatusDot status={live?.status ?? 'stopped'} pulse />
+					<>
+						<StatusDot status={mark} pulse />
+						<RequestLabel status={mark} full />
+						{live?.attention && live.status === 'awaiting_process' && (
+							<span className="truncate text-muted-foreground text-xs">
+								Background process running
+							</span>
+						)}
+					</>
 				)}
 				<span className="truncate text-foreground text-sm">
 					{project?.displayName ?? projectId}

@@ -40,12 +40,21 @@ async function openWorkingSession(
 	await expect(page.locator('main header [title="Working"]')).toHaveCount(1);
 }
 
-async function emitStatus(page: Page, status: TerminalStatus) {
+async function emitStatus(
+	page: Page,
+	status: TerminalStatus,
+	attention: 'permission' | 'question' | null = null,
+) {
 	await page.evaluate(
-		({ id, status }) => {
-			window.__FACTORAI_EMIT__?.('terminal:status', { id, status, lastActivity: Date.now() });
+		({ id, status, attention }) => {
+			window.__FACTORAI_EMIT__?.('terminal:status', {
+				id,
+				status,
+				attention,
+				lastActivity: Date.now(),
+			});
 		},
-		{ id: TERMINAL_ID, status },
+		{ id: TERMINAL_ID, status, attention },
 	);
 }
 
@@ -254,4 +263,23 @@ test.describe('F31 desktop notifications', () => {
 			'Could not send: no notification server',
 		);
 	});
+});
+
+test('@smoke a decision over a running test sends one request and one later completion', async ({
+	page,
+}) => {
+	await openWorkingSession(page);
+	await lookAway(page);
+	await emitStatus(page, 'awaiting_process');
+	await emitStatus(page, 'awaiting_process', 'permission');
+	await emitStatus(page, 'awaiting_process', 'permission');
+	await expect.poll(() => banners(page)).toHaveLength(1);
+	expect((await banners(page))[0]).toMatchObject({ body: 'Permission needed · foo' });
+	await emitStatus(page, 'awaiting_process');
+	await page.waitForTimeout(AFTER_WINDOW_MS);
+	expect(await banners(page)).toHaveLength(1);
+	await emitStatus(page, 'working');
+	await emitStatus(page, 'waiting_input');
+	await expect.poll(() => banners(page)).toHaveLength(2);
+	expect((await banners(page))[1]).toMatchObject({ body: 'Waiting for input · foo' });
 });

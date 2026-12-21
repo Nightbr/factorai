@@ -1,3 +1,4 @@
+import { type SessionIndicator } from '@lib/sessionIndicator';
 import { DragChip } from '@components/layout/DragChip';
 import { ImportMenuItems } from '@components/layout/ImportMenuItems';
 import { SidebarGroup } from '@components/layout/SidebarGroup';
@@ -21,7 +22,7 @@ import {
 } from '@dnd-kit/core';
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
 import { SortableContext } from '@dnd-kit/sortable';
-import type { SidebarRow, TerminalStatus } from '@factorai/types';
+import type { SidebarRow } from '@factorai/types';
 
 import {
 	Button,
@@ -1019,7 +1020,7 @@ function Rail({
 }: {
 	toggle: ReactNode;
 	rows: SidebarRow[];
-	statusByProject: Map<string, TerminalStatus | undefined>;
+	statusByProject: Map<string, SessionIndicator | undefined>;
 	onAddProject: () => void;
 	adding: boolean;
 }) {

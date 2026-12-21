@@ -736,6 +736,15 @@ itself, as `waiting` is, so the two can never drift apart. Its title is
 *Waiting on a background process*. In a rolled-up dot a filled amber still
 wins over it, and it wins over green.
 
+**An explicit request takes the same slot.** Use a still, filled amber
+diamond in the dot's box (F10, ADR-0082). A diamond survives a collapsed
+sidebar and differs from the round mark for an ordinary prompt. Keep the
+request name visible in 12px amber text beside the session title in the
+sidebar and tab, and spell out the request in the session header. Keep the
+title on one line. When both apply, show “Background process running” in
+muted text in the header and include it in the tooltip.
+The mark is informational. Only the CLI takes an answer.
+
 **A fourth colour, and not a fourth state: `background` blue** — `working` for a
 session running with **no tab**, which today means a routine's until somebody
 opens it (F22). Blue because the ramp is a scale of how involved you are, and
