@@ -21,7 +21,7 @@ def output(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
 
 
-def capture(binary):
+def capture(binary, transport):
     with tempfile.TemporaryDirectory(prefix="factorai-bench-") as tmp:
         home = Path(tmp).resolve()
         checkout = home / "checkout"
@@ -50,6 +50,7 @@ def capture(binary):
             HOME=str(home),
             CFFIXED_USER_HOME=str(home),
             FACTORAI_BENCH_HOME=str(home),
+            FACTORAI_BENCH_TRANSPORT=transport,
             CLAUDE_CONFIG_DIR=str(home / ".claude"),
             CODEX_HOME=str(home / ".codex"),
             XDG_DATA_HOME=str(home / "data"),
@@ -94,7 +95,7 @@ def capture(binary):
             if app.returncode or not rows:
                 log.seek(0)
                 print(log.read()[-1500:], file=sys.stderr)
-            return {"exit": app.returncode, "rssKiB": rss, "records": rows}
+            return {"transport": transport, "exit": app.returncode, "rssKiB": rss, "records": rows}
 
 
 def decode(log):
@@ -157,15 +158,53 @@ def check_pressure(pressure, drained, records):
             "incomplete pressure drain")
 
 
+def schedule(runs, compare):
+    for i in range(runs):
+        if not compare:
+            yield "event"
+        else:
+            yield from (("channel", "event") if i % 2 else ("event", "channel"))
+
+
+def check_transport(transport, held, complete):
+    # The JS counters restart on reload. Rust counters span both renderers.
+    raw = transport == "channel"
+    if raw:
+        require(held["small"] > 0 and held["large"] > 0, "missing raw size class")
+    for record, start in ((held, 0), (complete, held["events"])):
+        sent = record["events"] if raw else 0
+        received = record["small"] + record["large"]
+        require(record["raw"] == sent and received == (sent - start if raw else 0),
+                "transport mismatch or undelivered channel frame")
+    require(held["charged"] == held["bytes"] == len(b"\xe2\x82\xac\x1b]0;bench\x07replayed\r\n")
+            and complete["cancelled"] and complete["charged"] == 0,
+            "incomplete reload or shell cancellation")
+
+
+def cpu_per_chunk(start, end):
+    chunks = end["events"] - start["events"]
+    require(chunks > 0, "no chunks in measured phase")
+    cpu = {"chunks": chunks}
+    for clock in ("sendNs", "rendererNs"):
+        if clock == "rendererNs" and (start.get(clock) is None or end.get(clock) is None):
+            continue
+        elapsed = end[clock] - start[clock]
+        require(elapsed > 0, "missing CPU time")
+        cpu[clock[:-2] + "Us"] = round(elapsed / chunks / 1000, 3)
+    return cpu
+
+
 def summarize(run):
     records = run["records"]
     names = [r["phase"] for r in records]
     require(run["exit"] == 0 and run["rssKiB"], "app failed or RSS unavailable")
     require(
-        names == ["short", "ready", "idle", "quiet", "switches", "loaded", "busy", "pressure", "drained", "complete"],
+        names == ["short", "ready", "idle", "quiet", "switches", "loaded",
+                  "busy", "pressure", "drained", "held", "complete"],
         f"incomplete phases: {names}",
     )
-    short, ready, idle, quiet, switches, loaded, busy, pressure, drained, _ = records
+    short, ready, idle, quiet, switches, loaded, busy, pressure, drained, held, complete = records
+    check_transport(run["transport"], held, complete)
     check_short(short)
     duration = idle["at"] - ready["at"]
     require(duration >= 1990 and idle["emittedBytes"] == ready["emittedBytes"], "not idle")
@@ -177,6 +216,12 @@ def summarize(run):
         "switchFrameMs": distribution(switches["switches"]),
         "timerDriftMs": distribution([d for r in records[2:7] for d in r["drift"]]),
         "busyMs": round(busy["busyMs"], 2),
+        "busyMiBPerSec": round(7888896 * 1000 / busy["busyMs"] / (1024 * 1024), 3),
+        "cpuPerChunk": {
+            "quiet": cpu_per_chunk(idle, quiet),
+            "loaded": cpu_per_chunk(switches, loaded),
+            "busy": cpu_per_chunk(loaded, busy),
+        },
         "appPeakKiB": max(run["rssKiB"]),
         "readerPeakBytes": max(r["readerPeak"] for r in records[:7]),
         "xtermPeakBytes": max(r["peak"] for r in records[:7]),
@@ -236,6 +281,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--out", type=Path, default=ROOT / "target/terminal-bench.json")
+    parser.add_argument("--compare", action="store_true", help="alternate event/channel pairs")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
@@ -259,7 +305,7 @@ def main():
         "repetitions": args.runs,
         "sampleColumns": ["ptyEchoMs", "xtermConsumedMs", "frameProxyMs"],
         "rssScope": "app PID only, sampled every 500 ms",
-        "units": "times in ms, queue peaks in bytes, counts cumulative from launch",
+        "units": "times in ms unless labelled, CPU per chunk in us, queue peaks in bytes",
         "runs": [],
     }
     subprocess.run(
@@ -279,9 +325,10 @@ def main():
         env=dict(os.environ, VITE_TERMINAL_BENCH="1"),
         check=True,
     )
-    for i in range(args.runs):
-        print(f"Run {i + 1}/{args.runs}", flush=True)
-        run = capture(binary)
+    order = list(schedule(args.runs, args.compare))
+    for i, transport in enumerate(order):
+        print(f"Run {i + 1}/{len(order)} ({transport})", flush=True)
+        run = capture(binary, transport)
         report["runs"].append(run)
         try:
             run["summary"] = summarize(run)

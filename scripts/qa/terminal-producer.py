@@ -29,6 +29,13 @@ def send(data):
     sent += len(data) + 2
 
 
+if sys.argv[-1] == "footer":
+    send(b"READY")
+    for fragment in (b"\xe2", b"\x82\xac\x1b]0;ben", b"ch\x07replayed\n"):
+        if os.read(0, 1) != b"+":
+            sys.exit(1)
+        os.write(1, fragment)
+
 while True:
     key = os.read(0, 1)
     if not key:
