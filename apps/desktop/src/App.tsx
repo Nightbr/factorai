@@ -17,7 +17,14 @@ const routeTree = rootRoute.addChildren([
 	routinesRoute,
 ]);
 
-const router = createRouter({ routeTree, history: createHashHistory() });
+const router = createRouter({
+	routeTree,
+	history: createHashHistory(),
+	// **The router's own boundary is off, or ours is never reached** (F17,
+	// ADR-0091). It wraps every route, inside `ErrorBoundary`, and answers a crash
+	// with an unstyled "Something went wrong!" that has no way out of it.
+	disableGlobalCatchBoundary: true,
+});
 
 declare module '@tanstack/react-router' {
 	interface Register {

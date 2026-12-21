@@ -1,9 +1,9 @@
 import { Button } from '@factorai/ui';
 import { Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { type CrashContext, crashReport, issueUrl } from '@lib/crashReport';
+import { crashContext } from '@lib/crashContext';
+import { crashReport, issueUrl } from '@lib/crashReport';
 import { copyText, openExternally } from '@lib/tauri';
-import { useUpdaterStore } from '@store/updaterStore';
 
 interface ErrorBoundaryProps {
 	children: ReactNode;
@@ -19,8 +19,8 @@ interface ErrorBoundaryState {
  *
  * Without it, a throw during render unmounts the tree and leaves an empty
  * window — no message, and in a desktop app no address bar to reload from
- * either. This is the floor: **one** boundary, at the root, so a render error
- * anywhere becomes a screen you can act on instead of a blank one.
+ * either. This is the floor: a render error that no `SurfaceBoundary` holds
+ * becomes a screen you can act on instead of a blank one.
  *
  * What no React boundary catches, this one included: errors in event handlers,
  * in `setTimeout`, in unhandled promise rejections — anything thrown outside
@@ -29,10 +29,9 @@ interface ErrorBoundaryState {
  * when the tree is already gone, and this screen is far too much for a command
  * that returned an `AppError`.
  *
- * **Root-only is a deliberate first cut** (decided 2026-08-17), not an
- * oversight. Per-surface boundaries — so a broken file tree cannot take a
- * running terminal's pane down with it — are the next step and are recorded in
- * the roadmap rather than half-built here.
+ * **It is reached only because the router's own boundary is off** (`App.tsx`,
+ * ADR-0091). TanStack Router wraps every route in one by default, and that one
+ * sits inside this, so until 2026-12-21 it took every crash there was.
  */
 export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundaryState> {
 	state: ErrorBoundaryState = { error: null, componentStack: null };
@@ -68,14 +67,7 @@ interface CrashScreenProps {
  * information exists.
  */
 function CrashScreen({ error, componentStack }: CrashScreenProps) {
-	const ctx: CrashContext = {
-		name: error.name,
-		message: error.message,
-		componentStack,
-		version: __APP_VERSION__,
-		channel: useUpdaterStore.getState().channel,
-		userAgent: navigator.userAgent,
-	};
+	const ctx = crashContext(error, componentStack);
 
 	return (
 		<div
