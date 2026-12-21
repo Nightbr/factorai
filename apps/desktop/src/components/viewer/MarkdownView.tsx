@@ -1,11 +1,13 @@
 import { splitFrontmatter } from '@components/viewer/frontmatter';
 import { FrontmatterPanel } from '@components/viewer/FrontmatterPanel';
 import { MermaidDiagram } from '@components/viewer/MermaidDiagram';
+import { MARKDOWN_PROSE } from '@components/viewer/prose';
 import { iconKeyFor } from '@lib/fileIcon';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd, openExternally } from '@lib/tauri';
 import { REREAD_ON_OPEN } from '@lib/viewerQuery';
 import type { FileContents, ImageContents } from '@factorai/types';
+import { cn } from '@factorai/ui';
 import { usePrefsStore } from '@store/prefsStore';
 import { useQuery } from '@tanstack/react-query';
 import { ImageOff } from 'lucide-react';
@@ -218,19 +220,7 @@ export const MarkdownView = memo(function MarkdownView({
 
 	return (
 		<div className="h-full overflow-auto px-8 py-6" data-testid="markdown-view">
-			<div
-				className="prose prose-tokens prose-sm mx-auto max-w-3xl
-					prose-headings:font-semibold
-					prose-h1:mt-0 prose-h1:border-b prose-h1:border-border prose-h1:pb-2
-					prose-h2:border-b prose-h2:border-border prose-h2:pb-1.5
-					prose-a:text-primary prose-a:no-underline hover:prose-a:underline
-					prose-code:rounded prose-code:bg-secondary prose-code:px-1 prose-code:py-0.5
-					prose-code:font-normal prose-code:before:content-none prose-code:after:content-none
-					prose-pre:border prose-pre:border-border prose-pre:bg-secondary/40
-					prose-table:text-sm prose-th:border-b prose-th:border-border prose-th:text-left
-					prose-td:border-b prose-td:border-border/60
-					prose-img:rounded prose-hr:border-border"
-			>
+			<div className={cn(MARKDOWN_PROSE, 'mx-auto max-w-3xl')}>
 				{frontmatter && (
 					// Keyed by path so the disclosure starts from the preference again
 					// on the next document, rather than inheriting the state of the
