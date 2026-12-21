@@ -33,6 +33,9 @@ export const SETTINGS_SECTIONS = [
 	// configures is how a session reaches you when you are elsewhere (F31).
 	'notifications',
 	'routines',
+	// After the sections about the agent and its runs, and before Advanced:
+	// what the forge CLIs need to read a session's pull requests (F33).
+	'integrations',
 	// After everything about daily use and before About: the update channel is
 	// set once, if ever, and About is where its effect is read.
 	'advanced',
@@ -84,6 +87,9 @@ export interface SettingsValues extends Prefs {
 	/** The update channel (F14, ADR-0064). SQLite for the same reason: the
 	 *  update check runs in Rust and reads it there. */
 	updateChannel: UpdateChannel;
+	/** The `gh` override's text, verbatim (F33, ADR-0082). SQLite, because Rust
+	 *  spawns `gh`; empty means keep probing, as for the agents. */
+	ghBinary: string;
 }
 
 /** A stored channel as a channel: anything but `alpha` is stable, the rule
@@ -124,6 +130,8 @@ export const SECTION_FOR: Record<keyof SettingsValues, SettingsSection> = {
 	clock24: 'appearance',
 	theme: 'appearance',
 	keymapOverrides: 'keyboard',
+	ghBinary: 'integrations',
+	showPullRequests: 'integrations',
 };
 
 /**
@@ -204,7 +212,7 @@ function sameValue(
 	draft: SettingsValues,
 	key: keyof SettingsValues,
 ): boolean {
-	if (key === 'claudeBinary' || key === 'codexBinary') {
+	if (key === 'claudeBinary' || key === 'codexBinary' || key === 'ghBinary') {
 		return binaryOverride(saved[key]) === binaryOverride(draft[key]);
 	}
 	// Normalised for the same reason: `6 ` and `6` are the same setting, and a

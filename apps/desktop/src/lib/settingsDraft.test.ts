@@ -33,6 +33,8 @@ const SAVED: SettingsValues = {
 	keymapOverrides: {},
 	notifyEnabled: true,
 	notifyKinds: {},
+	ghBinary: '',
+	showPullRequests: true,
 };
 
 describe('isSettingsSection', () => {
@@ -85,6 +87,7 @@ describe('dirtySections', () => {
 			// Flip whatever it is: booleans invert, the text fields get a value.
 			if (key === 'claudeBinary') draft.claudeBinary = '/usr/local/bin/claude';
 			else if (key === 'codexBinary') draft.codexBinary = '/usr/local/bin/codex';
+			else if (key === 'ghBinary') draft.ghBinary = '/opt/homebrew/bin/gh';
 			else if (key === 'routinesCatchupHours') draft.routinesCatchupHours = '12';
 			else if (key === 'routinesMaxConcurrent') draft.routinesMaxConcurrent = '4';
 			else if (key === 'keymapOverrides') draft.keymapOverrides = { openSettings: null };
@@ -94,6 +97,12 @@ describe('dirtySections', () => {
 			else draft[key] = !SAVED[key];
 			expect(dirtySections(SAVED, draft)).toEqual([SECTION_FOR[key]]);
 		}
+	});
+
+	it('does not count trailing whitespace on the gh override as an edit', () => {
+		const saved: SettingsValues = { ...SAVED, ghBinary: '/usr/bin/gh' };
+		const draft: SettingsValues = { ...saved, ghBinary: '/usr/bin/gh  ' };
+		expect(dirtySections(saved, draft)).toEqual([]);
 	});
 
 	it('does not count a notification kind spelled out at its default', () => {

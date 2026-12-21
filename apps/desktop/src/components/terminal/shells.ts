@@ -64,3 +64,26 @@ function killPane(pane: ShellPaneTab): void {
 		});
 	}
 }
+
+/**
+ * Text to type into a pane's shell once it has spawned, **without a newline**
+ * (F33): the Integrations section opens a shell with `gh auth login` on its
+ * prompt and leaves Enter to the human, so nothing runs that they did not
+ * start. Held here, not in the persisted store, because a reload must not type
+ * it a second time into whatever shell comes back.
+ */
+const pendingInput = new Map<string, string>();
+
+/** Open a shell in `projectId`'s footer at `cwd`, with `text` typed but not run. */
+export function openShellWithInput(projectId: string, cwd: string, text: string): void {
+	const chip = useShellStore.getState().open(projectId, cwd);
+	const pane = chip.panes[0];
+	if (pane) pendingInput.set(pane.key, text);
+}
+
+/** The text queued for a pane, once: the first spawn takes it. */
+export function takeShellInput(paneKey: string): string | undefined {
+	const text = pendingInput.get(paneKey);
+	pendingInput.delete(paneKey);
+	return text;
+}

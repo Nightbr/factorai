@@ -25,6 +25,7 @@ import {
 } from '@components/settings/AgentsSection';
 import { KeyboardSection } from '@components/settings/KeyboardSection';
 import { NotificationsSection } from '@components/settings/NotificationsSection';
+import { IntegrationsSection } from '@components/settings/IntegrationsSection';
 import { ProfilesSection } from '@components/settings/ProfilesSection';
 import { formatError } from '@lib/errors';
 import { queryKeys } from '@lib/queryKeys';
@@ -58,6 +59,7 @@ const SECTION_LABELS: Record<SettingsSection, string> = {
 	sessions: 'Sessions',
 	notifications: 'Notifications',
 	routines: 'Routines',
+	integrations: 'Integrations',
 	advanced: 'Advanced',
 	about: 'About',
 };
@@ -105,6 +107,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 			routinesMaxConcurrent: (await cmd.getSetting('routinesMaxConcurrent')) ?? '',
 			routinesOpenTab: openTabOf(await cmd.getSetting('routinesOpenTab')),
 			updateChannel: channelOf(await cmd.getSetting('updateChannel')),
+			ghBinary: (await cmd.getSetting('ghBinaryPath')) ?? '',
 		}),
 		staleTime: Number.POSITIVE_INFINITY,
 		retry: false,
@@ -161,6 +164,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 								routinesMaxConcurrent: '',
 								routinesOpenTab: false,
 								updateChannel: 'stable',
+								ghBinary: '',
 							}
 						}
 						dirtyRef={dirtyRef}
@@ -183,6 +187,7 @@ interface SettingsFormProps {
 		| 'routinesMaxConcurrent'
 		| 'routinesOpenTab'
 		| 'updateChannel'
+		| 'ghBinary'
 	>;
 	/** Where the shell reads "is there an edit" from, for its click-outside
 	 *  guard. The form is the only thing that knows. */
@@ -199,6 +204,9 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 	// One probe per agent (F30): a bad Codex path must not block Save because
 	// of a Claude answer, and vice versa.
 	const [probes, setProbes] = useState<Partial<Record<AgentId, BinaryProbe | null>>>({});
+	// The `gh` override's probe, kept apart from the agents': it is a forge CLI,
+	// not an agent, and its key is not an `AgentId` (F33).
+	const [ghProbe, setGhProbe] = useState<BinaryProbe | null>(null);
 	const [saving, setSaving] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
 	const applyPrefs = usePrefsStore((s) => s.applyPrefs);
@@ -216,7 +224,11 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 		const probe = probes[id];
 		return probe && !probe.status.installed && probe.path === binaryOverride(draft[BINARY_KEY[id]]);
 	});
-	const canSave = dirty.length > 0 && !knownBad && !saving;
+	const ghBad =
+		ghProbe !== null &&
+		!ghProbe.status.installed &&
+		ghProbe.path === binaryOverride(draft.ghBinary);
+	const canSave = dirty.length > 0 && !knownBad && !ghBad && !saving;
 
 	function set<K extends keyof SettingsValues>(key: K, value: SettingsValues[K]) {
 		setFailure(null);
@@ -242,6 +254,16 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 						setFailure(`Nothing runnable at that path for ${name}.`);
 						return;
 					}
+				}
+			}
+			const ghPath = binaryOverride(draft.ghBinary);
+			if (ghPath && ghPath !== binaryOverride(saved.ghBinary)) {
+				const status =
+					ghProbe?.path === ghPath ? ghProbe.status : await cmd.validateGhBinary(ghPath);
+				setGhProbe({ path: ghPath, status });
+				if (!status.installed) {
+					setFailure('Nothing runnable at that path for gh.');
+					return;
 				}
 			}
 			// **SQLite first.** The fallible store gates the infallible one, so a
@@ -285,6 +307,11 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				// About reads the channel under its own key.
 				queryClient.setQueryData(queryKeys.setting('updateChannel'), draft.updateChannel);
 			}
+			// The forge CLI (F33, ADR-0082). Rust spawns it, so SQLite.
+			if (ghPath !== binaryOverride(saved.ghBinary)) {
+				await cmd.setSetting('ghBinaryPath', ghPath);
+				await queryClient.invalidateQueries({ queryKey: queryKeys.ghCli() });
+			}
 			queryClient.setQueryData(queryKeys.setting('claudeBinaryPath'), {
 				claudeBinary: paths.claude ?? '',
 				codexBinary: paths.codex ?? '',
@@ -292,6 +319,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				routinesMaxConcurrent: concurrent ?? '',
 				routinesOpenTab: draft.routinesOpenTab,
 				updateChannel: draft.updateChannel,
+				ghBinary: ghPath ?? '',
 			});
 			applyPrefs(prefsOf(draft));
 			if (channelChanged && !import.meta.env.DEV) checkNow();
@@ -550,6 +578,18 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 						</div>
 					)}
 
+					{section === 'integrations' && (
+						<IntegrationsSection
+							ghBinary={draft.ghBinary}
+							onGhBinary={(v) => set('ghBinary', v)}
+							probe={ghProbe}
+							onProbed={setGhProbe}
+							showPullRequests={draft.showPullRequests}
+							onShowPullRequests={(v) => set('showPullRequests', v)}
+							onLeave={onClose}
+						/>
+					)}
+
 					{section === 'notifications' && (
 						<NotificationsSection
 							enabled={draft.notifyEnabled}
@@ -618,6 +658,7 @@ function prefsOf(values: SettingsValues): Prefs {
 		routinesMaxConcurrent: _concurrent,
 		routinesOpenTab: _openTab,
 		updateChannel: _channel,
+		ghBinary: _gh,
 		...prefs
 	} = values;
 	return prefs;

@@ -10,7 +10,7 @@ import {
 	type PooledTerm,
 	showOnly,
 } from '@components/terminal/Terminal';
-import { closePane } from '@components/terminal/shells';
+import { closePane, takeShellInput } from '@components/terminal/shells';
 import { useFileLinks } from '@hooks/useFileLinks';
 import {
 	availableWidth,
@@ -20,7 +20,7 @@ import {
 	resizePair,
 } from '@lib/shellLayout';
 import { isPanelDragging, onPanelDragEnd } from '@lib/panelDrag';
-import { cmd } from '@lib/tauri';
+import { cmd, events } from '@lib/tauri';
 import { type ShellPaneTab, type ShellTab, useShellStore } from '@store/shellStore';
 
 /**
@@ -140,10 +140,76 @@ function ensureShell(
 	if (existing) return Promise.resolve(existing);
 	// `clientKey` is this pane's own key, round-tripped by Rust so the next
 	// reload can find this PTY through `terminal_list`.
-	return cmd.shellSpawn({ clientKey: paneKey, projectId, cwd, cols, rows }).then((id) => {
-		useShellStore.getState().attach(paneKey, id);
-		return id;
-	});
+	const input = takeShellInput(paneKey);
+	// Listening starts before the spawn, so the prompt cannot arrive unseen.
+	const typer = input ? typeOnceSettled(input) : null;
+	return cmd.shellSpawn({ clientKey: paneKey, projectId, cwd, cols, rows }).then(
+		(id) => {
+			useShellStore.getState().attach(paneKey, id);
+			typer?.(id);
+			return id;
+		},
+		(err: unknown) => {
+			typer?.(null);
+			throw err;
+		},
+	);
+}
+
+/** Quiet this long after the shell's last output means its prompt is drawn. */
+const PROMPT_SETTLE_MS = 150;
+/** A shell that prints nothing for this long gets the text anyway. */
+const PROMPT_GIVE_UP_MS = 4000;
+
+/**
+ * Type `text` into a new shell once its prompt is up (F11, F33). Typed, never
+ * run: no newline, so Enter stays the human's.
+ *
+ * Written straight after the spawn, the text reaches the terminal while it is
+ * still in cooked mode, which echoes it once, and then the line editor draws it
+ * again behind the prompt: a stray `gh auth login` above the prompt that reads
+ * as already run. So it waits for the shell's output to start and then settle.
+ *
+ * Returns the function that names the spawned terminal, or `null` when the
+ * spawn failed.
+ */
+function typeOnceSettled(text: string): (id: string | null) => void {
+	let target: string | null = null;
+	// Per terminal: other PTYs stream too, and the id is unknown until the
+	// spawn resolves.
+	const lastOutput = new Map<string, number>();
+	let unlisten: (() => void) | null = null;
+	let disposed = false;
+	let timer: ReturnType<typeof setInterval> | null = null;
+	const started = Date.now();
+
+	const finish = (write: boolean) => {
+		if (disposed) return;
+		disposed = true;
+		if (timer) clearInterval(timer);
+		unlisten?.();
+		if (write && target) void cmd.terminalWrite(target, text);
+	};
+
+	void events
+		.onTerminalData((ev) => {
+			lastOutput.set(ev.id, Date.now());
+		})
+		.then((un) => {
+			if (disposed) un();
+			else unlisten = un;
+		});
+
+	return (id) => {
+		target = id;
+		if (!id) return finish(false);
+		timer = setInterval(() => {
+			const now = Date.now();
+			const last = lastOutput.get(id);
+			if (last !== undefined && now - last >= PROMPT_SETTLE_MS) finish(true);
+			else if (now - started >= PROMPT_GIVE_UP_MS) finish(true);
+		}, 50);
+	};
 }
 
 /**
