@@ -44,7 +44,13 @@ for the agent, the pane's own for a shell — and that is where a regression wou
 land. What this catches that `pnpm e2e` cannot: `path_kinds` answered by a real
 filesystem, from output a real shell really wrote.
 
-## `osc-probe.sh` — the one script that tests Claude, not factorai
+## Claude Code status probes
+
+For the OSC 7501 capture matrix, live-model opt-in and offline replay, see
+[the status investigation](osc-status.md). The default capture uses local
+scripted responses with a real Claude CLI.
+
+### `osc-probe.sh` — the title probe
 
 Everything else here drives our app. This one interrogates the **CLI**, because
 F10 reads session status out of the terminal title Claude Code writes (`✳` =
