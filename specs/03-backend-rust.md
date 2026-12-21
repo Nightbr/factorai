@@ -296,7 +296,7 @@ list_skills(project_id: String) -> Vec<SkillInfo>
 
 // terminal
 start_session(project_id: String) -> SessionId          // see "Session ids" below
-terminal_spawn(opts: SpawnOpts) -> Spawned              // session_id, project_id, cwd?, cols, rows, initial_prompt?, agent? → { id, agent } (F30)
+terminal_spawn(opts: SpawnOpts) -> Spawned              // terminal_id, session_id, project_id, cwd?, cols, rows, initial_prompt?, agent? → { id, agent } (F30)
 terminal_write(id: TerminalId, data: String) -> ()
 terminal_resize(id: TerminalId, cols: u16, rows: u16) -> ()
 terminal_kill(id: TerminalId) -> ()
@@ -307,7 +307,7 @@ terminal_list() -> Vec<TerminalStatusDto>       // both kinds; `kind` says which
 // to fall back to. No session id: a shell belongs to the project (ADR-0032).
 // `client_key` is the renderer's pane key, round-tripped so a reloaded renderer
 // can re-find the pane a live shell belongs to; Rust never reads it.
-shell_spawn(opts: ShellSpawnOpts) -> TerminalId  // client_key, project_id, cwd, cols, rows
+shell_spawn(opts: ShellSpawnOpts) -> TerminalId  // terminal_id, client_key, project_id, cwd, cols, rows
 // A shell's whole lifetime is the project it was opened in. Called by
 // `Remove project` and by nothing about a session. The agent is killed by the
 // caller's own `terminal_kill`, on the id it already holds.
@@ -475,7 +475,7 @@ check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<Upda
 | ---------------------- | ------------------------------------ | ------------------- |
 | `indexer:progress`     | `{ processed, total, phase }`        | IndexerService      |
 | `sessions:changed`     | `{ projectId, sessionIds: [...] }`   | watcher             |
-| `terminal:data`        | `{ id, bytes: base64 }`              | TerminalManager     |
+| `terminal:data`        | `{ id, bytesB64: base64 }`              | TerminalManager     |
 | `terminal:status`      | `{ id, status, attention, signal, lastActivity }`       | TerminalManager     |
 | `terminal:exit`        | `{ id, code, killed }`               | TerminalManager     |
 | `session:adopted`      | `{ id, provisional, adopted, projectId }` | TerminalManager — a Codex session took its agent's id (F30, ADR-0062) |
@@ -583,8 +583,16 @@ Owns the `DashMap<TerminalId, Terminal>`. On `terminal_spawn`:
    transcript probe under "Session ids" — with cwd from options or the
    session's last known cwd.
 3. Open PTY via `portable_pty::native_pty_system().openpty(size)`.
-4. Spawn child, attach reader on a blocking thread, forward chunks into a
-   tokio mpsc, fan out as `terminal:data` events.
+4. The renderer supplies a fresh canonical UUID in `terminalId` for both
+   spawn commands (ADR-0085). Reject malformed or live duplicate IDs before
+   launching. Return that same ID. The reader fills a buffer on a blocking
+   thread and a flusher emits ordered `terminal:data` pieces. The waiter
+   reaps the child, sets Stopped and waits for the final flush before
+   removing the handle and emitting exactly one `terminal:exit`. A descendant
+   can inherit the slave and keep it open. In that case seal the stream at
+   the first flush tick at least 500 ms after child exit and drain all bytes
+   accepted by then. Never emit data after exit.
+
 **A second kind of PTY, since F23: the footer shell** (ADR-0031, ADR-0032).
 `spawn_shell` runs bare `$SHELL` through the same `spawn_inner`, so the cwd
 refusal, the `child_env` diff, the reader and the waiter are shared — and skips

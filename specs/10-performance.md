@@ -814,10 +814,9 @@ needs a profile.
 One emit is one `webview.eval()` per webview carrying the payload once
 (verified in tauri 2.11.2); a busy session is up to 60 evaluations a second
 of up to 43 KB of source, then `JSON.parse`, then `atob` and a char-code loop
-(`ts/lib/base64.ts:5-10`) before `term.write`. Each pooled terminal also holds
-its own `terminal:data` and `terminal:exit` listener for the app's life
-(`Terminal.tsx:453-472`), so every chunk from any terminal invokes N callbacks
-that compare `ev.id` and return. Tauri 2's `ipc::Channel` with
+(`ts/lib/base64.ts:5-10`) before `term.write`. The original per-terminal listeners invoked N
+callbacks on every chunk. #127 replaces them with one dispatcher per renderer
+(ADR-0085). Tauri 2's `ipc::Channel` with
 `InvokeResponseBody::Raw` delivers bytes over the custom protocol with no
 base64, no JSON and no script evaluation.
 *Fix.* `terminal_subscribe(id, Channel)` per pooled terminal, one listener
