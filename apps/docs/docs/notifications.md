@@ -7,24 +7,25 @@ import Shot from '@site/src/components/Shot';
 
 # Notifications
 
-The status dot says which session wants you, but only inside the window. A desktop notification
-says it when you are somewhere else: an agent that stopped while you were in your browser, or a
-[routine](routines) that ran with no tab open, reaches you there.
+[Session status marks](sessions#status) tell you which agent needs you
+inside factorai. Desktop notifications can alert you while you work in
+another window or while a [routine](routines) runs without a tab.
 
 ## What sends one
 
 | Notification | When | Default |
 | --- | --- | --- |
-| **When a session needs your input** | The agent stopped and it is your turn: a turn ended, a question, a permission prompt. | On |
+| **When a session needs your input** | The agent is ready for input or asks for a decision, even while a command is running. | On |
 | **When a session ends by itself** | Its process exited and you did not close it. | On |
-| **When a session waits on a background process** | The agent started a script and wakes itself when it finishes. Nothing is asked of you yet (the amber waveform, see [Sessions](sessions#status)). | Off |
+| **When a session waits on a background process** | Claude Code starts waiting on a background command, shown by the [amber waveform](sessions#when-a-command-runs-in-the-background). | Off |
 
 - A session with no tab, such as a routine's, notifies like any other.
 - A routine firing sends nothing. Its session stopping to wait for you does.
 - What you did yourself is never announced: closing, restarting or deleting a session, or quitting.
-- A session starting up is not announced. A new Claude session sits idle for a moment before its
-  first turn; that is not a turn ending.
-- Claude Code and Codex sessions are announced the same way.
+- The brief idle period at startup is quiet. An explicit request, such as a
+  folder trust prompt, can still trigger a notification during startup.
+- Claude Code and Codex can both notify you when they need input or exit.
+  The background command notification applies to Claude Code only.
 
 ## When you get one
 
@@ -45,7 +46,7 @@ A banner about one session is titled with the session and reads, for example,
 - **One session:** factorai comes to the front, un-minimised, and opens that session. A session
   with no tab gets one, as if you had opened it from the sidebar.
 - **Several sessions:** factorai comes to the front and opens nothing. Pick one from the sidebar,
-  where the dots say which.
+  where the status marks show which sessions need you.
 
 ## Settings
 
