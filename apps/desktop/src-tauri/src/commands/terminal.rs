@@ -133,13 +133,16 @@ pub async fn terminal_write(state: State<'_, AppState>, id: String, data: String
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
-pub fn terminal_resize(
+pub async fn terminal_resize(
 	state: State<'_, AppState>,
 	id: String,
 	cols: u16,
 	rows: u16,
 ) -> AppResult<()> {
-	state.terminals.resize(&id, cols, rows)
+	// Resizing a ConPTY can block on output while the renderer owes
+	// receipts. Keep the event loop free to deliver them (ADR-0086).
+	let terminals = state.terminals.clone();
+	off_main(move || terminals.resize(&id, cols, rows)).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]

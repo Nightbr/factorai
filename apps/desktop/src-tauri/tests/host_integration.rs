@@ -161,6 +161,45 @@ fn shell_streams_bytes_and_quit_reaps_the_child() {
 }
 
 #[test]
+fn shell_replays_only_unacknowledged_output_and_exits_after_the_new_receipt() {
+	let home = tempfile::tempdir().expect("home");
+	let mut host = Host::start(home.path());
+	let id = host.shell(home.path());
+	host.call("terminal_output_focus", json!({"id":id}));
+	// Split the marker so the echoed command cannot match it. The read
+	// keeps the last byte separate from the already consumed prefix.
+	host.call(
+		"terminal_write",
+		json!({"id":id,"data":"stty -echo; printf 'host%s' ready; read token; printf x; exit 0\r"}),
+	);
+	let mut prefix = vec![];
+	while !prefix.ends_with(b"hostready") {
+		let data = host.event("terminal:data");
+		assert_eq!(data["id"], id);
+		assert_eq!(data["epoch"], id);
+		prefix.extend(STANDARD.decode(data["bytesB64"].as_str().expect("bytes")).expect("base64"));
+		assert_eq!(data["through"], prefix.len());
+	}
+	host.call("terminal_output_ack", json!({"acks":[{"id":id,"epoch":id,"through":prefix.len()}]}));
+	host.call("terminal_write", json!({"id":id,"data":"go\r"}));
+	let through = prefix.len() + 1;
+	let mut last = host.event("terminal:data");
+	assert_eq!(
+		last,
+		json!({"id":id,"epoch":id,"through":through,"bytesB64":STANDARD.encode(b"x")})
+	);
+
+	let epoch = uuid::Uuid::new_v4().to_string();
+	host.call("terminal_output_resume", json!({"ids":[id],"epoch":epoch}));
+	last["epoch"] = json!(epoch);
+	assert_eq!(host.event("terminal:data"), last);
+	assert!(!host.events.iter().any(|e| e["name"] == "terminal:exit"));
+	host.call("terminal_output_ack", json!({"acks":[{"id":id,"epoch":epoch,"through":through}]}));
+	assert_eq!(host.event("terminal:exit"), json!({"id":id,"code":0,"killed":false}));
+	host.quit();
+}
+
+#[test]
 fn media_reads_require_a_published_handle_and_enforce_the_range_limit() {
 	let home = tempfile::tempdir().expect("home");
 	let clip = home.path().join("clip.mp4");

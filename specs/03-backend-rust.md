@@ -138,8 +138,10 @@ tagged command errors and unsolicited events. Payloads and command argument
 names match the desktop contract. Each frame, including its delimiter,
 is limited to 96 MiB. Oversized requests or replies fail individually.
 Terminal input and resizes are ordered per PTY. A blocked paste leaves
-Stop, quit and other terminals responsive. Terminal bytes stay base64. Logs go to
-stderr. Media previews retain their authenticated HTTP Range URL in the
+Stop, quit and other terminals responsive. Output receipts, focus and
+resume commands reach the host in wire order, independently of blocked
+writes and resizes. The host retains outstanding bytes across renderer
+reloads (ADR-0086). Terminal bytes stay base64. Logs go to stderr. Media previews retain their authenticated HTTP Range URL in the
 native window. The Linux probe returns an opaque handle only. The Windows
 media server reads chunks of at most 64 KiB with internal `media_read`
 requests over stdio. No connection to Linux loopback is needed.
