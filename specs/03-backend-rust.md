@@ -69,7 +69,7 @@ services/
   claude_cli.rs       # find_claude_binary + the version probe
   settings.rs         # the settings table, behind the commands
   secrets.rs          # SecretStore — the system keychain, or a private file
-                      #   where there is none (ADR-0092)
+                      #   where there is none (ADR-0093)
   linear.rs           # Linear's GraphQL API, and the connection (F34)
   git.rs              # repository status, blobs, graph (ADR-0009)
   routines.rs         # the store, the scheduler, and RoutineRunner — the
@@ -458,7 +458,7 @@ check_glab_cli() -> ForgeCliStatus                            // honours gitlab.
 validate_glab_binary(path: String) -> ClaudeCliStatus         // the same, for glab
 forge_pull_requests(checkout_path: String) -> PullRequests    // every PR (or MR) whose head is that branch
 
-// linear (F34, ADR-0092). None of them fails for a refused key, an offline
+// linear (F34, ADR-0093). None of them fails for a refused key, an offline
 // network or a locked keychain: those are states in the payload. The key goes in
 // through `linear_connect` and no command hands it back.
 linear_status() -> LinearStatus                               // opens the keychain, asks Linear
@@ -1592,7 +1592,7 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
 
 ### `secrets`
 
-`services/secrets.rs`, [ADR-0092](adr/0092-linear-is-read-over-its-api-with-a-key-in-the-keychain.md).
+`services/secrets.rs`, [ADR-0093](adr/0093-linear-is-read-over-its-api-with-a-key-in-the-keychain.md).
 `SecretStore` keeps one secret per account name.
 
 - **`Keychain` is a trait** with a `set`, a `get` and a `delete`, implemented by

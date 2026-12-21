@@ -90,7 +90,7 @@ interface IntegrationsSectionProps {
  * signed in as, and how to fix it when they are neither. Signing in is the CLI's
  * own flow, typed into a footer shell for the human to run.
  *
- * **Issue trackers** (F34, ADR-0092) have no CLI to lean on, so the Linear card
+ * **Issue trackers** (F34, ADR-0093) have no CLI to lean on, so the Linear card
  * takes a key, and takes nothing from the draft here: it writes as you click.
  */
 export function IntegrationsSection({

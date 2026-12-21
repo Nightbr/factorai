@@ -989,7 +989,7 @@ export interface ForgeHost {
 	ok: boolean;
 }
 
-/** Whether factorai can read Linear, and as whom (F34, ADR-0092). Mirrors the
+/** Whether factorai can read Linear, and as whom (F34, ADR-0093). Mirrors the
  *  Rust struct. The key is never in it: the renderer hands one over to connect
  *  and nothing hands it back. */
 export interface LinearStatus {
@@ -1014,7 +1014,7 @@ export type LinearState =
 	| 'unreachable'
 	| 'keyUnavailable';
 
-/** Where a credential was stored (ADR-0092). `file`: unencrypted, on a Linux
+/** Where a credential was stored (ADR-0093). `file`: unencrypted, on a Linux
  *  system with no keychain. */
 export type SecretHome = 'keychain' | 'file';
 

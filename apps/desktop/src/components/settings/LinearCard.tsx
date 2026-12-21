@@ -21,7 +21,7 @@ const STATE_BADGE: Record<LinearState, { label: string; tone: string }> = {
 };
 
 /**
- * The Linear connection (F11, F34, ADR-0092).
+ * The Linear connection (F11, F34, ADR-0093).
  *
  * **It writes as you click**, like Profiles and unlike the rest of the modal: a
  * key is checked with Linear before it is kept, and "connected, unless you press
@@ -222,7 +222,7 @@ export function LinearCard() {
 	);
 }
 
-/** Connected, or once connected, with the key in the private file (ADR-0092). */
+/** Connected, or once connected, with the key in the private file (ADR-0093). */
 function onDisk(status: LinearStatus) {
 	return status.storage === 'file';
 }

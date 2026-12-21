@@ -1,6 +1,6 @@
 //! Connecting Linear, end to end but for the network and the keychain: a stub
 //! server on loopback answers with canned JSON, and the keychain is in memory
-//! (F34, ADR-0092).
+//! (F34, ADR-0093).
 
 use std::collections::HashMap;
 use std::io::{BufRead as _, BufReader, Read as _, Write as _};
@@ -271,4 +271,16 @@ async fn with_no_connection_the_keychain_is_never_opened() {
 	let w = world();
 	assert_eq!(w.status(&offline()).await.state, LinearState::NotConnected);
 	assert_eq!(*w.keychain.calls.lock(), 0);
+}
+
+/// The real API, by hand, with a key of your own in a file:
+/// `FACTORAI_LINEAR_KEY_FILE=… cargo test --test linear_connection -- --ignored`.
+/// It prints and asserts nothing from the workspace.
+#[tokio::test]
+#[ignore = "reaches Linear with a real key"]
+async fn the_real_api_says_whose_key_it_is() {
+	let path = std::env::var("FACTORAI_LINEAR_KEY_FILE").expect("FACTORAI_LINEAR_KEY_FILE");
+	let key = std::fs::read_to_string(path).expect("key file");
+	let who = Client::default().identity(key.trim()).await.expect("identity");
+	assert!(!who.workspace_id.is_empty() && !who.workspace_key.is_empty());
 }

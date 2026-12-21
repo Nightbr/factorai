@@ -2345,7 +2345,7 @@ it. That is what makes this worth a surface rather than three one-off toggles.
 | Layout state — widths, open/closed, which tab, expanded paths | `panelStore` / `sidebarStore` / `zoomStore`, localStorage | Nobody sets a panel width in a settings page; they drag it |
 | User preferences the renderer alone reads | **`prefsStore`** (`factorai.prefs`), localStorage | Synchronous, so no hydration flash |
 | Anything **Rust** must read | the SQLite `settings` table | Rust already has the pool, and it is ACID |
-| A credential | the system keychain, or a private file where there is none | Never a preference store, and never SQLite (ADR-0092) |
+| A credential | the system keychain, or a private file where there is none | Never a preference store, and never SQLite (ADR-0093) |
 
 See [ADR-0013](adr/0013-preferences-storage-split.md), which also records
 why **`tauri-plugin-store` is removed** rather than finally used.
@@ -2537,7 +2537,7 @@ stable; a routine may override it.
 
 **Integrations.** Added 2026-12-21 for #92, between Routines and Advanced: the
 forge CLIs factorai reads pull and merge requests through (F33, ADR-0082), and
-the issue tracker it reads issues from (F34, ADR-0092).
+the issue tracker it reads issues from (F34, ADR-0093).
 
 **Grouped by kind of integration**, each group headed like Profiles' agent
 groups. **Forge platforms** and **Issue trackers** are the two groups today;
@@ -2573,7 +2573,7 @@ Below the cards, inside Forge platforms, one switch: **Show pull requests on ses
 in `prefsStore` because only the renderer reads it (ADR-0013). Off, the panel
 has no PR tab and nothing asks `gh` or `glab` anything.
 
-Under Issue trackers, one card: **Linear** (#93, ADR-0092). There is no CLI to
+Under Issue trackers, one card: **Linear** (#93, ADR-0093). There is no CLI to
 lean on, so this is the one place factorai takes a credential: a **personal API
 key**, in a password field, with a link to the page of Linear's settings that
 creates one and a line saying the Read permission is enough. **Connect** checks
@@ -8257,7 +8257,7 @@ it is missed.
 ## F34 — Issues
 
 Issue #93. **Being built in four slices; the first, connecting Linear, shipped
-2026-12-21.** [ADR-0092](adr/0092-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+2026-12-21.** [ADR-0093](adr/0093-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
 
 A session's work usually starts from an issue. The Issues tab will show the ones

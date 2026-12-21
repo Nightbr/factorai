@@ -1,4 +1,4 @@
--- The issue tracker workspaces factorai is connected to (F34, ADR-0092).
+-- The issue tracker workspaces factorai is connected to (F34, ADR-0093).
 --
 -- **The credential is not here.** `secret_home` says where it went, so this row
 -- answers "who am I connected as" without opening the keychain.
