@@ -139,6 +139,15 @@ def check_feed(feed, expected):
     )
 
 
+def check_short(short):
+    order = short["order"]
+    require(
+        short["text"] == "short\r\n" and sorted(order) == ["data", "exit:0", "spawn"],
+        "short process lost output or exit",
+    )
+    require(order.index("data") < order.index("exit:0"), "exit overtook final data")
+
+
 def summarize(run):
     records = run["records"]
     names = [r["phase"] for r in records]
@@ -148,10 +157,7 @@ def summarize(run):
         f"incomplete phases: {names}",
     )
     short, ready, idle, quiet, switches, loaded, busy, _ = records
-    require(
-        short["text"] == "short\r\n" and sorted(short["order"]) == ["data", "exit:0", "spawn"],
-        "short process lost output or exit",
-    )
+    check_short(short)
     duration = idle["at"] - ready["at"]
     require(duration >= 1990 and idle["emittedBytes"] == ready["emittedBytes"], "not idle")
     require(all(r["drift"] for r in records[2:7]), "missing timer samples")

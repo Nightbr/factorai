@@ -250,8 +250,7 @@ is what makes them `stopped` by construction rather than by a rule someone has t
 remember.
 
 When the user navigates to a session that already has a live PTY, the Terminal
-component reattaches by listening to its `terminal:data` event and writing to
-xterm. On unmount we do **not** kill the PTY — only an explicit close does.
+component reuses the pooled xterm and its delivery route. On unmount we do **not** kill the PTY — only an explicit close does.
 
 ### `panelStore`
 
@@ -431,49 +430,21 @@ param without knowing which route is showing.
 
 ## Terminal component
 
-```tsx
-function Terminal({ sessionId }: { sessionId: string }) {
-  const ref = useRef<HTMLDivElement>(null);
-  const termRef = useRef<XTerm | null>(null);
-  const terminalId = useTerminalStore(s => s.terminals[sessionId]);
+One pair of bridge listeners serves the renderer (ADR-0085). Install
+both before invoking either spawn command. Bind the pooled xterm to a
+fresh terminal UUID before launch, or the live ID from the store on
+reattach. Write decoded bytes directly to that xterm. Route input and
+resizes to the same PTY. Moving a host or adopting a Codex session ID
+leaves this binding intact.
 
-  // bootstrap xterm once
-  useEffect(() => {
-    const term = new XTerm({ allowProposedApi: true, /* theme, font ... */ });
-    term.loadAddon(new FitAddon());
-    term.loadAddon(new WebglAddon());
-    term.loadAddon(new SearchAddon());
-    term.loadAddon(new WebLinksAddon(/* OSC 8 handler */));
-    term.open(ref.current!);
-    termRef.current = term;
-    return () => term.dispose();
-  }, []);
-
-  // spawn or attach
-  useEffect(() => {
-    let unlistenData: (() => void) | undefined;
-    (async () => {
-      const id = terminalId ?? await invoke<TerminalId>('terminal_spawn', { /* ... */ });
-      unlistenData = await listen<{ id: string; bytes: string }>('terminal:data', e => {
-        if (e.payload.id === id) {
-          termRef.current?.write(base64ToUint8(e.payload.bytes));
-        }
-      });
-    })();
-    return () => unlistenData?.();
-  }, [sessionId, terminalId]);
-
-  // forward input
-  useEffect(() => {
-    const t = termRef.current;
-    if (!t || !terminalId) return;
-    const sub = t.onData(d => invoke('terminal_write', { id: terminalId, data: d }));
-    return () => sub.dispose();
-  }, [terminalId]);
-
-  return <div ref={ref} className="h-full w-full" />;
-}
-```
+On exit, enqueue the marker behind the bytes once. If spawn has yet to
+return, hold the exit for lifecycle observers until the store records the
+PTY. Keep no pre-attach byte queue. Allow up to 64 concurrent launches,
+each for 30 seconds. On overflow or timeout show the launch error and
+allow a fresh attempt. Release failed or disposed routes, and stop a
+newly spawned PTY that answers after its owner has gone. Ignore output
+for unknown IDs, including during a renderer reload. Reattach to live
+PTYs without replaying history.
 
 Resize: a `ResizeObserver` calls `FitAddon.fit()` then sends the new
 `cols`/`rows` to `terminal_resize`. **Except during a panel drag**: while a `PanelResizer`

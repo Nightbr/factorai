@@ -814,10 +814,9 @@ needs a profile.
 One emit is one `webview.eval()` per webview carrying the payload once
 (verified in tauri 2.11.2); a busy session is up to 60 evaluations a second
 of up to 43 KB of source, then `JSON.parse`, then `atob` and a char-code loop
-(`ts/lib/base64.ts:5-10`) before `term.write`. Each pooled terminal also holds
-its own `terminal:data` and `terminal:exit` listener for the app's life
-(`Terminal.tsx:453-472`), so every chunk from any terminal invokes N callbacks
-that compare `ev.id` and return. Tauri 2's `ipc::Channel` with
+(`ts/lib/base64.ts:5-10`) before `term.write`. The original per-terminal listeners invoked N
+callbacks on every chunk. #127 replaces them with one dispatcher per renderer
+(ADR-0085). Tauri 2's `ipc::Channel` with
 `InvokeResponseBody::Raw` delivers bytes over the custom protocol with no
 base64, no JSON and no script evaluation.
 *Fix.* `terminal_subscribe(id, Channel)` per pooled terminal, one listener
@@ -1192,8 +1191,53 @@ All six captures matched the expected output, with zero outstanding writes.
 Totals include the short probe and vary because streams continue during
 typing. The short probe received exit before data once on macOS and three
 times on Linux. Its listeners were already attached and received the entire
-line. For #127, test that the dispatcher preserves final output even when
-exit arrives first.
+line. The follow-up below exercises both delivery races.
 
 RSS is sampled for the app process only. The P3 process-tree memory budget
 and actual keystroke-to-screen presentation remain unverified.
+
+### Delivery by terminal ID, 2026-12-21 (#127)
+
+We ran each clean revision three times per engine on the P9 host with
+the same screen sizes and workload as the baseline. See [PR #144](https://github.com/Nightbr/factorai/pull/144) for
+the captures from [before](https://github.com/Nightbr/factorai/commit/a491f180713f251aa9a9ed25a44acecae4f952d7)
+and [after](https://github.com/Nightbr/factorai/commit/af9997c362ad1dfedbb8b3266ea47e0c7265b68b).
+Times in ms at p50 / p95 / p99, nearest ranks as above. With only three
+million-line timings, the second and third values are both the worst run.
+
+| Metric | macOS before | macOS after | Linux before | Linux after |
+| --- | ---: | ---: | ---: | ---: |
+| Quiet echo | 12 / 20 / 32 | 11 / 23 / 46 | 16 / 26 / 31 | 15 / 27 / 27 |
+| Quiet consumed | 12 / 20 / 33 | 11 / 23 / 46 | 17 / 27 / 32 | 15 / 27 / 28 |
+| Quiet frame proxy | 33 / 50 / 67 | 33 / 51 / 65 | 48 / 60 / 68 | 46 / 60 / 62 |
+| Loaded echo | 13 / 18 / 20 | 12 / 22 / 29 | 13 / 24 / 107 | 10 / 20 / 104 |
+| Loaded consumed | 13 / 18 / 20 | 12 / 22 / 29 | 13 / 24 / 107 | 10 / 20 / 104 |
+| Loaded frame proxy | 46 / 52 / 53 | 35 / 52 / 63 | 48 / 93 / 169 | 48 / 66 / 157 |
+| Loaded frames over 50 ms | 11 of 90 | 14 of 90 | 33 of 90 | 28 of 90 |
+| Switch frame proxy | 11 / 17 / 24 | 12 / 18 / 19 | 14 / 19 / 27 | 14 / 20 / 26 |
+| Worst 16 ms timer drift | 14 | 12 | 96 | 99 |
+| Million lines | 684 / 688 / 688 | 678 / 683 / 683 | 788 / 824 / 824 | 799 / 816 / 816 |
+| Peak reader bytes | 263888 | 318344 | 315846 | 308740 |
+| Peak xterm pending bytes | 263888 | 318344 | 315846 | 287008 |
+| Chunks at full pool | 1,748 | 1,712 | 1,879 | 1,870 |
+| Terminal callbacks at full pool | 17,480 | 1,712 | 18,790 | 1,870 |
+| Exit before data | 2 of 3 | 0 of 3 | 3 of 3 | 0 of 3 |
+
+From the end of idle through the million-line flush, ten terminals were
+attached. Callback counts are derived from the validated Rust event deltas
+and the number of primary terminal handlers invoked per event. Before,
+each event called all ten filters. After, a single lookup calls one handler.
+A separate test counts calls with 100 routes. The total chunk count varies
+as background output continues during active typing.
+
+All twelve runs accounted for every byte in order and drained outstanding
+writes. In five of the six earlier short probes, exit arrived before data
+even though listeners were installed. In all six new probes data preceded
+exit. A separate deterministic test sends both before spawn resolves.
+
+Loaded typing latency was mixed. The p95 time to xterm consumption rose
+4 ms on macOS and fell 4 ms on Linux. Both frame proxies still exceeded
+the proposed 50 ms target at p95. These runs establish the callback
+reduction and exercise ordering. They cannot establish a consistent
+typing speedup. Peak pending bytes are observations. #128 will address
+bounds and foreground capacity.

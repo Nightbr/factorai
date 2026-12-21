@@ -47,6 +47,14 @@ class TerminalBenchTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             bench["check_feed"](dict(feed, consumed=3), b"OK\r\n")
 
+    def test_short_process_can_beat_spawn_but_exit_must_follow_data(self):
+        check = bench["check_short"]
+        check({"text": "short\r\n", "order": ["data", "exit:0", "spawn"]})
+        with self.assertRaisesRegex(ValueError, "overtook"):
+            check({"text": "short\r\n", "order": ["spawn", "exit:0", "data"]})
+        with self.assertRaisesRegex(ValueError, "lost"):
+            check({"text": "", "order": ["spawn", "exit:0"]})
+
     def test_early_exit_with_success_code_is_incomplete(self):
         run = {"exit": 0, "rssKiB": [100], "records": [{"phase": "short"}, {"phase": "complete"}]}
         with self.assertRaisesRegex(ValueError, "incomplete phases"):

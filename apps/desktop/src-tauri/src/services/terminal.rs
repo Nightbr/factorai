@@ -12,7 +12,7 @@ use std::collections::HashSet;
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
-use std::sync::{Arc, Weak};
+use std::sync::{Arc, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -91,6 +91,8 @@ pub enum TerminalStatus {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SpawnOpts {
+	/// The renderer binds its route before launching (ADR-0085).
+	pub terminal_id: TerminalId,
 	/// The session this PTY runs. factorai always names the session — for an
 	/// existing one that is Claude's id, for a new one an id we minted (see
 	/// `next_session_id` and ADR-0008). Whether it becomes `--resume` or
@@ -139,6 +141,8 @@ pub struct SpawnOpts {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ShellSpawnOpts {
+	/// The renderer binds its route before launching (ADR-0085).
+	pub terminal_id: TerminalId,
 	/// The renderer's own key for the pane this shell fills — a `shell:<uuid>`.
 	/// Round-tripped and never read here: a renderer that reloads has thrown its
 	/// state away while every PTY carried on, and this is what lets it re-find
@@ -403,6 +407,7 @@ pub struct RoutineStore {
 /// the `Option`s in it are the two questions `spawn_inner` asks — see
 /// [`TerminalKind`] and ADR-0032.
 struct PtyRequest {
+	terminal_id: TerminalId,
 	/// `None` for a shell. Everything an agent gets and a shell does not — the
 	/// transcript probe, the tool server, the IDE bridge, the argv — hangs off
 	/// this being `Some`.
@@ -432,6 +437,9 @@ impl TerminalHandle {
 }
 
 struct TerminalHandle {
+	/// A descendant can inherit the slave and keep the reader blocked past
+	/// the child's exit. Only the waiter starts the final drain deadline.
+	drain_deadline: OnceLock<Instant>,
 	/// **`None` for a shell** (ADR-0032). Every pass that means "the session" is
 	/// therefore asked what it means for a shell instead of being trusted to
 	/// filter on [`TerminalKind`] — see that type.
@@ -1258,6 +1266,7 @@ impl TerminalManager {
 		let shell = crate::services::shell_path::user_shell();
 		let id = self.spawn_inner(
 			PtyRequest {
+				terminal_id: opts.terminal_id,
 				session_id: None,
 				client_key: Some(opts.client_key),
 				project_id: opts.project_id,
@@ -1349,6 +1358,7 @@ impl TerminalManager {
 			self.resolve_agent(opts.agent.as_deref(), &opts.project_id, Some(&opts.session_id))?;
 		self.spawn_inner(
 			PtyRequest {
+				terminal_id: opts.terminal_id,
 				session_id: Some(opts.session_id),
 				client_key: None,
 				project_id: opts.project_id,
@@ -1376,6 +1386,10 @@ impl TerminalManager {
 		req: PtyRequest,
 		argv_override: Option<Vec<String>>,
 	) -> AppResult<TerminalId> {
+		let id = req.terminal_id;
+		if !Uuid::parse_str(&id).is_ok_and(|uuid| uuid.to_string() == id) {
+			return Err(AppError::InvalidInput("invalid terminal UUID".into()));
+		}
 		let kind = req.kind;
 		// A shell has no agent of its own; its footer follows the project's
 		// Claude identity (F25), which is what the config directory below is for.
@@ -1584,6 +1598,11 @@ impl TerminalManager {
 				pixel_height: 0,
 			})
 			.map_err(|e| AppError::Process(format!("openpty: {e}")))?;
+		// Reserve the ID atomically before a child exists. Publish its handle
+		// before starting any callbacks or the waiter (ADR-0085).
+		let dashmap::mapref::entry::Entry::Vacant(slot) = self.terminals.entry(id.clone()) else {
+			return Err(AppError::InvalidInput("terminal ID already live".into()));
+		};
 		let child =
 			pair.slave.spawn_command(cmd).map_err(|e| AppError::Process(format!("spawn: {e}")))?;
 		// Clone a killer now, before the child is moved into the waiter thread.
@@ -1600,10 +1619,10 @@ impl TerminalManager {
 			.try_clone_reader()
 			.map_err(|e| AppError::Process(format!("clone_reader: {e}")))?;
 
-		let id = Uuid::new_v4().to_string();
 		info!(%id, argv = ?argv, cwd = ?cwd_path, "spawned terminal");
 
 		let handle = Arc::new(TerminalHandle {
+			drain_deadline: OnceLock::new(),
 			session_id: req.session_id.clone(),
 			project_id: req.project_id.clone(),
 			kind,
@@ -1639,7 +1658,7 @@ impl TerminalManager {
 			agent_tools,
 		});
 
-		self.terminals.insert(id.clone(), handle.clone());
+		slot.insert(handle.clone());
 
 		// A bridge that never bound is announced immediately: every `openFile`
 		// for this session will silently do nothing, and the header is the only
@@ -1659,7 +1678,7 @@ impl TerminalManager {
 
 		// Reader thread: pump PTY bytes → on_data event, and derive status from
 		// the live stream before buffering it for display (F10).
-		spawn_reader(
+		let flusher = spawn_reader(
 			id.clone(),
 			reader,
 			handle.clone(),
@@ -1680,6 +1699,7 @@ impl TerminalManager {
 		spawn_waiter(
 			id.clone(),
 			child,
+			flusher,
 			handle.clone(),
 			self.on_status.clone(),
 			self.on_exit.clone(),
@@ -1824,8 +1844,7 @@ impl Drop for TerminalManager {
 /// coalescing 100s of small reads into one event has a major effect on
 /// IPC overhead when `claude --resume` is replaying a long history.
 const FLUSH_WINDOW: Duration = Duration::from_millis(16);
-/// Force-flush threshold — if the buffer crosses this size before the
-/// window fires, emit immediately so the renderer doesn't fall behind.
+/// Maximum payload per data event.
 const FLUSH_BYTES: usize = 32 * 1024;
 
 /// Flush window for a session the human is **not** looking at (PERF-14,
@@ -1834,7 +1853,7 @@ const FLUSH_BYTES: usize = 32 * 1024;
 /// Ten events a second instead of sixty. The bytes are the same bytes and they
 /// arrive just as soon; what changes is how many pieces they cross the bridge
 /// in, and each piece costs a JSON payload, a script evaluation on the main
-/// thread and a listener call per pooled terminal. With ten sessions streaming
+/// thread and a dispatch to the owning terminal. With ten sessions streaming
 /// at once that was six hundred wake-ups a second for nine terminals nobody
 /// could see.
 ///
@@ -1864,14 +1883,14 @@ fn spawn_reader(
 	on_status: StatusCb,
 	on_adopted: AdoptedCb,
 	ui: Arc<UiState>,
-) {
+) -> std::thread::JoinHandle<()> {
 	let buffer: Arc<Mutex<Vec<u8>>> = Arc::new(Mutex::new(Vec::with_capacity(FLUSH_BYTES)));
 	let eof = Arc::new(AtomicBool::new(false));
 
 	// Reader thread: blocking PTY reads → push into shared buffer.
 	let buf_r = buffer.clone();
 	let eof_r = eof.clone();
-	let handle_r = handle.clone();
+	let owner = Arc::downgrade(&handle);
 	// The flusher asks this which session it is serving, per tick.
 	let handle_f = handle.clone();
 	let id_r = id.clone();
@@ -1885,11 +1904,13 @@ fn spawn_reader(
 			let mut titles = TitleScanner::default();
 			let mut claude = ClaudeStatus::default();
 			let started = Instant::now();
-			let capability = handle_r.agent.and_then(|a| a.status);
+			let capability = handle.agent.and_then(|a| a.status);
+			drop(handle);
 			loop {
 				match reader.read(&mut tmp) {
 					Ok(0) => break,
 					Ok(n) => {
+						let Some(handle_r) = owner.upgrade() else { break };
 						handle_r.last_activity.store(now_ms(), Ordering::Relaxed);
 						match capability {
 							Some(agents::Status::Codex) => {
@@ -1918,6 +1939,9 @@ fn spawn_reader(
 							None => {}
 						}
 						let mut buffer = buf_r.lock();
+						if drain_expired(&handle_r) {
+							break;
+						}
 						buffer.extend_from_slice(&tmp[..n]);
 						#[cfg(feature = "terminal-bench")]
 						crate::terminal_bench::buffered(buffer.len());
@@ -1944,25 +1968,25 @@ fn spawn_reader(
 				std::thread::sleep(flush_window(&ui, handle_f.session_id.as_deref()));
 				#[cfg(feature = "terminal-bench")]
 				crate::terminal_bench::wakeup();
-				let chunk = {
+				let (chunk, done) = {
 					let mut buf = buffer.lock();
-					if buf.is_empty() {
-						if eof.load(Ordering::Acquire) {
-							break;
-						}
+					let done = eof.load(Ordering::Acquire) || drain_expired(&handle_f);
+					if buf.is_empty() && !done {
 						continue;
 					}
-					std::mem::take(&mut *buf)
+					(std::mem::take(&mut *buf), done)
 				};
 				emit_data(&id, &chunk, &on_data);
-			}
-			// One last drain after the reader signaled EOF.
-			let chunk = std::mem::take(&mut *buffer.lock());
-			if !chunk.is_empty() {
-				emit_data(&id, &chunk, &on_data);
+				if done {
+					break;
+				}
 			}
 		})
-		.expect("spawn term-flush thread");
+		.expect("spawn term-flush thread")
+}
+
+fn drain_expired(handle: &TerminalHandle) -> bool {
+	handle.drain_deadline.get().is_some_and(|deadline| Instant::now() >= *deadline)
 }
 
 /// Record a status the title implied, and emit only on a real change.
@@ -2162,6 +2186,7 @@ fn emit_data(id: &TerminalId, bytes: &[u8], on_data: &DataCb) {
 fn spawn_waiter(
 	id: TerminalId,
 	mut child: Box<dyn Child + Send + Sync>,
+	flusher: std::thread::JoinHandle<()>,
 	handle: Arc<TerminalHandle>,
 	on_status: StatusCb,
 	on_exit: ExitCb,
@@ -2174,12 +2199,15 @@ fn spawn_waiter(
 			// so blocking here for the process's whole life holds no shared lock.
 			let exit_code = child.wait().ok().and_then(|s| s.exit_code().try_into().ok());
 			set_status(&id, &handle, TerminalStatus::Stopped, &on_status);
-			(on_exit)(TerminalExitEvent {
-				id: id.clone(),
-				code: exit_code,
-				killed: handle.killed.load(Ordering::Relaxed),
-			});
+			// A process exit is not EOF. Let the reader finish and order the
+			// last data emit before exit, without holding the manager's lock.
+			let killed = handle.killed.load(Ordering::Relaxed);
+			let _ = handle.drain_deadline.set(Instant::now() + Duration::from_millis(500));
+			if flusher.join().is_err() {
+				warn!(%id, "terminal flusher panicked");
+			}
 			terminals.remove(&id);
+			(on_exit)(TerminalExitEvent { id, code: exit_code, killed });
 		})
 		.expect("spawn term-wait thread");
 }
@@ -2281,6 +2309,7 @@ mod tests {
 	/// handle but never reach a command line.
 	fn opts(cols: u16, rows: u16) -> SpawnOpts {
 		SpawnOpts {
+			terminal_id: Uuid::new_v4().to_string(),
 			session_id: "11111111-2222-3333-4444-555555555555".into(),
 			project_id: "11111111-aaaa-4bbb-8ccc-dddddddddddd".into(),
 			cwd: None,
@@ -2300,33 +2329,57 @@ mod tests {
 	}
 
 	#[test]
-	fn spawn_runs_and_streams_output() {
-		let (mgr, data, exit) = make_manager();
+	fn a_live_terminal_id_cannot_be_replaced() {
+		let (mgr, _data, _exit) = make_manager();
+		let mut request = opts(80, 24);
+		let id = request.terminal_id.clone();
+		let child = || Some(vec!["/bin/cat".into()]);
+		let first = mgr.spawn_with_argv(request.clone(), child()).expect("first spawn");
+		assert_eq!(first, id);
+		assert!(matches!(
+			mgr.spawn_with_argv(request.clone(), child()),
+			Err(AppError::InvalidInput(_))
+		));
+		request.terminal_id = "bad-id".into();
+		assert!(matches!(mgr.spawn_with_argv(request, child()), Err(AppError::InvalidInput(_))));
+		assert_eq!(mgr.live_count(), 1);
+		mgr.kill(&first).expect("original PTY remains addressable");
+	}
+
+	#[test]
+	fn short_shell_flushes_every_byte_before_the_only_exit() {
+		let (tx, rx) = std::sync::mpsc::channel();
+		let data = tx.clone();
+		let mgr = TerminalManager::with_callbacks(
+			PathBuf::from(NO_STORE),
+			Arc::new(move |e| {
+				let bytes = B64.decode(e.bytes_b64).expect("base64");
+				data.send((e.id, Some(bytes))).expect("data");
+			}),
+			Arc::new(|_| {}),
+			Arc::new(move |e| tx.send((e.id, None)).expect("exit")),
+		);
 		let id = mgr
 			.spawn_with_argv(
 				opts(80, 24),
-				Some(vec!["/bin/sh".into(), "-c".into(), "echo HELLO_PTY".into()]),
+				Some(vec!["/bin/sh".into(), "-c".into(), "printf 'first\nlast'".into()]),
 			)
 			.expect("spawn");
-		// Wait for the child to exit.
-		for _ in 0..50 {
-			std::thread::sleep(Duration::from_millis(50));
-			if exit.lock().unwrap().iter().any(|e| e.id == id) {
-				break;
-			}
+		let mut output = Vec::new();
+		loop {
+			let (event_id, chunk) = rx.recv_timeout(Duration::from_secs(3)).expect("event");
+			assert_eq!(event_id, id);
+			let Some(chunk) = chunk else { break };
+			output.extend(chunk);
 		}
-		let chunks: Vec<String> = data
-			.lock()
-			.unwrap()
-			.iter()
-			.filter(|e| e.id == id)
-			.map(|e| {
-				String::from_utf8_lossy(&B64.decode(&e.bytes_b64).unwrap_or_default()).into_owned()
-			})
-			.collect();
-		let merged = chunks.join("");
-		assert!(merged.contains("HELLO_PTY"), "expected HELLO_PTY in stream, got: {merged}");
-		assert!(exit.lock().unwrap().iter().any(|e| e.id == id), "expected exit event");
+		assert_eq!(output, b"first\r\nlast");
+		assert_eq!(mgr.live_count(), 0);
+		drop(mgr);
+		// All producers must disconnect without posting another event.
+		assert_eq!(
+			rx.recv_timeout(Duration::from_secs(1)),
+			Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
+		);
 	}
 
 	/// The end of the chain `services::shell_path` starts: a session's `PATH` is
@@ -2457,6 +2510,7 @@ mod tests {
 		let cwd = tempfile::TempDir::new().unwrap();
 		let shell = mgr
 			.spawn_shell(ShellSpawnOpts {
+				terminal_id: Uuid::new_v4().to_string(),
 				client_key: "shell:1".into(),
 				project_id: "11111111-aaaa-4bbb-8ccc-dddddddddddd".into(),
 				cwd: cwd.path().to_string_lossy().into_owned(),
@@ -2935,6 +2989,7 @@ mod tests {
 	/// all** (ADR-0032).
 	fn shell_req(project_id: &str) -> PtyRequest {
 		PtyRequest {
+			terminal_id: Uuid::new_v4().to_string(),
 			session_id: None,
 			client_key: Some("shell:2f0d3c1e-0000-4000-8000-000000000001".into()),
 			project_id: project_id.into(),
@@ -2950,6 +3005,7 @@ mod tests {
 	/// An agent's, for the tests that need one beside a shell.
 	fn agent_req(session_id: &str, project_id: &str) -> PtyRequest {
 		PtyRequest {
+			terminal_id: Uuid::new_v4().to_string(),
 			session_id: Some(session_id.into()),
 			client_key: None,
 			project_id: project_id.into(),

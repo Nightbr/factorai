@@ -5,7 +5,7 @@ import type { QueryClient } from '@tanstack/react-query';
 import type { RegisteredRouter } from '@tanstack/react-router';
 import { emit } from '@tauri-apps/api/event';
 import { getIdentifier } from '@tauri-apps/api/app';
-import { cmd, events, homeDir } from './tauri';
+import { cmd, homeDir, terminalDelivery } from './tauri';
 import { queryKeys } from './queryKeys';
 
 const now = () => performance.now();
@@ -58,7 +58,7 @@ class Feed {
 		readonly sessionId: string,
 		readonly entry: PooledTerm,
 	) {
-		// Observe the existing delivery path, including the per-terminal listener filter.
+		// Observe the existing delivery path, after terminal ID dispatch.
 		const write = entry.term.write.bind(entry.term);
 		entry.term.write = (data, callback) => {
 			if (typeof data === 'string') return write(data, callback);
@@ -98,7 +98,7 @@ async function observe(id: string) {
 	const entry = pooledTerminal(id);
 	if (!entry) throw new Error('Missing pooled terminal');
 	const feed = new Feed(id, entry);
-	// Allow the local CLI to set raw mode and attachStream to register both listeners.
+	// Allow the local CLI to set raw mode.
 	await sleep(300);
 	feed.input('?');
 	await until(() => feed.tail.endsWith('OK\r\n'), 'producer handshake');
@@ -127,26 +127,42 @@ async function shortProcess(projectId: string, cwd: string) {
 	// No other PTYs exist yet. Subscribe before spawn to include both sides of the race.
 	const order: string[] = [];
 	let text = '';
-	const data = await events.onTerminalData((e) => {
-		text += atob(e.bytesB64);
-		order.push('data');
-	});
-	const exit = await events.onTerminalExit((e) => order.push(`exit:${String(e.code)}`));
+	const terminalId = crypto.randomUUID();
+	let failure: unknown;
+	const off = terminalDelivery.connect(
+		terminalId,
+		{
+			data(bytes) {
+				text += atob(bytes);
+				order.push('data');
+			},
+			exit: (e) => order.push(`exit:${String(e.code)}`),
+			ready: () => {},
+			failed: (error) => {
+				failure = error;
+			},
+		},
+		async () => {
+			await cmd.terminalSpawn({
+				terminalId,
+				sessionId: crypto.randomUUID(),
+				projectId,
+				cwd,
+				cols: 80,
+				rows: 24,
+				initialPrompt: 'short',
+			});
+			order.push('spawn');
+			return () => {};
+		},
+	);
 	try {
-		await cmd.terminalSpawn({
-			sessionId: crypto.randomUUID(),
-			projectId,
-			cwd,
-			cols: 80,
-			rows: 24,
-			initialPrompt: 'short',
-		});
-		order.push('spawn');
+		await until(() => failure !== undefined || order.includes('spawn'), 'short spawn');
+		if (failure) throw failure;
 		await until(() => text.length > 0 && order.some((s) => s.startsWith('exit:')), 'short process');
 		await sample('short', { order, text });
 	} finally {
-		data();
-		exit();
+		off();
 	}
 }
 

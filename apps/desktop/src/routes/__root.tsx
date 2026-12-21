@@ -219,6 +219,7 @@ function RootLayout() {
 	// matter which route is mounted. `terminal:status` updates a live
 	// terminal's status; `terminal:exit` drops it from the store.
 	useEffect(() => {
+		let cancelled = false;
 		let unStatus: (() => void) | undefined;
 		let unExit: (() => void) | undefined;
 		events
@@ -228,7 +229,8 @@ function RootLayout() {
 					.setStatus(e.id, e.status, e.attention, e.signal, e.lastActivity),
 			)
 			.then((fn) => {
-				unStatus = fn;
+				if (cancelled) fn();
+				else unStatus = fn;
 			});
 		events
 			.onTerminalExit((e) => {
@@ -242,9 +244,11 @@ function RootLayout() {
 				else shells.closeByTerminal(e.id);
 			})
 			.then((fn) => {
-				unExit = fn;
+				if (cancelled) fn();
+				else unExit = fn;
 			});
 		return () => {
+			cancelled = true;
 			unStatus?.();
 			unExit?.();
 		};

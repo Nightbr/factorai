@@ -340,6 +340,8 @@ export interface TerminalStatusDto {
  * of it means anything here.
  */
 export interface ShellSpawnOpts {
+	/** Fresh UUID already bound to this PTY's xterm (ADR-0085). */
+	terminalId: TerminalId;
 	/** This renderer's key for the pane the shell fills — a `shell:<uuid>`.
 	 *  Round-tripped through Rust and never read there; it is what a reloaded
 	 *  renderer matches a live PTY against (ADR-0032). */
@@ -356,6 +358,8 @@ export interface ShellSpawnOpts {
 }
 
 export interface SpawnOpts {
+	/** Fresh UUID already bound to this PTY's xterm (ADR-0085). */
+	terminalId: TerminalId;
 	/** The session this PTY runs. Always set: factorai names its own sessions
 	 *  (ADR-0008), so a brand-new one has an id before any process exists. The
 	 *  backend decides `--resume` vs `--session-id` by probing for the
