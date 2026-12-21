@@ -119,8 +119,9 @@ interface GlobalErrorHooks {
 	isMounted: () => boolean;
 	/** Nothing rendered — show this instead, by whatever means. */
 	onBootFailure: (text: string) => void;
-	/** App is alive; surface this without disturbing it. */
-	onRuntimeError: (text: string) => void;
+	/** App is alive; surface this without disturbing it. The error itself comes
+	 *  too, because `text` carries the stack and one line of it is what fits. */
+	onRuntimeError: (err: unknown, text: string) => void;
 }
 
 /** Wire both window listeners. Returns a teardown — unused by `main.tsx`, which
@@ -148,7 +149,7 @@ export function installGlobalErrorHandlers(hooks: GlobalErrorHooks): () => void 
 		reporting = true;
 		try {
 			if (d.kind === 'boot-failure') hooks.onBootFailure(`[${label}] ${d.text}`);
-			else hooks.onRuntimeError(`[${label}] ${d.text}`);
+			else hooks.onRuntimeError(err, `[${label}] ${d.text}`);
 		} catch (reportErr) {
 			console.error('[factorai] error handler itself failed', reportErr);
 		} finally {

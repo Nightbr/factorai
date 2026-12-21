@@ -23,11 +23,8 @@ const FIELD_WHAT_HAPPENED = 'what-happened';
 /** GitHub rejects a title over 256 chars; leave room and keep it scannable. */
 const MAX_TITLE = 120;
 
-export interface CrashContext {
-	name: string;
-	message: string;
-	/** React's `ErrorInfo.componentStack`. Null when React did not supply one. */
-	componentStack: string | null;
+/** What every report says about the build it came from. */
+export interface BuildContext {
 	/** The app version, from the build. */
 	version: string;
 	/** The update channel the last check asked (ADR-0064), or null when no
@@ -36,6 +33,13 @@ export interface CrashContext {
 	channel: string | null;
 	/** `navigator.userAgent` — tells a WebKitGTK bug from a macOS one. */
 	userAgent: string;
+}
+
+export interface CrashContext extends BuildContext {
+	name: string;
+	message: string;
+	/** React's `ErrorInfo.componentStack`. Null when React did not supply one. */
+	componentStack: string | null;
 }
 
 /**
@@ -60,12 +64,29 @@ export function crashReport(ctx: CrashContext): string {
 		ctx.componentStack?.trim() || '(unavailable)',
 		'```',
 		'',
+		...environment(ctx),
+	].join('\n');
+}
+
+/**
+ * The same report for an error no boundary caught (F17's window-level half).
+ *
+ * It has no component stack, because it was not thrown during a render. `text`
+ * is the error as the console has it, stack included: the toast shows one line
+ * of it, and this is where the rest goes.
+ */
+export function errorReport(text: string, build: BuildContext): string {
+	return ['**What happened**', '', '```', text.trim(), '```', '', ...environment(build)].join('\n');
+}
+
+function environment(build: BuildContext): string[] {
+	return [
 		'**Environment**',
 		'',
-		`- factorai ${ctx.version}`,
-		`- channel: ${ctx.channel ?? 'unknown'}`,
-		`- ${ctx.userAgent}`,
-	].join('\n');
+		`- factorai ${build.version}`,
+		`- channel: ${build.channel ?? 'unknown'}`,
+		`- ${build.userAgent}`,
+	];
 }
 
 /**

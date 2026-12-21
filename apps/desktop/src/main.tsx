@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { showErrorNotice } from '@lib/errorNotice';
+import { reportUnexpected } from '@lib/errorToast';
 import { installGlobalErrorHandlers } from '@lib/globalErrors';
 import { installTheme } from '@lib/theme';
 import { usePrefsStore } from '@store/prefsStore';
@@ -48,7 +48,7 @@ installGlobalErrorHandlers({
 	// anything, the app is up and must survive.
 	isMounted: () => root.childElementCount > 0,
 	onBootFailure: showBootFailure,
-	onRuntimeError: showErrorNotice,
+	onRuntimeError: reportUnexpected,
 });
 
 try {

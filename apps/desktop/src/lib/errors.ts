@@ -22,3 +22,14 @@ export function formatError(e: unknown): string {
 	if (typeof e === 'string') return e;
 	return String(e);
 }
+
+/**
+ * The reason alone, for a surface whose title already names what failed.
+ *
+ * `formatError` leads with the `AppError` kind, which is the only context a bare
+ * line has. Under "Could not start a session" the kind is a word to read past on
+ * the way to "working directory … does not exist".
+ */
+export function reasonOf(e: unknown): string {
+	return isAppError(e) ? e.message : formatError(e);
+}

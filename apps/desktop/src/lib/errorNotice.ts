@@ -7,12 +7,12 @@
  * never touch `#root` — writing there is what used to destroy the app and every
  * terminal in it.
  *
- * **This is a stopgap and should be deleted.** Roadmap item 7 (#17) brings a real
- * toast primitive to `@factorai/ui` and an `AppError` routing story; when it
- * lands, a *mounted* app should surface these through it and this file goes
- * away. It exists because the alternative today is `console.error` alone, and a
- * release build where unhandled rejections are invisible is how the Monaco
- * cancellation bug survived three releases.
+ * **The fallback, not the usual path** (ADR-0065). With a toaster on the page
+ * these are toasts (`lib/errorToast`), and that module calls this one only when
+ * there is none: the full crash screen, or a frame that never drew one. It stays
+ * because the alternative there is `console.error` alone, and a release build
+ * where unhandled rejections are invisible is how the Monaco cancellation bug
+ * survived three releases.
  */
 
 const HOST_ID = 'factorai-error-notice';
