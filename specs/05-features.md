@@ -3978,9 +3978,15 @@ section that edits them.
 | `Mod + Shift + E`    | Toggle the file panel                     |
 | `Mod + ,`            | Open settings                             |
 | `Mod + Q`            | Quit — the menu's on macOS, a binding on Linux |
+| unbound              | New session in…, Toggle the sidebar, Open a terminal, Add a project, Go to Routines, Switch theme |
 
 `Mod` is Meta on macOS and Control on Linux, which is also what a WSLg
 window gets (ADR-0044).
+
+**The unbound rows are actions the command palette runs** (F32, ADR-0087).
+They ship with no chord, and their Settings › Keyboard rows read "Unbound"
+until somebody records one. The same registry marks which actions the palette
+lists (`palette`) and which its empty field offers (`paletteOnEmpty`).
 
 Two rows that used to be here are gone, and both removals are decisions
 rather than tidying. **Go to line** was `Cmd/Ctrl + G` at app level while
@@ -7760,10 +7766,11 @@ built").
 
 ## F32 — The command palette
 
-**Decided in ADR-0081**, which supersedes ADR-0046's `Mod+K` / `Mod+F` part.
+**Decided in ADR-0081**, which supersedes ADR-0046's `Mod+K` / `Mod+F` part,
+and **ADR-0087** for its actions.
 
 `Mod+K` (`Cmd+K` on macOS, `Ctrl+K` on Linux and WSL) opens a centred dialog
-with one field. Typing matches sessions, projects and routines; arrows move,
+with one field. Typing matches sessions, projects, routines and actions; arrows move,
 Enter runs, Escape closes and gives focus back to what had it, the terminal
 included. The chord fires over a focused terminal, which gives it up (F28).
 
@@ -7780,19 +7787,38 @@ and the collapsed rail's search icon. None of them expands the rail.
   is one kind of result, a session, never a separate "transcript" one.
 - **Projects**: icon and name.
 - **Routines**: name and project, with "off" when the routine is switched off.
+- **Actions**: the keymap's actions that mean the same thing wherever focus is,
+  each with its glyph and, when bound, its chord as Settings › Keyboard shows
+  it. One registry (`SHORTCUT_SPECS`, F28) declares them: New session in the
+  active project, New session in…, Next session needing attention, Toggle the
+  file panel, Toggle the sidebar, Next / Previous tab, Open a terminal, Add a
+  project, Go to Routines, Switch theme, Open settings, Quit factorai. Search,
+  Find in the viewer, Close the focused tab and Switch to tab 1–9 act on what
+  has focus, and stay chord-only. **An action is listed only while it can
+  run**: New session and Open a terminal need a project in front (the second,
+  its shell footer), Next / Previous tab another session tab to step to.
+  Quit is listed on macOS too, without a chord: the menu owns `Cmd+Q`.
 
 **An empty field** leads with F28’s ordered sessions needing attention,
 including the current one. Show the reason beside each. Follow with up to
 eight other recent sessions and eight projects by recent activity.
-Routine definitions appear only for a query.
+Routine definitions appear only for a query. Last, a short Actions group: New
+session in the active project, New session in…, Open a terminal, Add a project,
+each when it can run.
 
 **Typing** matches every session in the workspace, not only the recent ones,
 and every project and routine. The match is fuzzy: every character in order,
 ignoring case, contiguous runs and word starts ranked higher, recency breaking
 ties. Every word of the query must match; a word may match the row's project
 name instead, at half weight, so "site fix" finds *Fix the header* in
-`website`. Each group is capped (50 sessions, 10 projects, 10 routines): a
-query that matches more needs another word.
+`website`. Each group is capped (50 sessions, 10 projects, 10 routines,
+10 actions): a query that matches more needs another word.
+
+**The group holding the best match is drawn first**, scored the same way for
+every group, ties in the fixed order: sessions, projects, routines, actions.
+So "sett" leads with Open settings and a session's own title leads with its
+session. A session found only by what was said has no title score and does
+not pull its group up. The selection starts on the first row drawn.
 
 **What was said** comes from the full-text index (F4, `search_sessions`), asked
 once typing pauses for 200ms. The sessions it finds that the title match did
@@ -7819,8 +7845,17 @@ of the primitive, so every type-to-jump surface carries the same strip.
 - **A project** opens its page.
 - **A routine** opens its project's Routines tab with the routine in the editor
   (`?tab=routines&routine=<id>`, cleared once the editor is open, as `new` is).
+- **An action** does what its chord does (ADR-0087): the palette closes, focus
+  goes back to what had it, then the handler the chord calls runs.
+- **New session in…** keeps the palette open and swaps its list for the
+  projects to start in, most recent first, filtered as you type. Enter starts
+  a session there, as the project's New session does; Backspace on the empty
+  field goes back to the search; Escape closes. Its footer reads `↑↓` Navigate,
+  `↵` Start, `⌫` Back, `Esc` Close. Bound to a chord, the action opens the
+  palette at this step.
 
-Focus goes where the row took you; only Escape hands it back.
+Focus goes where a session, project or routine row took you; Escape and an
+action hand it back first.
 
 ### Built from
 
@@ -7831,9 +7866,9 @@ Focus goes where the row took you; only Escape hands it back.
 - `list_palette_items` (`03-backend-rust.md`): every session and routine in the
   workspace in one read, fetched each time the palette opens. Projects come
   from `list_projects`, already cached; status from the terminal store.
-
-**Not yet:** an Actions group — every keymap action with its chord, and actions
-with none today. A later slice on this palette.
+- `store/actionRunnerStore.ts`: the handler each action's owner claimed through
+  `useShortcuts`, bound or not, and only while that owner is mounted
+  (ADR-0087). The palette lists from it and runs it.
 
 ## F33 — Pull requests
 

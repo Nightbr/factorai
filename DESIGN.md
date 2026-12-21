@@ -654,6 +654,13 @@ too loud for a mark repeated once per expanded project.
   reply dialog with the exit code above any reply (F28, ADR-0084).
 - **A session found by what was said** takes a second line under its title:
   the matching excerpt, 12px, `muted-foreground`, truncated.
+- **An action row** is a 16px glyph in `muted-foreground`, the action's name,
+  and its chord at the end in the 12px label voice, written as Settings ›
+  Keyboard writes it. An unbound action shows no chord. **New session in…**
+  ends in a chevron instead: Enter leads somewhere, it does not run.
+- **The project step** is the same dialog with a new field ("New session
+  in…"), one group of project rows (icon and name), and its own footer:
+  `↑↓ Navigate`, `↵ Start`, `⌫ Back`, `Esc Close`.
 - **The sidebar trigger** is an outline button dressed as the field it
   replaced: search glyph, "Search" in `muted-foreground`, and the chord in force
   at the end in the 12px voice. It is how the key gets learned.
