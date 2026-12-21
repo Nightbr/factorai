@@ -1,10 +1,10 @@
-import type { TerminalAttention, TerminalStatus } from '@factorai/types';
 import { expect, test, type Page } from '@playwright/test';
 import { installMockBridge, type TestFixture } from '../smoke/fixtures';
 import { agentWrites, around, expandProjects, shot, windowShot } from './capture';
 import { IDS, world } from './world';
 
 type SearchHit = NonNullable<TestFixture['searchHits']>[number];
+type LiveTerminal = NonNullable<TestFixture['liveTerminals']>[number];
 
 const w = () => world();
 
@@ -25,8 +25,8 @@ async function open(page: Page, title: string, ptyId: string) {
 async function status(
 	page: Page,
 	id: string,
-	status: TerminalStatus,
-	attention: TerminalAttention | null = null,
+	status: LiveTerminal['status'],
+	attention: LiveTerminal['attention'] = null,
 ) {
 	await page.evaluate((payload) => window.__FACTORAI_EMIT__?.('terminal:status', payload), {
 		id,
