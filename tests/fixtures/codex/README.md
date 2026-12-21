@@ -11,3 +11,7 @@ record kinds, the `input_text` / `output_text` blocks, `history_mode:
 Read by `agents::codex` tests and by the indexer's integration tests. The
 title sequence the same turn produced is in `agents/codex.rs`'s tests, as
 literals. `specs/05-features.md` § F30 cites what each fact changed.
+
+[CLI 0.179.0](0.179.0/) adds three threads and the title sequences with
+and without the spinner. The nested directory keeps the original
+0.155.1 store independent of the new one.

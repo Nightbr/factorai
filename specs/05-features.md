@@ -7451,7 +7451,7 @@ A tool can appear as `function_call`, `local_shell_call` or
 `custom_tool_call`. The 0.179.0 fixture recorded `custom_tool_call` and
 `custom_tool_call_output` around the HTTP call. The reader skips them.
 Inside `event_msg` / `item_completed`, a separate
-[turn item enum](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/items.rs#L56-L80)
+[turn item enum](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/items.rs#L56-L91)
 preserves `UserMessage`, `McpToolCall` and `AgentMessage`. Counting those
 as transcript messages would duplicate the captured turns.
 
