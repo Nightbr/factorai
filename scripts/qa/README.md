@@ -126,8 +126,9 @@ the JSON for each revision. See [P9](../../specs/10-performance.md#p9--repeatabl
 for the first baseline. Each run records the viewport, grid, raw samples,
 cumulative Rust delivery counts and a nearest-rank summary.
 
-1. The short producer prints one line and exits. Listeners attach before
-   spawn to record the order of the spawn response, data and exit events.
+1. The short producer prints one line and exits. Use the same dispatcher as
+   the pooled terminals. Record spawn, data and exit in arrival order. Reject
+   missing output and an exit that overtakes data separately.
 2. Nine pooled tabs and one tabless routine share a checkout. Count Rust
    flusher wake-ups across the ten quiet PTYs for two seconds.
 3. Inject 30 keys through xterm, waiting 50 ms after each observed frame.
