@@ -94,6 +94,9 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	// tabless. One `ADD COLUMN`, so not standalone.
 	("0023_routine_open_tab", include_str!("migrations/0023_routine_open_tab.sql")),
 	("0024_session_activity", include_str!("migrations/0024_session_activity.sql")),
+	// Which issue tracker workspace factorai is connected to, and where its key
+	// went (F34, ADR-0092). Never the key itself.
+	("0025_tracker_connections", include_str!("migrations/0025_tracker_connections.sql")),
 ];
 
 /// Migrations that need the connection to themselves, with foreign keys off.

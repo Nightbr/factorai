@@ -25,6 +25,7 @@ commands/
   git.rs              # git_status, git_blob, git_graph, git_commit, git_blob_at
                       #   (+ git_worktrees — F21, planned)
   ide.rs              # the IDE bridge's command surface (F20)
+  linear.rs           # linear_status, linear_connect, linear_disconnect (F34)
   routines.rs         # list/create/update/delete/set_enabled/run_now
                       #   (+ list_skills — slice 2, planned)
   memory.rs           # list_plans, read_plan — PLANNED, roadmap item 2 (#14).
@@ -67,6 +68,9 @@ services/
   shell_path.rs       # ask the login shell what the user's PATH really is
   claude_cli.rs       # find_claude_binary + the version probe
   settings.rs         # the settings table, behind the commands
+  secrets.rs          # SecretStore — the system keychain, or a private file
+                      #   where there is none (ADR-0092)
+  linear.rs           # Linear's GraphQL API, and the connection (F34)
   git.rs              # repository status, blobs, graph (ADR-0009)
   routines.rs         # the store, the scheduler, and RoutineRunner — the
                       #   wall-clock tick, the cap, catch-up (F22, ADR-0026)
@@ -453,6 +457,13 @@ validate_gh_binary(path: String) -> ClaudeCliStatus           // the override fi
 check_glab_cli() -> ForgeCliStatus                            // honours gitlab.binary
 validate_glab_binary(path: String) -> ClaudeCliStatus         // the same, for glab
 forge_pull_requests(checkout_path: String) -> PullRequests    // every PR (or MR) whose head is that branch
+
+// linear (F34, ADR-0092). None of them fails for a refused key, an offline
+// network or a locked keychain: those are states in the payload. The key goes in
+// through `linear_connect` and no command hands it back.
+linear_status() -> LinearStatus                               // opens the keychain, asks Linear
+linear_connect(key: String) -> LinearStatus                   // this attempt's; stored only when `connected`
+linear_disconnect() -> LinearStatus                           // `message` when the key could not be deleted
 
 // memory / plans — PLANNED. Neither is registered yet (roadmap item 2 (#14)).
 // `read_claude_md` / `write_claude_md` were here and are dropped: F26 makes
@@ -1579,6 +1590,48 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
   20 seconds, like `gh pr list`.
 - **Tests** run a fake `glab` script against the same fixtures folder.
 
+### `secrets`
+
+`services/secrets.rs`, [ADR-0092](adr/0092-linear-is-read-over-its-api-with-a-key-in-the-keychain.md).
+`SecretStore` keeps one secret per account name.
+
+- **`Keychain` is a trait** with a `set`, a `get` and a `delete`, implemented by
+  the Secret Service on Linux and the login keychain on macOS. The fallback, the
+  part with rules, is tested against one in memory.
+- **`SecretError` has three cases and the difference is the design.**
+  `NoKeychain` (nothing answered on D-Bus, or there is no default keyring) falls
+  back to the file on Linux. `Refused` (locked, or its prompt dismissed) never
+  does. `File` is the private file failing.
+- **`save` returns where the secret went** and the caller stores that, so `read`
+  and `delete` go to one place rather than guessing. A save that reaches the
+  keychain removes the file an earlier one left.
+- **The keychain session is opened per call**, so a keyring started or unlocked
+  while factorai runs is found. A call can block for as long as the human takes
+  to answer an unlock prompt, so it goes through `off_main`.
+- **An account name is letters, digits, `-` and `_`**, checked before it becomes
+  a file name, because part of it comes from the tracker's answer.
+- **The real keychain** has one ignored test, run by hand:
+  `cargo test --lib system_keychain -- --ignored`.
+
+### `linear`
+
+`services/linear.rs`, F34. The API client, and `status`, `connect` and
+`disconnect` over it, the `tracker_connections` row and `SecretStore`.
+
+- **`reqwest` with the updater's TLS setup**: `rustls-no-provider`, and `ring`
+  installed as the process default by whichever of the two runs first. 10 seconds
+  to connect, 15 in all, and no redirect is followed. The client is built by the
+  first request.
+- **A personal key is the whole `Authorization` header**, with no `Bearer`. The
+  header is marked sensitive, so it prints as such in a debug line.
+- **`connect` stores in this order**: the key, then the row, then the deletion of
+  the workspace it replaced. A key that Linear or the keychain refuses writes no
+  row.
+- **`FACTORAI_LINEAR_ENDPOINT`** points a dev build at a stub. A release build
+  does not read it.
+- **Tests** (`tests/linear_connection.rs`) run against a stub server on loopback
+  and a keychain in memory.
+
 ### `settings`
 
 **Shipped 2026-08-20 with F11.** Three commands over the `settings` table
@@ -1664,6 +1717,8 @@ struct AppState {
   routines: Arc<RoutineRunner>,
   watch: Arc<watcher::Control>,
   file_watch: Arc<FileWatch>,
+  secrets: Arc<SecretStore>,   // opens the keychain on use, never at launch
+  linear: Arc<linear::Client>, // opens no connection until the first request
 }
 ```
 

@@ -5,8 +5,10 @@ use crate::db::Db;
 use crate::services::file_watch::FileWatch;
 use crate::services::ide::ui_state::UiState;
 use crate::services::indexer::Indexer;
+use crate::services::linear;
 use crate::services::media_server::MediaServer;
 use crate::services::routines::Runner as RoutineRunner;
+use crate::services::secrets::SecretStore;
 use crate::services::terminal::TerminalManager;
 use crate::services::webview_health::Health;
 
@@ -36,6 +38,11 @@ pub struct AppState {
 	/// ADR-0057). Started on the first `probe_media` and not before: an app that
 	/// never opens a video never opens a socket.
 	pub media: Arc<OnceLock<MediaServer>>,
+	/// The credentials factorai holds itself (ADR-0092). Opens the keychain when
+	/// something asks for one, never at launch.
+	pub secrets: Arc<SecretStore>,
+	/// Linear's API (F34). Opens no connection until the first request.
+	pub linear: Arc<linear::Client>,
 	/// What the window's own web process has done to us (F7, ADR-0059). Filled
 	/// by the crash handler installed in `setup()` and drained by the renderer on
 	/// boot, which is the only pair of things that ever touch it.

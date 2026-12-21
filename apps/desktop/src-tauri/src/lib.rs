@@ -284,6 +284,11 @@ pub fn run() {
 				services::webview_health::install(&window, webview_health.clone());
 			}
 
+			let secrets = Arc::new(services::secrets::SecretStore::for_system(
+				&app.config().identifier,
+				&data_dir,
+			));
+
 			app.manage(AppState {
 				db,
 				indexer: indexer.clone(),
@@ -295,6 +300,8 @@ pub fn run() {
 				watch: watch.clone(),
 				file_watch: Arc::new(services::file_watch::FileWatch::new()),
 				media: Arc::new(std::sync::OnceLock::new()),
+				secrets,
+				linear: Arc::new(services::linear::Client::for_app()),
 				webview_health,
 			});
 
@@ -429,6 +436,9 @@ pub fn run() {
 			commands::forge::check_glab_cli,
 			commands::forge::validate_glab_binary,
 			commands::forge::forge_pull_requests,
+			commands::linear::linear_status,
+			commands::linear::linear_connect,
+			commands::linear::linear_disconnect,
 			commands::sessions::clear_session_worktree,
 			commands::sessions::set_session_worktree,
 			commands::settings::get_setting,

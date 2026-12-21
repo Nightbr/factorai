@@ -11,6 +11,7 @@ pub mod glab;
 pub mod ide;
 pub mod indexer;
 pub mod jsonl;
+pub mod linear;
 pub mod mcp_wire;
 pub mod media_server;
 // macOS only: the menu exists to give up `Cmd+W` (ADR-0046). Nothing to build
@@ -24,6 +25,7 @@ pub mod profiles;
 pub mod reveal;
 pub mod routines;
 pub mod search;
+pub mod secrets;
 pub mod sessions;
 pub mod settings;
 pub mod shell_path;
