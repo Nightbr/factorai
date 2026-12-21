@@ -1,4 +1,4 @@
-import { defineConfig, devices } from '@playwright/test';
+import { defineConfig } from '@playwright/test';
 
 const PORT = process.env.PLAYWRIGHT_PORT ?? '1420';
 const BASE_URL = `http://localhost:${PORT}`;
@@ -51,10 +51,10 @@ export default defineConfig({
 			// narrow host, which is not where a user starts. The narrow host has a
 			// test of its own that shrinks the viewport itself.
 			//
-			// It goes **here** and not in the top-level `use`: a project's `use`
-			// replaces it, and `devices['Desktop Chrome']` carries a viewport of
-			// its own that would win.
-			use: { ...devices['Desktop Chrome'], viewport: { width: 1440, height: 900 } },
+			// Keep Chromium's native user agent. The Desktop Chrome preset reports
+			// Windows even on a Mac, so the app labels Mod as Ctrl while the hotkey
+			// library reads navigator.platform and listens for Command (F28).
+			use: { browserName: 'chromium', viewport: { width: 1440, height: 900 } },
 		},
 	],
 	webServer: {
