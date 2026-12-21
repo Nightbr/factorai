@@ -20,7 +20,7 @@ import {
 	resizePair,
 } from '@lib/shellLayout';
 import { isPanelDragging, onPanelDragEnd } from '@lib/panelDrag';
-import { cmd, events } from '@lib/tauri';
+import { cmd } from '@lib/tauri';
 import { type ShellPaneTab, type ShellTab, useShellStore } from '@store/shellStore';
 
 /**
@@ -113,49 +113,6 @@ function PaneRow({ chip, projectRoot }: { chip: ShellTab; projectRoot: string | 
 	);
 }
 
-/**
- * The PTY this pane is on, spawning one only if it has none.
- *
- * **The reuse branch is what a renderer reload needs** (ADR-0032). A reload
- * empties the xterm pool while every PTY carries on, so `attachStream` arrives
- * here with `ptyAttached` false on a pane whose shell is still running — and
- * spawning then would leave the first one alive and unreachable. `adoptLive`
- * has already put its id back on the pane by the time a chip can be clicked,
- * and this returns it instead. The same shape as `ensureTerminal` for an agent,
- * and for the same reason.
- *
- * A **dead** pane has no id, so it spawns: that is the click on a dead chip.
- */
-function ensureShell(
-	projectId: string,
-	paneKey: string,
-	cwd: string,
-	cols: number,
-	rows: number,
-): Promise<string> {
-	const existing = useShellStore
-		.getState()
-		.byProject[projectId]?.flatMap((c) => c.panes)
-		.find((p) => p.key === paneKey)?.terminalId;
-	if (existing) return Promise.resolve(existing);
-	// `clientKey` is this pane's own key, round-tripped by Rust so the next
-	// reload can find this PTY through `terminal_list`.
-	const input = takeShellInput(paneKey);
-	// Listening starts before the spawn, so the prompt cannot arrive unseen.
-	const typer = input ? typeOnceSettled(input) : null;
-	return cmd.shellSpawn({ clientKey: paneKey, projectId, cwd, cols, rows }).then(
-		(id) => {
-			useShellStore.getState().attach(paneKey, id);
-			typer?.(id);
-			return id;
-		},
-		(err: unknown) => {
-			typer?.(null);
-			throw err;
-		},
-	);
-}
-
 /** Quiet this long after the shell's last output means its prompt is drawn. */
 const PROMPT_SETTLE_MS = 150;
 /** A shell that prints nothing for this long gets the text anyway. */
@@ -170,45 +127,30 @@ const PROMPT_GIVE_UP_MS = 4000;
  * again behind the prompt: a stray `gh auth login` above the prompt that reads
  * as already run. So it waits for the shell's output to start and then settle.
  *
- * Returns the function that names the spawned terminal, or `null` when the
- * spawn failed.
+ * Watch only this pane's routed output, including any early prompt.
  */
-function typeOnceSettled(text: string): (id: string | null) => void {
-	let target: string | null = null;
-	// Per terminal: other PTYs stream too, and the id is unknown until the
-	// spawn resolves.
-	const lastOutput = new Map<string, number>();
-	let unlisten: (() => void) | null = null;
-	let disposed = false;
-	let timer: ReturnType<typeof setInterval> | null = null;
-	const started = Date.now();
-
-	const finish = (write: boolean) => {
-		if (disposed) return;
-		disposed = true;
-		if (timer) clearInterval(timer);
-		unlisten?.();
-		if (write && target) void cmd.terminalWrite(target, text);
-	};
-
-	void events
-		.onTerminalData((ev) => {
-			lastOutput.set(ev.id, Date.now());
-		})
-		.then((un) => {
-			if (disposed) un();
-			else unlisten = un;
-		});
-
-	return (id) => {
-		target = id;
-		if (!id) return finish(false);
-		timer = setInterval(() => {
-			const now = Date.now();
-			const last = lastOutput.get(id);
-			if (last !== undefined && now - last >= PROMPT_SETTLE_MS) finish(true);
-			else if (now - started >= PROMPT_GIVE_UP_MS) finish(true);
-		}, 50);
+function typeOnceSettled(text: string) {
+	let lastOutput: number | undefined;
+	let timer: ReturnType<typeof setInterval> | undefined;
+	const cancel = () => clearInterval(timer);
+	return {
+		cancel,
+		output: () => {
+			lastOutput = Date.now();
+		},
+		start(id: string) {
+			const started = Date.now();
+			timer = setInterval(() => {
+				const now = Date.now();
+				if (
+					(lastOutput !== undefined && now - lastOutput >= PROMPT_SETTLE_MS) ||
+					now - started >= PROMPT_GIVE_UP_MS
+				) {
+					cancel();
+					void cmd.terminalWrite(id, text);
+				}
+			}, 50);
+		},
 	};
 }
 
@@ -319,11 +261,22 @@ function PaneHost({
 			});
 		}
 
-		attachStream(
-			entry,
-			(cols, rows) => ensureShell(projectId, key, cwd, cols, rows),
-			'Failed to open a shell',
-		);
+		if (!entry.ptyAttached) {
+			const input = entry.terminalId() ? undefined : takeShellInput(key);
+			const prompt = input ? typeOnceSettled(input) : undefined;
+			attachStream(
+				entry,
+				'shell',
+				'Failed to open a shell',
+				async (terminalId, cols, rows) => {
+					await cmd.shellSpawn({ terminalId, clientKey: key, projectId, cwd, cols, rows });
+					return () => {
+						useShellStore.getState().attach(key, terminalId);
+					};
+				},
+				prompt,
+			);
+		}
 
 		// Held for the length of a panel drag and fitted once at its end
 		// (PERF-30): a refit per frame is a PTY resize per frame, and the agent

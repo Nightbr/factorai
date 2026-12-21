@@ -22,7 +22,7 @@ import { base64ToBytes } from '@lib/base64';
 import { formatError } from '@lib/errors';
 import { isPanelDragging, onPanelDragEnd } from '@lib/panelDrag';
 import { hotkeysOverTerminal, isDigitsOverTerminal, mergeKeymap } from '@lib/keymap';
-import { cmd, copyText, events, openExternally } from '@lib/tauri';
+import { cmd, copyText, newTerminalId, openExternally, terminalDelivery } from '@lib/tauri';
 import { isMacOS } from '@lib/platform';
 import { currentTheme, onThemeChange } from '@lib/theme';
 import { usePrefsStore } from '@store/prefsStore';
@@ -187,12 +187,16 @@ export function fitToHost(entry: PooledTerm): void {
 // torn down only by `kill_all()` on quit (ADR-0005) or an explicit restart.
 
 export interface PooledTerm {
+	key: string;
 	host: HTMLDivElement;
 	term: XTerm;
 	cleanup: Array<() => void>;
 	/** Set once `attachPty` has run, so the spawn + output listeners are wired
 	 *  exactly once per pooled terminal. */
 	ptyAttached: boolean;
+	releaseStream?: () => void;
+	/** xterm can reply to an early device query before the store has the ID. */
+	startingId?: string;
 	/** `disposeTerminal` has thrown this xterm away.
 	 *
 	 *  A spawn is async and a dispose is not, so the two race: a restart, or a
@@ -200,7 +204,7 @@ export interface PooledTerm {
 	 *  `shell_spawn` is still in flight — and the `.then` would then write into a
 	 *  disposed xterm, which surfaces as
 	 *  `undefined is not an object (evaluating 'this._renderer.value.dimensions')`
-	 *  from xterm's own viewport. Checked after every await in `attachStream`. */
+	 *  from xterm's own viewport. Disposal unbinds the stream synchronously. */
 	disposed: boolean;
 	/** Which PTY this terminal's keystrokes and resizes go to, read at call time
 	 *  rather than captured.
@@ -229,10 +233,6 @@ onThemeChange((theme) => {
 	const next = documentXtermTheme(theme);
 	for (const entry of pool.values()) entry.term.options.theme = next;
 });
-
-// Memoises the spawn so StrictMode's double-invoke (and any concurrent caller)
-// shares ONE `terminal_spawn` rather than racing two.
-const spawnInFlight = new Map<string, Promise<string>>();
 
 /** Push a window size to the PTY, ignoring the `NotFound` a terminal that has
  *  already exited returns — a resize losing that race is not worth surfacing. */
@@ -509,6 +509,7 @@ export function getOrCreateTerm(
 		: undefined;
 
 	const entry: PooledTerm = {
+		key,
 		host,
 		term,
 		cleanup: [],
@@ -522,8 +523,8 @@ export function getOrCreateTerm(
 	// Forward keystrokes to the live PTY. Reads the terminal id from the store
 	// at call time so it follows the current PTY even after a restart.
 	const dataSub = term.onData((d) => {
-		const tid = entry.terminalId();
-		if (tid) void cmd.terminalWrite(tid, d);
+		const tid = entry.terminalId() ?? entry.startingId;
+		if (tid) void cmd.terminalWrite(tid, d).catch(() => undefined);
 	});
 	entry.cleanup.push(() => dataSub.dispose());
 
@@ -570,74 +571,77 @@ function attachPty(
 	initialPrompt?: string,
 	routineOpensTab = false,
 ): void {
-	attachStream(
-		entry,
-		(cols, rows) =>
-			ensureTerminal(sessionId, projectId, projectCwd, cols, rows, initialPrompt, routineOpensTab),
-		// Not named after an agent: Rust decides which one runs, and its error
-		// already says which CLI it could not find (F30).
-		'Could not start the session',
-	);
+	attachStream(entry, 'agent', 'Could not start the session', async (terminalId, cols, rows) => {
+		const agent = useTerminalStore.getState().takeLaunchAgent(sessionId);
+		const spawned = await cmd.terminalSpawn({
+			terminalId,
+			sessionId,
+			projectId,
+			cwd: projectCwd ?? undefined,
+			cols,
+			rows,
+			initialPrompt,
+			agent,
+		});
+		// Codex can adopt its session ID while the command is still returning.
+		return () =>
+			useTerminalStore.getState().attach(entry.key, terminalId, projectId, {
+				openTab: initialPrompt === undefined || routineOpensTab,
+				agent: spawned.agent,
+			});
+	});
 }
 
-/**
- * Wire a pooled terminal to a PTY: spawn it, then pipe `terminal:data` in and
- * announce `terminal:exit`.
- *
- * Shared by the agent above and the footer shell (F23), which differ only in
- * which command mints the id — everything after that is one byte stream and one
- * exit, keyed by terminal id on both sides of the bridge.
- *
- * Call this only AFTER the host is in the DOM and `fit()` has run, for the
- * reason in `attachPty`'s note.
- */
+/** One binding per pooled xterm, including StrictMode remounts, tabless
+ * routines and footer panes (ADR-0085). The host is fitted before launch. */
 export function attachStream(
 	entry: PooledTerm,
-	spawn: (cols: number, rows: number) => Promise<string>,
+	kind: 'agent' | 'shell',
 	failLabel: string,
-	onExit?: (code: number | null) => void,
+	launch: (id: string, cols: number, rows: number) => Promise<() => void>,
+	prompt?: { start: (id: string) => void; output: () => void; cancel: () => void },
 ): void {
 	if (entry.ptyAttached) return;
 	entry.ptyAttached = true;
-
 	const { term } = entry;
-
-	spawn(term.cols, term.rows)
-		.then(async (id) => {
-			// The spawn was awaited; the terminal may not have survived it. Writing
-			// into a disposed xterm throws from inside its own viewport, and the
-			// dispose is exactly what a restart or a dead-chip respawn does.
-			if (entry.disposed) return;
-			// Reconcile once the id is known. The PTY can be out of sync already: it
-			// may predate this terminal (reused across a hot reload or a remount), or
-			// a `fit()` may have landed while the spawn was in flight, when the store
-			// had no id yet for `onResize` to push to.
-			pushSize(id, term.cols, term.rows);
-			const unData = await events.onTerminalData((ev) => {
-				if (!entry.disposed && ev.id === id) term.write(base64ToBytes(ev.bytesB64));
-			});
-			const unExit = await events.onTerminalExit((ev) => {
-				if (!entry.disposed && ev.id === id) {
-					term.write(
-						`\r\n\x1b[90m[process exited${ev.code !== null ? `: ${ev.code}` : ''}]\x1b[0m\r\n`,
-					);
-					onExit?.(ev.code);
-				}
-			});
-			// Registering a listener is itself awaited, so check once more before
-			// handing it to a cleanup list nothing will run — otherwise a disposed
-			// terminal leaves two live subscriptions behind.
-			if (entry.disposed) {
-				unData();
-				unExit();
-				return;
-			}
-			entry.cleanup.push(unData, unExit);
-		})
-		.catch((e) => {
-			if (entry.disposed) return;
-			term.write(`\r\n\x1b[31m${failLabel}: ${formatError(e)}\x1b[0m\r\n`);
-		});
+	const existing = entry.terminalId();
+	const id = existing ?? newTerminalId(kind);
+	const off = terminalDelivery.connect(
+		id,
+		{
+			data(bytes) {
+				prompt?.output();
+				term.write(base64ToBytes(bytes));
+			},
+			exit({ code }) {
+				entry.startingId = undefined;
+				prompt?.cancel();
+				term.write(`\r\n\x1b[90m[process exited${code !== null ? `: ${code}` : ''}]\x1b[0m\r\n`);
+			},
+			ready() {
+				entry.startingId = undefined;
+				prompt?.start(id);
+				// A fit during spawn or an adopted PTY can have a different size.
+				pushSize(id, term.cols, term.rows);
+			},
+			failed(error) {
+				entry.startingId = undefined;
+				prompt?.cancel();
+				entry.ptyAttached = false;
+				term.write(`\r\n\x1b[31m${failLabel}: ${formatError(error)}\x1b[0m\r\n`);
+			},
+		},
+		existing
+			? undefined
+			: () => {
+					entry.startingId = id;
+					return launch(id, term.cols, term.rows);
+				},
+	);
+	entry.releaseStream = () => {
+		off();
+		prompt?.cancel();
+	};
 }
 
 /**
@@ -659,11 +663,7 @@ export function rebindTerminal(from: string, to: string): void {
 	// `undefined` and every key after the first turn is silently dropped — which
 	// is how a Codex approval prompt sat unanswerable on 2026-09-22.
 	entry.terminalId = () => agentTerminalId(to);
-	const inFlight = spawnInFlight.get(from);
-	if (inFlight) {
-		spawnInFlight.delete(from);
-		spawnInFlight.set(to, inFlight);
-	}
+	entry.key = to;
 }
 
 /** Dispose the pooled terminal for a session (used by restart). Does not kill
@@ -672,6 +672,7 @@ export function disposeTerminal(sessionId: string): void {
 	const entry = pool.get(sessionId);
 	if (!entry) return;
 	entry.disposed = true;
+	entry.releaseStream?.();
 	for (const fn of entry.cleanup) fn();
 	entry.term.dispose();
 	entry.host.remove();
@@ -752,54 +753,6 @@ export function startRoutineSession(fire: RoutineFireEvent): void {
 	);
 	fitToHost(entry);
 	attachPty(entry, fire.sessionId, fire.projectId, fire.cwd, fire.prompt, fire.openTab);
-}
-
-function ensureTerminal(
-	sessionId: string,
-	projectId: string,
-	projectCwd: string | null,
-	cols: number,
-	rows: number,
-	initialPrompt?: string,
-	routineOpensTab = false,
-): Promise<string> {
-	const existing = useTerminalStore.getState().bySession[sessionId];
-	if (existing) return Promise.resolve(existing.terminalId);
-
-	let pending = spawnInFlight.get(sessionId);
-	if (!pending) {
-		// The launch override, if the `+` menu set one for this id (F30). Taken,
-		// not read: a restart of the same session resolves the agent from its
-		// row like any resume, which is what the override was for one click of.
-		const agent = useTerminalStore.getState().takeLaunchAgent(sessionId);
-		pending = cmd
-			.terminalSpawn({
-				sessionId,
-				projectId,
-				cwd: projectCwd ?? undefined,
-				cols,
-				rows,
-				initialPrompt,
-				agent,
-			})
-			.then(({ id, agent }) => {
-				// A prompt means a routine fired this (F22), and a routine's session
-				// gets no tab until a human opens it — unless the routine says to
-				// put it on the strip (ADR-0076). Either way nothing navigates: the
-				// tab is added, not selected, and the host stays in the routine
-				// pane until somebody clicks it.
-				const openTab = initialPrompt === undefined || routineOpensTab;
-				useTerminalStore.getState().attach(sessionId, id, projectId, { openTab, agent });
-				spawnInFlight.delete(sessionId);
-				return id;
-			})
-			.catch((e) => {
-				spawnInFlight.delete(sessionId);
-				throw e;
-			});
-		spawnInFlight.set(sessionId, pending);
-	}
-	return pending;
 }
 
 interface TerminalProps {

@@ -55,6 +55,7 @@ import type {
 	SessionAdoptedEvent,
 	Spawned,
 } from '@factorai/types';
+import { createTerminalDelivery } from './terminalDelivery';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { type Banner, type NotificationTarget, targetOf } from '@lib/notifications';
 import { type UnlistenFn, listen as tauriListen } from '@tauri-apps/api/event';
@@ -690,17 +691,31 @@ export function recordMockCall(name: string, args?: Record<string, unknown>): vo
 	window.__FACTORAI_TEST_CALLS__.push(args ? { name, args } : { name });
 }
 
+export const terminalDelivery = createTerminalDelivery({
+	data: (receive) => listen<TerminalDataEvent>('terminal:data', receive),
+	exit: (receive) => listen<TerminalExitEvent>('terminal:exit', receive),
+	kill: (id) => cmd.terminalKill(id),
+});
+
+/** Choose the ID before spawning, including the browser fixtures' pinned IDs. */
+export function newTerminalId(kind: 'agent' | 'shell'): TerminalId {
+	if (isTauri()) return crypto.randomUUID();
+	const fx = testFixture();
+	if (kind === 'shell') return fx?.shellSpawnId ?? `mock-shell-id-${++mockShellSpawns}`;
+	return (
+		fx?.terminalSpawnId ??
+		(mockAgents++ === 0 ? 'mock-terminal-id' : `mock-terminal-id-${mockAgents}`)
+	);
+}
+
 export const events = {
 	onIndexerProgress: (cb: (p: IndexerProgressEvent) => void) =>
 		listen<IndexerProgressEvent>('indexer:progress', cb),
 	onSessionsChanged: (cb: (p: SessionsChangedEvent) => void) =>
 		listen<SessionsChangedEvent>('sessions:changed', cb),
-	onTerminalData: (cb: (p: TerminalDataEvent) => void) =>
-		listen<TerminalDataEvent>('terminal:data', cb),
 	onTerminalStatus: (cb: (p: TerminalStatusEvent) => void) =>
 		listen<TerminalStatusEvent>('terminal:status', cb),
-	onTerminalExit: (cb: (p: TerminalExitEvent) => void) =>
-		listen<TerminalExitEvent>('terminal:exit', cb),
+	onTerminalExit: terminalDelivery.onExit,
 	onQuitRequested: (cb: (p: QuitRequestedEvent) => void) =>
 		listen<QuitRequestedEvent>('app:quit-requested', cb),
 	/** The window came to the front. Tauri's own event, not ours — it is what
@@ -799,6 +814,9 @@ interface TestFixture {
 	sessionsByProject?: Record<string, SessionSummary[]>;
 	sessionPages?: Record<string, SessionPage>;
 	terminalSpawnId?: TerminalId;
+	/** Emit output and exit inside the next spawn, before its promise resolves. */
+	shortTerminal?: { text: string; code: number };
+	liveTerminals?: TerminalStatusDto[];
 	/** Make `terminal_spawn` reject with this `AppError`, as a missing CLI does. */
 	terminalSpawnFails?: { kind: string; message: string };
 	/** Make `list_routine_runs` reject, for the Runs tab's error state (F22). */
@@ -1750,14 +1768,17 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			const opts = args?.opts as SpawnOpts | undefined;
 			const agent: AgentId =
 				opts?.agent ?? (fx?.settings?.agentDefault === 'codex' ? 'codex' : 'claude');
-			return { id: fx?.terminalSpawnId ?? 'mock-terminal-id', agent } as unknown as T;
+			if (fx?.shortTerminal) {
+				const { text, code } = fx.shortTerminal;
+				delete fx.shortTerminal;
+				const id = opts?.terminalId;
+				window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa(text) });
+				window.__FACTORAI_EMIT__?.('terminal:exit', { id, code, killed: false });
+			}
+			return { id: opts?.terminalId, agent } as unknown as T;
 		}
 		case 'shell_spawn':
-			// Distinct per spawn unless a fixture pins one: two panes of one chip
-			// (F24) each have a PTY, and a store keyed by terminal id would fold
-			// them into one if the mock handed both the same name.
-			mockShellSpawns += 1;
-			return (fx?.shellSpawnId ?? `mock-shell-id-${mockShellSpawns}`) as unknown as T;
+			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_name':
 			return 'zsh' as unknown as T;
 		case 'terminal_write':
@@ -1767,7 +1788,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'app_quit_confirmed':
 			return undefined as unknown as T;
 		case 'terminal_list':
-			return [] as unknown as T;
+			return (fx?.liveTerminals ?? []) as unknown as T;
 		// A browser has no web process of ours to lose, so there is never
 		// anything to report (ADR-0059).
 		case 'webview_crash_notice':
@@ -1779,6 +1800,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 
 /** How many shells the mock bridge has "spawned", for their ids. */
 let mockShellSpawns = 0;
+let mockAgents = 0;
 
 const mockListeners = new Map<string, Set<(payload: unknown) => void>>();
 
