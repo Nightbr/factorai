@@ -164,7 +164,7 @@ function PanelBody() {
 				    rather than reordered, so muscle memory keeps its positions. */}
 				<div className="flex min-w-0 flex-1 items-center gap-0.5" role="tablist" aria-label="Panel">
 					<TabButton tab="files" label="Files" icon={Files} />
-					<TabButton tab="changes" label="Changes" icon={FileDiff} badge={<ChangesCount />} />
+					<ChangesTab />
 					<TabButton tab="graph" label="Graph" icon={GitGraph} />
 				</div>
 				{tab === 'files' && (
@@ -312,11 +312,17 @@ function TabButton({
 	label,
 	icon: Icon,
 	badge,
+	detail,
+	describedBy,
 }: {
 	tab: PanelTab;
 	label: string;
 	icon: LucideIcon;
 	badge?: ReactNode;
+	/** Added to the tooltip after the name, on one line. */
+	detail?: string;
+	/** The element that says what `badge` shows, for a screen reader. */
+	describedBy?: string;
 }) {
 	const active = usePanelStore((s) => s.tab === tab);
 	const setTab = usePanelStore((s) => s.setTab);
@@ -327,7 +333,8 @@ function TabButton({
 			role="tab"
 			aria-selected={active}
 			aria-label={label}
-			title={label}
+			aria-describedby={describedBy}
+			title={detail ? `${label} · ${detail}` : label}
 			className={`flex h-7 shrink-0 items-center gap-1 rounded px-1.5 font-medium text-sm transition-colors ${
 				active ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'
 			}`}
@@ -341,22 +348,45 @@ function TabButton({
 }
 
 /**
- * How many changed files the checkout has, on the Changes tab whichever tab is
- * open — so a glance at the header says whether there is anything to review.
- * Reads the status the tree's decorations already poll, so it costs no query.
+ * The Changes tab, with how many changes the checkout has beside its icon
+ * whichever tab is open, so a glance at the header says whether there is
+ * anything to review. Reads the status the tree's decorations already poll, so
+ * it costs no query.
+ *
+ * The number is `GitStatus.total`: rows, as the Changes groups count them, so a
+ * partly-staged file counts once per group. The tooltip and a screen reader get
+ * it as words, through `aria-describedby` rather than the accessible name — the
+ * name stays "Changes", which is what every test and assistive tool finds the
+ * tab by.
  */
-function ChangesCount() {
+function ChangesTab() {
 	const { status } = useGitStatus();
 	const total = status?.total ?? 0;
-	if (total === 0) return null;
+	const words = total === 0 ? undefined : `${total} ${total === 1 ? 'change' : 'changes'}`;
 	return (
-		<span
-			data-testid="changes-count"
-			aria-hidden
-			className="rounded-full bg-border px-1.5 font-mono text-secondary-foreground text-xs"
-		>
-			{total > 99 ? '99+' : total}
-		</span>
+		<TabButton
+			tab="changes"
+			label="Changes"
+			icon={FileDiff}
+			detail={words}
+			describedBy={words ? 'panel-changes-count' : undefined}
+			badge={
+				words && (
+					<>
+						<span
+							data-testid="changes-count"
+							aria-hidden
+							className="text-muted-foreground text-xs tabular-nums"
+						>
+							{total > 99 ? '99+' : total}
+						</span>
+						<span id="panel-changes-count" className="sr-only">
+							{words}
+						</span>
+					</>
+				)
+			}
+		/>
 	);
 }
 

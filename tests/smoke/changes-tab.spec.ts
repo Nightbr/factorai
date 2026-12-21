@@ -62,7 +62,8 @@ test.describe('changes tab', () => {
 		const changes = page.getByRole('tab', { name: 'Changes' });
 		await expect(files).toHaveAttribute('aria-selected', 'true');
 		await expect(files).toContainText('Files');
-		await expect(changes).toHaveAttribute('title', 'Changes');
+		// The count rides on the tooltip as words, not on the name.
+		await expect(changes).toHaveAttribute('title', /^Changes · \d+ changes?$/);
 		await expect(changes).not.toContainText('Changes');
 
 		// The count is there whichever tab is open.

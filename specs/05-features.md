@@ -2548,8 +2548,11 @@ project it shows follows the route (`/projects/$id` or
   its name as `aria-label` and tooltip, so a hover and a screen reader say it
   whether or not the word is drawn. The active tab sits on the `secondary`
   ground with its name beside the icon. Changes carries the checkout's
-  changed-file count in a badge pill (`99+` past 99), whatever tab is open; it
-  reads the status the tree's decorations already poll, so it costs no query.
+  count of changes beside its icon (`99+` past 99), whatever tab is open: the
+  rows the Changes groups count, so a partly-staged file counts once per group.
+  The tooltip and a screen reader get it as words (`Changes · 3 changes`, via
+  `aria-describedby`); the accessible name stays `Changes`. It reads the status
+  the tree's decorations already poll, so it costs no query.
 - Panel header: a `Files | Changes | Graph` tab strip (F13, F18), then collapse-all,
   refresh, close. **Refresh spins while its refetch is in flight** — added
   2026-08-20; before that a click on a large repository was indistinguishable
