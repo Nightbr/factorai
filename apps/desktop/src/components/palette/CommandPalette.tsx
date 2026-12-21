@@ -40,7 +40,7 @@ import { useKeymap } from '@hooks/useShortcuts';
 import { useStartSession } from '@hooks/useStartSession';
 import { type ShortcutAction, SHORTCUT_SPECS, displayChord } from '@lib/keymap';
 import { type PaletteEntry, type PaletteGroup, rankPalette, rankProjects } from '@lib/paletteRank';
-import { isMacOS } from '@lib/platform';
+import { platform as currentPlatform } from '@lib/platform';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { useActionRunnerStore } from '@store/actionRunnerStore';
@@ -144,7 +144,7 @@ function PaletteBody({
 	const setStep = usePaletteStore((s) => s.setStep);
 	const runners = useActionRunnerStore((s) => s.runners);
 	const keymap = useKeymap();
-	const mac = isMacOS();
+	const platform = currentPlatform();
 	// The registry's palette actions that have an owner on screen right now
 	// (ADR-0087): one with nowhere to run is not offered.
 	const actions = useMemo(
@@ -355,7 +355,7 @@ function PaletteBody({
 					const spec = SHORTCUT_SPECS.find((s) => s.action === id);
 					// The chord in force, as settings shows it. None on macOS
 					// for Quit: the menu owns Cmd+Q there.
-					const hotkey = spec?.linuxOnly === true && mac ? null : keymap[id];
+					const hotkey = spec?.macMenu === true && platform === 'mac' ? null : keymap[id];
 					return (
 						<CommandItem
 							key={id}
@@ -373,9 +373,7 @@ function PaletteBody({
 						>
 							<Icon aria-hidden className="size-4 shrink-0 text-muted-foreground" />
 							<span className="min-w-0 flex-1 truncate">{action.label}</span>
-							{hotkey && (
-								<CommandShortcut>{displayChord(id, hotkey, mac ? 'mac' : 'linux')}</CommandShortcut>
-							)}
+							{hotkey && <CommandShortcut>{displayChord(id, hotkey, platform)}</CommandShortcut>}
 							{id === 'newSessionIn' && (
 								<ChevronRight aria-hidden className="size-4 shrink-0 text-muted-foreground" />
 							)}

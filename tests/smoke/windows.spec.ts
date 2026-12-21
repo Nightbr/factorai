@@ -56,6 +56,30 @@ for (const host of ['Windows', 'WSL']) {
 	});
 }
 
+test('@smoke Windows Ctrl+K offers Ctrl+Q and routes Add a project through WSL confirmation', async ({
+	page,
+}) => {
+	await installMockBridge(page, {
+		projects: [],
+		folderPick: '\\\\wsl.localhost\\Ubuntu\\home\\sam\\harbor',
+	});
+	await page.goto('/');
+	await expect(page.getByTestId('sidebar-search')).toContainText('Ctrl+K');
+	await page.keyboard.press('Control+k');
+	const input = page.getByTestId('palette-input');
+	await input.fill('quit');
+	await expect(page.getByTestId('palette-action-quit')).toContainText('Ctrl+Q');
+	await input.fill('add a project');
+	await expect(page.getByTestId('palette-action-addProject')).toHaveAttribute(
+		'data-selected',
+		'true',
+	);
+	await input.press('Enter');
+	await expect(page.getByRole('dialog')).toContainText('/home/sam/harbor');
+	expect(await calls(page, 'open_wsl_host')).toEqual([]);
+	expect(await calls(page, 'add_project')).toEqual([]);
+});
+
 test('@smoke Windows discovers WSL on request and launches only the selected host', async ({
 	page,
 }) => {
