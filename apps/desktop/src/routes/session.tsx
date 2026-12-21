@@ -15,7 +15,8 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 import { CloseSessionConfirm, needsCloseConfirm } from '@components/dialog/CloseSessionConfirm';
-import { StatusDot } from '@components/layout/StatusDot';
+import { RequestLabel, StatusDot } from '@components/layout/StatusDot';
+import { indicator } from '@lib/sessionIndicator';
 import { CheckoutMenu } from '@components/session/CheckoutMenu';
 import { SubAgentTranscript } from '@components/session/SubAgentTranscript';
 import { disposeTerminal, restartSession, Terminal } from '@components/terminal/Terminal';
@@ -248,7 +249,10 @@ function SessionView() {
 				{isSubAgent ? (
 					<BookOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 				) : (
-					<StatusDot status={live?.status ?? 'stopped'} pulse />
+					<>
+						<StatusDot status={indicator(live)} pulse />
+						<RequestLabel status={indicator(live)} full />
+					</>
 				)}
 				<span className="truncate text-foreground text-sm">
 					{project?.displayName ?? projectId}

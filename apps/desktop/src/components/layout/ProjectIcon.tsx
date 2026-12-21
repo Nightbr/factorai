@@ -4,7 +4,7 @@
  * ADR-0072 (the palette, and why the name rather than the path is the seed) and
  * ADR-0073 (collisions resolved across the workspace).
  */
-import type { TerminalStatus } from '@factorai/types';
+import { type SessionIndicator } from '@lib/sessionIndicator';
 import { StatusDot } from '@components/layout/StatusDot';
 import { useProjectSwatch } from '@hooks/useProjectSwatch';
 import { pickInitials } from '@lib/icon';
@@ -14,7 +14,7 @@ interface ProjectIconProps {
 	size?: number;
 	/** Live PTY status for this project, badged on the icon's top-right corner
 	 *  rather than sitting as one more thing in the row (F1). */
-	status?: TerminalStatus;
+	status?: SessionIndicator;
 }
 
 export function ProjectIcon({ name, size = 24, status }: ProjectIconProps) {

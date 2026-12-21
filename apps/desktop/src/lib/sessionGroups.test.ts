@@ -111,6 +111,27 @@ describe('pendingSessions', () => {
 });
 
 describe('projectStatus', () => {
+	it('rolls up a request ahead of waiting and unknown, on a tab or a routine', () => {
+		const decision = {
+			projectId: 'p1',
+			status: 'awaiting_process',
+			attention: 'question',
+		} as const;
+		const live = {
+			u: { projectId: 'p1', status: 'unknown' },
+			idle: { projectId: 'p1', status: 'waiting_input' },
+			r: decision,
+		} as const;
+		const label = { status: 'awaiting_process', attention: 'question' };
+		for (const tabs of [[], [{ sessionId: 'r', projectId: 'p1' }]]) {
+			const marks = sessionMarks(tabs, live);
+			expect(marks.r.status).toEqual(label);
+			expect(projectStatus(marks, 'p1')).toEqual(label);
+			expect(projectStatus(marks, 'p2')).toBeUndefined();
+		}
+		expect(pendingSessions({ r: decision }, 'p1', [])).toEqual([{ sessionId: 'r', status: label }]);
+	});
+
 	const live = (pairs: [string, string, TerminalStatus][]) =>
 		Object.fromEntries(pairs.map(([id, projectId, status]) => [id, { projectId, status }]));
 
