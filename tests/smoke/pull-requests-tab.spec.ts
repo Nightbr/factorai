@@ -104,7 +104,7 @@ test.describe('pull requests tab', () => {
 		// keeps its three tabs.
 		await installMockBridge(page, fixtureWithChanges());
 		await openPanel(page);
-		await expect(page.getByRole('tab')).toHaveCount(3);
+		await expect(page.getByRole('tablist', { name: 'Panel' }).getByRole('tab')).toHaveCount(3);
 
 		await installMockBridge(
 			page,
