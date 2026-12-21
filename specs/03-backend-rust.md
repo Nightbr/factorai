@@ -594,7 +594,7 @@ Owns the `DashMap<TerminalId, Terminal>`. On `terminal_spawn`:
    remove the handle and emit exactly one `terminal:exit`. A descendant can
    keep the slave open. Allow 500 ms after child exit for the reader, excluding
    time blocked on capacity. A stopped consumer must still be able to resume.
-   A factorai kill releases the wait for receipts after child exit. Quit
+   A factorai kill releases the wait for receipts immediately. Quit
    cancels outstanding waits. Never emit data after exit.
 
 **Output credit (ADR-0086).** Count raw bytes. The event's `through` is
@@ -606,7 +606,10 @@ Repeating the same resume is harmless. `terminal_output_ack` accepts
 Ignore stale epochs, duplicate, regressive, unknown and unsent offsets.
 Receipts release the entire prefix and wake waiting readers.
 `terminal_output_focus` moves the window reserve to the named terminal.
-Killing and writing input do not acquire output capacity.
+Killing and writing input do not acquire output capacity. A confirmed stop
+cancels the receipt wait immediately. Emit already admitted bytes and drain
+any further PTY output without displaying it so a child closing a full
+slave can finish even when its renderer is gone.
 
 **A second kind of PTY, since F23: the footer shell** (ADR-0031, ADR-0032).
 `spawn_shell` runs bare `$SHELL` through the same `spawn_inner`, so the cwd

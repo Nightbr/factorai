@@ -1774,11 +1774,10 @@ impl TerminalManager {
 		// Recorded before the signal, so the waiter cannot report the exit before
 		// this is true. The other order is a race with a fast-dying child.
 		handle.killed.store(true, Ordering::Relaxed);
-		if handle.status.lock().status == TerminalStatus::Stopped {
-			self.output.cancel(id);
-		} else {
+		if handle.status.lock().status != TerminalStatus::Stopped {
 			let _ = handle.killer.lock().kill();
 		}
+		self.output.cancel(id);
 		Ok(())
 	}
 
@@ -1846,7 +1845,6 @@ impl TerminalManager {
 		debug!(count = ids.len(), "kill_all");
 		for id in &ids {
 			let _ = self.kill(id);
-			self.output.cancel(id);
 		}
 		std::thread::sleep(Duration::from_millis(500));
 		for id in &ids {
@@ -1969,6 +1967,13 @@ fn spawn_reader(
 							None => {}
 						}
 						if !output.push(&id_r, &tmp[..n]) {
+							// A macOS slave can wait for its output to drain even
+							// during hangup. After a confirmed stop there may be
+							// no xterm left to send receipts (ADR-0086).
+							if handle_r.killed.load(Ordering::Relaxed) {
+								drop(handle_r);
+								let _ = std::io::copy(&mut reader, &mut std::io::sink());
+							}
 							break;
 						}
 					}
@@ -2346,6 +2351,109 @@ mod tests {
 		let path = claude::transcript_path(claude_dir, Path::new(folder), session_id);
 		std::fs::create_dir_all(path.parent().unwrap()).unwrap();
 		std::fs::write(&path, "{}\n").unwrap();
+	}
+
+	#[test]
+	fn permission_and_input_work_while_background_credit_is_exhausted() -> anyhow::Result<()> {
+		let (mgr, data, _) = make_manager();
+		// Three hidden PTYs at the shared high-water mark. No renderer
+		// callback is needed for negotiation or for the permission dot.
+		for id in ["one", "two", "three"] {
+			mgr.output.open(id);
+			for _ in 0..64 {
+				assert!(mgr.output.push(id, &[0; 8192]));
+			}
+		}
+		let script = r#"
+			stty raw -echo
+			printf '\033]7501;?\007\033]7501;state=blocked:app=claude-code:kind=permission\007'
+			want=$(printf '\033]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\033\\Y')
+			got=$(dd bs=1 count=${#want} 2>/dev/null)
+			[ "$got" = "$want" ] && printf 'answered'
+		"#;
+		let id = mgr.spawn_with_argv(
+			opts(80, 24),
+			Some(vec!["/bin/sh".into(), "-c".into(), script.into()]),
+		)?;
+		let end = Instant::now() + Duration::from_secs(5);
+		while !mgr.list().iter().any(|t| t.id == id && t.attention == Some(Attention::Permission)) {
+			assert!(Instant::now() < end, "permission status was blocked by output");
+			std::thread::sleep(Duration::from_millis(5));
+		}
+		assert!(data.lock().expect("data").is_empty());
+		mgr.write(&id, b"Y")?;
+		mgr.output.focus(id.clone());
+		while mgr.live_count() != 0 {
+			assert!(Instant::now() < end, "focused output did not drain");
+			std::thread::sleep(Duration::from_millis(5));
+		}
+		let bytes: Vec<_> = data
+			.lock()
+			.expect("data")
+			.iter()
+			.flat_map(|e| B64.decode(&e.bytes_b64).expect("data"))
+			.collect();
+		assert!(bytes.ends_with(b"answered"));
+		Ok(())
+	}
+
+	#[test]
+	fn reload_or_stop_can_release_a_real_full_pty() -> anyhow::Result<()> {
+		for action in ["reload", "kill", "quit"] {
+			let (mut mgr, _, exit) = make_manager();
+			// A stalled webview. No synchronous receipt from with_callbacks.
+			let (tx, rx) = std::sync::mpsc::channel();
+			mgr.on_data = Arc::new(move |e| {
+				let _ = tx.send(e);
+			});
+			let id = mgr.spawn_with_argv(
+				opts(80, 24),
+				Some(vec![
+					"/bin/sh".into(),
+					"-c".into(),
+					"stty raw -echo; exec dd if=/dev/zero bs=16384 count=48 2>/dev/null".into(),
+				]),
+			)?;
+			let mut through = 0;
+			while through <= 512 * 1024 - 8192 {
+				let chunk = rx.recv_timeout(Duration::from_secs(5))?;
+				assert_eq!(chunk.epoch, id);
+				through = chunk.through;
+			}
+			assert!(through <= 512 * 1024);
+			assert!(rx.recv_timeout(Duration::from_millis(60)).is_err());
+			assert!(exit.lock().expect("exit").is_empty());
+			match action {
+				"kill" => mgr.kill(&id)?,
+				"quit" => mgr.kill_all(),
+				_ => {
+					mgr.output.resume(std::slice::from_ref(&id), "fresh");
+					let mut received = 0;
+					while received < 768 * 1024 {
+						let chunk = rx.recv_timeout(Duration::from_secs(5))?;
+						let bytes = B64.decode(&chunk.bytes_b64)?;
+						assert!(bytes.iter().all(|b| *b == 0));
+						received += bytes.len();
+						assert_eq!(chunk.through, received as u64);
+						assert_eq!(chunk.epoch, "fresh");
+						mgr.output.acknowledge(&[TerminalOutputAck {
+							id: id.clone(),
+							epoch: chunk.epoch,
+							through: chunk.through,
+						}]);
+					}
+					assert_eq!(received, 768 * 1024);
+				}
+			}
+			let end = Instant::now() + Duration::from_secs(5);
+			while exit.lock().expect("exit").is_empty() {
+				assert!(Instant::now() < end, "{action} stranded a producer");
+				std::thread::sleep(Duration::from_millis(10));
+			}
+			assert_eq!(exit.lock().expect("exit")[0].killed, action != "reload");
+			assert_eq!(mgr.live_count(), 0);
+		}
+		Ok(())
 	}
 
 	#[test]
