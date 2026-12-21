@@ -1,0 +1,50 @@
+{
+  "version": "2.1.353",
+  "os": "Darwin",
+  "release": "25.6.0",
+  "arch": "arm64",
+  "source": "live",
+  "terminal": {
+    "TERM": "xterm-256color",
+    "COLORTERM": "truecolor",
+    "FORCE_COLOR": "3"
+  },
+  "runs": [
+    {"case": "question", "answer": false, "events": [
+      [173, "out", "\u001b]7501;?\u0007"],
+      [1186, "trust"],
+      [1275, "out", "\u001b]0;Claude Code\u0007"],
+      [1285, "out", "\u001b]0;✳ title\u0007"],
+      [1703, "check", "ready", false, "waiting_input", "unknown", {}],
+      [1703, "submit"],
+      [2091, "out", "\u001b]0;◐ title\u0007"],
+      [2483, "check", "turn", false, "working", "unknown", {}],
+      [2644, "out", "\u001b]0;◐ title\u0007"],
+      [3054, "out", "\u001b]0;◑ title\u0007"],
+      [4015, "out", "\u001b]0;◐ title\u0007"],
+      [4303, "out", "\u001b]0;✳ title\u0007"],
+      [4721, "check", "question", false, "waiting_input", "unknown", {}],
+      [4721, "cancel"],
+      [5755, "check", "dismissed", false, "waiting_input", "unknown", {}]
+    ]},
+    {"case": "question", "answer": true, "events": [
+      [172, "out", "\u001b]7501;?\u0007"],
+      [172, "in", "\u001b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\u001b\\"],
+      [172, "out", "\u001b]7501;state=blocked:app=claude-code:kind=permission\u0007"],
+      [1177, "trust"],
+      [1178, "out", "\u001b]7501;state=clear\u0007"],
+      [1264, "out", "\u001b]7501;state=idle:app=claude-code\u0007"],
+      [1265, "out", "\u001b]0;Claude Code\u0007"],
+      [1686, "check", "ready", false, "working", "idle", {}],
+      [1686, "submit"],
+      [2062, "out", "\u001b]7501;state=working:app=claude-code\u0007"],
+      [2460, "check", "turn", false, "working", "working", {}],
+      [2653, "out", "\u001b]0;title\u0007"],
+      [3965, "out", "\u001b]7501;state=blocked:app=claude-code:kind=question\u0007"],
+      [4389, "check", "question", false, "working", "blocked:question", {}],
+      [4389, "cancel"],
+      [4451, "out", "\u001b]7501;state=idle:app=claude-code\u0007"],
+      [5411, "check", "dismissed", false, "working", "idle", {}]
+    ]}
+  ]
+}
