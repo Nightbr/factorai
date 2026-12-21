@@ -9,7 +9,8 @@ import { openShellWithInput } from '@components/terminal/shells';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { queryKeys } from '@lib/queryKeys';
 import { binaryOverride } from '@lib/settingsDraft';
-import { cmd, openExternally } from '@lib/tauri';
+import { openOutside } from '@lib/openOutside';
+import { cmd } from '@lib/tauri';
 import type { BinaryProbe } from '@components/settings/AgentsSection';
 
 /** Which forge CLI a card, a draft field or a probe is about. */
@@ -435,7 +436,7 @@ function NextStep({
 				stacked
 			>
 				<div className="flex flex-wrap gap-2">
-					<Button size="sm" onClick={() => void openExternally(forge.installUrl)}>
+					<Button size="sm" onClick={() => openOutside(forge.installUrl)}>
 						{forge.installLabel}
 					</Button>
 					{recheck}

@@ -1,6 +1,7 @@
 import type { AgentId } from '@factorai/types';
 import { useNavigate } from '@tanstack/react-router';
 import { useCallback } from 'react';
+import { toastFailure } from '@lib/errorToast';
 import { cmd } from '@lib/tauri';
 import { useTerminalStore } from '@store/terminalStore';
 
@@ -23,15 +24,21 @@ import { useTerminalStore } from '@store/terminalStore';
  * `Terminal`, which spawns the PTY for whatever id is in the URL. This only
  * picks the id and navigates.
  *
- * Failures propagate — `main.tsx` turns an unhandled rejection into a visible
- * error pane, which is the right outcome for "the backend is unreachable".
+ * A refusal is a toast raised here rather than by each of the controls that
+ * start a session, and it leaves you where you were.
  */
 export function useStartSession(): (projectId: string, agent?: AgentId) => Promise<void> {
 	const navigate = useNavigate();
 
 	return useCallback(
 		async (projectId: string, agent?: AgentId) => {
-			const sessionId = await cmd.startSession(projectId, agent);
+			let sessionId: string;
+			try {
+				sessionId = await cmd.startSession(projectId, agent);
+			} catch (err) {
+				toastFailure('Could not start a session', err);
+				return;
+			}
 			if (agent) useTerminalStore.getState().setLaunchAgent(sessionId, agent);
 			await navigate({
 				to: '/projects/$projectId/sessions/$sessionId',

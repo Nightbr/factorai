@@ -1,11 +1,11 @@
 import type { DirEntry } from '@factorai/types';
 import { ContextMenu, ContextMenuTrigger } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronRight, Link2, X } from 'lucide-react';
+import { Check, ChevronRight, Link2 } from 'lucide-react';
 import { memo, type MouseEvent as ReactMouseEvent, type ReactNode, useRef, useState } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
 import { useFileTreeContext } from '@components/files/fileTreeContext';
-import { FileRowMenu, type RowOutcome } from '@components/files/FileRowMenu';
+import { FileRowMenu } from '@components/files/FileRowMenu';
 import { DECORATION_CLASSES } from '@hooks/useGitDecorations';
 import { cmd } from '@lib/tauri';
 import { queryKeys } from '@lib/queryKeys';
@@ -89,13 +89,12 @@ export const FileTreeNode = memo(function FileTreeRow({
 	const [menuOpen, setMenuOpen] = useState(false);
 	// The menu has closed by the time a copy resolves, so the acknowledgement
 	// belongs on the row that was acted on — the transient tick the viewer's
-	// copy-path button already uses. A toast would be the other answer and
-	// there still isn't one (roadmap item 7 (#17)).
-	const [copied, setCopied] = useState<RowOutcome | null>(null);
+	// copy-path button already uses. A copy that failed is a toast.
+	const [done, setDone] = useState(false);
 
-	function reportCopy(outcome: RowOutcome) {
-		setCopied(outcome);
-		setTimeout(() => setCopied(null), 1400);
+	function acknowledge() {
+		setDone(true);
+		setTimeout(() => setDone(false), 1400);
 	}
 
 	// A symlink pointing out of the project is shown but not walked.
@@ -216,12 +215,7 @@ export const FileTreeNode = memo(function FileTreeRow({
 						    as part of what the row is called rather than as a status on it. */}
 						{trailing}
 						{entry.isSymlink && <Link2 className="size-3 shrink-0 text-muted-foreground/60" />}
-						{copied === 'yes' && (
-							<Check data-testid="row-copied" className="size-3.5 shrink-0 text-primary" />
-						)}
-						{copied === 'failed' && (
-							<X data-testid="row-copy-failed" className="size-3.5 shrink-0 text-destructive" />
-						)}
+						{done && <Check data-testid="row-copied" className="size-3.5 shrink-0 text-primary" />}
 						{/* A directory says "there is something in here" with a dot rather than
 				    a colour: at depth, a coloured folder name reads as a changed file. */}
 						{decoration && entry.isDir && (
@@ -237,7 +231,7 @@ export const FileTreeNode = memo(function FileTreeRow({
 					entry={entry}
 					root={root}
 					onOpen={entry.isDir ? undefined : () => openViewer(entry.path)}
-					onCopied={reportCopy}
+					onDone={acknowledge}
 					menuOpen={menuOpen}
 					activeSessionId={activeSessionId}
 				/>

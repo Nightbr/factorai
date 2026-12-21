@@ -36,6 +36,7 @@ import { useStartSession } from '@hooks/useStartSession';
 import { queryKeys } from '@lib/queryKeys';
 import { formatStamp, routineSessionLabel } from '@lib/cron';
 import { formatError } from '@lib/errors';
+import { toastFailure } from '@lib/errorToast';
 import { type SessionMark, compareSessions, pendingSessions } from '@lib/sessionGroups';
 import { cmd, copyText } from '@lib/tauri';
 import type { DropIndicator } from '@lib/sidebarTree';
@@ -58,7 +59,6 @@ import {
 	Plus,
 	Route,
 	Trash2,
-	X,
 } from 'lucide-react';
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
 
@@ -765,11 +765,6 @@ interface SessionRowProps {
 function SessionRow({ session, projectId, mark, subagentCount, clock24, pad }: SessionRowProps) {
 	const deleteSession = useDeleteSession();
 	const setPinned = useSetSessionPinned();
-	// A pin that failed says so on the row, the same way a failed copy does: the
-	// menu has closed by the time the command returns, and the alternative is a
-	// list that quietly did not reorder.
-	const [pinFailed, setPinFailed] = useState(false);
-
 	const [confirming, setConfirming] = useState(false);
 	// In flight: the button says so and neither button can be pressed again. A
 	// delete stops a PTY and then waits for it to actually exit, which is a
@@ -780,37 +775,26 @@ function SessionRow({ session, projectId, mark, subagentCount, clock24, pad }: S
 	// must not be left believing is that a delete which failed succeeded. A
 	// closed dialog and an unchanged list says exactly that.
 	const [error, setError] = useState<string | null>(null);
-	// Whether the last copy worked, shown on the row for a moment: the menu has
-	// closed by the time the clipboard write returns, so it cannot report
-	// anything itself. Same transient mark the file tree's rows use, and for the
-	// same missing toast (roadmap item 7 (#17)).
-	const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
+	// A copy that worked, shown on the row for a moment: the menu has closed by
+	// the time the clipboard write returns, so it cannot report anything itself.
+	// Same transient tick the file tree's rows use. One that failed is a toast.
+	const [copied, setCopied] = useState(false);
 
 	const title = session.title.trim() || session.id.slice(0, 8);
 	const running = mark !== undefined && mark.status !== 'stopped';
 
-	async function togglePin() {
-		setPinFailed(false);
-		try {
-			await setPinned(session.id, projectId, !session.pinned);
-		} catch {
-			setPinFailed(true);
-			setTimeout(() => setPinFailed(false), 1400);
-		}
-	}
-
 	async function copyTranscriptPath() {
 		try {
 			await copyText(await cmd.sessionTranscriptPath(session.id));
-			setCopied('yes');
-		} catch {
+			setCopied(true);
+			setTimeout(() => setCopied(false), 1400);
+		} catch (err) {
 			// Either half can refuse — the session may not be in the index any more,
-			// and a clipboard write can be turned down by the platform. A tick for
-			// something that didn't happen is worse than a cross: you would paste a
-			// stale path into a bug report and not know why it was wrong.
-			setCopied('failed');
+			// and a clipboard write can be turned down by the platform. Unsaid, you
+			// would paste a stale path into a bug report and not know why it was
+			// wrong.
+			toastFailure('Could not copy the transcript path', err);
 		}
-		setTimeout(() => setCopied(null), 1400);
 	}
 
 	async function confirmDelete() {
@@ -869,20 +853,8 @@ function SessionRow({ session, projectId, mark, subagentCount, clock24, pad }: S
 								</span>
 							)}
 						</span>
-						{copied === 'yes' && (
+						{copied && (
 							<Check data-testid="session-path-copied" className="size-3.5 shrink-0 text-primary" />
-						)}
-						{copied === 'failed' && (
-							<X
-								data-testid="session-path-copy-failed"
-								className="size-3.5 shrink-0 text-destructive"
-							/>
-						)}
-						{pinFailed && (
-							<X
-								data-testid={`pin-session-failed-${session.id}`}
-								className="size-3.5 shrink-0 text-destructive"
-							/>
 						)}
 						{mark && <RequestLabel status={mark.status} />}
 						<StatusDot
@@ -901,7 +873,7 @@ function SessionRow({ session, projectId, mark, subagentCount, clock24, pad }: S
 					    reach for twice. */}
 					<ContextMenuItem
 						data-testid={`pin-session-${session.id}`}
-						onSelect={() => void togglePin()}
+						onSelect={() => void setPinned(session.id, projectId, !session.pinned)}
 					>
 						{session.pinned ? <PinOff /> : <Pin />}
 						{session.pinned ? 'Unpin session' : 'Pin session'}

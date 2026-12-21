@@ -4,7 +4,8 @@ import { MermaidDiagram } from '@components/viewer/MermaidDiagram';
 import { MARKDOWN_PROSE } from '@components/viewer/prose';
 import { iconKeyFor } from '@lib/fileIcon';
 import { queryKeys } from '@lib/queryKeys';
-import { cmd, openExternally } from '@lib/tauri';
+import { openOutside } from '@lib/openOutside';
+import { cmd } from '@lib/tauri';
 import { REREAD_ON_OPEN } from '@lib/viewerQuery';
 import type { FileContents, ImageContents } from '@factorai/types';
 import { cn } from '@factorai/ui';
@@ -188,7 +189,7 @@ export const MarkdownView = memo(function MarkdownView({
 						if (/^(https?|mailto):/i.test(href)) {
 							// External link: hand it to the browser, never navigate the
 							// webview itself out of the app.
-							void openExternally(href);
+							openOutside(href);
 						} else if (href.startsWith('#')) {
 							// In-document anchor: nothing to open.
 						} else {

@@ -9,7 +9,9 @@ import { buildLine, displayVersion, fetchBuildInfo, formatBuildDate } from '@lib
 import { countsAsWorking, needsQuitConfirm } from '@lib/quitConfirm';
 import { queryKeys } from '@lib/queryKeys';
 import { channelOf } from '@lib/settingsDraft';
-import { cmd, copyText, openExternally } from '@lib/tauri';
+import { toastFailure } from '@lib/errorToast';
+import { openOutside } from '@lib/openOutside';
+import { cmd, copyText } from '@lib/tauri';
 import { useTerminalStore } from '@store/terminalStore';
 
 /** The repository, which is where every link in this section goes. One
@@ -31,7 +33,7 @@ const REPO = 'https://github.com/Nightbr/factorai';
  * with no network shows the same pane as one with.
  */
 export function AboutSection() {
-	const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
+	const [copied, setCopied] = useState(false);
 	const [showContributors, setShowContributors] = useState(false);
 	const { state, checkNow } = useUpdater();
 	const live = useTerminalStore((s) => Object.keys(s.bySession).length);
@@ -72,13 +74,12 @@ export function AboutSection() {
 	async function copyBuildLine() {
 		try {
 			await copyText(buildLine(info));
-			setCopied('yes');
-		} catch {
-			// A clipboard write can be refused by the platform, and an unhandled
-			// rejection here is the crash overlay over the settings modal.
-			setCopied('failed');
+			setCopied(true);
+			window.setTimeout(() => setCopied(false), 1600);
+		} catch (err) {
+			// A clipboard write can be refused by the platform.
+			toastFailure('Could not copy the build line', err);
 		}
-		window.setTimeout(() => setCopied(null), 1600);
 	}
 
 	return (
@@ -110,11 +111,7 @@ export function AboutSection() {
 						onClick={copyBuildLine}
 					>
 						<span>{pending ? '…' : version}</span>
-						{copied && (
-							<span className="text-primary text-xs">
-								{copied === 'yes' ? 'Copied' : 'Copy failed'}
-							</span>
-						)}
+						{copied && <span className="text-primary text-xs">Copied</span>}
 					</button>
 				</SettingRow>
 
@@ -157,7 +154,7 @@ export function AboutSection() {
 					<button
 						type="button"
 						className="text-sm transition-colors hover:text-primary"
-						onClick={() => void openExternally(`${REPO}/blob/main/LICENSE`)}
+						onClick={() => openOutside(`${REPO}/blob/main/LICENSE`)}
 					>
 						MIT licence
 					</button>
@@ -198,7 +195,7 @@ export function AboutSection() {
 										key={person.login}
 										type="button"
 										className="font-mono text-muted-foreground text-xs transition-colors hover:text-primary"
-										onClick={() => void openExternally(person.url)}
+										onClick={() => openOutside(person.url)}
 									>
 										{person.login}
 									</button>
@@ -212,7 +209,7 @@ export function AboutSection() {
 					<button
 						type="button"
 						className="text-sm transition-colors hover:text-primary"
-						onClick={() => void openExternally(REPO)}
+						onClick={() => openOutside(REPO)}
 					>
 						Open on GitHub
 					</button>

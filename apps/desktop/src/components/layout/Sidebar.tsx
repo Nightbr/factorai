@@ -48,6 +48,7 @@ import { useAddProject } from '@hooks/useAddProject';
 import { useDragDwell } from '@hooks/useDragDwell';
 import { useSessionMarks } from '@hooks/useSessionMarks';
 import { useChord, useChordTitle } from '@hooks/useShortcuts';
+import { toastFailure } from '@lib/errorToast';
 import { queryKeys } from '@lib/queryKeys';
 import { projectStatus } from '@lib/sessionGroups';
 import {
@@ -272,7 +273,7 @@ export const Sidebar = memo(function Sidebar() {
 	const groupFromDrop = useCallback(
 		async (activeId: string, overId: string) => {
 			const created = await groupWrites.create();
-			if (created.kind !== 'group') return;
+			if (created?.kind !== 'group') return;
 			expand(created.rowId);
 			const tree = queryClient.getQueryData<SidebarRow[]>(queryKeys.sidebar()) ?? [];
 			// The row dropped **on** goes in first, so the group reads top-to-bottom
@@ -451,7 +452,7 @@ export const Sidebar = memo(function Sidebar() {
 	const createGroup = useCallback(
 		async (rowIdToFile?: string) => {
 			const created = await groupWrites.create();
-			if (created.kind !== 'group') return;
+			if (created?.kind !== 'group') return;
 			// Expanded, so a project filed into it is visible rather than landing in
 			// a closed box.
 			expand(created.rowId);
@@ -901,8 +902,9 @@ function useApplyTree(): (
 	const mutation = useMutation({
 		mutationFn: (next: SidebarRow[]) => cmd.reorderSidebar(toOrder(next)),
 		onMutate: () => queryClient.getQueryData<SidebarRow[]>(queryKeys.sidebar()),
-		onError: (_error, _next, previous) => {
+		onError: (err, _next, previous) => {
 			if (previous) queryClient.setQueryData(queryKeys.sidebar(), previous);
+			toastFailure('Could not save the new order', err);
 		},
 		onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sidebar() }),
 	});
@@ -930,10 +932,11 @@ function useApplyTree(): (
  * invalidating is both simpler and the only correct order of operations here.
  *
  * `create` returns the row because the caller needs its id immediately: to
- * expand it, to file a project into it, and to open its name editor.
+ * expand it, to file a project into it, and to open its name editor. It returns
+ * null when there is no row, and the toast has already said so.
  */
 function useGroupWrites(): {
-	create: (name?: string) => Promise<SidebarRow>;
+	create: (name?: string) => Promise<SidebarRow | null>;
 	rename: (rowId: string, name: string) => void;
 	remove: (rowId: string) => void;
 } {
@@ -945,23 +948,34 @@ function useGroupWrites(): {
 
 	const create = useCallback(
 		async (name?: string) => {
-			const row = await cmd.createGroup(name);
-			await invalidate();
-			return row;
+			try {
+				const row = await cmd.createGroup(name);
+				await invalidate();
+				return row;
+			} catch (err) {
+				toastFailure('Could not create the group', err);
+				return null;
+			}
 		},
 		[invalidate],
 	);
 
 	const rename = useCallback(
 		(rowId: string, name: string) => {
-			void cmd.renameGroup(rowId, name).then(invalidate);
+			cmd
+				.renameGroup(rowId, name)
+				.then(invalidate)
+				.catch((err: unknown) => toastFailure('Could not rename the group', err));
 		},
 		[invalidate],
 	);
 
 	const remove = useCallback(
 		(rowId: string) => {
-			void cmd.removeGroup(rowId).then(invalidate);
+			cmd
+				.removeGroup(rowId)
+				.then(invalidate)
+				.catch((err: unknown) => toastFailure('Could not remove the group', err));
 		},
 		[invalidate],
 	);

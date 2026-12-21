@@ -3,7 +3,9 @@ import { Copy, ExternalLink, RefreshCw } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { crashContext } from '@lib/crashContext';
 import { crashReport, issueUrl } from '@lib/crashReport';
-import { copyText, openExternally } from '@lib/tauri';
+import { toastFailure } from '@lib/errorToast';
+import { openOutside } from '@lib/openOutside';
+import { copyText } from '@lib/tauri';
 
 interface ErrorBoundaryProps {
 	children: ReactNode;
@@ -24,7 +26,7 @@ interface ErrorBoundaryState {
  *
  * What no React boundary catches, this one included: errors in event handlers,
  * in `setTimeout`, in unhandled promise rejections — anything thrown outside
- * the render phase. Those belong to the toast path (roadmap item 7 (#17)), which is
+ * the render phase. Those belong to the toast path (`lib/errorToast`), which is
  * the *expected*-failure surface. Keep the two separate: a toast is useless
  * when the tree is already gone, and this screen is far too much for a command
  * that returned an `AppError`.
@@ -69,6 +71,14 @@ interface CrashScreenProps {
 function CrashScreen({ error, componentStack }: CrashScreenProps) {
 	const ctx = crashContext(error, componentStack);
 
+	async function copyDetails() {
+		try {
+			await copyText(crashReport(ctx));
+		} catch (err) {
+			toastFailure('Could not copy the details', err);
+		}
+	}
+
 	return (
 		<div
 			className="flex h-screen w-full items-center justify-center bg-background p-8"
@@ -96,16 +106,12 @@ function CrashScreen({ error, componentStack }: CrashScreenProps) {
 					</Button>
 					<Button
 						variant="outline"
-						onClick={() => void openExternally(issueUrl(ctx))}
+						onClick={() => openOutside(issueUrl(ctx))}
 						data-testid="crash-report"
 					>
 						<ExternalLink /> Report an issue
 					</Button>
-					<Button
-						variant="outline"
-						onClick={() => void copyText(crashReport(ctx)).catch(() => {})}
-						data-testid="crash-copy"
-					>
+					<Button variant="outline" onClick={() => void copyDetails()} data-testid="crash-copy">
 						<Copy /> Copy details
 					</Button>
 				</div>

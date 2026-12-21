@@ -237,7 +237,7 @@ test.describe('graph tab', () => {
 		// The shape this shipped broken in (2026-09-10): WebKitGTK 2.52 started
 		// rejecting `navigator.clipboard.writeText` with `NotAllowedError`, the
 		// click handler awaited it without a catch, and clicking Copy put F17's
-		// unhandled-rejection card over the graph. The button owns the outcome.
+		// unhandled-rejection card over the graph. A named failure owns the outcome.
 		await page.addInitScript(() => {
 			Object.defineProperty(navigator, 'clipboard', {
 				configurable: true,
@@ -257,8 +257,10 @@ test.describe('graph tab', () => {
 		const detail = page.getByTestId('commit-detail');
 		await detail.getByRole('button', { name: `Copy ${SHA_MERGE.slice(0, 7)}` }).click();
 
-		await expect(detail.getByRole('button', { name: 'Copy failed' })).toBeVisible();
-		await expect(page.locator('[data-notice]')).toHaveCount(0);
+		const toast = page.locator('[data-sonner-toast]');
+		await expect(toast).toHaveCount(1);
+		await expect(toast).toContainText('Could not copy the commit SHA');
+		await expect(toast).toContainText('refused');
 	});
 });
 

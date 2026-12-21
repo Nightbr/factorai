@@ -26,7 +26,9 @@ import { useStartSession } from '@hooks/useStartSession';
 import { AgentMark } from '@components/layout/AgentMark';
 import { AGENTS, agentName } from '@lib/agents';
 import { queryKeys } from '@lib/queryKeys';
-import { cmd, openExternally } from '@lib/tauri';
+import { toastFailure } from '@lib/errorToast';
+import { openOutside } from '@lib/openOutside';
+import { cmd } from '@lib/tauri';
 import { useTerminalStore } from '@store/terminalStore';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -115,10 +117,7 @@ export function ProjectMenu({ project, arrange }: { project: Project; arrange?: 
 				{arrange}
 				<ProfileSubmenu project={project} />
 				<ContextMenuSeparator />
-				<ContextMenuItem
-					disabled={project.missing}
-					onSelect={() => void openExternally(project.realPath)}
-				>
+				<ContextMenuItem disabled={project.missing} onSelect={() => openOutside(project.realPath)}>
 					<FolderOpen />
 					Reveal in file manager
 				</ContextMenuItem>
@@ -200,6 +199,7 @@ function ProfileSubmenu({ project }: { project: Project }) {
 			void queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
 			void queryClient.invalidateQueries({ queryKey: queryKeys.sidebar() });
 		},
+		onError: (err) => toastFailure('Could not change the profile', err),
 	});
 
 	const rows = profiles.data ?? [];

@@ -1,3 +1,4 @@
+import { toastFailure } from '@lib/errorToast';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { useQueryClient } from '@tanstack/react-query';
@@ -17,8 +18,8 @@ import { useCallback } from 'react';
  * turns into the same invalidation — this one is the local echo, so the row
  * moves on the click rather than on the round trip through the event.
  *
- * **Throws.** The only caller is a row control that can say so, and a pin that
- * silently did nothing is a mark you would believe you had made.
+ * A pin that failed says so in a toast: the row's menu has closed by then, and a
+ * pin that silently did nothing is a mark you would believe you had made.
  */
 export function useSetSessionPinned(): (
 	sessionId: string,
@@ -29,7 +30,12 @@ export function useSetSessionPinned(): (
 
 	return useCallback(
 		async (sessionId: string, projectId: string, pinned: boolean) => {
-			await cmd.setSessionPinned(sessionId, pinned);
+			try {
+				await cmd.setSessionPinned(sessionId, pinned);
+			} catch (err) {
+				toastFailure(pinned ? 'Could not pin the session' : 'Could not unpin the session', err);
+				return;
+			}
 			await queryClient.invalidateQueries({ queryKey: queryKeys.sessions(projectId) });
 		},
 		[queryClient],
