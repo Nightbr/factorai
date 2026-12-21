@@ -32,7 +32,7 @@ use crate::models::{
 	GitGraphCommit, GitGraphEdge, GitGraphEdgeKind, GitGroup, GitRef, GitRefKind, GitRev,
 	GitStatus, GitWorktree, RemoteHost,
 };
-use crate::services::{files, forge};
+use crate::services::{files, forge, glab};
 use parking_lot::Mutex;
 use tracing::debug;
 
@@ -389,6 +389,10 @@ fn remote_host(repo: &Repository) -> RemoteHost {
 			RemoteHost::GitHub
 		}
 		Some(url) if url.contains("gitlab") => RemoteHost::GitLab,
+		// A self-managed GitLab is GitLab once `glab` knows it. A cache read too.
+		Some(url) if forge::url_host(url).is_some_and(|h| glab::is_gitlab_host(&h)) => {
+			RemoteHost::GitLab
+		}
 		_ => RemoteHost::Other,
 	}
 }

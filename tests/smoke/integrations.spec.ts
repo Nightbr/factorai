@@ -21,6 +21,12 @@ test.describe('integrations', () => {
 				version: '2.63.0',
 				hosts: [{ host: 'github.com', login: 'octo-user', active: true, ok: false }],
 			},
+			glabStatus: {
+				state: 'connected',
+				binaryPath: '/usr/bin/glab',
+				version: '1.140.0',
+				hosts: [{ host: 'gitlab.com', login: 'octo-user', active: true, ok: true }],
+			},
 		});
 		await page.goto('/');
 		await page.locator('aside').getByText('foo').click();
@@ -33,7 +39,7 @@ test.describe('integrations', () => {
 		await expect(modal.getByTestId('settings-gh-state')).toHaveText(/not signed in/i);
 		await expect(modal.getByTestId('settings-gh-hosts')).toContainText('octo-user');
 		// Grouped by kind, each card folded to its header like an agent's. GitHub
-		// opens by itself because it needs you; GitLab has nothing to set up.
+		// opens by itself because it needs you; a connected glab stays folded.
 		await expect(modal.getByTestId('settings-integrations-forges')).toContainText(
 			/forge platforms/i,
 		);
@@ -45,6 +51,7 @@ test.describe('integrations', () => {
 			'aria-expanded',
 			'false',
 		);
+		await expect(modal.getByTestId('settings-glab-state')).toHaveText(/connected/i);
 
 		await modal.getByTestId('settings-gh-sign-in').click();
 

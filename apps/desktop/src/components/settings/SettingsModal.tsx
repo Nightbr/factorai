@@ -25,7 +25,7 @@ import {
 } from '@components/settings/AgentsSection';
 import { KeyboardSection } from '@components/settings/KeyboardSection';
 import { NotificationsSection } from '@components/settings/NotificationsSection';
-import { IntegrationsSection } from '@components/settings/IntegrationsSection';
+import { type ForgeCliId, IntegrationsSection } from '@components/settings/IntegrationsSection';
 import { ProfilesSection } from '@components/settings/ProfilesSection';
 import { formatError } from '@lib/errors';
 import { queryKeys } from '@lib/queryKeys';
@@ -46,7 +46,7 @@ import { cmd } from '@lib/tauri';
 import { THEME_PREFS, themePrefOf } from '@lib/theme';
 import { currentPrefs, type Prefs, usePrefsStore } from '@store/prefsStore';
 import { useUpdater } from '@hooks/useUpdater';
-import type { AgentId, UpdateChannel } from '@factorai/types';
+import type { AgentId, ClaudeCliStatus, UpdateChannel } from '@factorai/types';
 import { AGENTS } from '@lib/agents';
 
 const SECTION_LABELS: Record<SettingsSection, string> = {
@@ -63,6 +63,31 @@ const SECTION_LABELS: Record<SettingsSection, string> = {
 	advanced: 'Advanced',
 	about: 'About',
 };
+
+/** The forge CLIs' override fields: where each lives in the draft and in
+ *  SQLite, how to probe it, and which status to refresh once it is saved. */
+const FORGE_BINARIES: {
+	id: ForgeCliId;
+	key: 'ghBinary' | 'glabBinary';
+	setting: 'ghBinaryPath' | 'glabBinaryPath';
+	validate: (path: string) => Promise<ClaudeCliStatus>;
+	queryKey: readonly unknown[];
+}[] = [
+	{
+		id: 'gh',
+		key: 'ghBinary',
+		setting: 'ghBinaryPath',
+		validate: (path) => cmd.validateGhBinary(path),
+		queryKey: queryKeys.ghCli(),
+	},
+	{
+		id: 'glab',
+		key: 'glabBinary',
+		setting: 'glabBinaryPath',
+		validate: (path) => cmd.validateGlabBinary(path),
+		queryKey: queryKeys.glabCli(),
+	},
+];
 
 interface SettingsModalProps {
 	/** Which section is showing, or null for closed. Driven by `?settings=`. */
@@ -108,6 +133,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 			routinesOpenTab: openTabOf(await cmd.getSetting('routinesOpenTab')),
 			updateChannel: channelOf(await cmd.getSetting('updateChannel')),
 			ghBinary: (await cmd.getSetting('ghBinaryPath')) ?? '',
+			glabBinary: (await cmd.getSetting('glabBinaryPath')) ?? '',
 		}),
 		staleTime: Number.POSITIVE_INFINITY,
 		retry: false,
@@ -165,6 +191,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 								routinesOpenTab: false,
 								updateChannel: 'stable',
 								ghBinary: '',
+								glabBinary: '',
 							}
 						}
 						dirtyRef={dirtyRef}
@@ -188,6 +215,7 @@ interface SettingsFormProps {
 		| 'routinesOpenTab'
 		| 'updateChannel'
 		| 'ghBinary'
+		| 'glabBinary'
 	>;
 	/** Where the shell reads "is there an edit" from, for its click-outside
 	 *  guard. The form is the only thing that knows. */
@@ -204,9 +232,14 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 	// One probe per agent (F30): a bad Codex path must not block Save because
 	// of a Claude answer, and vice versa.
 	const [probes, setProbes] = useState<Partial<Record<AgentId, BinaryProbe | null>>>({});
-	// The `gh` override's probe, kept apart from the agents': it is a forge CLI,
-	// not an agent, and its key is not an `AgentId` (F33).
-	const [ghProbe, setGhProbe] = useState<BinaryProbe | null>(null);
+	// The forge CLIs' override probes, kept apart from the agents': `gh` and
+	// `glab` are not agents, and their keys are not `AgentId`s (F33).
+	const [forgeProbes, setForgeProbes] = useState<Record<ForgeCliId, BinaryProbe | null>>({
+		gh: null,
+		glab: null,
+	});
+	const setForgeProbe = (id: ForgeCliId, probe: BinaryProbe | null) =>
+		setForgeProbes((all) => ({ ...all, [id]: probe }));
 	const [saving, setSaving] = useState(false);
 	const [failure, setFailure] = useState<string | null>(null);
 	const applyPrefs = usePrefsStore((s) => s.applyPrefs);
@@ -224,11 +257,11 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 		const probe = probes[id];
 		return probe && !probe.status.installed && probe.path === binaryOverride(draft[BINARY_KEY[id]]);
 	});
-	const ghBad =
-		ghProbe !== null &&
-		!ghProbe.status.installed &&
-		ghProbe.path === binaryOverride(draft.ghBinary);
-	const canSave = dirty.length > 0 && !knownBad && !ghBad && !saving;
+	const forgeBad = FORGE_BINARIES.some(({ id, key }) => {
+		const probe = forgeProbes[id];
+		return probe && !probe.status.installed && probe.path === binaryOverride(draft[key]);
+	});
+	const canSave = dirty.length > 0 && !knownBad && !forgeBad && !saving;
 
 	function set<K extends keyof SettingsValues>(key: K, value: SettingsValues[K]) {
 		setFailure(null);
@@ -256,13 +289,16 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 					}
 				}
 			}
-			const ghPath = binaryOverride(draft.ghBinary);
-			if (ghPath && ghPath !== binaryOverride(saved.ghBinary)) {
-				const status =
-					ghProbe?.path === ghPath ? ghProbe.status : await cmd.validateGhBinary(ghPath);
-				setGhProbe({ path: ghPath, status });
+			const forgePaths: Partial<Record<ForgeCliId, string | null>> = {};
+			for (const { id, key, validate } of FORGE_BINARIES) {
+				const path = binaryOverride(draft[key]);
+				forgePaths[id] = path;
+				if (!path || path === binaryOverride(saved[key])) continue;
+				const known = forgeProbes[id];
+				const status = known?.path === path ? known.status : await validate(path);
+				setForgeProbe(id, { path, status });
 				if (!status.installed) {
-					setFailure('Nothing runnable at that path for gh.');
+					setFailure(`Nothing runnable at that path for ${id}.`);
 					return;
 				}
 			}
@@ -307,10 +343,12 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				// About reads the channel under its own key.
 				queryClient.setQueryData(queryKeys.setting('updateChannel'), draft.updateChannel);
 			}
-			// The forge CLI (F33, ADR-0082). Rust spawns it, so SQLite.
-			if (ghPath !== binaryOverride(saved.ghBinary)) {
-				await cmd.setSetting('ghBinaryPath', ghPath);
-				await queryClient.invalidateQueries({ queryKey: queryKeys.ghCli() });
+			// The forge CLIs (F33, ADR-0082). Rust spawns them, so SQLite.
+			for (const { id, key, setting, queryKey } of FORGE_BINARIES) {
+				const path = forgePaths[id] ?? null;
+				if (path === binaryOverride(saved[key])) continue;
+				await cmd.setSetting(setting, path);
+				await queryClient.invalidateQueries({ queryKey });
 			}
 			queryClient.setQueryData(queryKeys.setting('claudeBinaryPath'), {
 				claudeBinary: paths.claude ?? '',
@@ -319,7 +357,8 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				routinesMaxConcurrent: concurrent ?? '',
 				routinesOpenTab: draft.routinesOpenTab,
 				updateChannel: draft.updateChannel,
-				ghBinary: ghPath ?? '',
+				ghBinary: forgePaths.gh ?? '',
+				glabBinary: forgePaths.glab ?? '',
 			});
 			applyPrefs(prefsOf(draft));
 			if (channelChanged && !import.meta.env.DEV) checkNow();
@@ -580,10 +619,10 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 
 					{section === 'integrations' && (
 						<IntegrationsSection
-							ghBinary={draft.ghBinary}
-							onGhBinary={(v) => set('ghBinary', v)}
-							probe={ghProbe}
-							onProbed={setGhProbe}
+							binaries={{ gh: draft.ghBinary, glab: draft.glabBinary }}
+							onBinary={(id, v) => set(id === 'gh' ? 'ghBinary' : 'glabBinary', v)}
+							probes={forgeProbes}
+							onProbed={setForgeProbe}
 							showPullRequests={draft.showPullRequests}
 							onShowPullRequests={(v) => set('showPullRequests', v)}
 							onLeave={onClose}
@@ -659,6 +698,7 @@ function prefsOf(values: SettingsValues): Prefs {
 		routinesOpenTab: _openTab,
 		updateChannel: _channel,
 		ghBinary: _gh,
+		glabBinary: _glab,
 		...prefs
 	} = values;
 	return prefs;

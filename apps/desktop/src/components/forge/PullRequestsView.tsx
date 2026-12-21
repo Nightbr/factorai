@@ -1,6 +1,7 @@
 import type {
 	CheckRollup,
 	CheckStatus,
+	MergeStatus,
 	PullRequest,
 	PullRequests,
 	PullRequestCheck,
@@ -28,6 +29,7 @@ import { resolveCheckout, useActiveCheckout } from '@hooks/useActiveCheckout';
 import { usePullRequests } from '@hooks/usePullRequests';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { formatRelative } from '@lib/format';
+import { type ForgeTerms, forgeTerms } from '@lib/forgeTerms';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd, openExternally } from '@lib/tauri';
 
@@ -40,15 +42,16 @@ import { cmd, openExternally } from '@lib/tauri';
  */
 export function PullRequestsView() {
 	const { data } = usePullRequests();
-	if (!data) return <Empty>Asking GitHub…</Empty>;
-	if (data.status !== 'ready') return <NotReady data={data} />;
+	if (!data) return <Empty>Looking for pull requests…</Empty>;
+	const terms = forgeTerms(data.forge);
+	if (data.status !== 'ready') return <NotReady data={data} terms={terms} />;
 	if (data.pullRequests.length === 0) {
-		return <Empty>{`No pull request has ${data.branch ?? 'this branch'} as its head.`}</Empty>;
+		return <Empty>{`No ${terms.item} has ${data.branch ?? 'this branch'} as its head.`}</Empty>;
 	}
 	return (
 		<ul className="space-y-1 px-2" data-testid="pr-list">
 			{data.pullRequests.map((pr, i) => (
-				<PullRequestCard key={pr.number} pr={pr} defaultOpen={i === 0} />
+				<PullRequestCard key={pr.number} pr={pr} terms={terms} defaultOpen={i === 0} />
 			))}
 		</ul>
 	);
@@ -56,7 +59,7 @@ export function PullRequestsView() {
 
 /** What stands between this checkout and its pull requests, and the one way
  *  past it. */
-function NotReady({ data }: { data: PullRequests }) {
+function NotReady({ data, terms }: { data: PullRequests; terms: ForgeTerms }) {
 	const settings = useSettingsModal();
 	const toSettings = (
 		<Button variant="outline" size="sm" onClick={() => settings.open('integrations')}>
@@ -64,11 +67,11 @@ function NotReady({ data }: { data: PullRequests }) {
 		</Button>
 	);
 	switch (data.status) {
-		case 'ghMissing':
+		case 'cliMissing':
 			return (
 				<Notice
-					testId="pr-gh-missing"
-					text="Pull requests are read through the GitHub CLI, and gh is not installed."
+					testId="pr-cli-missing"
+					text={`${terms.items} are read through the ${terms.cliName}, and ${terms.cli} is not installed.`}
 				>
 					{toSettings}
 				</Notice>
@@ -77,7 +80,7 @@ function NotReady({ data }: { data: PullRequests }) {
 			return (
 				<Notice
 					testId="pr-signed-out"
-					text="gh is installed but not signed in to this repository's host."
+					text={`${terms.cli} is installed but not signed in to this repository's host.`}
 				>
 					{toSettings}
 				</Notice>
@@ -86,7 +89,7 @@ function NotReady({ data }: { data: PullRequests }) {
 			return (
 				<Notice
 					testId="pr-unreachable"
-					text="GitHub did not answer. The tab asks again in a minute, or use refresh."
+					text={`${terms.name} did not answer. The tab asks again in a minute, or use refresh.`}
 				/>
 			);
 		case 'noDefaultRepo':
@@ -97,9 +100,14 @@ function NotReady({ data }: { data: PullRequests }) {
 				/>
 			);
 		case 'failed':
-			return <Notice testId="pr-failed" text={data.message ?? 'gh failed without saying why.'} />;
+			return (
+				<Notice
+					testId="pr-failed"
+					text={data.message ?? `${terms.cli} failed without saying why.`}
+				/>
+			);
 		default:
-			return <Empty>No pull requests for this checkout.</Empty>;
+			return <Empty>{`No ${terms.items.toLowerCase()} for this checkout.`}</Empty>;
 	}
 }
 
@@ -141,7 +149,32 @@ const REVIEW: Record<ReviewDecision, string> = {
 	reviewRequired: 'Review required',
 };
 
-function PullRequestCard({ pr, defaultOpen }: { pr: PullRequest; defaultOpen: boolean }) {
+/** GitLab's merge status as a sentence, toned like a review decision: green
+ *  for go, red for a fix only the branch can make, quiet for waiting. Never
+ *  amber (DESIGN.md, the One Amber Rule). */
+const MERGE: Record<MergeStatus, { label: string; tone: string }> = {
+	mergeable: { label: 'Ready to merge', tone: 'text-status-working' },
+	needsApproval: { label: 'Needs approval', tone: 'text-secondary-foreground' },
+	changesRequested: { label: 'Changes requested', tone: 'text-destructive' },
+	conflict: { label: 'Has conflicts', tone: 'text-destructive' },
+	needsRebase: { label: 'Needs a rebase', tone: 'text-destructive' },
+	pipelineRunning: { label: 'Pipeline running', tone: 'text-muted-foreground' },
+	pipelineMustPass: { label: 'Pipeline must pass', tone: 'text-destructive' },
+	discussionsOpen: { label: 'Unresolved threads', tone: 'text-secondary-foreground' },
+	draft: { label: 'Draft', tone: 'text-muted-foreground' },
+	checking: { label: 'Checking…', tone: 'text-muted-foreground' },
+	blocked: { label: 'Blocked', tone: 'text-secondary-foreground' },
+};
+
+function PullRequestCard({
+	pr,
+	terms,
+	defaultOpen,
+}: {
+	pr: PullRequest;
+	terms: ForgeTerms;
+	defaultOpen: boolean;
+}) {
 	const [open, setOpen] = useState(defaultOpen);
 	const state = STATE[stateOf(pr)];
 	const StateIcon = state.icon;
@@ -161,7 +194,9 @@ function PullRequestCard({ pr, defaultOpen }: { pr: PullRequest; defaultOpen: bo
 					aria-hidden
 				/>
 				<StateIcon className={`size-4 shrink-0 ${state.tone}`} aria-label={state.label} />
-				<span className="shrink-0 font-mono text-muted-foreground text-xs">#{pr.number}</span>
+				<span className="shrink-0 font-mono text-muted-foreground text-xs">
+					{terms.ref(pr.number)}
+				</span>
 				<span className="min-w-0 flex-1 truncate text-sm" title={pr.title}>
 					{pr.title}
 				</span>
@@ -200,6 +235,12 @@ function PullRequestCard({ pr, defaultOpen }: { pr: PullRequest; defaultOpen: bo
 						>
 							{REVIEW[pr.reviewDecision]}
 						</span>
+					</p>
+				)}
+				{pr.mergeStatus && pr.mergeStatus !== 'draft' && (
+					<p data-testid={`pr-${pr.number}-merge`} className="text-xs">
+						<span className="text-muted-foreground">Merge: </span>
+						<span className={MERGE[pr.mergeStatus].tone}>{MERGE[pr.mergeStatus].label}</span>
 					</p>
 				)}
 				<Checks checks={pr.checks} />

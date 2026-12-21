@@ -90,6 +90,49 @@ function fixture(): TestFixture {
 			version: '2.63.0',
 			hosts: [{ host: 'github.com', login: 'ada-lovelace', active: true, ok: true }],
 		},
+		glabStatus: {
+			state: 'connected',
+			binaryPath: '/usr/bin/glab',
+			version: '1.140.0',
+			hosts: [{ host: 'gitlab.com', login: 'ada-lovelace', active: true, ok: true }],
+		},
+	};
+}
+
+/** The same checkout, its remote on GitLab: one open MR waiting on approval,
+ *  its pipeline's jobs as checks. */
+function gitLabFixture(): TestFixture {
+	const base = fixture();
+	const job = (name: string, status: PullRequest['checks'][number]['status']) => ({
+		...run(name, status),
+		url: `https://gitlab.com/ada/billing-api/-/jobs/${name}`,
+	});
+	return {
+		...base,
+		pullRequests: {
+			[ROOT]: {
+				status: 'ready',
+				forge: 'gitLab',
+				branch: BRANCH,
+				message: null,
+				pullRequests: [
+					pr({
+						number: 42,
+						title: 'fix: key invoices on the webhook event id',
+						url: 'https://gitlab.com/ada/billing-api/-/merge_requests/42',
+						mergeStatus: 'needsApproval',
+						rollup: 'failure',
+						checks: [
+							job('lint', 'failure'),
+							job('unit', 'pending'),
+							job('typecheck', 'success'),
+							job('e2e: flaky', 'neutral'),
+							job('deploy', 'neutral'),
+						],
+					}),
+				],
+			},
+		},
 	};
 }
 
@@ -111,5 +154,16 @@ test('pull requests: Settings › Integrations, signed in', async ({ page }) => 
 	await page.getByTestId('settings-nav-integrations').click();
 	const modal = page.getByTestId('settings-modal');
 	await expect(modal.getByTestId('settings-gh-state')).toHaveText(/connected/i);
+	await expect(modal.getByTestId('settings-glab-state')).toHaveText(/connected/i);
 	await shot(page, 'pull-requests-integrations', await around([modal], 0));
+});
+
+test('pull requests: a GitLab checkout, its merge request', async ({ page }) => {
+	await installMockBridge(page, gitLabFixture());
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await page.getByRole('tab', { name: 'Merge requests' }).click();
+	await expect(page.getByTestId('pr-42-merge')).toBeVisible();
+	await shot(page, 'pull-requests-gitlab', await around([page.getByTestId('file-tree-panel')], 0));
 });

@@ -7,6 +7,7 @@ pub mod file_watch;
 pub mod files;
 pub mod forge;
 pub mod git;
+pub mod glab;
 pub mod ide;
 pub mod indexer;
 pub mod jsonl;

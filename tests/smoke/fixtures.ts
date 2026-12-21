@@ -36,6 +36,8 @@ import type {
 	TerminalId,
 	TerminalStatusDto,
 	SidebarRow,
+	ForgeCliStatus,
+	PullRequests,
 } from '@factorai/types';
 import { readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
@@ -107,6 +109,22 @@ export interface TestFixture {
 	 *  project itself — the shape almost every project has, so a spec only
 	 *  declares this when worktrees are what it is testing. */
 	gitWorktrees?: Record<string, GitWorktree[]>;
+	/** What `check_gh_cli` / `check_glab_cli` report (F11, F33). Absent → not
+	 *  installed. */
+	ghStatus?: ForgeCliStatus;
+	glabStatus?: ForgeCliStatus;
+	/** PRs (or GitLab MRs) per checkout path (F33). No entry → `noForge`. An
+	 *  answer without `forge` is GitHub's, and a PR without `mergeStatus` has
+	 *  none. */
+	pullRequests?: Record<
+		string,
+		Omit<PullRequests, 'forge' | 'pullRequests'> & {
+			forge?: PullRequests['forge'];
+			pullRequests: (Omit<PullRequests['pullRequests'][number], 'mergeStatus'> & {
+				mergeStatus?: PullRequests['pullRequests'][number]['mergeStatus'];
+			})[];
+		}
+	>;
 	gitGraphs?: Record<string, GitGraph>;
 	gitCommits?: Record<string, GitCommitDetail>;
 	/** Version to report as downloaded and staged, for the F14 update badge. */

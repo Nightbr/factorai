@@ -103,8 +103,8 @@ test.describe('pull requests tab', () => {
 		await expect(first.getByRole('button', { name: 'Open in browser' })).toBeVisible();
 	});
 
-	test('@smoke no tab off GitHub, and a signed-out gh leads to Settings', async ({ page }) => {
-		// No answer for the checkout: the mock says `notGitHub`, and the strip
+	test('@smoke no tab off a forge, and a signed-out gh leads to Settings', async ({ page }) => {
+		// No answer for the checkout: the mock says `noForge`, and the strip
 		// keeps its three tabs.
 		await installMockBridge(page, fixtureWithChanges());
 		await openPanel(page);
@@ -124,6 +124,39 @@ test.describe('pull requests tab', () => {
 		);
 	});
 
+	test('@smoke a GitLab checkout gets an MR tab, with merge status and !refs', async ({ page }) => {
+		await installMockBridge(
+			page,
+			withPullRequests({
+				status: 'ready',
+				forge: 'gitLab',
+				branch: 'main',
+				message: null,
+				pullRequests: [
+					pr({
+						number: 42,
+						title: 'Stop billing twice on retry',
+						url: 'https://gitlab.com/acme/foo/-/merge_requests/42',
+						mergeStatus: 'needsApproval',
+						rollup: 'pending',
+						checks: [
+							{ name: 'unit', status: 'pending', url: null, startedAt: null, completedAt: null },
+						],
+					}),
+				],
+			}),
+		);
+		await openPanel(page);
+
+		const tab = page.getByRole('tab', { name: 'Merge requests' });
+		await tab.click();
+		await expect(tab).toContainText('MR');
+		const first = page.getByTestId('pr-42');
+		await expect(first).toContainText('!42');
+		await expect(page.getByTestId('pr-42-merge')).toHaveText('Merge: Needs approval');
+		await expect(page.getByRole('tab', { name: 'Pull requests' })).toHaveCount(0);
+	});
+
 	test('a stored PR tab on a checkout with none selects Files, and draws its body', async ({
 		page,
 	}) => {
@@ -136,7 +169,7 @@ test.describe('pull requests tab', () => {
 		});
 		await installMockBridge(
 			page,
-			withPullRequests({ status: 'notGitHub', branch: 'main', message: null, pullRequests: [] }),
+			withPullRequests({ status: 'noForge', branch: 'main', message: null, pullRequests: [] }),
 		);
 		await openPanel(page);
 

@@ -441,12 +441,14 @@ git_blob_at(path: String, commit: String, max_bytes: Option<usize>) -> Option<Fi
 // Read-only like the rest, and it doubles as the IDE bridge's path scope.
 git_worktrees(project_path: String) -> Vec<GitWorktree>
 
-// forge (F33, ADR-0082). Each one spawns `gh` on the blocking pool; the first
-// and third reach the network. None of them fails for gh missing, signed out
-// or offline: those are states in the payload.
-check_gh_cli() -> GhStatus                                    // honours github.binary
+// forge (F33, ADR-0082). Each one spawns `gh` or `glab` on the blocking pool;
+// the checks and the list reach the network. None of them fails for a CLI
+// missing, signed out or offline: those are states in the payload.
+check_gh_cli() -> ForgeCliStatus                              // honours github.binary
 validate_gh_binary(path: String) -> ClaudeCliStatus           // the override field's blur check
-forge_pull_requests(checkout_path: String) -> PullRequests    // every PR whose head is that branch
+check_glab_cli() -> ForgeCliStatus                            // honours gitlab.binary
+validate_glab_binary(path: String) -> ClaudeCliStatus         // the same, for glab
+forge_pull_requests(checkout_path: String) -> PullRequests    // every PR (or MR) whose head is that branch
 
 // memory / plans — PLANNED. Neither is registered yet (roadmap item 2 (#14)).
 // `read_claude_md` / `write_claude_md` were here and are dropped: F26 makes
@@ -1529,6 +1531,34 @@ stores no credential.
   (`CheckRun` and `StatusContext`) are read into one.
 - **Tests** run a fake `gh` script against `tests/fixtures/forge/`, in a real
   repository made with `git2`.
+
+**GitLab** is `services/glab.rs` (#142), on the same model and sharing
+`forge::run`, the branch rule and the check roll-up. `forge::pull_requests`
+picks the forge from the remote's host: a GitHub host, then a GitLab host, then
+`gh`'s and `glab`'s host caches refreshed in that order.
+
+- **The binary** is `find_binary("glab", override)`, the override
+  `SettingKey::GlabBinaryPath` (`gitlab.binary`) through
+  `settings::glab_binary_override`. `glab` also runs with `NO_PROMPT`,
+  `GLAB_CHECK_UPDATE=false` and `GLAB_SEND_TELEMETRY=false`.
+- **`glab auth status --all --output json`** gives the hosts. It exits 1 when
+  any host fails, with the JSON still on stdout, so its exit code is not read. A
+  `glab` without `--output` (Ubuntu ships 1.36) is read from its text form.
+  Its own host cache works as `gh`'s; `is_gitlab_host` is `gitlab.com`, a
+  subdomain of it, or a cached host, and `git::remote_host` reads it.
+- **One `glab api graphql` call** lists the MRs: the project's
+  `mergeRequests(sourceBranches: [branch], state: all, first: 50, sort:
+  UPDATED_DESC)` with each one's `detailedMergeStatus`, diff stats, source
+  project, and its head pipeline's jobs (retried ones left out). The project
+  asked is the one behind a remote named `upstream` on the same host, else
+  `origin`'s when the branch is pushed elsewhere, else the push remote's; an MR
+  is kept when its source project is the push remote's. A `project: null`
+  answer refreshes the host cache before it is called signed out or failed.
+- **A missing CLI counts as asked** in both host caches, so `find_binary`'s
+  login-shell tier does not run on every poll of a checkout on no forge; a
+  timed-out auth check keeps the hosts already known.
+  20 seconds, like `gh pr list`.
+- **Tests** run a fake `glab` script against the same fixtures folder.
 
 ### `settings`
 

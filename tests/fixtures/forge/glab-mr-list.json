@@ -1,0 +1,143 @@
+{
+	"data": {
+		"project": {
+			"mergeRequests": {
+				"nodes": [
+					{
+						"iid": "44",
+						"title": "fix: duplicate invoices, from a fork",
+						"webUrl": "https://gitlab.com/octo/billing/-/merge_requests/44",
+						"state": "opened",
+						"draft": false,
+						"sourceBranch": "main",
+						"targetBranch": "main",
+						"updatedAt": "2026-12-21T10:00:00Z",
+						"detailedMergeStatus": "MERGEABLE",
+						"diffStatsSummary": {
+							"additions": 2,
+							"deletions": 1
+						},
+						"sourceProject": {
+							"fullPath": "someone-else/billing"
+						},
+						"headPipeline": null
+					},
+					{
+						"iid": "42",
+						"title": "fix: key invoices on the Stripe event id",
+						"webUrl": "https://gitlab.com/octo/billing/-/merge_requests/42",
+						"state": "opened",
+						"draft": false,
+						"sourceBranch": "fix/duplicate-invoices",
+						"targetBranch": "main",
+						"updatedAt": "2026-12-21T09:30:00Z",
+						"detailedMergeStatus": "NOT_APPROVED",
+						"diffStatsSummary": {
+							"additions": 53,
+							"deletions": 3
+						},
+						"sourceProject": {
+							"fullPath": "octo/billing"
+						},
+						"headPipeline": {
+							"status": "FAILED",
+							"jobs": {
+								"nodes": [
+									{
+										"name": "deploy",
+										"status": "MANUAL",
+										"webPath": "/octo/billing/-/jobs/9004",
+										"startedAt": "2026-12-21T09:02:00Z",
+										"finishedAt": null,
+										"allowFailure": false
+									},
+									{
+										"name": "unit",
+										"status": "RUNNING",
+										"webPath": "/octo/billing/-/jobs/9003",
+										"startedAt": "2026-12-21T09:02:00Z",
+										"finishedAt": null,
+										"allowFailure": false
+									},
+									{
+										"name": "e2e: flaky",
+										"status": "FAILED",
+										"webPath": "/octo/billing/-/jobs/9002",
+										"startedAt": "2026-12-21T09:02:00Z",
+										"finishedAt": "2026-12-21T09:05:00Z",
+										"allowFailure": true
+									},
+									{
+										"name": "lint",
+										"status": "FAILED",
+										"webPath": "/octo/billing/-/jobs/9001",
+										"startedAt": "2026-12-21T09:02:00Z",
+										"finishedAt": "2026-12-21T09:05:00Z",
+										"allowFailure": false
+									},
+									{
+										"name": "typecheck",
+										"status": "SUCCESS",
+										"webPath": "/octo/billing/-/jobs/9000",
+										"startedAt": "2026-12-21T09:02:00Z",
+										"finishedAt": "2026-12-21T09:05:00Z",
+										"allowFailure": false
+									}
+								]
+							}
+						}
+					},
+					{
+						"iid": "37",
+						"title": "fix: retry invoice webhooks",
+						"webUrl": "https://gitlab.com/octo/billing/-/merge_requests/37",
+						"state": "merged",
+						"draft": false,
+						"sourceBranch": "fix/duplicate-invoices",
+						"targetBranch": "main",
+						"updatedAt": "2026-12-19T16:00:00Z",
+						"detailedMergeStatus": "NOT_OPEN",
+						"diffStatsSummary": {
+							"additions": 20,
+							"deletions": 4
+						},
+						"sourceProject": {
+							"fullPath": "octo/billing"
+						},
+						"headPipeline": {
+							"status": "SUCCESS",
+							"jobs": {
+								"nodes": [
+									{
+										"name": "unit",
+										"status": "SUCCESS",
+										"webPath": "/octo/billing/-/jobs/8001",
+										"startedAt": "2026-12-21T09:02:00Z",
+										"finishedAt": "2026-12-21T09:05:00Z",
+										"allowFailure": false
+									}
+								]
+							}
+						}
+					},
+					{
+						"iid": "31",
+						"title": "wip: invoice dedupe",
+						"webUrl": "https://gitlab.com/octo/billing/-/merge_requests/31",
+						"state": "closed",
+						"draft": true,
+						"sourceBranch": "fix/duplicate-invoices",
+						"targetBranch": "main",
+						"updatedAt": "2026-12-10T12:00:00Z",
+						"detailedMergeStatus": "NOT_OPEN",
+						"diffStatsSummary": null,
+						"sourceProject": {
+							"fullPath": "octo/billing"
+						},
+						"headPipeline": null
+					}
+				]
+			}
+		}
+	}
+}

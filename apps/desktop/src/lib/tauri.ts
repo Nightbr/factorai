@@ -8,7 +8,10 @@ import type {
 	GitRev,
 	GitStatus,
 	GitWorktree,
-	GhStatus,
+	Forge,
+	ForgeCliStatus,
+	MergeStatus,
+	PullRequest,
 	PullRequests,
 	ImageContents,
 	ImportCandidate,
@@ -272,13 +275,19 @@ export const cmd = {
 	/** Where `gh` is, its version and the hosts it is signed in to, honouring
 	 *  the `ghBinaryPath` override (F33, ADR-0082). Spawns `gh auth status`,
 	 *  which reaches the network. */
-	checkGhCli: () => invoke<GhStatus>('check_gh_cli'),
+	checkGhCli: () => invoke<ForgeCliStatus>('check_gh_cli'),
 	/** Probe one path as if it were the `gh` override, without saving it. No
 	 *  fallback to the probe, no network. */
 	validateGhBinary: (path: string) => invoke<ClaudeCliStatus>('validate_gh_binary', { path }),
-	/** Every PR whose head is the branch checked out at `checkoutPath` — the
-	 *  checkout the panel shows (F21), not the project root (F33). Never
-	 *  rejects for gh missing, signed out or offline: those are `status`. */
+	/** `glab`'s, honouring the `glabBinaryPath` override (F11, F33). Spawns
+	 *  `glab auth status`, which reaches the network. */
+	checkGlabCli: () => invoke<ForgeCliStatus>('check_glab_cli'),
+	/** Probe one path as if it were the `glab` override, without saving it. */
+	validateGlabBinary: (path: string) => invoke<ClaudeCliStatus>('validate_glab_binary', { path }),
+	/** Every PR (or GitLab MR) whose head is the branch checked out at
+	 *  `checkoutPath` — the checkout the panel shows (F21), not the project
+	 *  root (F33). Never rejects for a missing CLI, signed out or offline:
+	 *  those are `status`. */
 	forgePullRequests: (checkoutPath: string) =>
 		invoke<PullRequests>('forge_pull_requests', { checkoutPath }),
 	/** One page of the commit graph, lanes already assigned in Rust (F18).
@@ -799,6 +808,13 @@ function mockUuid(seed: string): string {
 	return `${hex}-0000-4000-8000-${hex}00000000`.slice(0, 36);
 }
 
+/** A `PullRequests` as a test writes it: `forge` and each PR's `mergeStatus`
+ *  may be left out, and are filled in as GitHub's. */
+type FixturePullRequests = Omit<PullRequests, 'forge' | 'pullRequests'> & {
+	forge?: Forge | null;
+	pullRequests: (Omit<PullRequest, 'mergeStatus'> & { mergeStatus?: MergeStatus | null })[];
+};
+
 interface TestFixture {
 	projects?: Project[];
 	/** The sidebar's tree (F1, ADR-0025). **Optional, and usually omitted**: when
@@ -857,9 +873,12 @@ interface TestFixture {
 	/** Commit details keyed by SHA, for the F18 detail pane. */
 	gitCommits?: Record<string, GitCommitDetail>;
 	/** What `check_gh_cli` reports (F33). Absent → `gh` is not installed. */
-	ghStatus?: GhStatus;
-	/** PRs per checkout path (F33). A checkout with no entry is not on GitHub. */
-	pullRequests?: Record<string, PullRequests>;
+	ghStatus?: ForgeCliStatus;
+	/** What `check_glab_cli` reports (F11). Absent → `glab` is not installed. */
+	glabStatus?: ForgeCliStatus;
+	/** PRs per checkout path (F33). A checkout with no entry is on no forge.
+	 *  An answer without `forge` is GitHub's. */
+	pullRequests?: Record<string, FixturePullRequests>;
 	/** Version to report as downloaded and staged, for the F14 update badge.
 	 *  The real updater is a Tauri plugin and inert in the browser, so this is
 	 *  the only way to reach the `ready` state from a test. */
@@ -1729,6 +1748,22 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				version: null,
 				hosts: [],
 			}) as unknown as T;
+		case 'check_glab_cli':
+			return (fx?.glabStatus ?? {
+				state: 'notInstalled',
+				binaryPath: null,
+				version: null,
+				hosts: [],
+			}) as unknown as T;
+		case 'validate_glab_binary': {
+			const path = String(args?.path ?? '');
+			const ok = path.endsWith('/glab');
+			return {
+				installed: ok,
+				binaryPath: ok ? path : null,
+				version: ok ? (fx?.glabStatus?.version ?? null) : null,
+			} as unknown as T;
+		}
 		case 'validate_gh_binary': {
 			// Any path ending in `/gh` resolves, as `agentStatusFor` treats the
 			// agents: enough for the override field's blur check to be exercised.
@@ -1742,12 +1777,25 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		}
 		case 'forge_pull_requests': {
 			const checkoutPath = String(args?.checkoutPath ?? '');
-			return (fx?.pullRequests?.[checkoutPath] ?? {
-				status: 'notGitHub',
-				branch: null,
-				pullRequests: [],
-				message: null,
-			}) as unknown as T;
+			const answer = fx?.pullRequests?.[checkoutPath];
+			if (!answer) {
+				return {
+					status: 'noForge',
+					forge: null,
+					branch: null,
+					pullRequests: [],
+					message: null,
+				} as unknown as T;
+			}
+			const onForge = !['noForge', 'noRepository', 'detached'].includes(answer.status);
+			return {
+				...answer,
+				forge: answer.forge !== undefined ? answer.forge : onForge ? 'gitHub' : null,
+				pullRequests: answer.pullRequests.map((pr) => ({
+					...pr,
+					mergeStatus: pr.mergeStatus ?? null,
+				})),
+			} as unknown as T;
 		}
 		case 'validate_agent_binary':
 			return agentStatusFor(
