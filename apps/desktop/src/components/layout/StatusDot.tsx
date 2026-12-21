@@ -60,8 +60,8 @@ function appearance(status: SessionIndicator | undefined, background: boolean) {
 	return { label: LABEL[status], shape: cn('rounded-full', COLOR[status]) };
 }
 
-/** The centre reports execution or a request. Only the outer ring moves
- * until the current reply has been seen (F10, DESIGN.md § Status Dot). */
+/** The centre reports execution or a request. A steady outer ring marks a
+ * reply not yet seen (F10, DESIGN.md § Status Dot). */
 export function StatusDot({
 	status,
 	sessionId,
@@ -112,7 +112,7 @@ export function StatusDot({
 				<span
 					aria-hidden
 					className={cn(
-						'pointer-events-none absolute rounded-full border border-foreground/85 motion-safe:animate-unread-pulse',
+						'pointer-events-none absolute rounded-full border border-foreground/85',
 						awaiting ? 'top-1/2 left-1/2 -translate-1/2' : '-inset-[3px]',
 						awaiting && (badge ? 'size-3.5' : 'size-4'),
 					)}
