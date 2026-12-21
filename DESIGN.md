@@ -866,14 +866,15 @@ where the surface stood, on that surface's own ground: no card, no scrim, nothin
 floating, because the frame round it is still working.
 
 - **Centred, one column, 448px at most**, 16px from the edges, 12px between its
-  parts. It scrolls itself, since a shell split can be dragged shorter than it is.
+  parts. In a short surface the error block is what shrinks, so the actions stay on
+  screen; past that the box scrolls.
 - **Title:** a 14px destructive triangle and `<Surface> crashed` in 14px medium.
   The triangle is the only red. The surface is one the reader can point at, so
   *The file panel*, never a component's name.
 - **What survived**, one 12px muted sentence. It is the first thing a person with
   an agent running wants to know, so it comes before the error.
-- **The error:** 12px mono on `background` with a hairline and 6px radius, 192px at
-  most. The message in full tone, the component stack muted under it.
+- **The error:** 12px mono on `background` with a hairline and 6px radius, 56px to
+  192px tall. The message in full tone, the component stack muted under it.
 - **Actions:** Try again is `outline`; Copy details and Report an issue are
   `quiet`. Never Reload, which belongs to the full screen.
 - **Where 448px has no meaning**, in the 48px rail, the box is one destructive

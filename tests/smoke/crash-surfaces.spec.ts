@@ -218,6 +218,11 @@ test('@smoke a crashed shell pane keeps the strip that closes it', async ({ page
 
 	await expect(box(page, 'The shell')).toBeVisible();
 	await expect(page.locator('.xterm:visible')).toBeVisible();
+	// The split is the shortest surface there is, and the way out has to be on
+	// screen in it rather than under the stack.
+	await expect(box(page, 'The shell').getByRole('button', { name: 'Try again' })).toBeInViewport({
+		ratio: 1,
+	});
 
 	// Clicking the chip you are on collapses the split, box and all.
 	await page.getByTestId('shell-footer').getByRole('tab').click();

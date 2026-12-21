@@ -115,27 +115,29 @@ function SurfaceCrash({
 	onRetry,
 }: SurfaceCrashProps) {
 	const ctx = crashContext(error, componentStack);
+	// React indents every frame, which in a column this narrow is width lost.
+	const stack = componentStack?.trim().replace(/^\s+/gm, '');
 
 	return (
 		<div
 			role="alert"
 			data-testid="surface-crash"
-			// It scrolls itself: the shell's split can be dragged shorter than this.
+			// It scrolls itself, for a split dragged shorter than the least it needs.
 			className={cn('flex h-full min-h-0 w-full overflow-auto p-4 text-foreground', className)}
 		>
 			{/* `m-auto`, not `items-center`: a centred flex child taller than its
 			    scroller has its top cut off where no scrolling reaches it. */}
-			<div className="m-auto flex w-full max-w-md flex-col gap-3">
+			<div className="m-auto flex max-h-full w-full max-w-md flex-col gap-3">
 				<h2 className="flex items-center gap-2 font-medium text-sm">
 					<TriangleAlert className="size-3.5 shrink-0 text-destructive" aria-hidden />
 					{name} crashed
 				</h2>
 				<p className="text-muted-foreground text-xs">{survived}</p>
-				<pre className="max-h-48 select-text overflow-auto whitespace-pre-wrap rounded-md border border-border bg-background p-2.5 font-mono text-xs [overflow-wrap:anywhere]">
+				{/* The one part that gives way when the surface is short, so that Try
+				    again is on screen without scrolling for it. */}
+				<pre className="max-h-48 min-h-14 shrink select-text overflow-auto whitespace-pre-wrap rounded-md border border-border bg-background p-2.5 font-mono text-xs [overflow-wrap:anywhere]">
 					{`${error.name}: ${error.message}`}
-					{componentStack && (
-						<span className="text-muted-foreground">{`\n${componentStack.trim()}`}</span>
-					)}
+					{stack && <span className="text-muted-foreground">{`\n${stack}`}</span>}
 				</pre>
 				<div className="flex flex-wrap items-center gap-1.5">
 					<Button variant="outline" size="sm" onClick={onRetry}>
