@@ -10,6 +10,7 @@ import type {
 	GitWorktree,
 	Forge,
 	ForgeCliStatus,
+	LinearStatus,
 	MergeStatus,
 	PullRequest,
 	PullRequests,
@@ -298,6 +299,15 @@ export const cmd = {
 	checkGlabCli: () => invoke<ForgeCliStatus>('check_glab_cli'),
 	/** Probe one path as if it were the `glab` override, without saving it. */
 	validateGlabBinary: (path: string) => invoke<ClaudeCliStatus>('validate_glab_binary', { path }),
+	/** Whether Linear answers for the stored key (F34, ADR-0094). Opens the
+	 *  keychain, which may ask the human to unlock it, and reaches the network. */
+	linearStatus: () => invoke<LinearStatus>('linear_status'),
+	/** Check a personal API key with Linear and keep it. The answer is about this
+	 *  attempt: nothing is stored unless it is `connected`. */
+	linearConnect: (key: string) => invoke<LinearStatus>('linear_connect', { key }),
+	/** Forget the workspace and delete the key. `message` says so when the key
+	 *  could not be deleted. */
+	linearDisconnect: () => invoke<LinearStatus>('linear_disconnect'),
 	/** Every PR (or GitLab MR) whose head is the branch checked out at
 	 *  `checkoutPath` — the checkout the panel shows (F21), not the project
 	 *  root (F33). Never rejects for a missing CLI, signed out or offline:
@@ -910,6 +920,11 @@ interface TestFixture {
 	ghStatus?: ForgeCliStatus;
 	/** What `check_glab_cli` reports (F11). Absent → `glab` is not installed. */
 	glabStatus?: ForgeCliStatus;
+	/** What `linear_status` reports (F34). Absent → not connected. The connect
+	 *  and disconnect mocks replace it, so a spec can drive the card. */
+	linearStatus?: LinearStatus;
+	/** What `linear_connect` answers. Absent → connected to a made-up Acme. */
+	linearConnect?: LinearStatus;
 	/** PRs per checkout path (F33). A checkout with no entry is on no forge.
 	 *  An answer without `forge` is GitHub's. */
 	pullRequests?: Record<string, FixturePullRequests>;
@@ -991,6 +1006,16 @@ declare global {
 function testFixture(): TestFixture | undefined {
 	return typeof window !== 'undefined' ? window.__FACTORAI_TEST__ : undefined;
 }
+
+/** What `linear_status` answers with no connection (F34). */
+const LINEAR_OFF: LinearStatus = {
+	state: 'notConnected',
+	workspaceName: null,
+	workspaceKey: null,
+	userName: null,
+	storage: null,
+	message: null,
+};
 
 /** What the two Claude-CLI commands answer for one path, from the fixture's
  *  `claudeBinaries` map. An unlisted path is not an install — that is the branch
@@ -1791,6 +1816,24 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				version: null,
 				hosts: [],
 			}) as unknown as T;
+		case 'linear_status':
+			return (fx?.linearStatus ?? LINEAR_OFF) as unknown as T;
+		case 'linear_connect': {
+			const answer: LinearStatus = fx?.linearConnect ?? {
+				state: 'connected',
+				workspaceName: 'Acme',
+				workspaceKey: 'acme',
+				userName: 'Ada Lovelace',
+				storage: 'keychain',
+				message: null,
+			};
+			// As the real command: only a success is stored.
+			if (fx && answer.state === 'connected') fx.linearStatus = answer;
+			return answer as unknown as T;
+		}
+		case 'linear_disconnect':
+			if (fx) fx.linearStatus = undefined;
+			return LINEAR_OFF as unknown as T;
 		case 'validate_glab_binary': {
 			const path = String(args?.path ?? '');
 			const ok = path.endsWith('/glab');

@@ -2,10 +2,11 @@ import { expect, test } from '@playwright/test';
 import { fixtureOneProjectOneSession, installMockBridge } from './fixtures';
 
 /**
- * Settings › Integrations (specs/05-features.md F11, F33; ADR-0082).
+ * Settings › Integrations (specs/05-features.md F11, F33, F34; ADR-0082,
+ * ADR-0094).
  *
- * One test, for the one thing only a browser can see: **Sign in types the
- * command into a footer shell and does not run it.** What `gh auth status`
+ * The forge test is for the one thing only a browser can see: **Sign in types
+ * the command into a footer shell and does not run it.** What `gh auth status`
  * means is Rust's and is tested there against a fake `gh`; the draft diffing
  * of the override is `settingsDraft.test.ts`.
  */
@@ -72,5 +73,113 @@ test.describe('integrations', () => {
 			)
 			// No newline: Enter is the human's.
 			.toContain('gh auth login');
+	});
+
+	/**
+	 * What only a browser can see of the Linear card (F34, ADR-0094): a refused
+	 * key says so and stays in the field to be corrected, an accepted one leaves
+	 * the page, and the private-file notice shows. Which state each failure is
+	 * belongs to `tests/linear_connection.rs`.
+	 */
+	test('@smoke Linear takes a key, says where it went, and lets go of it', async ({ page }) => {
+		await installMockBridge(page, {
+			...fixtureOneProjectOneSession(),
+			linearConnect: {
+				state: 'keyRejected',
+				workspaceName: null,
+				workspaceKey: null,
+				userName: null,
+				storage: null,
+				message: 'Linear refused the key',
+			},
+		});
+		await page.goto('/');
+		await page.getByTestId('open-settings').click();
+		await page.getByTestId('settings-nav-integrations').click();
+		const modal = page.getByTestId('settings-modal');
+		await expect(modal.getByTestId('settings-integrations-trackers')).toContainText(
+			/issue trackers/i,
+		);
+		await expect(modal.getByTestId('settings-linear-state')).toHaveText(/not connected/i);
+		await expect(modal.getByTestId('settings-linear-connect')).toBeDisabled();
+
+		const key = modal.getByTestId('settings-linear-key');
+		await expect(key).toHaveAttribute('type', 'password');
+		await key.fill('lin_api_made_up');
+		await key.press('Enter');
+		await expect(modal.getByTestId('settings-linear-error')).toHaveText('Linear refused the key');
+		await expect(key).toHaveValue('lin_api_made_up');
+
+		await page.evaluate(() => {
+			const fixture = window.__FACTORAI_TEST__;
+			if (!fixture) throw new Error('no fixture');
+			fixture.linearConnect = {
+				state: 'connected',
+				workspaceName: 'Acme',
+				workspaceKey: 'acme',
+				userName: 'Ada Lovelace',
+				storage: 'file',
+				message: null,
+			};
+		});
+		await modal.getByTestId('settings-linear-connect').click();
+		await expect(modal.getByTestId('settings-linear-state')).toHaveText(/^connected$/i);
+		await expect(modal.getByTestId('settings-integration-linear')).toContainText(
+			'Acme (linear.app/acme), signed in as Ada Lovelace',
+		);
+		await expect(modal.getByTestId('settings-linear-unencrypted')).toBeVisible();
+		await expect(key).toHaveCount(0);
+		// It wrote as it was clicked: nothing is waiting for Save.
+		await expect(modal.getByTestId('settings-dirty-integrations')).toHaveCount(0);
+
+		await modal.getByTestId('settings-linear-disconnect').click();
+		await expect(modal.getByTestId('settings-linear-state')).toHaveText(/not connected/i);
+		await expect(modal.getByTestId('settings-linear-key')).toHaveValue('');
+	});
+
+	/** The keychain was locked, a wrong key was tried, then it was unlocked. The
+	 *  refusal belongs to the attempt and does not outlive it. */
+	test('@smoke Check again finds the keychain unlocked and drops an old refusal', async ({
+		page,
+	}) => {
+		const acme = { workspaceName: 'Acme', workspaceKey: 'acme', userName: 'Ada Lovelace' };
+		await installMockBridge(page, {
+			...fixtureOneProjectOneSession(),
+			linearStatus: {
+				...acme,
+				state: 'keyUnavailable',
+				storage: 'keychain',
+				message: 'The keychain refused: it is locked.',
+			},
+			linearConnect: {
+				state: 'keyRejected',
+				workspaceName: null,
+				workspaceKey: null,
+				userName: null,
+				storage: null,
+				message: 'Linear refused the key',
+			},
+		});
+		await page.goto('/');
+		await page.getByTestId('open-settings').click();
+		await page.getByTestId('settings-nav-integrations').click();
+		const modal = page.getByTestId('settings-modal');
+		await expect(modal.getByTestId('settings-linear-problem')).toContainText('it is locked');
+		await modal.getByTestId('settings-linear-key').fill('lin_api_made_up');
+		await modal.getByTestId('settings-linear-connect').click();
+		await expect(modal.getByTestId('settings-linear-error')).toHaveText('Linear refused the key');
+
+		await page.evaluate((acme) => {
+			const fixture = window.__FACTORAI_TEST__;
+			if (!fixture) throw new Error('no fixture');
+			fixture.linearStatus = { ...acme, state: 'connected', storage: 'keychain', message: null };
+		}, acme);
+		await modal
+			.getByTestId('settings-integration-linear')
+			.getByRole('button', { name: 'Check again' })
+			.click();
+		await expect(modal.getByTestId('settings-linear-state')).toHaveText(/^connected$/i);
+		await expect(modal.getByTestId('settings-linear-error')).toHaveCount(0);
+		await expect(modal.getByTestId('settings-linear-problem')).toHaveCount(0);
 	});
 });

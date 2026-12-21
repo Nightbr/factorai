@@ -746,6 +746,25 @@ when" is the question asked of a mark left weeks ago.
 exactly such a bit on `projects` with `sort_order`; migration 0015's comment says
 why a session list is the opposite shape and does not want one. See F2.
 
+### `tracker_connections` — the issue tracker factorai is connected to (migration 0025, ADR-0094)
+
+| col            | type    | notes                                             |
+| -------------- | ------- | ------------------------------------------------- |
+| tracker        | TEXT    | `linear`. PK with `workspace_id`                  |
+| workspace_id   | TEXT    | the tracker's own id                              |
+| workspace_name | TEXT    |                                                   |
+| workspace_key  | TEXT    | its part of its URLs: `linear.app/<workspace_key>` |
+| user_name      | TEXT    | whose key it is                                   |
+| secret_home    | TEXT    | `keychain` or `file`: where the key went          |
+| connected_at   | INTEGER | epoch ms                                          |
+
+**The key is not here**, and `secret_home` is why it need not be: the row answers
+"connected as whom" without opening the keychain. The keychain item, or the file
+under `credentials/` in the data directory, is named `linear-<workspace_id>`.
+
+**One row per tracker today**, enforced by `services/linear.rs`. The primary key
+carries the workspace so that a second one is not a table rebuild.
+
 ### `file_drafts` — text you typed and have not saved
 
 | col        | type    | notes                                                        |

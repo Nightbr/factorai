@@ -14,6 +14,7 @@ pub mod files;
 pub mod forge;
 pub mod git;
 pub mod ide;
+pub mod linear;
 pub mod palette;
 pub mod profiles;
 pub mod projects;

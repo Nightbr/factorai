@@ -812,6 +812,47 @@ pub enum ForgeCliState {
 	Unreachable,
 }
 
+/// Whether factorai can read Linear, and as whom (F34, ADR-0094). A failure is
+/// a `state`, never an `Err`. Mirrors `@factorai/types` `LinearStatus`.
+///
+/// **The key is never in it.** The renderer hands one over to connect and
+/// nothing hands it back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinearStatus {
+	pub state: LinearState,
+	pub workspace_name: Option<String>,
+	/// The workspace's part of its URLs: `linear.app/<workspace_key>`.
+	pub workspace_key: Option<String>,
+	pub user_name: Option<String>,
+	/// Where the key is. `None` when there is no connection.
+	pub storage: Option<SecretHome>,
+	/// What went wrong, in words for the human. `None` when nothing did.
+	pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum LinearState {
+	NotConnected,
+	Connected,
+	/// Linear answered and refused the key: revoked, or not allowed to read.
+	KeyRejected,
+	/// Linear did not answer, or is limiting requests.
+	Unreachable,
+	/// The keychain, or the file standing in for it, did not give or take the key.
+	KeyUnavailable,
+}
+
+/// Where a credential was stored (ADR-0094).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SecretHome {
+	Keychain,
+	/// A private file, unencrypted, on a Linux system with no keychain.
+	File,
+}
+
 /// One host from `gh auth status` or `glab auth status`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

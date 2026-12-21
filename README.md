@@ -70,8 +70,9 @@ an agent mid-edit.
 ### Local and private
 
 No telemetry, no account, no server. factorai drives the CLIs you already
-logged into and never touches your credentials. Closing the window kills every
-agent it started.
+logged into and never touches their credentials. A Linear key you give it goes
+to your system keychain, or to a file only you can read on a Linux system that
+has none. Closing the window kills every agent it started.
 
 ## Install
 

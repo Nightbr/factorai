@@ -165,3 +165,30 @@ fn the_tree_round_trips_as_the_renderer_expects() {
 	assert!(json.contains(r#""rowId":"g1""#), "{json}");
 	assert!(!json.contains("row_id"), "{json}");
 }
+
+/// Settings › Integrations reads this one (F34). Unit variants, so the only
+/// trap is their spelling.
+#[test]
+fn the_linear_status_matches_the_typescript_type() {
+	use factorai_lib::models::{LinearState, LinearStatus, SecretHome};
+	let json = serde_json::to_value(LinearStatus {
+		state: LinearState::KeyUnavailable,
+		workspace_name: Some("Acme".into()),
+		workspace_key: Some("acme".into()),
+		user_name: Some("Ada".into()),
+		storage: Some(SecretHome::File),
+		message: None,
+	})
+	.expect("serialize");
+	assert_eq!(
+		json,
+		serde_json::json!({
+			"state": "keyUnavailable",
+			"workspaceName": "Acme",
+			"workspaceKey": "acme",
+			"userName": "Ada",
+			"storage": "file",
+			"message": null,
+		})
+	);
+}

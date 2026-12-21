@@ -75,6 +75,12 @@ trash = { version = "5.2.6", default-features = false }
 # directory, `persist`ed over it. Doing this by hand means inventing a unique
 # name, cleaning it up on every early return, and getting the rename right.
 tempfile = "3"
+# Linear's GraphQL API (ADR-0094). The version and the TLS setup the updater
+# already builds: `rustls-no-provider` plus rustls' own `ring`, because
+# reqwest's `rustls` feature would add aws-lc-rs, a C build, for a second
+# implementation of the same thing.
+reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider"] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
 
 # WebKitGTK's `web-process-terminated`, which is the only warning we get that
 # the renderer has died (ADR-0059). The same version wry already builds — the
@@ -87,6 +93,19 @@ webkit2gtk = "2.0.2"
 # the one request mutter honours for a minimised window. The version tao and
 # webkit2gtk already build, since `WebviewWindow::gtk_window` hands us its type.
 gtk = "0.18.2"
+# The keychain a credential goes to (ADR-0094): GNOME Keyring, KWallet or
+# anything else that speaks the Secret Service. On the zbus notifications
+# already use.
+secret-service = { version = "6", features = ["crypto-rust"] }
+# Its errors, to tell a keychain that is absent from one that failed, and a time
+# limit on its calls, which secret-service has no setting for. No default
+# features: the ones it needs are secret-service's own.
+zbus = { version = "6", default-features = false }
+
+# The same on macOS: the login keychain, through the crate rustls already uses
+# to read the system's certificates.
+[target.'cfg(target_os = "macos")'.dependencies]
+security-framework = "3"
 
 [dev-dependencies]
 regex = "1.13.1"

@@ -1,10 +1,12 @@
 import type { ClaudeCliStatus, ForgeCliStatus } from '@factorai/types';
 import { Button, Input, SettingRow, Switch } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Check, ChevronRight, RefreshCw, TriangleAlert, X } from 'lucide-react';
+import { Check, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { type ComponentType, type ReactNode, type SVGProps, useState } from 'react';
 import IconGitHub from '~icons/simple-icons/github';
 import IconGitLab from '~icons/simple-icons/gitlab';
+import { IntegrationCard } from '@components/settings/IntegrationCard';
+import { LinearCard } from '@components/settings/LinearCard';
 import { openShellWithInput } from '@components/terminal/shells';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { queryKeys } from '@lib/queryKeys';
@@ -81,13 +83,15 @@ interface IntegrationsSectionProps {
 }
 
 /**
- * The forge CLIs factorai reads pull and merge requests through (F11, F33,
- * ADR-0082).
+ * What factorai reads from outside the repository, one group per kind (F11).
  *
- * factorai stores no token, so this section configures nothing secret: it says
- * where `gh` and `glab` are, who they are signed in as, and how to fix it when
- * they are neither. Signing in is the CLI's own flow, typed into a footer shell
- * for the human to run.
+ * **Forge platforms** (F33, ADR-0082) go through their own CLIs, so those cards
+ * configure nothing secret: they say where `gh` and `glab` are, who they are
+ * signed in as, and how to fix it when they are neither. Signing in is the CLI's
+ * own flow, typed into a footer shell for the human to run.
+ *
+ * **Issue trackers** (F34, ADR-0094) have no CLI to lean on, so the Linear card
+ * takes a key, and takes nothing from the draft here: it writes as you click.
  */
 export function IntegrationsSection({
 	binaries,
@@ -100,9 +104,8 @@ export function IntegrationsSection({
 }: IntegrationsSectionProps) {
 	return (
 		<div className="space-y-4">
-			{/* One group per kind of integration, headed like Profiles' agent groups.
-			    Forges are the only kind today; issue trackers and the rest join as
-			    groups of their own, each present only once it has a card (F11). */}
+			{/* One group per kind of integration, headed like Profiles' agent groups,
+			    each present only once it has a card (F11). */}
 			<IntegrationGroup id="forges" title="Forge platforms">
 				{FORGES.map((forge) => (
 					<ForgeCard
@@ -130,6 +133,9 @@ export function IntegrationsSection({
 					</SettingRow>
 				</div>
 			</IntegrationGroup>
+			<IntegrationGroup id="trackers" title="Issue trackers">
+				<LinearCard />
+			</IntegrationGroup>
 		</div>
 	);
 }
@@ -151,66 +157,6 @@ function IntegrationGroup({
 			</h3>
 			{children}
 		</section>
-	);
-}
-
-/**
- * One integration as a card that folds to its header, the way an agent's card
- * does (F11, F30): the header answers "is it working", the body is for the
- * time it is not.
- */
-function IntegrationCard({
-	id,
-	icon: Icon,
-	name,
-	version,
-	badge,
-	muted,
-	open,
-	onOpen,
-	children,
-}: {
-	id: string;
-	icon: ComponentType<SVGProps<SVGSVGElement>>;
-	name: string;
-	version?: string | null;
-	badge?: ReactNode;
-	muted?: boolean;
-	open: boolean;
-	onOpen: (open: boolean) => void;
-	children: ReactNode;
-}) {
-	const bodyId = `settings-integration-${id}-body`;
-	return (
-		<div data-testid={`settings-integration-${id}`} className="rounded-md border border-border">
-			{/* The disclosure pattern: the heading holds the button, not the other
-			    way round, so it stays a heading for a screen reader. A raw button
-			    because it is a full-width row, as the agent cards' header is. */}
-			<h4 className="font-normal">
-				<button
-					type="button"
-					aria-expanded={open}
-					aria-controls={bodyId}
-					data-testid={`settings-integration-${id}-toggle`}
-					onClick={() => onOpen(!open)}
-					className={`flex w-full items-center gap-2 px-3 py-2 text-left ${open ? 'border-b border-border' : ''} ${
-						muted ? 'text-muted-foreground' : ''
-					}`}
-				>
-					<ChevronRight
-						className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
-						aria-hidden
-					/>
-					<Icon className="size-4 shrink-0" aria-hidden />
-					<span className="min-w-0 flex-1 truncate text-sm">{name}</span>
-					{version && <span className="font-mono text-muted-foreground text-xs">{version}</span>}
-					{badge}
-				</button>
-			</h4>
-			<div id={bodyId} hidden={!open} className="divide-y divide-border px-3">
-				{children}
-			</div>
-		</div>
 	);
 }
 

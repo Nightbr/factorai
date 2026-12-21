@@ -989,6 +989,35 @@ export interface ForgeHost {
 	ok: boolean;
 }
 
+/** Whether factorai can read Linear, and as whom (F34, ADR-0094). Mirrors the
+ *  Rust struct. The key is never in it: the renderer hands one over to connect
+ *  and nothing hands it back. */
+export interface LinearStatus {
+	state: LinearState;
+	workspaceName: string | null;
+	/** The workspace's part of its URLs: `linear.app/<workspaceKey>`. */
+	workspaceKey: string | null;
+	userName: string | null;
+	/** Where the key is. Null when there is no connection. */
+	storage: SecretHome | null;
+	/** What went wrong, in words for the human. Null when nothing did. */
+	message: string | null;
+}
+
+/** `keyRejected`: Linear refused the key. `unreachable`: Linear did not answer,
+ *  or is limiting requests. `keyUnavailable`: the keychain, or the file standing
+ *  in for it, did not give or take the key. */
+export type LinearState =
+	| 'notConnected'
+	| 'connected'
+	| 'keyRejected'
+	| 'unreachable'
+	| 'keyUnavailable';
+
+/** Where a credential was stored (ADR-0094). `file`: unencrypted, on a Linux
+ *  system with no keychain. */
+export type SecretHome = 'keychain' | 'file';
+
 /** Every PR whose head is one checkout's branch (F33). A failure is a
  *  `status`, never a rejected promise: offline or signed out is something to
  *  explain, not to toast. */
