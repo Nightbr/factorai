@@ -10,14 +10,20 @@ import { type Hotkey, formatForDisplay, parseHotkey } from '@tanstack/react-hotk
  */
 export type ShortcutAction =
 	| 'newSession'
+	| 'newSessionIn'
 	| 'openSearch'
 	| 'nextAttention'
 	| 'find'
 	| 'toggleFilePanel'
+	| 'toggleSidebar'
 	| 'closeFocusedTab'
 	| 'nextTab'
 	| 'previousTab'
 	| 'switchToTab'
+	| 'openTerminal'
+	| 'addProject'
+	| 'goToRoutines'
+	| 'switchTheme'
 	| 'openSettings'
 	| 'quit';
 
@@ -27,10 +33,19 @@ interface ShortcutSpec {
 	action: ShortcutAction;
 	/** The row's name in settings, and what a tooltip appends its chord to. */
 	label: string;
-	/** The shipped binding. `null` would mean "ships unbound", which nothing
-	 *  does today — it is the shape a future action arrives in when the user has
-	 *  already taken its chord. */
+	/** The shipped binding. `null` ships unbound: the action is reached from
+	 *  the command palette, and its settings row is there for whoever wants a
+	 *  chord for it (F32, ADR-0087). */
 	defaultHotkey: Hotkey | null;
+	/**
+	 * Listed in the command palette's Actions group (F32, ADR-0087). Only an
+	 * action that means the same thing wherever focus is: one that acts on
+	 * "the focused tab" or "the viewer" has no answer once the palette has
+	 * taken focus, so it stays chord-only.
+	 */
+	palette?: true;
+	/** Also offered with an empty palette field, after the projects. */
+	paletteOnEmpty?: true;
 	/**
 	 * Does this fire while the terminal (or Monaco, or a text field) has focus?
 	 *
@@ -74,6 +89,18 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		label: 'New session in the active project',
 		defaultHotkey: 'Mod+N',
 		overTerminal: true,
+		palette: true,
+		paletteOnEmpty: true,
+	},
+	{
+		// Opens the palette at its project step (F32): the chord, if somebody
+		// binds one, lands on the same list the palette's row leads to.
+		action: 'newSessionIn',
+		label: 'New session in…',
+		defaultHotkey: null,
+		overTerminal: true,
+		palette: true,
+		paletteOnEmpty: true,
 	},
 	{
 		// The command palette (F32, ADR-0081). Over the terminal: it is how you
@@ -88,6 +115,7 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		label: 'Next session needing attention',
 		defaultHotkey: 'Mod+Shift+A',
 		overTerminal: true,
+		palette: true,
 	},
 	{
 		// **Find only** (ADR-0081). It used to focus the sidebar search outside
@@ -110,6 +138,14 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		label: 'Toggle the file panel',
 		defaultHotkey: 'Mod+Shift+E',
 		overTerminal: true,
+		palette: true,
+	},
+	{
+		action: 'toggleSidebar',
+		label: 'Toggle the sidebar',
+		defaultHotkey: null,
+		overTerminal: true,
+		palette: true,
 	},
 	{
 		// **Over the terminal, on both platforms — corrected 2026-09-15 on user
@@ -141,12 +177,16 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		label: 'Next tab',
 		defaultHotkey: 'Mod+PageDown',
 		overTerminal: true,
+		// Run from the palette it always steps the session tabs: the file strip
+		// claims these keys only while it has focus, and the palette has it.
+		palette: true,
 	},
 	{
 		action: 'previousTab',
 		label: 'Previous tab',
 		defaultHotkey: 'Mod+PageUp',
 		overTerminal: true,
+		palette: true,
 	},
 	{
 		// **Mod+9 is the last tab, not the ninth** — the browser convention, and
@@ -159,17 +199,53 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		digits: true,
 	},
 	{
+		// A footer shell in the project in front (F23), as its `+ Terminal`.
+		action: 'openTerminal',
+		label: 'Open a terminal',
+		defaultHotkey: null,
+		overTerminal: true,
+		palette: true,
+		paletteOnEmpty: true,
+	},
+	{
+		action: 'addProject',
+		label: 'Add a project',
+		defaultHotkey: null,
+		overTerminal: true,
+		palette: true,
+		paletteOnEmpty: true,
+	},
+	{
+		action: 'goToRoutines',
+		label: 'Go to Routines',
+		defaultHotkey: null,
+		overTerminal: true,
+		palette: true,
+	},
+	{
+		// System, then Light, then Dark, round again (F11's three choices).
+		action: 'switchTheme',
+		label: 'Switch theme',
+		defaultHotkey: null,
+		overTerminal: true,
+		palette: true,
+	},
+	{
 		action: 'openSettings',
 		label: 'Open settings',
 		defaultHotkey: 'Mod+,',
 		overTerminal: true,
+		palette: true,
 	},
 	{
+		// Listed in the palette on macOS too, without a chord: the menu owns
+		// Cmd+Q there, and the palette's row runs the same window close.
 		action: 'quit',
 		label: 'Quit factorai',
 		defaultHotkey: 'Mod+Q',
 		overTerminal: true,
 		linuxOnly: true,
+		palette: true,
 	},
 ] as const;
 

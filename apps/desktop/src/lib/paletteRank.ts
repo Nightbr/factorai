@@ -278,7 +278,13 @@ export function rankPalette(input: PaletteInput): PaletteResult {
 	const scoredActions = input.actions.flatMap((a) => {
 		const s = entryScore(words, a.label, '');
 		if (s === null) return [];
-		const entry: PaletteEntry = { id: a.id, projectId: '', label: a.label, detail: '', enabled: true };
+		const entry: PaletteEntry = {
+			id: a.id,
+			projectId: '',
+			label: a.label,
+			detail: '',
+			enabled: true,
+		};
 		return [{ entry, recency: 0, score: s }];
 	});
 
@@ -323,7 +329,13 @@ export function rankPalette(input: PaletteInput): PaletteResult {
  */
 export function rankProjects(query: string, projects: readonly PaletteProject[]): PaletteEntry[] {
 	const entries = projects.map((p) => ({
-		entry: { id: p.id, projectId: p.id, label: p.displayName, detail: '', enabled: true } satisfies PaletteEntry,
+		entry: {
+			id: p.id,
+			projectId: p.id,
+			label: p.displayName,
+			detail: '',
+			enabled: true,
+		} satisfies PaletteEntry,
 		recency: p.lastSessionAt ?? 0,
 	}));
 	const words = query.trim().split(/\s+/).filter(Boolean);

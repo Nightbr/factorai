@@ -168,7 +168,9 @@ describe('the chords xterm must let through', () => {
 	});
 
 	it('covers every single-chord spec that claims it', () => {
-		const claiming = SHORTCUT_SPECS.filter((s) => s.overTerminal && s.digits !== true).length;
+		const claiming = SHORTCUT_SPECS.filter(
+			(s) => s.overTerminal && s.digits !== true && s.defaultHotkey !== null,
+		).length;
 		expect(hotkeysOverTerminal(defaultKeymap())).toHaveLength(claiming);
 	});
 });
@@ -346,5 +348,56 @@ describe('the tab a digit selects', () => {
 		expect(tabAtDigit(strip, 9)).toBe('c');
 		expect(tabAtDigit(['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h', 'i', 'j', 'k'], 9)).toBe('k');
 		expect(tabAtDigit([], 9)).toBeNull();
+	});
+});
+
+describe('the palette reads the same registry (F32, ADR-0087)', () => {
+	const inPalette = SHORTCUT_SPECS.filter((s) => s.palette === true).map((s) => s.action);
+
+	it('lists the agreed actions', () => {
+		expect(inPalette).toEqual([
+			'newSession',
+			'newSessionIn',
+			'nextAttention',
+			'toggleFilePanel',
+			'toggleSidebar',
+			'nextTab',
+			'previousTab',
+			'openTerminal',
+			'addProject',
+			'goToRoutines',
+			'switchTheme',
+			'openSettings',
+			'quit',
+		]);
+	});
+
+	it('leaves out every action that depends on what has focus', () => {
+		for (const action of ['openSearch', 'find', 'closeFocusedTab', 'switchToTab'] as const) {
+			expect(inPalette).not.toContain(action);
+		}
+	});
+
+	it('offers four of them with an empty field', () => {
+		expect(SHORTCUT_SPECS.filter((s) => s.paletteOnEmpty === true).map((s) => s.action)).toEqual([
+			'newSession',
+			'newSessionIn',
+			'openTerminal',
+			'addProject',
+		]);
+	});
+
+	it('ships the new actions unbound, so they are rows to bind in settings', () => {
+		const keymap = defaultKeymap();
+		for (const action of [
+			'newSessionIn',
+			'toggleSidebar',
+			'openTerminal',
+			'addProject',
+			'goToRoutines',
+			'switchTheme',
+		] as const) {
+			expect(keymap[action]).toBeNull();
+		}
 	});
 });

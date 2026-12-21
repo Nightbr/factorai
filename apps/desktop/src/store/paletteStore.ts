@@ -19,22 +19,31 @@ interface PaletteState {
 	 * any effect of the dialog's runs, its field has already taken focus.
 	 */
 	returnFocus: HTMLElement | null;
-	show: () => void;
+	/** Which list the palette shows: the search, or the projects of "New
+	 *  session in…" (F32). */
+	step: PaletteStep;
+	show: (step?: PaletteStep) => void;
+	setStep: (step: PaletteStep) => void;
 	setOpen: (open: boolean) => void;
 }
+
+export type PaletteStep = 'root' | 'newSessionIn';
 
 export const usePaletteStore = create<PaletteState>()((set) => ({
 	open: false,
 	returnFocus: null,
-	show: () =>
+	step: 'root',
+	show: (step = 'root') =>
 		set((s) =>
 			s.open
-				? s
+				? { step }
 				: {
 						open: true,
+						step,
 						returnFocus:
 							document.activeElement instanceof HTMLElement ? document.activeElement : null,
 					},
 		),
-	setOpen: (open) => set({ open }),
+	setStep: (step) => set({ step }),
+	setOpen: (open) => set(open ? { open } : { open, step: 'root' }),
 }));

@@ -573,7 +573,7 @@ export const Sidebar = memo(function Sidebar() {
 				<Button
 					variant="outline"
 					data-testid="sidebar-search"
-					onClick={showPalette}
+					onClick={() => showPalette()}
 					className="min-w-0 flex-1 justify-start gap-2 px-2 font-normal text-muted-foreground"
 				>
 					<Search className="size-3.5 shrink-0" />
@@ -1052,7 +1052,7 @@ function Rail({
 					aria-label="Search"
 					title={railSearchTitle}
 					data-testid="rail-search"
-					onClick={showPalette}
+					onClick={() => showPalette()}
 				>
 					<Search />
 				</IconButton>
