@@ -9,6 +9,7 @@ function dto(sessionId: string, over: Partial<TerminalStatusDto> = {}): Terminal
 		projectId: 'p1',
 		status: 'waiting_input',
 		attention: null,
+		signal: null,
 		lastActivity: 0,
 		kind: 'agent',
 		clientKey: null,

@@ -20,6 +20,7 @@ use tracing::warn;
 
 use crate::agents::{Discovered, CODEX};
 use crate::models::{SessionEvent, SessionMessage};
+use crate::services::osc_status::Source;
 use crate::services::terminal::TerminalStatus;
 
 /// Where the rollouts live under `CODEX_HOME`: `sessions/YYYY/MM/DD/`.
@@ -139,15 +140,17 @@ pub fn mention_message(cwd: &Path, mentions: &[(PathBuf, Option<(u32, u32)>)]) -
 /// hence `Working` here — and `[ ! ] Action Required` when an approval is
 /// pending. The word is matched, never a substring, so the spinner and the id
 /// cannot vote.
-pub fn classify_title(payload: &str) -> Option<TerminalStatus> {
+pub fn classify_title(payload: &str) -> Option<Source> {
 	let trimmed = payload.trim();
-	if trimmed.contains("Action Required") {
-		return Some(TerminalStatus::WaitingInput);
-	}
 	let state = trimmed.split(" | ").next()?.trim();
+	if matches!(state, "Action Required" | "[ ! ] Action Required") {
+		return Some(Source::CodexActionRequired);
+	}
 	match state {
-		"Ready" => Some(TerminalStatus::WaitingInput),
-		"Starting" | "Working" | "Thinking" | "Waiting" => Some(TerminalStatus::Working),
+		"Ready" => Some(Source::Title(TerminalStatus::WaitingInput)),
+		"Starting" | "Working" | "Thinking" | "Waiting" => {
+			Some(Source::Title(TerminalStatus::Working))
+		}
 		_ => None,
 	}
 }
@@ -589,26 +592,28 @@ mod tests {
 	#[test]
 	fn the_title_sequence_of_one_real_turn_reads_as_working_then_waiting() {
 		// Recorded 2026-09-22 through a PTY with `TITLE_ITEMS`.
-		assert_eq!(classify_title("Ready"), Some(TerminalStatus::WaitingInput));
+		assert_eq!(classify_title("Ready"), Some(Source::Title(TerminalStatus::WaitingInput)));
 		assert_eq!(
 			classify_title("Ready | 01a0c975-21fa-7e51-ae6f-cb104..."),
-			Some(TerminalStatus::WaitingInput)
+			Some(Source::Title(TerminalStatus::WaitingInput))
 		);
 		assert_eq!(
 			classify_title("Starting | 01a0c975-21fa-7e51-ae6f-cb104..."),
-			Some(TerminalStatus::Working)
+			Some(Source::Title(TerminalStatus::Working))
 		);
 		assert_eq!(
 			classify_title("Working | 01a0c975-21fa-7e51-ae6f-cb104... ⠴"),
-			Some(TerminalStatus::Working)
+			Some(Source::Title(TerminalStatus::Working))
 		);
 		assert_eq!(
 			classify_title("Ready | 01a0c975-21fa-7e51-ae6f-cb104... ⠙"),
-			Some(TerminalStatus::WaitingInput)
+			Some(Source::Title(TerminalStatus::WaitingInput))
 		);
-		assert_eq!(classify_title("[ ! ] Action Required"), Some(TerminalStatus::WaitingInput));
+		assert_eq!(classify_title("[ ! ] Action Required"), Some(Source::CodexActionRequired));
+		assert_eq!(classify_title("Action Required | 123..."), Some(Source::CodexActionRequired));
+		assert_eq!(classify_title("No Action Required"), None);
 		// Codex's "Waiting" is on the model, not on you.
-		assert_eq!(classify_title("Waiting | abc"), Some(TerminalStatus::Working));
+		assert_eq!(classify_title("Waiting | abc"), Some(Source::Title(TerminalStatus::Working)));
 		assert_eq!(classify_title("Codex"), None);
 	}
 
