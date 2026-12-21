@@ -188,8 +188,8 @@ Probed Claude Code 2.1.353 on macOS 26.6.2 (Bash and zsh) and Debian 13
 arm64 (Bash). Use the loopback test case above with a disposable stdio
 MCP helper alongside the Bash tool. Compare `python3 task.py test` with
 `exec python3 task.py test` in the same fixture. While the task is alive,
-check its parent and compare just two environment entries inside the
-fixture. Record only the verdicts.
+check its parent, compare two environment entries inside the fixture,
+and inspect the targets of descriptors 1 and 2. Record only verdicts.
 
 | Process | Direct child of Claude | Child session marker is 1 | CLAUDE_PID matches Claude |
 | --- | --- | --- | --- |
@@ -197,7 +197,14 @@ fixture. Record only the verdicts.
 | Python after exec | Yes | Yes | Yes |
 | stdio MCP helper | Yes | No | No |
 
-The ordinary shell still had the snapshot argument. After replacement
-the argument was gone. Only the replacement met all three tests above.
-The helper also had Claude session metadata, so membership in a session
-alone is insufficient. Recheck these observations after CLI upgrades.
+Both entries were visible **inside** the task. The macOS process reader
+returned no environment for `/bin/sleep` and `/bin/cat`, so those entries
+are unsuitable for detection.
+
+The ordinary wrapper had the snapshot argument. After `exec`, the direct
+child was a session leader and both output descriptors still pointed to
+`…/claude-<uid>/<project>/<session UUID>/tasks/<Bash task ID>.output`.
+The basename matched the reported child ID plus `.output`. The MCP
+helper held pipes. On macOS, `exec /bin/sleep 12` retained the same
+descriptor pattern and the helper `caffeinate` had neither marker.
+Recheck the pattern after CLI upgrades.

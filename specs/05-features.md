@@ -2135,11 +2135,12 @@ of these hold for at least one child of `claude`:
 
 - it is a **Bash tool command**. Recognise a shell sourcing
   `…/shell-snapshots/snapshot-…` in its arguments. A command can replace
-  that shell with `exec`. Also recognise a direct child with both
-  `CLAUDE_CODE_CHILD_SESSION=1` and `CLAUDE_PID` equal to this PTY's
-  Claude PID ([ADR-0090](adr/0090-bash-commands-after-exec.md)).
-  Unmarked helpers such as MCP servers and LSPs do not count.
-  Never log or retain the environment.
+  that shell with `exec`. Also recognise a direct child with stdout
+  or stderr pointing to Claude's task output path,
+  `…/claude-<uid>/<project>/<session UUID>/tasks/b<8 characters>.output`
+  ([ADR-0090](adr/0090-bash-commands-after-exec.md)). Never read the
+  file or its contents. Unmarked helpers such as MCP servers and LSPs
+  do not count.
 - it is a **direct child** of `claude`;
 - **no process in its subtree listens** on a TCP socket. A dev server the agent
   started in the background is not something it waits on;
