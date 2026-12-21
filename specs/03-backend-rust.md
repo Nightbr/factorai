@@ -171,7 +171,8 @@ remove_group(row_id: String) -> ()
 // (`<session>/subagents/agent-*.jsonl`, see 02-data-model.md). list_sessions
 // nests those rows directly under their parent (groups ordered by the
 // parent's recency); get_session_tail resolves a sub-agent's transcript
-// through its parent's directory inside the same store directory.
+// through its parent's directory for Claude or its indexed path for Codex.
+// terminal_spawn refuses Codex child rollouts with InvalidInput.
 // `cwd`, `lastCwd` and `lastTouched` come back **resolved** (F21) — the table
 // keeps the raw value, because `resume_cwd` probes `encode_path(cwd)` and claude
 // encoded the path it was given. See 02-data-model.md.

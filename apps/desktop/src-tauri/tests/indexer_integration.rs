@@ -1389,3 +1389,70 @@ fn unread_codex_replies_use_the_rollout_id_and_follow_its_lifetime() {
 	assert!(db.read(activity::list).expect("list").is_empty());
 	assert!(!db.with(|c| activity::mark_viewed(c, &a)).expect("gone"));
 }
+
+#[test]
+fn codex_children_stay_read_only_even_when_cached_as_independent_sessions() -> anyhow::Result<()> {
+	use factorai_lib::{agents::codex, commands::sessions::list_sessions_in, services::activity};
+	use serde_json::json;
+	let tmp = TempDir::new()?;
+	let db = open_db(tmp.path());
+	let (idx, _) = make_indexer(db.clone(), tmp.path().join(".claude"));
+	let (store, cwd, parent) = fixture_codex_store(tmp.path(), &db);
+	let child = "aaaa0000-0000-4000-8000-000000000001";
+	let legacy = "bbbb0000-0000-4000-8000-000000000002";
+	let fork = "cccc0000-0000-4000-8000-000000000003";
+	let orphan = "dddd0000-0000-4000-8000-000000000004";
+	for (id, mut payload) in [
+		(child, json!({"parent_thread_id":parent})),
+		(
+			legacy,
+			json!({"source":{"subagent":{"thread_spawn":{"parent_thread_id":parent,"depth":1}}}}),
+		),
+		(fork, json!({"source":"cli","forked_from_id":parent})),
+		(orphan, json!({"thread_source":"subagent","session_id":orphan})),
+	] {
+		payload["id"] = json!(id);
+		payload["cwd"] = json!(cwd);
+		let meta = json!({"type":"session_meta","payload":payload});
+		let question = json!({"type":"response_item","timestamp":"2099-01-01T12:00:00Z","payload":{"type":"message","role":"user","content":[{"type":"input_text","text":"Review the same change"}]}});
+		let reply = json!({"type":"response_item","timestamp":"2099-01-01T12:01:00Z","payload":{"type":"message","role":"assistant","content":[{"type":"output_text","text":"Review complete"}]}});
+		let path = store
+			.join("sessions/2026/09/22")
+			.join(format!("rollout-2026-09-22T16-11-31-{id}.jsonl"));
+		std::fs::write(path, format!("{meta}\n{question}\n{reply}\n"))?;
+	}
+	idx.full_scan()?;
+	let project = only_project(&db);
+	let check = || -> anyhow::Result<()> {
+		let rows = db.read(|c| list_sessions_in(c, &project.id))?;
+		let row = |id: &str| rows.iter().find(|r| r.id == id).expect("indexed");
+		assert_eq!(row(child).subagent_of.as_deref(), Some(parent.as_str()));
+		assert_eq!(row(legacy).subagent_of.as_deref(), Some(parent.as_str()));
+		assert!(row(orphan).subagent_of.is_some());
+		assert!(row(fork).subagent_of.is_none());
+		assert_eq!(row(fork).title, row(child).title);
+		assert_eq!(only_project(&db).session_count, 2);
+		assert_eq!(codex::folder_stats(&store)[cwd.to_str().expect("path")].0, 2);
+		assert!(codex::find_by_prefix(&store, "aaaa0000", &cwd).is_none());
+		let unread = db.read(activity::list)?;
+		assert_eq!(unread.iter().map(|r| r.session_id.as_str()).collect::<Vec<_>>(), [fork]);
+		Ok(())
+	};
+	check()?;
+	// Reproduce a previous release's rows without touching the file or
+	// invalidating the parse cache. Even the saved reply must be repaired.
+	db.with(|c| {
+		c.execute("UPDATE sessions SET subagent_of=NULL WHERE id=?1", [child])?;
+		c.execute(
+			"INSERT INTO session_activity(session_id,activity_at,activity_turn,message_id)
+			 SELECT session_id,1,1,id FROM messages WHERE session_id=?1 AND role='assistant'",
+			[child],
+		)?;
+		Ok(())
+	})?;
+	assert_eq!(db.read(activity::list)?.len(), 2);
+	idx.full_scan()?;
+	check()?;
+	idx.full_scan()?;
+	check()
+}

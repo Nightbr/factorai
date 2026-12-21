@@ -47,6 +47,16 @@ describe('groupSessions', () => {
 		expect(groups[1].agents).toEqual([]);
 	});
 
+	it('keeps nested Codex children visible under the root even when indexed first', () => {
+		const groups = groupSessions([
+			session('grandchild', 'child'),
+			session('root'),
+			session('child', 'root'),
+		]);
+		expect(groups.map((g) => g.session.id)).toEqual(['root']);
+		expect(groups[0].agents.map((a) => a.id)).toEqual(['grandchild', 'child']);
+	});
+
 	it('keeps the order the backend returned', () => {
 		const groups = groupSessions([session('s2'), session('a1', 's2'), session('s1')]);
 		expect(groups.map((g) => g.session.id)).toEqual(['s2', 's1']);

@@ -434,6 +434,12 @@ inside the store directory, and that nested folder is part of a session rather
 than a directory of the store — reading it as one is what used to manufacture a
 project called `subagents`.
 
+Codex child rollouts keep their own recorded paths and discovery. Their
+header supplies the parent thread id (F30). A child with no identifiable
+parent uses a non-UUID `codex:orphan:<id>` reference, so it remains
+read-only and cannot match a real thread. Check the relationship even
+on a file-stat cache hit.
+
 Live status is in-memory only and has no column here.
 
 ### `messages` and `messages_fts` (FTS5 external content)

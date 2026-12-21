@@ -270,6 +270,7 @@ pub fn delete(
 	// **The recorded path first** (F30, migration 0022): a Codex rollout lives
 	// under a date directory nothing but the indexer knows; Claude's path is
 	// derivable and its rows carry NULL here.
+	let nested = recorded_path.is_none();
 	let transcript = recorded_path
 		.map(PathBuf::from)
 		.unwrap_or_else(|| claude::transcript_path_by_key(claude_dir, &key, session_id));
@@ -289,7 +290,7 @@ pub fn delete(
 	if transcript.exists() {
 		targets.push(transcript);
 	}
-	if subagents.is_dir() {
+	if nested && subagents.is_dir() {
 		targets.push(subagents);
 	}
 	// **Not an error when there is nothing to move.** A row whose transcript has

@@ -34,7 +34,7 @@ export interface SessionGroup {
  * first would be dropped on the floor with no way to notice.
  */
 export function groupSessions(sessions: SessionSummary[]): SessionGroup[] {
-	const present = new Set(sessions.map((s) => s.id));
+	const present = new Map(sessions.map((s) => [s.id, s]));
 	const isOrphan = (s: SessionSummary) => s.subagentOf !== null && !present.has(s.subagentOf);
 
 	const groups: SessionGroup[] = [];
@@ -48,7 +48,19 @@ export function groupSessions(sessions: SessionSummary[]): SessionGroup[] {
 	}
 	for (const session of sessions) {
 		if (session.subagentOf === null || isOrphan(session)) continue;
-		byParent.get(session.subagentOf)?.agents.push(session);
+		// Codex children can spawn children of their own. Keep the existing
+		// two-level F2 layout and fold the entire tree under its leader.
+		let parent = session.subagentOf;
+		const visited = new Set([session.id]);
+		while (!byParent.has(parent) && !visited.has(parent)) {
+			visited.add(parent);
+			const next = present.get(parent)?.subagentOf;
+			if (!next) break;
+			parent = next;
+		}
+		const group = byParent.get(parent);
+		if (group) group.agents.push(session);
+		else groups.push({ session, agents: [] }); // Malformed cycle. Keep the transcript readable.
 	}
 	return groups;
 }

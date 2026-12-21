@@ -97,4 +97,29 @@ test.describe('sub-agent sessions', () => {
 			'Explore the repo, search breadth medium',
 		);
 	});
+	test('@smoke identically titled Codex children stay in the disclosure and never spawn', async ({
+		page,
+	}) => {
+		const fx = fixtureWithSubagents();
+		const projectId = fx.projects?.[0]?.id ?? '';
+		const title = 'Check invoice retry handling';
+		const rows = fx.sessionsByProject?.[projectId] ?? [];
+		await installMockBridge(page, {
+			...fx,
+			sessionsByProject: { [projectId]: rows.map((row) => ({ ...row, agent: 'codex', title })) },
+		});
+		await page.goto('/#/projects/' + projectId);
+		await expect(page.locator('main').getByText(title, { exact: true })).toHaveCount(1);
+		await page.getByRole('button', { name: /Show sub-agents of/ }).click();
+		const child = page.locator('main a[href$="/agent-1111"]');
+		await expect(child).toContainText('read-only');
+		await child.click();
+		await expect(page.getByTestId('subagent-transcript')).toContainText('Explore the repo');
+		await expect(page.locator('.xterm')).toHaveCount(0);
+		expect(
+			await page.evaluate(() =>
+				window.__FACTORAI_TEST_CALLS__?.some((c) => c.name === 'terminal_spawn'),
+			),
+		).toBe(false);
+	});
 });

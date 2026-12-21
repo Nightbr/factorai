@@ -476,7 +476,8 @@ function SessionView() {
 						expectedTerminal={expectedTerminal}
 						sessionId={sessionId}
 						projectId={projectId}
-						projectCwd={projectCwd}
+						// A direct link can reach this route before F2 has classified a child.
+						projectCwd={sessionsQ.isPending ? undefined : projectCwd}
 						// Where a relative path in the output resolves from (F19).
 						// Recorded in the transcript, so it is only ever different from
 						// the project root for a resumed session started in a
