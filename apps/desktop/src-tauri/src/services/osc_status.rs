@@ -8,7 +8,7 @@ use base64::Engine;
 use serde::Serialize;
 
 use super::osc_title::{classify, TitleScanner};
-use super::proc_tree::{is_shell_task_id, Background};
+use super::proc_tree::{Background, ShellTask};
 use super::terminal::TerminalStatus;
 
 const REPLY: &[u8] =
@@ -48,22 +48,22 @@ pub enum Signal {
 /// agent `a` and 16 hex digits (`scripts/qa/osc-status.md`). The format is
 /// not documented, so anything else is `other` and the process tree alone
 /// decides about it (F10, ADR-0089).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Children {
-	pub shell: bool,
+	pub shells: Vec<ShellTask>,
 	pub agent: bool,
 	pub other: bool,
 }
 
 impl Children {
-	pub fn any(self) -> bool {
-		self.shell || self.agent || self.other
+	pub fn any(&self) -> bool {
+		!self.shells.is_empty() || self.agent || self.other
 	}
 
 	fn add(&mut self, id: &str) {
 		let leaf = id.rsplit('/').next().unwrap_or(id);
-		if is_shell_task_id(leaf) {
-			self.shell = true;
+		if let Some(task) = ShellTask::parse(leaf) {
+			self.shells.push(task);
 		} else if leaf.strip_prefix('a').is_some_and(|s| {
 			s.len() == 16 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
 		}) {
@@ -74,7 +74,7 @@ impl Children {
 	}
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Source {
 	Title(TerminalStatus),
 	CodexActionRequired,
@@ -82,7 +82,16 @@ pub enum Source {
 }
 
 impl Source {
-	pub fn signal(self) -> Option<Signal> {
+	/// The task IDs belong to this observation alone. A title never
+	/// relaxes the age limit (F10, ADR-0091).
+	pub(super) fn reported_shells(&self) -> &[ShellTask] {
+		match self {
+			Self::Reports { root: Some(_), children } => &children.shells,
+			_ => &[],
+		}
+	}
+
+	pub fn signal(&self) -> Option<Signal> {
 		match self {
 			Self::CodexActionRequired => Some(Signal::ActionRequired),
 			Self::Reports { root: Some(State::Idle), .. } => Some(Signal::Idle),
@@ -92,30 +101,30 @@ impl Source {
 		}
 	}
 
-	pub fn attention(self) -> Option<Attention> {
+	pub fn attention(&self) -> Option<Attention> {
 		match self {
-			Self::Reports { root: Some(State::Blocked(reason)), .. } => Some(reason),
+			Self::Reports { root: Some(State::Blocked(reason)), .. } => Some(*reason),
 			_ => None,
 		}
 	}
 
-	pub fn checks_shell(self) -> bool {
+	pub fn checks_shell(&self) -> bool {
 		match self {
 			Self::CodexActionRequired => true,
-			Self::Title(title) => title == TerminalStatus::WaitingInput,
-			Self::Reports { root, children } => root != Some(State::Working) || children.any(),
+			Self::Title(title) => *title == TerminalStatus::WaitingInput,
+			Self::Reports { root, children } => *root != Some(State::Working) || children.any(),
 		}
 	}
 
 	/// Claude keeps its root `working` while a background child runs, both
 	/// mid-turn and after the turn ended. Only then does PTY activity decide.
-	pub fn turn_ambiguous(self) -> bool {
+	pub fn turn_ambiguous(&self) -> bool {
 		matches!(self, Self::Reports { root: Some(State::Working), children } if children.any())
 	}
 
 	/// The execution status, given what the process tree holds under the
 	/// agent and whether its PTY is busy (F10, ADR-0077, ADR-0089).
-	pub fn execution(self, tree: Background, busy: bool) -> TerminalStatus {
+	pub fn execution(&self, tree: Background, busy: bool) -> TerminalStatus {
 		if let Self::Reports { children, .. } = self {
 			if self.turn_ambiguous() {
 				return match (busy, tree) {
@@ -127,7 +136,9 @@ impl Source {
 					// Only a server, a stale shell, or a shell nothing could
 					// classify: every doubt answers waiting_input.
 					(false, Background::Server | Background::Stale) => TerminalStatus::WaitingInput,
-					(false, Background::None) if children.shell => TerminalStatus::WaitingInput,
+					(false, Background::None) if !children.shells.is_empty() => {
+						TerminalStatus::WaitingInput
+					}
 					// Children of an unknown kind with no process of their own.
 					(false, Background::None) => TerminalStatus::AwaitingProcess,
 				};
@@ -138,7 +149,7 @@ impl Source {
 		}
 		match self {
 			Self::CodexActionRequired => TerminalStatus::WaitingInput,
-			Self::Title(status) => status,
+			Self::Title(status) => *status,
 			Self::Reports { root: None, .. } => TerminalStatus::Unknown,
 			Self::Reports { root: Some(State::Working), .. } => TerminalStatus::Working,
 			Self::Reports { .. } => TerminalStatus::WaitingInput,
@@ -267,6 +278,10 @@ impl ClaudeStatus {
 			for id in &self.workers {
 				children.add(id);
 			}
+			// Repeated progress can reorder workers without changing the
+			// set of live tasks. Avoid a process walk for that alone.
+			children.shells.sort_unstable();
+			children.shells.dedup();
 			next = Some(Source::Reports { root: self.root, children });
 		});
 		next
@@ -351,9 +366,14 @@ fn parse(payload: &[u8]) -> Option<Report<'_>> {
 mod tests {
 	use super::*;
 
-	const OTHER: Children = Children { shell: false, agent: false, other: true };
-	const SHELL: Children = Children { shell: true, agent: false, other: false };
-	const AGENT: Children = Children { shell: false, agent: true, other: false };
+	const OTHER: Children = Children { shells: Vec::new(), agent: false, other: true };
+	fn shell() -> Children {
+		Children {
+			shells: vec![ShellTask::parse("bgow31dec").expect("task")],
+			..Default::default()
+		}
+	}
+	const AGENT: Children = Children { shells: Vec::new(), agent: true, other: false };
 
 	fn working(children: Children) -> Source {
 		Source::Reports { root: Some(State::Working), children }
@@ -366,9 +386,9 @@ mod tests {
 			ids.iter().for_each(|id| children.add(id));
 			children
 		};
-		assert_eq!(kinds(&["bgow31dec"]), SHELL);
+		assert_eq!(kinds(&["bgow31dec"]), shell());
 		assert_eq!(kinds(&["a58bad3b056716919"]), AGENT);
-		assert_eq!(kinds(&["parent/bgow31dec"]), SHELL);
+		assert_eq!(kinds(&["parent/bgow31dec"]), shell());
 		for id in [
 			"child1",
 			"bgow31de",
@@ -380,7 +400,7 @@ mod tests {
 			assert_eq!(kinds(&[id]), OTHER, "{id}");
 		}
 		let all = kinds(&["bgow31dec", "a58bad3b056716919", "x"]);
-		assert!(all.shell && all.agent && all.other);
+		assert!(!all.shells.is_empty() && all.agent && all.other);
 	}
 
 	#[test]
@@ -389,22 +409,40 @@ mod tests {
 		let mut feed = |s: &str| reader.push(format!("\x1b]7501;{s}\x1b\\").as_bytes(), |_| true);
 		feed("?");
 		feed("state=working:app=claude-code");
-		assert_eq!(feed("state=working:app=claude-code:id=bgow31dec"), Some(working(SHELL)));
+		assert_eq!(feed("state=working:app=claude-code:id=bgow31dec"), Some(working(shell())));
 		assert_eq!(
 			feed("state=working:app=claude-code:id=a58bad3b056716919"),
-			Some(working(Children { shell: true, agent: true, other: false }))
+			Some(working(Children { agent: true, ..shell() }))
 		);
 		assert_eq!(feed("state=clear:id=bgow31dec"), Some(working(AGENT)));
+	}
+
+	#[test]
+	fn only_active_shell_leaves_under_a_known_root_extend_the_age_limit() {
+		let mut reader = ClaudeStatus::default();
+		let mut feed = |s: &str| {
+			reader.push(format!("\x1b]7501;{s}\x1b\\").as_bytes(), |_| true).expect("report")
+		};
+		feed("?");
+		let early = feed("state=working:app=claude-code:id=parent/b123abc45");
+		assert!(early.reported_shells().is_empty());
+		let first = feed("state=working:app=claude-code");
+		assert_eq!(first.reported_shells(), &[ShellTask::parse("b123abc45").expect("task")]);
+		let both = feed("state=working:app=claude-code:id=b00000000");
+		assert_ne!(first, both);
+		assert_eq!(both, feed("state=working:app=claude-code:id=parent/b123abc45"));
+		assert_eq!(feed("state=clear:id=parent").reported_shells().len(), 1);
+		assert!(feed("state=clear").reported_shells().is_empty());
 	}
 
 	/// The F10 table for a working root with a working child (ADR-0089).
 	#[test]
 	fn a_busy_pty_is_working_whatever_the_tree_holds() {
-		for children in [SHELL, AGENT, OTHER] {
+		for children in [shell(), AGENT, OTHER] {
 			for tree in [Background::Work, Background::Server, Background::Stale, Background::None]
 			{
 				assert_eq!(
-					working(children).execution(tree, true),
+					working(children.clone()).execution(tree, true),
 					TerminalStatus::Working,
 					"{children:?} {tree:?}"
 				);
@@ -417,21 +455,25 @@ mod tests {
 		use Background::*;
 		use TerminalStatus::*;
 		let rows = [
-			(SHELL, Work, AwaitingProcess),
+			(shell(), Work, AwaitingProcess),
 			(OTHER, Work, AwaitingProcess),
 			(AGENT, None, AwaitingProcess),
 			(AGENT, Server, AwaitingProcess),
-			(SHELL, Server, WaitingInput),
-			(SHELL, Stale, WaitingInput),
+			(shell(), Server, WaitingInput),
+			(shell(), Stale, WaitingInput),
 			(OTHER, Server, WaitingInput),
 			(OTHER, Stale, WaitingInput),
 			// A reported shell the tree cannot classify, such as one replaced
 			// by its command through exec: doubt answers waiting_input.
-			(SHELL, None, WaitingInput),
+			(shell(), None, WaitingInput),
 			(OTHER, None, AwaitingProcess),
 		];
 		for (children, tree, status) in rows {
-			assert_eq!(working(children).execution(tree, false), status, "{children:?} {tree:?}");
+			assert_eq!(
+				working(children.clone()).execution(tree, false),
+				status,
+				"{children:?} {tree:?}"
+			);
 		}
 	}
 
@@ -439,13 +481,16 @@ mod tests {
 	fn other_roots_and_the_title_path_ignore_pty_activity() {
 		let none = Children::default();
 		for busy in [true, false] {
-			assert_eq!(working(none).execution(Background::Work, busy), TerminalStatus::Working);
-			let idle = Source::Reports { root: Some(State::Idle), children: SHELL };
+			assert_eq!(
+				working(none.clone()).execution(Background::Work, busy),
+				TerminalStatus::Working
+			);
+			let idle = Source::Reports { root: Some(State::Idle), children: shell() };
 			assert_eq!(idle.execution(Background::Work, busy), TerminalStatus::AwaitingProcess);
 			assert_eq!(idle.execution(Background::Server, busy), TerminalStatus::WaitingInput);
 			let blocked = Source::Reports {
 				root: Some(State::Blocked(Attention::Permission)),
-				children: SHELL,
+				children: shell(),
 			};
 			assert_eq!(blocked.execution(Background::Work, busy), TerminalStatus::AwaitingProcess);
 			assert_eq!(blocked.execution(Background::None, busy), TerminalStatus::WaitingInput);
