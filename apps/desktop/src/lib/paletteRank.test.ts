@@ -4,6 +4,7 @@ import {
 	EMPTY_RECENT_SESSIONS,
 	fuzzyScore,
 	rankPalette,
+	rankProjects,
 	sessionLabel,
 } from './paletteRank';
 
@@ -15,6 +16,7 @@ function input(overrides: Partial<PaletteInput> = {}): PaletteInput {
 		routines: [],
 		attention: [],
 		contentHits: [],
+		actions: [],
 		...overrides,
 	};
 }
@@ -275,5 +277,97 @@ describe('rankPalette, typing', () => {
 			}),
 		);
 		expect(result.sessions[0]?.snippet).toBeUndefined();
+	});
+});
+
+const actions = [
+	{ id: 'newSession', label: 'New session in the active project', onEmpty: true },
+	{ id: 'openSettings', label: 'Open settings', onEmpty: false },
+	{ id: 'addProject', label: 'Add a project', onEmpty: true },
+	{ id: 'toggleSidebar', label: 'Toggle the sidebar', onEmpty: false },
+];
+
+describe('rankPalette, actions', () => {
+	it('matches actions by label, best first', () => {
+		const result = rankPalette(input({ query: 'sett', projects, actions }));
+		// Scattered letters still match, as they do for sessions; the run wins.
+		expect(result.actions[0]).toEqual({ id: 'openSettings', label: 'Open settings' });
+		expect(result.actions.map((a) => a.id)).not.toContain('toggleSidebar');
+	});
+
+	it('breaks a tie with the shorter label: the query covers more of it', () => {
+		const result = rankPalette(
+			input({
+				query: 'new session in',
+				projects,
+				actions: [
+					{ id: 'newSession', label: 'New session in the active project', onEmpty: true },
+					{ id: 'newSessionIn', label: 'New session in…', onEmpty: true },
+				],
+			}),
+		);
+		expect(result.actions.map((a) => a.id)).toEqual(['newSessionIn', 'newSession']);
+	});
+
+	it('leads with the group holding the best match', () => {
+		const result = rankPalette(
+			input({
+				query: 'sett',
+				projects,
+				actions,
+				// A scattered match: s…e…t…t, weaker than "Open settings".
+				sessions: [session('a', 'Speed up the tests', 1)],
+			}),
+		);
+		expect(result.sessions.map((e) => e.id)).toEqual(['a']);
+		expect(result.order[0]).toBe('actions');
+		expect(result.order.indexOf('sessions')).toBeGreaterThan(0);
+	});
+
+	it('keeps sessions first when a session title is the better match', () => {
+		const result = rankPalette(
+			input({
+				query: 'settings',
+				projects,
+				actions,
+				sessions: [session('a', 'Settings', 1)],
+			}),
+		);
+		expect(result.order[0]).toBe('sessions');
+	});
+
+	it('breaks a tie in the fixed order: sessions, projects, routines, actions', () => {
+		const result = rankPalette(input({ query: 'zzz', projects, actions }));
+		expect(result.order).toEqual(['sessions', 'projects', 'routines', 'actions']);
+	});
+
+	it('puts a group found only by content after the groups with a title match', () => {
+		const result = rankPalette(
+			input({
+				query: 'sett',
+				projects,
+				actions,
+				sessions: [session('said', 'Fix checkout', 1)],
+				contentHits: [{ sessionId: 'said', snippet: 'the settings page' }],
+			}),
+		);
+		expect(result.order.indexOf('actions')).toBeLessThan(result.order.indexOf('sessions'));
+	});
+
+	it('shows only the empty-state actions with an empty field, in registry order, last', () => {
+		const result = rankPalette(input({ projects, actions }));
+		expect(result.actions.map((a) => a.id)).toEqual(['newSession', 'addProject']);
+		expect(result.order).toEqual(['sessions', 'projects', 'routines', 'actions']);
+	});
+});
+
+describe('rankProjects', () => {
+	it('lists every project by recent activity with an empty field', () => {
+		expect(rankProjects('', projects).map((p) => p.id)).toEqual(['p-site', 'p-app', 'p-old']);
+	});
+
+	it('filters and ranks by name while typing', () => {
+		expect(rankProjects('web', projects).map((p) => p.id)).toEqual(['p-site']);
+		expect(rankProjects('qq', projects)).toEqual([]);
 	});
 });

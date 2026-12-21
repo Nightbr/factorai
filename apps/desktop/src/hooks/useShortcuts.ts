@@ -9,6 +9,7 @@ import {
 	tabDigitOf,
 } from '@lib/keymap';
 import { isMacOS } from '@lib/platform';
+import { paletteClaims, useActionRunnerStore } from '@store/actionRunnerStore';
 import { usePrefsStore } from '@store/prefsStore';
 import { useRecordingStore } from '@store/recordingStore';
 
@@ -89,6 +90,20 @@ export function useShortcuts(handlers: ShortcutHandlers, options: ShortcutOption
 		...(target ? { target } : {}),
 		enabled: enabled !== false && !recording,
 	});
+
+	// **The same handlers, for the command palette** (F32, ADR-0087); which of
+	// them is `paletteClaims`' rule. Released on unmount and when switched off.
+	const register = useActionRunnerStore((s) => s.register);
+	const forPalette = paletteClaims(claimed.split(','), { enabled, target }).join(',');
+	useEffect(() => {
+		if (forPalette === '') return;
+		const releases = paletteClaims(forPalette.split(','), {}).map((action) =>
+			register(action, () => handlersRef.current[action]?.()),
+		);
+		return () => {
+			for (const release of releases) release();
+		};
+	}, [forPalette, register]);
 
 	// **Digit rows listen for themselves** (ADR-0074). The library matches by
 	// character and falls back to the physical key only when the character is

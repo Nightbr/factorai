@@ -19,22 +19,34 @@ interface PaletteState {
 	 * any effect of the dialog's runs, its field has already taken focus.
 	 */
 	returnFocus: HTMLElement | null;
-	show: () => void;
+	/** Which list the palette shows: the search, or the projects of "New
+	 *  session in…" (F32). */
+	step: PaletteStep;
+	show: (step?: PaletteStep) => void;
+	setStep: (step: PaletteStep) => void;
 	setOpen: (open: boolean) => void;
 }
+
+type PaletteStep = 'root' | 'newSessionIn';
 
 export const usePaletteStore = create<PaletteState>()((set) => ({
 	open: false,
 	returnFocus: null,
-	show: () =>
+	step: 'root',
+	show: (step = 'root') =>
 		set((s) =>
 			s.open
-				? s
+				? { step }
 				: {
 						open: true,
+						step,
 						returnFocus:
 							document.activeElement instanceof HTMLElement ? document.activeElement : null,
 					},
 		),
+	setStep: (step) => set({ step }),
+	// The step is left as it is on close: the dialog is still mounted while it
+	// animates out, and resetting here would mount the search behind it for a
+	// frame. `show` sets the step on every open.
 	setOpen: (open) => set({ open }),
 }));

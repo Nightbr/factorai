@@ -3,6 +3,7 @@ import { Columns2, Plus } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { ShellChip } from '@components/terminal/ShellChip';
 import { closeChip } from '@components/terminal/shells';
+import { useShortcuts } from '@hooks/useShortcuts';
 import { splitDisabledReason } from '@lib/shellLayout';
 import { useShellStore } from '@store/shellStore';
 
@@ -63,6 +64,10 @@ export function ShellFooter({
 	// when the name lands — the answer arrives at boot, so that half is a guard
 	// nobody sees.
 	const canOpen = Boolean(cwd && shellName);
+	// **The palette's Open a terminal is this button** (F32, ADR-0087): the
+	// footer owns where a shell starts, so it owns the action, and a route with
+	// no footer has no such action to list.
+	useShortcuts(canOpen && cwd ? { openTerminal: () => open(projectId, cwd) } : {});
 	const splitReason = splitDisabledReason(active ? active.panes.length : null, rowWidth);
 
 	return (

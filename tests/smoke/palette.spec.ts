@@ -147,3 +147,139 @@ test.describe('the command palette', () => {
 		await expect(trigger).toBeFocused();
 	});
 });
+
+/**
+ * The Actions group (F32, ADR-0087): the keymap registry's palette actions,
+ * run through the same handlers their chords call.
+ */
+test.describe('the command palette, actions', () => {
+	const mac = process.platform === 'darwin';
+
+	test('@smoke an action leads when it is the best match, with its chord, and Enter runs it', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixture());
+		await page.goto(`/#/projects/${ALPHA_ID}`);
+		await page.getByTestId('sidebar-search').click();
+		await page.getByTestId('palette-input').fill('settings');
+
+		const row = page.getByTestId('palette-action-openSettings');
+		await expect(row).toContainText('Open settings');
+		await expect(row).toContainText(mac ? '⌘ ,' : 'Ctrl+,');
+		// The group holding the best match is drawn first, and selected.
+		const firstGroup = page.locator('[cmdk-group]').first();
+		await expect(firstGroup).toContainText('Actions');
+		await expect(row).toHaveAttribute('data-selected', 'true');
+
+		await page.keyboard.press('Enter');
+		await expect(page.getByTestId('palette-input')).toHaveCount(0);
+		await expect(page.getByTestId('settings-modal')).toBeVisible();
+	});
+
+	test('@smoke an action runs with focus back where it was', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.emulateMedia({ colorScheme: 'dark' });
+		await page.goto('/');
+		const html = page.locator('html');
+		await expect(html).toHaveAttribute('data-theme', 'dark');
+		const trigger = page.getByTestId('sidebar-search');
+		await trigger.click();
+		await page.getByTestId('palette-input').fill('theme');
+		await page.getByTestId('palette-action-switchTheme').click();
+
+		// System, then Light: a choice that holds against the dark OS.
+		await expect(html).toHaveAttribute('data-theme', 'light');
+		await expect(trigger).toBeFocused();
+	});
+
+	test('@smoke an action with nowhere to run is not listed', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		// No project in front: nothing to start a session in or open a shell in,
+		// and no session tabs to step through.
+		await page.goto('/');
+		await page.getByTestId('sidebar-search').click();
+		await page.getByTestId('palette-input').fill('new');
+		await expect(page.getByTestId('palette-action-newSessionIn')).toBeVisible();
+		await expect(page.getByTestId('palette-action-newSession')).toHaveCount(0);
+		await page.getByTestId('palette-input').fill('terminal');
+		await expect(page.getByTestId('palette-action-openTerminal')).toHaveCount(0);
+		await page.getByTestId('palette-input').fill('next tab');
+		await expect(page.getByTestId('palette-action-nextTab')).toHaveCount(0);
+		// What depends on focus is never listed (F32).
+		await page.getByTestId('palette-input').fill('close');
+		await expect(page.getByTestId('palette-action-closeFocusedTab')).toHaveCount(0);
+	});
+
+	test('@smoke an empty field ends with the actions that start work', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.goto(`/#/projects/${ALPHA_ID}`);
+		await page.getByTestId('sidebar-search').click();
+
+		const actions = page.locator('[data-testid^="palette-action-"]');
+		await expect(actions).toHaveCount(4);
+		await expect(actions.nth(0)).toHaveAttribute('data-testid', 'palette-action-newSession');
+		await expect(actions.nth(1)).toHaveAttribute('data-testid', 'palette-action-newSessionIn');
+		await expect(actions.nth(2)).toHaveAttribute('data-testid', 'palette-action-openTerminal');
+		await expect(actions.nth(3)).toHaveAttribute('data-testid', 'palette-action-addProject');
+		await expect(page.locator('[cmdk-group]').last()).toContainText('Actions');
+	});
+
+	test('@smoke Open a terminal opens a shell in the project in front', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.goto(`/#/projects/${ALPHA_ID}`);
+		await page.getByTestId('sidebar-search').click();
+		await page.getByTestId('palette-input').fill('open a terminal');
+		await page.keyboard.press('Enter');
+		await expect(page.getByTestId('palette-input')).toHaveCount(0);
+		await expect(page.getByTestId('shell-footer').getByText('zsh', { exact: true })).toBeVisible();
+	});
+
+	test('@smoke New session in… steps to the projects, Backspace goes back', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await page.getByTestId('sidebar-search').click();
+		const input = page.getByTestId('palette-input');
+		await input.fill('new session in');
+		await page.getByTestId('palette-action-newSessionIn').click();
+
+		// The same dialog, a second list: the projects to start in.
+		await expect(input).toHaveAttribute('placeholder', 'New session in…');
+		await expect(input).toHaveValue('');
+		await expect(page.getByTestId(`palette-new-session-${ALPHA_ID}`)).toBeVisible();
+		await expect(page.getByTestId(`palette-new-session-${ZULU_ID}`)).toBeVisible();
+
+		await page.keyboard.press('Backspace');
+		await expect(input).toHaveAttribute(
+			'placeholder',
+			'Search sessions, projects, routines, actions…',
+		);
+
+		await page.getByTestId('palette-input').fill('new session in');
+		await page.keyboard.press('Enter');
+		await page.getByTestId('palette-input').fill('alpha');
+		await page.keyboard.press('Enter');
+		await expect(page.getByTestId('palette-input')).toHaveCount(0);
+		await expect(page).toHaveURL(new RegExp(`/projects/${ALPHA_ID}/sessions/`));
+	});
+
+	test('@smoke a new action is a settings row to bind, and its chord shows in the palette', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixture());
+		await page.goto('/?settings=keyboard');
+		const modal = page.getByTestId('settings-modal');
+		const row = modal.getByTestId('shortcut-switchTheme');
+		await expect(row).toHaveText('Unbound');
+		await row.click();
+		await page.keyboard.press('ControlOrMeta+Shift+Y');
+		await expect(row).toHaveText(mac ? '⇧ ⌘ Y' : 'Ctrl+Shift+Y');
+		await page.getByTestId('settings-save').click();
+		await expect(modal).toHaveCount(0);
+
+		await page.getByTestId('sidebar-search').click();
+		await page.getByTestId('palette-input').fill('theme');
+		await expect(page.getByTestId('palette-action-switchTheme')).toContainText(
+			mac ? '⇧ ⌘ Y' : 'Ctrl+Shift+Y',
+		);
+	});
+});

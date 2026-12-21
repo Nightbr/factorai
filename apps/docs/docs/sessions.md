@@ -100,9 +100,16 @@ a stopped session, open its tab or search for it by name.
 />
 
 `Mod+K`, or **Search** at the top of the sidebar, opens the command palette. Type a few letters
-of a session, a project or a routine and press Enter to go there. With nothing typed it lists the
-sessions needing attention, then your most recent ones. Arrows move, Enter opens, Escape closes, as
-the strip under the list reminds you.
+of a session, a project, a routine or an action and press Enter to go there or run it. With
+nothing typed it lists the sessions needing attention, then your most recent ones, your projects,
+and a few ways to start work. Arrows move, Enter opens, Escape closes, as the strip under the list
+reminds you.
+
+Actions are the app's commands, each with its shortcut when it has one: **Open settings**,
+**Toggle the file panel**, **Open a terminal**, **Add a project**, **Switch theme** and the rest.
+Whichever group matches what you typed best comes first, so `sett` puts **Open settings** at the
+top. **New session in…** asks which project next: type to narrow the list, Enter to start, Backspace
+to go back.
 
 A session is found by its title or by what was said in it. Sessions that match only by their
 conversation come after the title matches, with the line that matched under the title. Every
