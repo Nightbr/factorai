@@ -31,7 +31,8 @@ import { useSettingsModal } from '@hooks/useSettingsModal';
 import { formatRelative } from '@lib/format';
 import { type ForgeTerms, forgeTerms } from '@lib/forgeTerms';
 import { queryKeys } from '@lib/queryKeys';
-import { cmd, openExternally } from '@lib/tauri';
+import { openOutside } from '@lib/openOutside';
+import { cmd } from '@lib/tauri';
 
 /**
  * The PR tab: every pull request whose head is this checkout's branch (F33).
@@ -310,7 +311,7 @@ function isWebUrl(url: string): boolean {
 }
 
 function openWeb(url: string) {
-	if (isWebUrl(url)) void openExternally(url);
+	if (isWebUrl(url)) openOutside(url);
 }
 
 /**

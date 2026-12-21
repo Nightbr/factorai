@@ -2,7 +2,6 @@ import { ContextMenu, ContextMenuTrigger } from '@factorai/ui';
 import { Check, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
-import type { RowOutcome } from '@components/files/FileRowMenu';
 import { FileTabMenu } from '@components/viewer/FileTabMenu';
 import { nextActivePath, type ViewerTab } from '@store/viewerStore';
 
@@ -45,11 +44,11 @@ interface FileTabsProps {
  */
 export function FileTabs({ tabs, active, onOpen, onPin, onClose }: FileTabsProps) {
 	const strip = useRef<HTMLDivElement>(null);
-	const [outcome, setOutcome] = useState<{ path: string; kind: RowOutcome } | null>(null);
+	const [copiedPath, setCopiedPath] = useState<string | null>(null);
 
-	function report(path: string, kind: RowOutcome) {
-		setOutcome({ path, kind });
-		setTimeout(() => setOutcome(null), 1400);
+	function acknowledge(path: string) {
+		setCopiedPath(path);
+		setTimeout(() => setCopiedPath(null), 1400);
 	}
 
 	// **The strip follows what is showing.** A file opened from the tree, from a
@@ -107,7 +106,6 @@ export function FileTabs({ tabs, active, onOpen, onPin, onClose }: FileTabsProps
 			{tabs.map((tab) => {
 				const name = baseName(tab.path);
 				const isActive = tab.path === active;
-				const mark = outcome?.path === tab.path ? outcome.kind : null;
 				return (
 					<ContextMenu key={tab.path}>
 						<ContextMenuTrigger asChild>
@@ -161,14 +159,8 @@ export function FileTabs({ tabs, active, onOpen, onPin, onClose }: FileTabsProps
 								<span className={`min-w-0 flex-1 truncate ${tab.preview ? 'italic' : ''}`}>
 									{name}
 								</span>
-								{mark === 'yes' && (
+								{copiedPath === tab.path && (
 									<Check data-testid="tab-outcome-yes" className="size-3.5 shrink-0 text-primary" />
-								)}
-								{mark === 'failed' && (
-									<X
-										data-testid="tab-outcome-failed"
-										className="size-3.5 shrink-0 text-destructive"
-									/>
 								)}
 								{/* Only where the pointer already is, or on the active tab — a row
 						    of permanent × buttons is a row of accidents waiting (F16). */}
@@ -187,7 +179,7 @@ export function FileTabs({ tabs, active, onOpen, onPin, onClose }: FileTabsProps
 								</button>
 							</div>
 						</ContextMenuTrigger>
-						<FileTabMenu path={tab.path} onOutcome={(kind) => report(tab.path, kind)} />
+						<FileTabMenu path={tab.path} onCopied={() => acknowledge(tab.path)} />
 					</ContextMenu>
 				);
 			})}

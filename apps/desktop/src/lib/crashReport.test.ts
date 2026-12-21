@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
-import { type CrashContext, crashReport, issueUrl } from './crashReport';
+import { type CrashContext, crashReport, errorReport, issueUrl } from './crashReport';
 
 function ctx(over: Partial<CrashContext> = {}): CrashContext {
 	return {
@@ -85,5 +85,15 @@ describe('issueUrl', () => {
 		expect(title.length).toBeLessThanOrEqual(120);
 		// The report is not capped — that is where the detail belongs.
 		expect((new URL(url).searchParams.get('what-happened') ?? '').length).toBeGreaterThan(120);
+	});
+});
+
+describe('errorReport', () => {
+	it('carries the whole error and the build, and claims no component stack', () => {
+		const body = errorReport('TypeError: boom\n    at tick (poll.ts:4)', ctx());
+		expect(body).toContain('TypeError: boom\n    at tick (poll.ts:4)');
+		expect(body).toContain('- factorai 0.1.0');
+		expect(body).toContain('- channel: alpha');
+		expect(body).not.toContain('Component stack');
 	});
 });

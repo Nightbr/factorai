@@ -1,5 +1,6 @@
 import { closeProjectShells } from '@components/terminal/shells';
 import { disposeTerminal } from '@components/terminal/Terminal';
+import { toastFailure } from '@lib/errorToast';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { type LiveTerminal, useTerminalStore } from '@store/terminalStore';
@@ -53,12 +54,12 @@ export function useRemoveProject(): (projectId: string) => Promise<void> {
 				if (!terminal) continue;
 				try {
 					await cmd.terminalKill(terminal.terminalId);
-				} catch (e) {
+				} catch (err) {
 					// The kill failed, so the process may well still be running. Stop:
 					// removing the row now would produce precisely the orphan this
 					// whole branch exists to avoid, and the tab is where you can still
 					// see and stop it.
-					console.error('terminal_kill failed; project not removed', e);
+					toastFailure('Could not remove the project', err);
 					return;
 				}
 				// Drop it now rather than waiting for `terminal:exit` — we know what we
@@ -82,7 +83,12 @@ export function useRemoveProject(): (projectId: string) => Promise<void> {
 			// next launch anyway — silently, and one launch too late.
 			closeProject(projectId);
 
-			await cmd.removeProject(projectId);
+			try {
+				await cmd.removeProject(projectId);
+			} catch (err) {
+				toastFailure('Could not remove the project', err);
+				return;
+			}
 			await queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
 			// **And the tree, which is a different key** (ADR-0025): `projects` is
 			// the flat membership list, `sidebar` is the arrangement, and the

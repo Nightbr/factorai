@@ -1,6 +1,6 @@
-import { toast } from '@factorai/ui';
 import { useEffect } from 'react';
 import { formatError } from '@lib/errors';
+import { toastFailure } from '@lib/errorToast';
 import {
 	cmd,
 	isTauri,
@@ -123,12 +123,7 @@ function reportFailure(message: string, manual: boolean, found: string | null): 
 	// hours while on a train is noise. The alpha pointer that 404'd every
 	// download on 2026-09-25 was the second kind and said nothing at all.
 	if (manual || found) {
-		toast.error(found ? `Could not install ${found}` : 'Could not check for updates', {
-			id: 'update-failed',
-			description: message,
-			closeButton: true,
-			duration: 10_000,
-		});
+		toastFailure(found ? `Could not install ${found}` : 'Could not check for updates', message);
 	}
 }
 

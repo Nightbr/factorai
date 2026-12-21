@@ -437,7 +437,11 @@ export const cmd = {
  * than a rejected invoke.
  */
 export async function openExternally(path: string): Promise<void> {
-	if (!isTauri()) return;
+	if (!isTauri()) {
+		const failure = testFixture()?.commandFails?.open;
+		if (failure) throw failure;
+		return;
+	}
 	// plugin-shell 2.3.x calls this `open`; the capability grant is
 	// `shell:allow-open` in capabilities/default.json.
 	const { open } = await import('@tauri-apps/plugin-shell');
@@ -860,6 +864,11 @@ interface TestFixture {
 	terminalListDelayMs?: number;
 	/** Make `terminal_spawn` reject with this `AppError`, as a missing CLI does. */
 	terminalSpawnFails?: { kind: string; message: string };
+	/** Make a command reject with this `AppError`, by name. `open` stands for the
+	 *  shell plugin behind `openExternally`, which is not a command. */
+	commandFails?: Record<string, { kind: string; message: string }>;
+	/** What `webview_crash_notice` answers (F17, ADR-0059). */
+	webviewCrashNotice?: string;
 	/** Make `list_routine_runs` reject, for the Runs tab's error state (F22). */
 	routineRunsFail?: { kind: string; message: string };
 	/** The id `shell_spawn` hands back in the browser lane (F23). Distinct from
@@ -1020,6 +1029,8 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		window.__FACTORAI_TEST_CALLS__ ??= [];
 		window.__FACTORAI_TEST_CALLS__.push({ name, args });
 	}
+	const failure = fx?.commandFails?.[name];
+	if (failure) throw failure;
 	switch (name) {
 		case 'list_projects':
 			// Alphabetical, as the real command is since ADR-0025 — the order the
@@ -1871,7 +1882,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		// A browser has no web process of ours to lose, so there is never
 		// anything to report (ADR-0059).
 		case 'webview_crash_notice':
-			return null as unknown as T;
+			return (fx?.webviewCrashNotice ?? null) as unknown as T;
 		default:
 			throw new Error(`mockInvoke: unknown command "${name}"`);
 	}

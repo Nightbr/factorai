@@ -21,7 +21,9 @@ import { matchesKeyboardEvent } from '@tanstack/react-hotkeys';
 import { formatError } from '@lib/errors';
 import { isPanelDragging, onPanelDragEnd } from '@lib/panelDrag';
 import { hotkeysOverTerminal, isDigitsOverTerminal, mergeKeymap } from '@lib/keymap';
-import { cmd, copyText, newTerminalId, openExternally, terminalDelivery } from '@lib/tauri';
+import { toastFailure } from '@lib/errorToast';
+import { openOutside } from '@lib/openOutside';
+import { cmd, copyText, newTerminalId, terminalDelivery } from '@lib/tauri';
 import { isMacOS } from '@lib/platform';
 import { currentTheme, onThemeChange } from '@lib/theme';
 import { usePrefsStore } from '@store/prefsStore';
@@ -49,7 +51,7 @@ import { useTerminalStore } from '@store/terminalStore';
 export function onLinkActivated(
 	event: MouseEvent,
 	uri: string,
-	open: (uri: string) => void = openExternally,
+	open: (uri: string) => void = openOutside,
 ): void {
 	if (!event.ctrlKey && !event.metaKey) return;
 	open(uri);
@@ -69,7 +71,7 @@ export function onLinkActivated(
  * tells the click guard the pointer is on a link (`linkClickGuard.ts`).
  */
 export function createOscLinkHandler(
-	open: (uri: string) => void = openExternally,
+	open: (uri: string) => void = openOutside,
 	hover?: LinkHover,
 ): {
 	activate: (event: MouseEvent, uri: string) => void;
@@ -342,7 +344,7 @@ export const SHIFT_ENTER_INPUT = '\n';
 function copySelection(term: XTerm): void {
 	const text = term.getSelection();
 	term.clearSelection();
-	void copyText(text).catch((e) => console.error('terminal copy failed', e));
+	copyText(text).catch((err: unknown) => toastFailure('Could not copy the selection', err));
 }
 
 export function showOnly(container: HTMLElement, active: PooledTerm): void {
@@ -404,7 +406,7 @@ export function getOrCreateTerm(
 		// Claude Code emits OSC 8 for its login URL — which is how this was found,
 		// and which answers the question roadmap item 15 had left open about
 		// whether the CLI emits them at all. It does.
-		linkHandler: createOscLinkHandler(openExternally, linkHover),
+		linkHandler: createOscLinkHandler(openOutside, linkHover),
 	});
 	term.loadAddon(new SearchAddon());
 

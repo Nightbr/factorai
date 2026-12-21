@@ -2,6 +2,7 @@ import { BinaryCard, Centered, errorText } from '@components/viewer/chrome';
 import { IconButton } from '@factorai/ui';
 import { formatBytes } from '@lib/format';
 import { queryKeys } from '@lib/queryKeys';
+import { toastFailure } from '@lib/errorToast';
 import { cmd, copyImageElement } from '@lib/tauri';
 import { REREAD_ON_OPEN } from '@lib/viewerQuery';
 import { useQuery } from '@tanstack/react-query';
@@ -66,7 +67,7 @@ export function ImageView({ path }: { path: string }) {
 	const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
 	const [scale, setScale] = useState(IMAGE_ZOOM_FIT);
 	const [offset, setOffset] = useState({ x: 0, y: 0 });
-	const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
+	const [copied, setCopied] = useState(false);
 	const imgRef = useRef<HTMLImageElement>(null);
 	// Where the pointer was when the drag started, and where the image was.
 	const drag = useRef<{ x: number; y: number; ox: number; oy: number } | null>(null);
@@ -107,14 +108,13 @@ export function ImageView({ path }: { path: string }) {
 		if (!img) return;
 		try {
 			await copyImageElement(img);
-			setCopied('yes');
-		} catch {
-			// Say so rather than showing a tick for something that didn't happen:
-			// a clipboard write can be refused by the platform, and a silent
+			setCopied(true);
+			setTimeout(() => setCopied(false), 1400);
+		} catch (err) {
+			// A clipboard write can be refused by the platform, and a silent
 			// failure here means pasting stale content somewhere else.
-			setCopied('failed');
+			toastFailure('Could not copy the image', err);
 		}
-		setTimeout(() => setCopied(null), 1400);
 	}
 
 	if (imageQ.isPending) return <Centered>Loading…</Centered>;
@@ -190,13 +190,12 @@ export function ImageView({ path }: { path: string }) {
 				<span className="flex-1" />
 
 				<IconButton
-					aria-label={copied === 'failed' ? 'Copy failed' : 'Copy image'}
-					title={copied === 'failed' ? 'Copy failed' : 'Copy image to clipboard'}
+					aria-label="Copy image"
+					title="Copy image to clipboard"
 					onClick={() => void copyImage()}
 				>
-					{copied === 'yes' ? <Check className="text-primary" /> : <Copy />}
+					{copied ? <Check className="text-primary" /> : <Copy />}
 				</IconButton>
-				{copied === 'failed' && <span className="text-destructive">Copy failed</span>}
 
 				{/* Same idiom as the sidebar's webview zoom (F15): minus, a readout
 				    that resets on click, plus. One control fewer than a separate

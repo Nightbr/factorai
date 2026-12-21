@@ -49,4 +49,18 @@ test.describe('terminal copy', () => {
 			.toBe('beta-copy-token');
 		await expect(host.locator('.xterm-selection div')).toHaveCount(0);
 	});
+
+	test('@smoke a selection that could not be copied says so', async ({ page }) => {
+		await printAndSelect(page, 'gamma-copy-token');
+		await page.evaluate(() => {
+			Object.defineProperty(navigator, 'clipboard', {
+				configurable: true,
+				value: { writeText: () => Promise.reject(new Error('refused')) },
+			});
+		});
+		await page.getByTestId('shell-pane-host').locator('.xterm-screen').click({ button: 'right' });
+		const toast = page.locator('[data-sonner-toast]');
+		await expect(toast).toContainText('Could not copy the selection');
+		await expect(toast).toContainText('refused');
+	});
 });

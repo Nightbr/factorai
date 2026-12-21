@@ -66,7 +66,7 @@ test.describe('file tree row menu', () => {
 		await page.getByRole('menuitem', { name: 'Copy absolute path' }).click();
 
 		expect(await clipboardText(page)).toBe(`${ROOT}/README.md`);
-		// And the row says it happened — there is no toast to say it in.
+		// And the row says it happened. Only a copy that failed is a toast.
 		await expect(page.getByTestId('row-copied')).toBeVisible();
 	});
 

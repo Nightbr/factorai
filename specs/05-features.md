@@ -638,9 +638,8 @@ is ranked by its leading row, so sub-agents move with their parent.
 **The boundary is the mark, not a per-row icon.** In the sidebar a rule between
 the two blocks; on the project page, where every row already has a rule under it,
 the two captions. Two pins with nothing between them and the rest of the list
-read as a broken sort. A failed pin does mark the row it was attempted on, the
-same transient cross a failed `Copy transcript path` leaves — the menu has closed
-by the time the command answers.
+read as a broken sort. A pin that failed is a toast with the reason
+(§ "Error UX"), from the row's menu and from the session header alike.
 
 **Backend.** `set_session_pinned(session_id, pinned)`, then `sessions:changed`
 for the project — every list on screen is a `list_sessions` too. `pinned` rides
@@ -676,10 +675,10 @@ the file is still there; a transcript that has moved since the last scan is one
 of the reasons someone is asking where it lives.
 
 **The row reports, not the menu.** The menu has closed by the time the clipboard
-write returns, so the row wears a tick — or a cross, when either half refuses —
-for a moment after, the same mark the file tree's rows use (F12). A tick for a
-copy that did not happen is worse than no mark at all: the path pasted into the
-bug report would be a stale one.
+write returns, so the row wears a tick for a moment after, the same mark the file
+tree's rows use (F12). When either half refuses there is no tick, and a toast
+gives the reason: a copy that failed unsaid is a stale path pasted into the bug
+report.
 
 ### Deleting a session
 
@@ -1299,12 +1298,10 @@ host-agnostic, which is what makes three hosts possible at all.
   "Reveal in Finder" on macOS and "Reveal in file manager" elsewhere, because a
   control named something other than the menu item a reader already knows is
   one they have to read twice.
-- **A failed reveal says so on the button** — the label becomes "Reveal
-  failed" and the icon takes the destructive colour for 1.4s, the idiom
-  `ImageView`'s copy button already uses. The two ways it fails are a file
-  deleted while it was on screen and a desktop with no file manager at all,
-  and neither is distinguishable from a dead button. There is still no toast
-  (roadmap item 7 (#17)).
+- **A failed reveal is a toast** (§ "Error UX"). The two ways it fails are a
+  file deleted while it was on screen and a desktop with no file manager at all,
+  and neither is distinguishable from a dead button. So is a file or a link that
+  no application would open.
 - **Right-clicking a tab opens the file's menu** (`FileTabMenu`, #68): Reveal,
   Open in default app, Copy path (absolute), labelled exactly as in the tree's
   menu (F12). It is how the split pane reaches the file manager without
@@ -1830,8 +1827,8 @@ No ADR for the new plugin: it is the same class of decision as the shell,
 dialog, fs, process and store plugins, none of which took one. The failure
 mode is what earns the write-up here, not the dependency.
 
-A refused clipboard write says **"Copy failed"** rather than showing a tick.
-A silent failure means pasting stale content somewhere else and not knowing.
+A refused clipboard write is a toast with the reason, and no tick. A silent
+failure means pasting stale content somewhere else and not knowing.
 
 **PDFs are rendered too**, by pdf.js, page by page onto canvas (ADR-0018).
 
@@ -2713,9 +2710,9 @@ project it shows follows the route (`/projects/$id` or
     it hands the folder to the file manager.
   - **Reveal in Finder** / **Reveal in file manager** — `reveal_in_file_manager`
     (ADR-0033), the same call and label as the viewer's header (F7). Enabled on
-    a directory, which comes up selected in its parent. A failure marks the row
-    with the cross below; success marks nothing, because the file manager
-    coming forward already says so (#68).
+    a directory, which comes up selected in its parent. A failure is a toast;
+    success marks nothing, because the file manager coming forward already says
+    so (#68).
   - **Copy contents** — the file as text. Disabled, *with the reason in the
     label*, for a directory, a binary, or a file `read_file` returned
     truncated: half a file on the clipboard that looks like a whole one is
@@ -2728,10 +2725,9 @@ project it shows follows the route (`/projects/$id` or
   - **Copy relative path** — against the project root, POSIX separators, no
     leading `./`. The root row itself is `.`.
 
-  A copy is acknowledged by a **transient tick on the row** (a cross if the
-  clipboard refused), the pattern the viewer's copy-path button already uses.
-  The menu has closed by then, so it cannot say so itself, and there is still
-  no toast (roadmap item 7 (#17)).
+  A copy is acknowledged by a **transient tick on the row**, the pattern the
+  viewer's copy-path button already uses: the menu has closed by then, so it
+  cannot say so itself. One the clipboard refused is a toast (§ "Error UX").
 - **The WebView's own context menu is suppressed on app chrome**
   (`useNativeContextMenu`), because it is a browser's: measured on WebKitGTK
   2.52.3, right-clicking the panel or the sidebar draws `Back · Forward ·
@@ -3486,9 +3482,15 @@ the design:
   benign teardown put a card on screen. Matched on the **exact** message, for
   the reason the three-field match above exists: a worker failure that is not
   this one must still surface.
-- **Anything else, app already rendered → non-destructive.** A dismissible
-  bottom-right card outside `#root` (`lib/errorNotice`), plus `console.error`.
-  Whether the app is up is asked of the **DOM** — `root.childElementCount > 0` —
+- **Anything else, app already rendered → non-destructive.** A toast
+  (`reportUnexpected` in `lib/errorToast`), plus `console.error`: "Unexpected
+  error", one line of it, and **Copy details** for the stack and the build. It
+  stays until it is closed, and a repeat counts up on it (`×3`) rather than
+  stacking.
+- **The same with no toaster on the page → the raw card.** `lib/errorNotice`
+  draws it outside `#root` with nothing but the DOM, so it works on the full
+  crash screen, where the toaster went down with the app.
+- Whether the app is up is asked of the **DOM** — `root.childElementCount > 0` —
   rather than tracked with a flag, because the flag is the thing that would go
   stale in exactly the situation this handles.
 - **Anything else, nothing rendered → full-screen.** Only here is replacing the
@@ -3516,17 +3518,17 @@ reported as "opening a video file is completely freezing the app"; it was a
 - **The reader is told, and told on boot.** `webview_crash_notice` is *asked*
   rather than emitted: at the moment of the crash there is no renderer to emit
   to, and an emit after the reload races the listener being registered. The
-  sentence leads with what survived. It surfaces through `lib/errorNotice`,
-  which is the one path that does not assume React is working.
+  sentence leads with what survived. It is a toast that stays until it is closed
+  (amended 2026-12-21): by the time it is asked for, the reload has worked.
 - **Linux only.** `WKWebView` reports the same thing through a delegate method
   wry does not surface; the command exists on macOS and always answers nothing,
   which is one shape for the renderer rather than two.
 
-`lib/errorNotice` is explicitly a **stopgap**, and item 7 should delete it: once
-`@factorai/ui` has a toast and `AppError` has a routing story, a mounted app
-should surface these through that. It exists because the alternative today is
-`console.error` alone, and an invisible unhandled rejection is precisely how
-this survived three releases.
+**`lib/errorNotice` stays, as the fallback only** (ADR-0065; this section used to
+say it should be deleted). Whether there is a toaster is asked of the DOM, like
+whether the app is up. Without the card, a failure past that point is
+`console.error` alone, and an invisible unhandled rejection is precisely how the
+Monaco cancellation survived three releases.
 
 ### What the full screen says
 
@@ -3894,9 +3896,8 @@ what makes a 38-character row acceptable.
     tab. The copy control puts the **full** 40-character SHA on the clipboard
     while showing the short one — nobody wants 40 characters pasted into a
     terminal, but a truncated SHA in a `git show` is a coin flip in a big repo.
-    It goes through `copyText` (F7) and says **"Copy failed"** if the platform
-    refuses, rather than crashing the pane with an unhandled rejection, which is
-    what it did until 2026-09-10.
+    It goes through `copyText` (F7), and a platform that refuses is a toast
+    rather than an unhandled rejection, which is what it was until 2026-09-10.
   - **`Changes N` and `Description`.** Changes is the default, because the hover
     card already carries subject, refs, author and date, so the files are the
     reason to click at all. The count sits on the tab, so "how much changed" is
@@ -4108,10 +4109,31 @@ bindings register at whoever owns the focus (ADR-0046).
 - **`Toaster` and `toast` live in `@factorai/ui`** (ADR-0065): sonner,
   unstyled and dressed in the palette's tokens, bottom-right, one `Toaster`
   mounted by `AppShell`. `toast.error(title, { description })` is the call,
-  from a component or from plain code. Its first customer is F14's update
-  failures; routing every transient `AppError` through it is roadmap item 7 (#17)'s
-  remainder, and `lib/errorNotice` stays until then as the path that works when
-  React does not.
+  from a component or from plain code.
+- **App code goes through `lib/errorToast`**, which picks how long it stays:
+
+  | Call | For | Stays |
+  |---|---|---|
+  | `toastFailure(title, err)` | something you asked for did not happen | 10 seconds |
+  | `reportUnexpected(err, text)` | an error nobody caught (F17) | until closed |
+  | `toastNotice(title, text)` | something that happened to the app (F17) | until closed |
+
+  A failure's title is "Could not …", and under it the backend's reason without
+  the `AppError` kind. The same title twice is one toast.
+- **What is a toast**: starting, closing and pinning a session; removing a
+  project and assigning its profile; the sidebar's order and its groups; every
+  copy; opening or revealing something outside the app. **A copy that worked
+  keeps its tick where it happened.**
+- **What stays inline**: a failure with a place of its own beside what caused
+  it. Adding a project, deleting a session, Settings, saving and decrypting a
+  file, and a view that could not load.
+- **What stays in the console**: a failure nobody is waiting on (ADR-0065), such
+  as file watching or the IDE bridge's resync.
+- **So a new command call has to choose.** There is no handler on every mutation:
+  it would say the inline ones twice.
+- **A toast can be used over an open dialog.** Pressing one is not pressing
+  outside the dialog, so it does not close it. ADR-0065 let a modal hold a toast's
+  close button back because every toast left by itself, and these do not.
 
 ### Telemetry
 
@@ -4483,7 +4505,7 @@ There *was* a mark on the background session's tab, and it was removed rather
 than recoloured. It used `--primary`, which is `--color-status-waiting`'s exact
 value, so it was indistinguishable from "this session is waiting for you" — on a
 tab that already carries a status badge. Where the request should land instead
-is **open**: the toast primitive roadmap item 7 (#17) wants is the likely home, since
+is **open** and is #25's: a toast (§ "Error UX") is the likely home, since
 a transient event probably deserves a transient surface. Until then the bridge
 reports honestly rather than claiming a mark nobody can see, which is the same
 rule that keeps `getDiagnostics` out of the tool list.
@@ -5492,7 +5514,7 @@ the bridge-wide one — and changed the other two.
   the tooltip saying whether it was written or amended and naming the session.
   Not clickable, and not a notification: an agent writing a schedule is rare
   rather than frequent, but the mark is the ambient answer the same way the status
-  dot is, and item 7's toast is where a transient version would live if it turns
+  dot is, and a toast is where a transient version would live if it turns
   out to be wanted.
 - **The tools cannot leave the session's project.** None of them takes a
   `projectId` — it is resolved at spawn and bound into the bridge — and an id
@@ -6751,8 +6773,8 @@ messages do not:
 
 Rendered in the **banner** above the pane, the row the changed-on-disk banner
 uses, with `Try again` and `Dismiss`; a failed save uses the footer's
-`viewer-save-error` span. **No toast** — that primitive is its own roadmap item
-and this feature must not grow a private one.
+`viewer-save-error` span. **No toast**: each has a place beside what caused it
+(§ "Error UX").
 
 ### Encrypting on save
 
@@ -7206,9 +7228,8 @@ worse than no control.
 - **A release build whose file has an empty `contributors` array** → the row
   does not render, exactly as in a dev build. A row reading "0 contributors"
   about a repository with a git history is a bug report waiting to happen.
-- **The clipboard refuses the copy** → the row says `Copy failed` for the same
-  moment it would have said `Copied`, which is what the image and SHA copies
-  already do.
+- **The clipboard refuses the copy** → a toast with the reason, over the open
+  modal, which is what the image and SHA copies do too.
 - **Offline** → nothing here needs the network. Every value is in the bundle,
   and the two links are opened by the OS, which can say so itself.
 - **`?settings=about` on a dev build** → opens normally. This section is never

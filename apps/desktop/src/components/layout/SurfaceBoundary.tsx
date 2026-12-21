@@ -3,7 +3,9 @@ import { Copy, ExternalLink, RotateCw, TriangleAlert } from 'lucide-react';
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { crashContext } from '@lib/crashContext';
 import { crashReport, issueUrl } from '@lib/crashReport';
-import { copyText, openExternally } from '@lib/tauri';
+import { toastFailure } from '@lib/errorToast';
+import { openOutside } from '@lib/openOutside';
+import { copyText } from '@lib/tauri';
 
 interface SurfaceBoundaryProps {
 	/** What crashed, as the title says it: `The file panel`. */
@@ -118,6 +120,14 @@ function SurfaceCrash({
 	// React indents every frame, which in a column this narrow is width lost.
 	const stack = componentStack?.trim().replace(/^\s+/gm, '');
 
+	async function copyDetails() {
+		try {
+			await copyText(crashReport(ctx));
+		} catch (err) {
+			toastFailure('Could not copy the details', err);
+		}
+	}
+
 	return (
 		<div
 			role="alert"
@@ -143,14 +153,10 @@ function SurfaceCrash({
 					<Button variant="outline" size="sm" onClick={onRetry}>
 						<RotateCw /> Try again
 					</Button>
-					<Button
-						variant="quiet"
-						size="sm"
-						onClick={() => void copyText(crashReport(ctx)).catch(() => {})}
-					>
+					<Button variant="quiet" size="sm" onClick={() => void copyDetails()}>
 						<Copy /> Copy details
 					</Button>
-					<Button variant="quiet" size="sm" onClick={() => void openExternally(issueUrl(ctx))}>
+					<Button variant="quiet" size="sm" onClick={() => openOutside(issueUrl(ctx))}>
 						<ExternalLink /> Report an issue
 					</Button>
 				</div>

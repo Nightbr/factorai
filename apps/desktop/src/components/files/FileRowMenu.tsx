@@ -6,14 +6,10 @@ import { iconKeyFor } from '@lib/fileIcon';
 import { relativeToRoot } from '@lib/paths';
 import { revealLabel } from '@lib/platform';
 import { queryKeys } from '@lib/queryKeys';
-import { cmd, copyImageFile, copyText, openExternally } from '@lib/tauri';
+import { toastFailure } from '@lib/errorToast';
+import { openOutside, revealFile } from '@lib/openOutside';
+import { cmd, copyImageFile, copyText } from '@lib/tauri';
 import { usePanelStore } from '@store/panelStore';
-
-/** Whether a menu action worked, for the transient mark the row shows after —
- *  the menu has closed by then and cannot report anything itself. Named for the
- *  outcome rather than for copying since "Add to agent context" reports through it
- *  too. */
-export type RowOutcome = 'yes' | 'failed';
 
 /** What the add-to-Claude row says, which depends on how much it would send.
  *  Naming the count is the difference between a menu item you trust and one you
@@ -33,9 +29,10 @@ interface FileRowMenuProps {
 	root: string;
 	/** Open in the viewer. Undefined for a directory, which has nothing to show. */
 	onOpen?: () => void;
-	/** Told what happened so the row can show it: the menu has closed by then,
-	 *  so it cannot report anything itself. */
-	onCopied: (outcome: RowOutcome) => void;
+	/** An action with nothing else to show for it worked, so the row can: the menu
+	 *  has closed by then. Named for the outcome rather than for copying, since
+	 *  "Add to agent context" reports through it too. One that failed is a toast. */
+	onDone: () => void;
 	/** True while this row's menu is open — gates the `read_file` below. */
 	menuOpen: boolean;
 	/** The session in front, or null when the human is not in one. Decides
@@ -63,7 +60,7 @@ export function FileRowMenu({
 	entry,
 	root,
 	onOpen,
-	onCopied,
+	onDone,
 	menuOpen,
 	activeSessionId,
 }: FileRowMenuProps) {
@@ -87,15 +84,14 @@ export function FileRowMenu({
 	const copyableText = Boolean(file && !file.isBinary && !file.truncated);
 	const canCopyContents = isImage || copyableText;
 
-	async function run(action: () => Promise<void> | void) {
+	async function run(failure: string, action: () => Promise<void>) {
 		try {
 			await action();
-			onCopied('yes');
-		} catch {
-			// A clipboard write can be refused by the platform. Saying so beats a
-			// tick for something that didn't happen — you would paste stale content
-			// somewhere else and not know why.
-			onCopied('failed');
+			onDone();
+		} catch (err) {
+			// A clipboard write can be refused by the platform. Unsaid, you would
+			// paste stale content somewhere else and not know why.
+			toastFailure(failure, err);
 		}
 	}
 
@@ -116,7 +112,7 @@ export function FileRowMenu({
 					if (!activeSessionId) return;
 					const selected = usePanelStore.getState().selectedPaths;
 					const paths = selected.has(entry.path) ? [...selected] : [entry.path];
-					void run(() =>
+					void run('Could not add it to the agent context', () =>
 						cmd.ideMention(
 							activeSessionId,
 							paths.map((path) => ({ path })),
@@ -131,30 +127,36 @@ export function FileRowMenu({
 			<ContextMenuItem disabled={!onOpen} onSelect={() => onOpen?.()}>
 				<FileText /> Open
 			</ContextMenuItem>
-			<ContextMenuItem onSelect={() => void openExternally(entry.path)}>
+			<ContextMenuItem onSelect={() => openOutside(entry.path)}>
 				<ExternalLink /> Open in default app
 			</ContextMenuItem>
 			{/* Folders too: revealing one selects it in its parent, which is the
-			    same answer to *where does this live* (F7, ADR-0033). Only a failure
-			    marks the row — the file manager coming forward is the success. */}
-			<ContextMenuItem
-				onSelect={() => void cmd.revealInFileManager(entry.path).catch(() => onCopied('failed'))}
-			>
+			    same answer to *where does this live* (F7, ADR-0033). Nothing marks
+			    the row: the file manager coming forward is the success. */}
+			<ContextMenuItem onSelect={() => revealFile(entry.path)}>
 				<FolderOpen /> {revealLabel()}
 			</ContextMenuItem>
 			<ContextMenuSeparator />
 			<ContextMenuItem
 				disabled={!canCopyContents}
 				onSelect={() =>
-					void run(() => (isImage ? copyImageFile(entry.path) : copyText(file?.contents ?? '')))
+					void run(isImage ? 'Could not copy the image' : 'Could not copy the contents', () =>
+						isImage ? copyImageFile(entry.path) : copyText(file?.contents ?? ''),
+					)
 				}
 			>
 				<Clipboard /> {contentsLabel(entry, isImage, file?.isBinary, file?.truncated)}
 			</ContextMenuItem>
-			<ContextMenuItem onSelect={() => void run(() => copyText(entry.path))}>
+			<ContextMenuItem
+				onSelect={() => void run('Could not copy the path', () => copyText(entry.path))}
+			>
 				<Route /> Copy absolute path
 			</ContextMenuItem>
-			<ContextMenuItem onSelect={() => void run(() => copyText(relativeToRoot(entry.path, root)))}>
+			<ContextMenuItem
+				onSelect={() =>
+					void run('Could not copy the path', () => copyText(relativeToRoot(entry.path, root)))
+				}
+			>
 				<Link /> Copy relative path
 			</ContextMenuItem>
 		</ContextMenuContent>
@@ -163,8 +165,8 @@ export function FileRowMenu({
 
 /**
  * Why the contents row is off, in the row itself. A disabled control with no
- * reason reads as a broken one, and there is no toast to explain it in (roadmap
- * item 7).
+ * reason reads as a broken one, and one you cannot press never gets to explain
+ * itself any other way.
  */
 function contentsLabel(
 	entry: DirEntry,

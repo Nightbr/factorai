@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatError } from './errors';
+import { formatError, reasonOf } from './errors';
 
 describe('formatError', () => {
 	it('names the kind and the message of a tagged AppError', () => {
@@ -26,7 +26,25 @@ describe('formatError', () => {
 	it('falls back to String() for anything else', () => {
 		expect(formatError(42)).toBe('42');
 		expect(formatError(null)).toBe('null');
-		// An object that isn't an AppError has no kind/message to show.
-		expect(formatError({ nope: true })).toBe('[object Object]');
+	});
+
+	it('shows what is in an object that is not an AppError', () => {
+		expect(formatError({ code: 5 })).toBe('{"code":5}');
+		const circular: Record<string, unknown> = {};
+		circular.self = circular;
+		expect(formatError(circular)).toBe('[object Object]');
+	});
+});
+
+describe('reasonOf', () => {
+	it('leaves the kind out, because the title above it says what failed', () => {
+		expect(reasonOf({ kind: 'NotFound', message: 'working directory /gone does not exist' })).toBe(
+			'working directory /gone does not exist',
+		);
+	});
+
+	it('reads anything else the way formatError does', () => {
+		expect(reasonOf(new Error('boom'))).toBe('boom');
+		expect(reasonOf('plain failure')).toBe('plain failure');
 	});
 });

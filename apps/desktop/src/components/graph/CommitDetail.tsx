@@ -6,6 +6,7 @@ import { FileChangeRow } from '@components/files/FileChangeRow';
 import { useFileViewer } from '@hooks/useFileViewer';
 import { formatAbsolute, formatRelative } from '@lib/format';
 import { queryKeys } from '@lib/queryKeys';
+import { toastFailure } from '@lib/errorToast';
 import { cmd, copyText } from '@lib/tauri';
 
 /**
@@ -231,32 +232,29 @@ function DetailTab({
 }
 
 function CopySha({ sha, shortSha }: { sha: string; shortSha: string }) {
-	const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
-	const failed = copied === 'failed';
-	const label = failed ? 'Copy failed' : copied ? 'Copied' : `Copy ${shortSha}`;
+	const [copied, setCopied] = useState(false);
 
 	return (
 		<IconButton
-			aria-label={label}
-			title={failed ? 'Copy failed' : copied ? 'Copied' : `Copy ${sha}`}
+			aria-label={copied ? 'Copied' : `Copy ${shortSha}`}
+			title={copied ? 'Copied' : `Copy ${sha}`}
 			className="shrink-0"
 			onClick={async () => {
-				// A clipboard write can be refused by the platform, and an
-				// unhandled rejection here is the crash overlay over the graph
-				// rather than a button that says what happened.
+				// A clipboard write can be refused by the platform. Unsaid, the next
+				// paste is whatever was on the clipboard before.
 				try {
 					await copyText(sha);
-					setCopied('yes');
-				} catch {
-					setCopied('failed');
+					setCopied(true);
+					window.setTimeout(() => setCopied(false), 1200);
+				} catch (err) {
+					toastFailure('Could not copy the commit SHA', err);
 				}
-				window.setTimeout(() => setCopied(null), 1200);
 			}}
 		>
 			{/* The full SHA goes to the clipboard, the short one is what's shown —
 			    nobody wants 40 characters pasted into a terminal, but a truncated
 			    SHA in a `git show` is a coin flip in a big repo. */}
-			{copied === 'yes' ? <Check /> : <Copy />}
+			{copied ? <Check /> : <Copy />}
 			<span className="ml-1 font-mono text-xs">{shortSha}</span>
 		</IconButton>
 	);

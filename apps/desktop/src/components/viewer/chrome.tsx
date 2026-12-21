@@ -8,7 +8,7 @@ import {
 	DialogTitle,
 } from '@factorai/ui';
 import { formatBytes } from '@lib/format';
-import { openExternally } from '@lib/tauri';
+import { openOutside } from '@lib/openOutside';
 import { FileWarning, Save } from 'lucide-react';
 
 /**
@@ -60,7 +60,7 @@ export function BinaryCard({
 			<p className="text-muted-foreground text-sm">
 				{reason ?? `Cannot preview binary file (${formatBytes(size ?? 0)}).`}
 			</p>
-			<Button variant="outline" size="sm" onClick={() => void openExternally(path)}>
+			<Button variant="outline" size="sm" onClick={() => openOutside(path)}>
 				Open in default app
 			</Button>
 		</div>

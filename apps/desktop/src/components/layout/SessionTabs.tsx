@@ -18,6 +18,7 @@ import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dn
 import { CSS as DndCss } from '@dnd-kit/utilities';
 import type { Project, SessionSummary } from '@factorai/types';
 import { useShortcuts } from '@hooks/useShortcuts';
+import { toastFailure } from '@lib/errorToast';
 import { stepTab, tabAtDigit } from '@lib/keymap';
 import { queryKeys } from '@lib/queryKeys';
 import { tabsInKnownProjects } from '@lib/sessionGroups';
@@ -155,10 +156,10 @@ export function SessionTabs() {
 				if (live) {
 					try {
 						await cmd.terminalKill(live.terminalId);
-					} catch (e) {
+					} catch (err) {
 						// The kill failed, so the PTY may well still be running: keep the
 						// tab, where its status dot keeps telling the truth.
-						console.error('terminal_kill failed', e);
+						toastFailure('Could not close the session', err);
 						return;
 					}
 				}

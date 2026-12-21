@@ -5,7 +5,7 @@ import type {
 } from '@components/viewer/frontmatter';
 import { isExternalUrl } from '@components/viewer/frontmatter';
 import { CHIP_SHAPE } from '@lib/gitGraph';
-import { openExternally } from '@lib/tauri';
+import { openOutside } from '@lib/openOutside';
 import { ChevronRight } from 'lucide-react';
 import { useState } from 'react';
 
@@ -184,7 +184,7 @@ function TextValue({ text }: { text: string }) {
 				className="break-all text-primary hover:underline"
 				onClick={(e) => {
 					e.preventDefault();
-					void openExternally(text);
+					openOutside(text);
 				}}
 			>
 				{text}

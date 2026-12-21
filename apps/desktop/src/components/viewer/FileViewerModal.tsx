@@ -7,8 +7,10 @@ import { ViewerHostProvider } from '@components/viewer/viewerHost';
 import { useKeymap } from '@hooks/useShortcuts';
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys';
 import type { DiffMode, ViewerPosition } from '@hooks/useFileViewer';
-import { revealLabel as platformRevealLabel } from '@lib/platform';
-import { cmd, copyText, openExternally } from '@lib/tauri';
+import { revealLabel } from '@lib/platform';
+import { toastFailure } from '@lib/errorToast';
+import { openOutside, revealFile } from '@lib/openOutside';
+import { copyText } from '@lib/tauri';
 
 // Monaco is the heaviest thing in the app, and the viewer is the only thing
 // that needs it. Lazy-loading keeps it out of the initial bundle: the chunk is
@@ -62,41 +64,23 @@ export function FileViewerModal({
 	onClose,
 	onOpenPath,
 }: FileViewerModalProps) {
-	const [copied, setCopied] = useState<'yes' | 'failed' | null>(null);
-	const [revealFailed, setRevealFailed] = useState(false);
+	const [copied, setCopied] = useState(false);
 	const findSlot = useFindHandleSlot();
 	const keymap = useKeymap();
 
 	if (!path) return null;
 	const { name, parent } = splitPath(path);
-	const revealLabel = revealFailed ? 'Reveal failed' : platformRevealLabel();
-	const copyLabel = copied === 'failed' ? 'Copy failed' : 'Copy path';
 
 	async function copyPath() {
 		if (!path) return;
 		try {
 			await copyText(path);
-			setCopied('yes');
-		} catch {
-			// The same reason Reveal wears its failure: a clipboard the platform
-			// refused looks identical to a dead button, and the paste that follows
-			// carries whatever was on the clipboard before.
-			setCopied('failed');
-		}
-		setTimeout(() => setCopied(null), 1200);
-	}
-
-	async function reveal() {
-		if (!path) return;
-		try {
-			await cmd.revealInFileManager(path);
-		} catch {
-			// Say so rather than doing nothing visible, the same call
-			// `ImageView`'s copy button makes: the two ways this fails are a file
-			// deleted while it was on screen and a desktop with no file manager
-			// at all, and neither is distinguishable from a dead button.
-			setRevealFailed(true);
-			setTimeout(() => setRevealFailed(false), 1400);
+			setCopied(true);
+			setTimeout(() => setCopied(false), 1200);
+		} catch (err) {
+			// A clipboard the platform refused looks identical to a dead button,
+			// and the paste that follows carries whatever was there before.
+			toastFailure('Could not copy the path', err);
 		}
 	}
 
@@ -140,25 +124,25 @@ export function FileViewerModal({
 					</div>
 					<IconButton
 						size="md"
-						aria-label={copyLabel}
-						title={copyLabel}
+						aria-label="Copy path"
+						title="Copy path"
 						onClick={() => void copyPath()}
 					>
-						{copied === 'yes' ? <Check className="text-primary" /> : <Copy />}
+						{copied ? <Check className="text-primary" /> : <Copy />}
 					</IconButton>
 					<IconButton
 						size="md"
-						aria-label={revealLabel}
-						title={revealLabel}
-						onClick={() => void reveal()}
+						aria-label={revealLabel()}
+						title={revealLabel()}
+						onClick={() => revealFile(path)}
 					>
-						<FolderOpen className={revealFailed ? 'text-destructive' : undefined} />
+						<FolderOpen />
 					</IconButton>
 					<IconButton
 						size="md"
 						aria-label="Open in default app"
 						title="Open in default app"
-						onClick={() => void openExternally(path)}
+						onClick={() => openOutside(path)}
 					>
 						<ExternalLink />
 					</IconButton>

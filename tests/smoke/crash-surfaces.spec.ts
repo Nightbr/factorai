@@ -97,6 +97,18 @@ test('@smoke a crash with no box left to hold it reaches the crash screen', asyn
 	await expect(page.getByTestId('crash-detail')).toContainText('TopBar is broken');
 	await expect(page.getByTestId('crash-reload')).toBeVisible();
 	await expect(page.getByText('Something went wrong!')).toHaveCount(0);
+
+	// The toaster went with the shell, so what fails from here on is the raw card.
+	await page.evaluate(() => {
+		Object.defineProperty(navigator, 'clipboard', {
+			configurable: true,
+			value: { writeText: () => Promise.reject(new Error('refused')) },
+		});
+	});
+	await page.getByTestId('crash-copy').click();
+	await expect(page.locator('#factorai-error-notice')).toContainText(
+		'Could not copy the details: refused',
+	);
 });
 
 test('@smoke a crashed sidebar leaves the page beside it working', async ({ page, context }) => {

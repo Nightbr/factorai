@@ -16,7 +16,7 @@ import { useSessionsSync } from '@hooks/useSessionsSync';
 import { useWatchedOpenFile } from '@hooks/useWatchedOpenFile';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { useViewerStore } from '@store/viewerStore';
-import { showErrorNotice } from '@lib/errorNotice';
+import { toastNotice } from '@lib/errorToast';
 import { settingsSectionOf, type SettingsSection } from '@lib/settingsDraft';
 import { cmd, events, terminalDelivery } from '@lib/tauri';
 import { useIndexerStore } from '@store/indexerStore';
@@ -114,14 +114,13 @@ function RootLayout() {
 	// crash there is no renderer to emit to, and after the reload an emit would
 	// race this component registering its listeners.
 	//
-	// `showErrorNotice` rather than a component, for the reason that file gives:
-	// it is the one surface that works regardless of what else is broken, and
-	// this notice exists precisely because something was.
+	// A toast that stays until it is closed, not one that leaves: the reader may
+	// have been looking at another window when it happened.
 	useEffect(() => {
 		void cmd
 			.webviewCrashNotice()
 			.then((notice) => {
-				if (notice) showErrorNotice(notice);
+				if (notice) toastNotice('The window was reloaded', notice);
 			})
 			// A notice we could not fetch is not worth a notice of its own — the
 			// app is up, which is the thing the reader can see for themselves.
@@ -153,8 +152,8 @@ function RootLayout() {
 	// which was wrong twice over: amber is `--color-status-waiting`'s exact
 	// value, so it was indistinguishable from "this session is waiting for you",
 	// and that dot could sit beside the status badge already on the same tab.
-	// Where such a request should land is an open question — probably the toast
-	// primitive roadmap item 7 (#17) wants — so until then the bridge reports honestly
+	// Where such a request should land is an open question — probably a toast,
+	// which is #25's to decide — so until then the bridge reports honestly
 	// that nothing was shown rather than claiming a mark nobody can see.
 	useEffect(() => {
 		let unlisten: (() => void) | undefined;

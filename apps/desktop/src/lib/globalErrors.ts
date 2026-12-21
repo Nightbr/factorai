@@ -2,9 +2,9 @@
  * Window-level `error` / `unhandledrejection` handling — the failures no React
  * error boundary can see (specs/05-features.md F17).
  *
- * A boundary catches throws during **render**. It cannot catch an event
- * handler, a `setTimeout`, or a rejected promise, because none of those happen
- * inside React's render phase. So those need a handler here, outside React —
+ * A boundary catches a throw from a **render or an effect**. It cannot catch an
+ * event handler, a `setTimeout`, or a rejected promise, because React is not
+ * what called them. So those need a handler here, outside React —
  * and what that handler does matters enormously, because it is the last thing
  * standing between a stray rejection and the user's session.
  *
@@ -119,8 +119,9 @@ interface GlobalErrorHooks {
 	isMounted: () => boolean;
 	/** Nothing rendered — show this instead, by whatever means. */
 	onBootFailure: (text: string) => void;
-	/** App is alive; surface this without disturbing it. */
-	onRuntimeError: (text: string) => void;
+	/** App is alive; surface this without disturbing it. The error itself comes
+	 *  too, because `text` carries the stack and one line of it is what fits. */
+	onRuntimeError: (err: unknown, text: string) => void;
 }
 
 /** Wire both window listeners. Returns a teardown — unused by `main.tsx`, which
@@ -148,7 +149,7 @@ export function installGlobalErrorHandlers(hooks: GlobalErrorHooks): () => void 
 		reporting = true;
 		try {
 			if (d.kind === 'boot-failure') hooks.onBootFailure(`[${label}] ${d.text}`);
-			else hooks.onRuntimeError(`[${label}] ${d.text}`);
+			else hooks.onRuntimeError(err, `[${label}] ${d.text}`);
 		} catch (reportErr) {
 			console.error('[factorai] error handler itself failed', reportErr);
 		} finally {

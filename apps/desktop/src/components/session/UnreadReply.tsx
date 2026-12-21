@@ -13,7 +13,8 @@ import { createContext, type ReactNode, useContext, useMemo, useRef, useState } 
 import { useDisplayedReply, useReplyText } from '@hooks/useDisplayedReply';
 import { queryKeys } from '@lib/queryKeys';
 import { type FailedExit, useTerminalStore } from '@store/terminalStore';
-import { cmd, openExternally } from '@lib/tauri';
+import { openOutside } from '@lib/openOutside';
+import { cmd } from '@lib/tauri';
 import { MARKDOWN_PROSE } from '@components/viewer/prose';
 import Markdown, { type Components } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
@@ -132,7 +133,7 @@ const REPLY_COMPONENTS: Components = {
 				href={href}
 				onClick={(e) => {
 					e.preventDefault();
-					void openExternally(href);
+					openOutside(href);
 				}}
 			>
 				{children}

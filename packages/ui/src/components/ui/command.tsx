@@ -4,7 +4,7 @@ import { Command as CommandPrimitive } from 'cmdk';
 import { Search } from 'lucide-react';
 
 import { cn } from '../../lib/utils';
-import { DialogOverlay, DialogPortal } from './dialog';
+import { DialogOverlay, DialogPortal, isOnToast } from './dialog';
 
 /**
  * A type-to-jump list: one field over grouped rows, with combobox / listbox
@@ -72,6 +72,9 @@ function CommandDialog({
 				<DialogPrimitive.Content
 					aria-describedby={undefined}
 					onCloseAutoFocus={onCloseAutoFocus}
+					onInteractOutside={(event) => {
+						if (isOnToast(event.target)) event.preventDefault();
+					}}
 					className={cn(
 						'fixed top-[18%] left-1/2 z-50 w-[min(36rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-lg border border-border shadow-md',
 						className,

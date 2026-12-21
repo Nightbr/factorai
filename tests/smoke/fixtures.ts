@@ -77,6 +77,11 @@ export interface TestFixture {
 	terminalListDelayMs?: number;
 	/** Make `terminal_spawn` reject with this `AppError`, as a missing CLI does. */
 	terminalSpawnFails?: { kind: string; message: string };
+	/** Make any command reject with this `AppError`, by name. `open` stands for
+	 *  the shell plugin that opens files and links outside the app. */
+	commandFails?: Record<string, { kind: string; message: string }>;
+	/** What the app says after a web process crash (F17). Omit for none. */
+	webviewCrashNotice?: string;
 	/** The id `shell_spawn` hands back (F23). Pin it and every pane of a chip
 	 *  gets the same PTY, so only a one-pane spec should — what it buys is a
 	 *  known id to fire `terminal:data` at. Unpinned, the mock counts spawns. */

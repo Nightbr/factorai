@@ -4,7 +4,8 @@ import { Button, IconButton } from '@factorai/ui';
 import { formatBytes } from '@lib/format';
 import { mediaStackIsMissing } from '@lib/mediaSupport';
 import { queryKeys } from '@lib/queryKeys';
-import { cmd, openExternally } from '@lib/tauri';
+import { openOutside } from '@lib/openOutside';
+import { cmd } from '@lib/tauri';
 import { REREAD_ON_OPEN } from '@lib/viewerQuery';
 import { useQuery } from '@tanstack/react-query';
 import { hostIsShowing, useViewerHost } from '@components/viewer/viewerHost';
@@ -372,7 +373,7 @@ function MediaFailureCard({ path, message }: { path: string; message: string }) 
 		>
 			<FileWarning className="size-8 text-muted-foreground/60" />
 			<p className="text-muted-foreground text-sm">{message}</p>
-			<Button variant="outline" size="sm" onClick={() => void openExternally(path)}>
+			<Button variant="outline" size="sm" onClick={() => openOutside(path)}>
 				Open in default app
 			</Button>
 		</div>
@@ -417,7 +418,7 @@ function MediaFooter({
 			<IconButton
 				aria-label="Open in default app"
 				title="Open in default app"
-				onClick={() => void openExternally(path)}
+				onClick={() => openOutside(path)}
 			>
 				<ExternalLink />
 			</IconButton>

@@ -28,6 +28,7 @@ import { useSetSessionPinned } from '@hooks/useSetSessionPinned';
 import { cmd } from '@lib/tauri';
 import { AgentMark } from '@components/layout/AgentMark';
 import { agentName } from '@lib/agents';
+import { toastFailure } from '@lib/errorToast';
 import { queryKeys } from '@lib/queryKeys';
 import { usePrefsStore } from '@store/prefsStore';
 import { useTerminalStore } from '@store/terminalStore';
@@ -182,22 +183,8 @@ function SessionView() {
 	// irreversible, and this header used to do it on one unguarded click —
 	// see `00-overview.md` § "The operating model".
 	const [closing, setClosing] = useState(false);
-	// A pin that failed colours the button for a moment. The alternative is a
-	// header that says the session is pinned while the list disagrees.
-	const [pinFailed, setPinFailed] = useState(false);
 	const setPinned = useSetSessionPinned();
 	const navigate = useNavigate();
-
-	async function togglePin() {
-		if (!session) return;
-		setPinFailed(false);
-		try {
-			await setPinned(session.id, projectId, !session.pinned);
-		} catch {
-			setPinFailed(true);
-			setTimeout(() => setPinFailed(false), 1400);
-		}
-	}
 
 	/**
 	 * Closing a session ends your business with it, so leave rather than
@@ -227,13 +214,13 @@ function SessionView() {
 			// the event is ever missed. This header used to leave that to the
 			// event and so left its own tab behind.
 			detach(sessionId);
-		} catch (e) {
+		} catch (err) {
 			// Leaving anyway, and deliberately *not* detaching: a kill that failed
 			// means the PTY may still be running, and the project page will say so
 			// through its status dot — better than sitting on a page whose button
 			// appeared to do nothing, and better than a tab quietly disappearing
 			// off a process that is still alive.
-			console.error('terminal_kill failed', e);
+			toastFailure('Could not close the session', err);
 		}
 		disposeTerminal(sessionId);
 		// **The project's shells are left running** (ADR-0032). Closing a session
@@ -378,14 +365,12 @@ function SessionView() {
 						aria-label={session.pinned ? 'Unpin session' : 'Pin session'}
 						aria-pressed={session.pinned}
 						title={
-							pinFailed
-								? 'Could not change the pin'
-								: session.pinned
-									? 'Unpin — stop keeping it at the top of this project'
-									: 'Pin to the top of this project'
+							session.pinned
+								? 'Unpin — stop keeping it at the top of this project'
+								: 'Pin to the top of this project'
 						}
-						onClick={() => void togglePin()}
-						className={`group ${pinFailed ? 'text-destructive' : session.pinned ? 'text-primary' : ''}`}
+						onClick={() => void setPinned(session.id, projectId, !session.pinned)}
+						className={`group ${session.pinned ? 'text-primary' : ''}`}
 					>
 						{session.pinned ? (
 							<>
