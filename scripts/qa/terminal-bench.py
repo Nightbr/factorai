@@ -194,6 +194,28 @@ def cpu_per_chunk(start, end):
     return cpu
 
 
+def typing_stats(phase):
+    # Keep the original three distributions. A difference of percentiles
+    # would mix different inputs, especially when the first echo stalls.
+    samples, draws = phase["samples"], phase["draws"]
+    require(len(draws) == len(samples) == 30, "incomplete typing samples")
+    rows = []
+    previous_end = 0
+    for sample, draw in zip(samples, draws):
+        require(len(sample) == 3, "missing typing stage")
+        echo, consumed, frame = sample
+        start, rendered, seen = draw["start"], draw["drawMs"], draw["seenMs"]
+        require(math.isfinite(start) and previous_end <= start
+                and 0 <= echo <= consumed <= rendered <= seen <= frame,
+                "out-of-order typing stage")
+        rows.append((echo, consumed, frame, rendered, rendered - consumed,
+                     seen - rendered, frame - seen))
+        previous_end = start + frame
+    names = ("echoMs", "consumedMs", "frameMs", "drawMs", "consumeToDrawMs", "drawToProbeMs",
+             "probeToTimerMs")
+    return dict(zip(names, map(distribution, zip(*rows))))
+
+
 def summarize(run):
     records = run["records"]
     names = [r["phase"] for r in records]
@@ -228,16 +250,9 @@ def summarize(run):
     }
     active = b"OK\r\n"
     for phase in (quiet, loaded):
-        samples = phase["samples"]
-        require(
-            len(samples) == 30 and all(len(row) == 3 and row == sorted(row) for row in samples),
-            "incomplete typing samples",
-        )
-        for i in range(len(samples)):
+        stats[phase["phase"]] = typing_stats(phase)
+        for i in range(len(phase["samples"])):
             active += b"#%d=%c\r\n" % (len(active), 97 + i % 26)
-        stats[phase["phase"]] = dict(
-            zip(("echoMs", "consumedMs", "frameMs"), map(distribution, zip(*samples)))
-        )
     check_feed(loaded["foreground"], active)
     streams = loaded["streams"]
     require(len(streams) == len(loaded["during"]) == 9, "missing background stream")
