@@ -7170,14 +7170,12 @@ and fourth will land on. Three ADRs carry the decisions:
 `agent` is already the column, the constant and the module — and "harness" is
 retired from the roadmap's vocabulary in the same commit.
 
-**Every Codex fact below was read at source tag `rust-v0.155.1` and in the
-installed `codex-cli 0.155.1` binary on 2026-09-22**, and the ones marked
-**[checked]** were then confirmed against real rollouts the same day — one is
-`tests/fixtures/codex/`, sanitised, and the title sequence of one turn is in
-`agents/codex.rs`'s tests. Two facts came back **different from the source
-reading**, and the text below says so where it matters: new threads default to
-`history_mode: "paginated"`, and the `thread-id` title item is truncated. What
-is still **[unverified]** is named as such.
+The initial source reading used `rust-v0.155.1` and the installed CLI on
+2026-09-22. [The original fixture](../tests/fixtures/codex/) established
+paginated history and truncated thread IDs. [The 0.179.0 captures](../tests/fixtures/codex/0.179.0/)
+on macOS, 2026-12-21, add the turn and approval traces, resume, rename,
+archive and missing-file checks. References to newer source below use
+the matching release tag.
 
 ### What the human sees
 
@@ -7297,12 +7295,11 @@ Codex never raises its own "different directory" prompt [source:
 
 - **`-c` is a dotted TOML override** that parses arrays and inline tables
   [source: `utils/cli/src/config_override.rs`], so no file is written into
-  `CODEX_HOME` (ADR-0004, ADR-0039). The binary carries `bearer_token_env_var`,
-  `http_headers` and `streamable_http` for `mcp_servers.<name>` [checked in
-  the binary]; that a server defined **wholly** from `-c` connects is verified
-  in the app rather than in a fixture. If it cannot, the fallback is `codex mcp
-  add` into the *profile's* `config.toml` at profile creation, which is a write
-  into the store and needs its own ADR before it ships.
+  `CODEX_HOME` by factorai (ADR-0004, ADR-0039). **[checked, 0.179.0]**
+  With no server in `config.toml`, these overrides alone connected to a
+  loopback HTTP MCP server. It verified the bearer header during
+  `initialize`, `notifications/initialized` and `tools/list`. A further
+  capture forced a per-tool prompt and verified `tools/call` after Allow.
 - **`--strict-mcp-config` has no Codex equivalent and none is wanted**: `-c`
   merges over the user's `config.toml`, so their own servers survive.
 - **factorai owns the title of a Codex session it runs.** `tui.terminal_title`
@@ -7320,16 +7317,16 @@ Codex never raises its own "different directory" prompt [source:
   atomically [source: `codex [OPTIONS] [PROMPT]`, `codex resume [SESSION_ID]
   [PROMPT]`] — the same reason F22 gives for Claude.
 
-**Kill.** Codex's TUI installs no `SIGHUP` handler [source: no `tokio::signal`
-in `tui/`], so closing the PTY kills it; its shell children carry
-`PR_SET_PDEATHSIG` on Linux [source: `core/src/spawn.rs`] and its stdio MCP
-servers are killed on drop but **not** on an abrupt parent death
-[unverified for the codex wrapper]. factorai already kills the process group,
-not the pid (ADR-0005), which covers both. The one thing to check in the first
-slice: `codex agents` mentions a *shared local app-server daemon*; if a Codex
-session ever starts one, it outlives the session by design and factorai must
-not be the thing that started it. Kill-on-quit is measured against `ps` after
-the first fixture session, not assumed.
+**Kill.** ADR-0005 requires cleanup on quit. **[checked, 0.179.0 on macOS]**
+SIGHUP ended the interactive CLI and no shared daemon appeared in this
+isolated profile. A separate stdio MCP probe ran in its own process group.
+It saw EOF and was still alive 500 ms after SIGHUP, then exited on its own
+after its programmed two-second delay. Signalling the CLI's process group
+alone therefore cannot guarantee cleanup of every descendant. Normal
+[stdio teardown](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rmcp-client/src/stdio_server_launcher.rs)
+and a Linux shell's
+[parent-death signal](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/spawn.rs#L118-L154)
+are separate mechanisms. The probe covered CLI exit only.
 
 ### A new Codex session, and the id it gets
 
@@ -7357,14 +7354,21 @@ The agent descriptor selects the Status capability (ADR-0060, ADR-0082).
 Claude uses F10 with an optional structured reply. Codex keeps the title
 classifier and ID adoption below. An absent capability never negotiates.
 
-The `run-state` title item renders one of `Starting`, `Working`, `Thinking`,
-`Waiting`, `Ready`, and the whole title becomes `[ ! ] Action Required`
-(blinking with `[ . ] Action Required`) when Codex needs the human [source:
-`tui/src/chatwidget/status_surfaces.rs`]. **[checked]** One real turn wrote
-`Ready`, `Ready | <prefix>...`, `Starting | …`, `Ready | …`, `Working | … ⠴`
-(a braille spinner trails the id while a task runs and for a while after),
-then `Ready | … ⠙` and finally `Ready | <prefix>...`. The first word before
-` | ` is what is matched; the spinner and the id cannot vote. The mapping:
+Read the first field before ` | `. A trailing spinner and the thread ID
+do not affect classification. **[checked, 0.179.0]** With the two spawn
+items above, a new thread wrote `Ready`, `Ready | <prefix>...`,
+`Starting | <prefix>...` and `Ready | <prefix>...` before any input.
+The rollout appeared on the first turn. The title stayed `Working`
+through the visible MCP approval prompt and tool execution, then returned
+to `Ready`. That prompt was invisible to the title classifier.
+
+The [0.179.0 title renderer](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/chatwidget/status_surfaces.rs#L369-L437)
+requires the `spinner` item for `Action Required`. Repeating the same tool
+request with that third item produced alternating `[ . ] Action Required`
+and `[ ! ] Action Required` fields, each followed by the thread prefix.
+After approval the title returned to `Working` with a spinner. The older
+0.155.1 capture also showed a spinner during work. The table maps the
+signals received on the PTY.
 
 | title contains | `SessionStatus` |
 |---|---|
@@ -7379,9 +7383,7 @@ Neither phase identifies which decision the user faces.
 
 `Waiting` is Codex waiting on the model or a tool, not on the human — the
 word is theirs and it means the opposite of ours, which is why the mapping is a
-table and not a substring match on `wait`. **[unverified]**: the exact
-rendering while a tool runs; the fixtures record the title sequence of one
-full turn, as `osc_title.rs`'s tests do for Claude.
+table and not a substring match on `wait`.
 
 `unknown` is a fourth status, not a default. It is drawn as the hollow
 `status-unknown` dot (DESIGN.md § Status Dot) everywhere a dot is drawn, with
@@ -7420,27 +7422,41 @@ in is `payload.cwd` of its first line, the `session_meta` [source:
   schema that has changed 56 times; reading it is a second writer's problem in a
   store that is read-only to us. The rollout files are the source, as Claude's
   are.
-- **Compressed rollouts** (`.jsonl.zst`, feature `local_thread_store_compression`,
-  default off) are **skipped and counted** [unverified: suffix]. The Agents
-  card says how many were skipped if the count is not zero.
+- **Compressed rollouts** use `.jsonl.zst`
+  [[source](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rollout/src/compression.rs#L92-L96)].
+  The [compression flag](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/features/src/lib.rs#L1674-L1679)
+  defaults off. The scanner accepts only `.jsonl`. It currently skips
+  compressed files silently. The proposed count on the Agents card is
+  still outstanding.
 
 ### Transcripts
 
 A rollout line is `{"timestamp": "…", "ordinal": n?, "type": "<kind>",
-"payload": {…}}` [source: `history/src/lib.rs` `RolloutLine`]. The reader maps:
+"payload": {…}}`, with optional metadata. The
+[wire enum](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/history/src/rollout_payload.rs#L49-L94)
+and [response items](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/models.rs#L1145-L1434)
+use snake_case. The reader maps the following fields.
 
-| `type` / payload | `TranscriptEvent` |
+| `type` / payload | Reader behaviour |
 |---|---|
-| `session_meta` — `id`, `cwd`, `timestamp`, `parent_thread_id?`, `source`, `git.branch?` | session start; `cwd`; `subagent_of` when `parent_thread_id` is set |
-| `response_item` / `Message` with `role: user` | user message |
-| `response_item` / `Message` or `AgentMessage` with `role: assistant` | assistant message |
-| `response_item` / `FunctionCall`, `LocalShellCall`, `CustomToolCall` | tool call; `cwd` and absolute paths feed `last_cwd` / `last_touched` (F21) |
-| `turn_context` — `cwd` | `last_cwd` |
-| `event_msg` / `TurnStarted`, `TurnComplete` | turn count |
-| everything else (`compacted`, `token_usage_record`, `event_msg` of other kinds, unknown `type`s) | skipped, whole line |
+| `session_meta` | `id` and `cwd`. See the parent rules below for discovery. |
+| `response_item` / `message` with `role: user` or `role: assistant` | A transcript message with `input_text` or `output_text` blocks. |
+| `turn_context` | `cwd` updates `last_cwd`. |
+| `event_msg` / `task_started` | One turn. `task_complete` does not increment it again. |
+| Other records and items | Skipped as whole lines. |
+
+In particular `turn_started` and `turn_complete` are
+[deserialization aliases](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/protocol.rs#L1589-L1603).
+A tool can appear as `function_call`, `local_shell_call` or
+`custom_tool_call`. The 0.179.0 fixture recorded `custom_tool_call` and
+`custom_tool_call_output` around the HTTP call. The reader skips them.
+Inside `event_msg` / `item_completed`, a separate
+[turn item enum](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/items.rs#L56-L80)
+preserves `UserMessage`, `McpToolCall` and `AgentMessage`. Counting those
+as transcript messages would duplicate the captured turns.
 
 - **Messages are read from `response_item` only.** In legacy history mode Codex
-  also persists `event_msg` `UserMessage` / `AgentMessage` lines [source:
+  also persists `event_msg` `user_message` / `agent_message` lines [source:
   `rollout/src/policy.rs`]; indexing both would double every message in FTS.
   **[checked]** A new thread in 0.155.1 is `history_mode: "paginated"` (the
   source reading said legacy), where those events are not written and the
@@ -7549,13 +7565,13 @@ for `?settings=agents` so existing links do not fall back to the first section.
 
 ### Deleting a Codex session
 
-ADR-0027 unchanged: the rollout is moved to the OS trash, and the `sessions`
-row goes with the next reap. `state_5.sqlite` keeps a `threads` row pointing at
-a path that is gone [source: nothing in `archive_thread.rs` or the deletion path
-touches other threads' rows]; **[unverified]** that Codex's resume picker
-tolerates it — the fixture step trashes one session and opens `codex resume`
-afterwards. If it does not, the fallback is `codex archive <id>` plus a trash of
-the archived file, and this section changes.
+ADR-0027 still applies. Move the rollout to the OS trash and let the next
+reap remove the session row. **[checked, 0.179.0]** After a manual move
+out of `sessions/`, the scratch profile retained the thread in both
+`session_index.jsonl` and `state_5.sqlite`. The active `codex resume`
+picker omitted the missing rollout, also excluded the archived one and
+successfully opened the surviving renamed thread. No index or database
+repair was needed.
 
 ### The IDE bridge, and what Codex gets instead
 
