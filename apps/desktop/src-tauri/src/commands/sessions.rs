@@ -13,13 +13,13 @@ use crate::services::jsonl::EventIter;
 use crate::services::search;
 use crate::state::AppState;
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_unread_sessions(state: State<'_, AppState>) -> AppResult<Vec<UnreadSession>> {
 	let db = state.db.clone();
 	off_main(move || db.read(activity::list)).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn get_unread_reply(
 	state: State<'_, AppState>,
 	activity: UnreadSession,
@@ -28,7 +28,7 @@ pub async fn get_unread_reply(
 	off_main(move || db.read(|conn| activity::reply(conn, &activity))).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mark_session_viewed(
 	state: State<'_, AppState>,
 	activity: UnreadSession,

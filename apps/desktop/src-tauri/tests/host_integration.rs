@@ -73,6 +73,19 @@ impl Host {
 		result.get("Ok").unwrap_or_else(|| panic!("{command}: {result}")).clone()
 	}
 
+	fn shell(&mut self, cwd: &std::path::Path) -> String {
+		let id = uuid::Uuid::new_v4().to_string();
+		let spawned = self.call(
+			"shell_spawn",
+			json!({"opts":{
+				"terminalId":id,"clientKey":format!("shell:{id}"),"projectId":"project",
+				"cwd":cwd,"cols":80,"rows":24
+			}}),
+		);
+		assert_eq!(spawned, id);
+		id
+	}
+
 	fn event(&mut self, name: &str) -> Value {
 		loop {
 			if let Some(i) = self.events.iter().position(|e| e["name"] == name) {
@@ -129,12 +142,7 @@ fn projects_git_watch_and_edits_stay_in_the_host_database() {
 fn shell_streams_bytes_and_quit_reaps_the_child() {
 	let home = tempfile::tempdir().expect("home");
 	let mut host = Host::start(home.path());
-	let id = host.call(
-		"shell_spawn",
-		json!({"opts":{
-			"clientKey":"shell:1","projectId":"project","cwd":home.path(),"cols":80,"rows":24
-		}}),
-	);
+	let id = host.shell(home.path());
 	host.call("terminal_resize", json!({"id":id,"cols":100,"rows":40}));
 	host.call("terminal_write", json!({"id":id,"data":"echo $$ > pid; printf 'host%s' alive\r"}));
 	let mut bytes = vec![];
@@ -171,12 +179,7 @@ fn media_reads_require_a_published_handle_and_enforce_the_range_limit() {
 fn a_blocked_paste_does_not_prevent_quitting_the_host() {
 	let home = tempfile::tempdir().expect("home");
 	let mut host = Host::start(home.path());
-	let id = host.call(
-		"shell_spawn",
-		json!({"opts":{
-			"clientKey":"shell:2","projectId":"project","cwd":home.path(),"cols":80,"rows":24
-		}}),
-	);
+	let id = host.shell(home.path());
 	host.call(
 		"terminal_write",
 		json!({"id":id,"data":"stty raw -echo; echo $$ > pid; exec sleep 15\r"}),
@@ -202,12 +205,7 @@ fn a_blocked_paste_does_not_prevent_quitting_the_host() {
 fn quitting_reaps_a_background_process_that_ignores_hangup() {
 	let home = tempfile::tempdir().expect("home");
 	let mut host = Host::start(home.path());
-	let id = host.call(
-		"shell_spawn",
-		json!({"opts":{
-			"clientKey":"shell:3","projectId":"project","cwd":home.path(),"cols":80,"rows":24
-		}}),
-	);
+	let id = host.shell(home.path());
 	host.call(
 		"terminal_write",
 		json!({"id":id,"data":"trap '' HUP TERM; sleep 12 & echo $$ $! > pids; wait\r"}),
@@ -225,4 +223,55 @@ fn quitting_reaps_a_background_process_that_ignores_hangup() {
 	for pid in pids.split_whitespace() {
 		assert!(!std::path::Path::new("/proc").join(pid).exists(), "left pid {pid} behind");
 	}
+}
+
+#[test]
+fn unread_replies_are_read_and_acknowledged_on_the_host() {
+	let home = tempfile::tempdir().expect("home");
+	let repo = home.path().join("repo");
+	std::fs::create_dir(&repo).expect("repo");
+	let project =
+		home.path().join(".claude/projects").join(factorai_lib::agents::claude::encode_path(&repo));
+	std::fs::create_dir_all(&project).expect("transcripts");
+	let id = uuid::Uuid::new_v4().to_string();
+	let reply = json!({
+		"type":"assistant", "uuid":"a1", "timestamp":"2099-01-01T10:00:00Z", "cwd":repo,
+		"message":{"role":"assistant","content":"host reply"}
+	});
+	std::fs::write(project.join(format!("{id}.jsonl")), format!("{reply}\n")).expect("reply");
+	let mut host = Host::start(home.path());
+	let added = host.call("add_project", json!({"path":repo}));
+	let mut activity = Value::Null;
+	for _ in 0..100 {
+		activity =
+			host.call("list_unread_sessions", Value::Null).get(0).cloned().unwrap_or_default();
+		if !activity.is_null() {
+			break;
+		}
+		std::thread::sleep(Duration::from_millis(20));
+	}
+	assert_eq!(activity["sessionId"], id);
+	assert_eq!(activity["projectId"], added["id"]);
+	let args = json!({"activity":activity});
+	assert_eq!(host.call("get_unread_reply", args.clone()), "host reply");
+	assert_eq!(host.call("mark_session_viewed", args), true);
+	assert_eq!(host.call("list_unread_sessions", Value::Null), json!([]));
+	host.quit();
+}
+
+#[test]
+fn forge_queries_use_the_host_checkout_and_cli_settings() {
+	let home = tempfile::tempdir().expect("home");
+	let mut host = Host::start(home.path());
+	for cli in ["gh", "glab"] {
+		let missing = home.path().join(cli);
+		host.call("set_setting", json!({"key": format!("{cli}BinaryPath"), "value":missing}));
+		let validation = host.call(&format!("validate_{cli}_binary"), json!({"path":missing}));
+		assert_eq!(validation["installed"], false);
+		let check = host.call(&format!("check_{cli}_cli"), Value::Null);
+		assert_eq!(check["state"], "notInstalled");
+	}
+	let result = host.call("forge_pull_requests", json!({"checkoutPath":home.path()}));
+	assert_eq!(result["status"], "noRepository");
+	host.quit();
 }

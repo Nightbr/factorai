@@ -145,7 +145,11 @@ media server reads chunks of at most 64 KiB with internal `media_read`
 requests over stdio. No connection to Linux loopback is needed.
 
 The server owns the entire host state, including the scheduler,
-watchers and both loopback bridges. A disconnect rejects outstanding calls
+watchers and both loopback bridges. Unread replies and acknowledgements use
+the host's index. Forge commands run the host's own `gh` or `glab` with that
+host's settings and credentials. Both spawn commands use the renderer's
+`terminalId` unchanged, including across stdio (ADR-0085).
+A disconnect rejects outstanding calls
 and ends the server and its terminals. On EOF the Linux server adopts and
 reaps remaining descendants, including background jobs that ignore hangup.
 Never replay a command automatically.
