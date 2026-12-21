@@ -8,6 +8,7 @@ function dto(sessionId: string, over: Partial<TerminalStatusDto> = {}): Terminal
 		sessionId,
 		projectId: 'p1',
 		status: 'waiting_input',
+		attention: null,
 		lastActivity: 0,
 		kind: 'agent',
 		clientKey: null,
@@ -55,6 +56,7 @@ describe('adoptLive', () => {
 			terminalId: 'pty-a',
 			projectId: 'p1',
 			status: 'waiting_input',
+			attention: null,
 			// Carried from the DTO (F30): the header mark reads it after a reload.
 			agent: 'claude',
 			// Found running, not spawned here: its status is Rust's, so the
@@ -109,6 +111,25 @@ describe('adoptLive', () => {
 		// that has been waiting for you since before the reload.
 		useTerminalStore.getState().adoptLive([dto('a', { status: 'stopped' })]);
 		expect(useTerminalStore.getState().bySession.a.status).toBe('stopped');
+	});
+
+	it('keeps requests and guarded work together through adoption, resolution and restart', () => {
+		const store = useTerminalStore.getState;
+		const live = () => store().bySession.a;
+		store().adoptLive([dto('a', { status: 'awaiting_process', attention: 'permission' })]);
+		expect(live()).toMatchObject({ status: 'awaiting_process', attention: 'permission' });
+		expect(ids()).toEqual([]);
+		store().setStatus('pty-a', 'awaiting_process', null);
+		expect(live()).toMatchObject({ status: 'awaiting_process', attention: null });
+		store().setStatus('pty-a', 'waiting_input', 'question');
+		store().setStatus('pty-a', 'stopped');
+		store().setStatus('pty-a', 'working', 'permission');
+		expect(live()).toMatchObject({ status: 'stopped', attention: null });
+		store().removeByTerminal('pty-a');
+		store().attach('a', 'fresh', 'p1');
+		store().setStatus('pty-a', 'waiting_input', 'permission');
+		expect(live().status).toBe('working');
+		expect(live().attention).toBeFalsy();
 	});
 
 	it('merges rather than replacing, so a spawn racing the call survives', () => {
