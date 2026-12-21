@@ -450,7 +450,11 @@ PTYs without replaying acknowledged history.
 after xterm's write callback. Send after 8 ms and retry unconfirmed batches
 on rejection or timeout. Drop stale callbacks on disposal. On reload,
 install both listeners and register the live IDs before requesting the
-unconfirmed suffix under a fresh epoch. For a live hidden session or shell,
+unconfirmed suffix under a fresh epoch. Retry a failed resume with the
+same epoch. If an old launch produces output after the reload snapshot,
+check the live list again. Adopt only unbound IDs confirmed by Rust,
+without buffering stray events or rebasing a new launch.
+For a live hidden session or shell,
 create its pooled host on first output without opening a tab or taking
 focus. Report xterm focus to Rust, including when a focused pane finishes
 launching.

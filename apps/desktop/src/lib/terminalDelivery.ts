@@ -34,6 +34,11 @@ export function createTerminalDelivery(bridge: Bridge) {
 	const receipts = terminalReceipts(bridge.ack);
 	const restored = new Map<TerminalId, () => void>();
 	const epoch = crypto.randomUUID();
+	let onUnbound: (() => void) | undefined;
+
+	function unbound(id: TerminalId) {
+		return !routes.has(id) && !restored.has(id);
+	}
 
 	function release(id: TerminalId) {
 		routes.delete(id);
@@ -42,6 +47,12 @@ export function createTerminalDelivery(bridge: Bridge) {
 	}
 
 	function receive({ id, epoch: source, through, bytesB64 }: TerminalDataEvent) {
+		// A previous renderer's pending launch can miss the live snapshot.
+		// Rust retains its bytes. Verify ownership before requesting a replay.
+		if (source && unbound(id)) {
+			onUnbound?.();
+			return;
+		}
 		// A mock event without accounting still exercises the same xterm.
 		if (source && source !== (restored.has(id) ? epoch : id)) return;
 		if (!routes.has(id)) restored.get(id)?.();
@@ -55,10 +66,59 @@ export function createTerminalDelivery(bridge: Bridge) {
 	/** Rebuild a hidden xterm only when its first unconfirmed bytes arrive. */
 	async function restore(ids: TerminalId[], attach: (id: TerminalId) => void) {
 		await ready();
-		const live = ids.filter((id) => !restored.has(id));
+		const live = ids.filter(unbound);
 		for (const id of live) restored.set(id, () => attach(id));
-		if (live.length) await bridge.resume(live, epoch);
+		if (live.length) resume(live);
 	}
+
+	function resume(ids: TerminalId[]) {
+		const retry = setTimeout(() => {
+			const pending = ids.filter((id) => restored.has(id));
+			if (pending.length) resume(pending);
+		}, 1000);
+		void bridge.resume(ids, epoch).then(
+			() => clearTimeout(retry),
+			() => {
+				// A retry uses the same epoch, so a lost reply cannot duplicate output.
+			},
+		);
+	}
+
+	/** One initial snapshot and a coalesced recheck if an unbound PTY
+	 * writes. A launch bound in this renderer always keeps its own route. */
+	function watchLive<T extends { id: TerminalId }>(
+		list: () => Promise<T[]>,
+		adopt: (live: T[]) => Promise<void>,
+	): Off {
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		let disposed = false;
+		function schedule(delay = 100) {
+			timer ??= setTimeout(refresh, delay);
+		}
+		async function refresh() {
+			timer = undefined;
+			try {
+				await ready();
+				if (disposed) return;
+				const snapshot = await list();
+				if (disposed) return;
+				const missing = snapshot.filter((t) => unbound(t.id));
+				if (missing.length) await adopt(missing);
+			} catch (error) {
+				if (disposed) return;
+				console.error('Restoring live terminals failed', error);
+				schedule(1000);
+			}
+		}
+		onUnbound = schedule;
+		void refresh();
+		return () => {
+			disposed = true;
+			clearTimeout(timer);
+			if (onUnbound === schedule) onUnbound = undefined;
+		};
+	}
+
 	const observers = new Set<ExitListener>();
 	let listening: Promise<void> | undefined;
 	let starting = 0;
@@ -176,5 +236,5 @@ export function createTerminalDelivery(bridge: Bridge) {
 		return dispose;
 	}
 
-	return { connect, onExit, restore, ready };
+	return { connect, onExit, restore, ready, watchLive };
 }

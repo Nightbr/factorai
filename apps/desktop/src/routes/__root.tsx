@@ -82,30 +82,18 @@ function RootLayout() {
 	// processes that are still very much running — which is what the crash
 	// screen's "reloading keeps your sessions alive" has been promising while
 	// `terminal_list` had no caller on this side at all.
-	//
-	// Runs before the listeners below in source order but not in effect order,
-	// and it does not matter: `adoptLive` merges, and a `terminal:exit` that
-	// lands first simply finds nothing to remove.
 	useEffect(() => {
-		let cancelled = false;
-		void terminalDelivery
-			.ready()
-			.then(() => cmd.terminalList())
-			.then((live) => {
-				if (cancelled) return;
-				useTerminalStore.getState().adoptLive(live);
-				// **And the project footer's shells** (ADR-0032). One call, two
-				// stores: the agents are keyed by session id and the shells by the
-				// pane key Rust round-tripped, and neither can see the other's.
-				// Without this half a live shell came back as a dead chip while its
-				// PTY ran on unreachable, and clicking the chip spawned a second one
-				// beside it.
-				useShellStore.getState().adoptLive(live);
-				return restoreTerminalOutput(live);
-			})
-			// Nothing to surface: with no adopted terminals the app behaves exactly
-			// as it did before this call existed.
-			.catch((e) => console.error('terminal_list failed', e));
+		const stopWatching = terminalDelivery.watchLive(cmd.terminalList, (live) => {
+			useTerminalStore.getState().adoptLive(live);
+			// **And the project footer's shells** (ADR-0032). One call, two
+			// stores: the agents are keyed by session id and the shells by the
+			// pane key Rust round-tripped, and neither can see the other's.
+			// Without this half a live shell came back as a dead chip while its
+			// PTY ran on unreachable, and clicking the chip spawned a second one
+			// beside it.
+			useShellStore.getState().adoptLive(live);
+			return restoreTerminalOutput(live);
+		});
 		// What every shell chip is labelled (F23 as amended by F24). Asked once
 		// and persisted, so on every launch but the first the chips already have
 		// their name when they paint; this call is the refresh for a `$SHELL`
@@ -115,9 +103,7 @@ function RootLayout() {
 			.shellName()
 			.then((name) => useShellStore.getState().setShellName(name))
 			.catch((e) => console.error('shell_name failed', e));
-		return () => {
-			cancelled = true;
-		};
+		return stopWatching;
 	}, []);
 
 	// **Why am I a fresh renderer?** (F7, ADR-0059.) A web process that dies
