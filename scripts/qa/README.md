@@ -119,6 +119,32 @@ alongside the WebKitGTK development packages. Run as an ordinary user.
 dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/qa/terminal-bench.py
 ```
 
+### Comparing PTY transports
+
+Pass `--compare --runs 4` to run eight windows per engine. The first
+pair starts with base64 events, the second with the raw channel and so
+on. Use the same command under Xvfb on Linux. Finish one platform before
+starting the next on a shared host. Without `--compare`, every run uses
+events. The runner builds once and selects the path for each fresh process.
+
+The QA channel replaces only the data listener. Each raw message carries
+the terminal and epoch as two 36-byte UUIDs, an eight-byte little-endian
+cumulative offset and the original bytes. Tauri 2.12.7 uses the size of
+the **whole message** to choose its delivery path. The receiver counts
+`ArrayBuffer` messages below 1,024 bytes in `small` and the rest in
+`large`. These counts restart on reload. Rust's `raw` and `events` count
+channel sends and total chunks respectively across both renderers.
+
+For each phase, `cpuPerChunk` divides CPU time by the number of chunks
+sent in that phase. `sendUs` times framing or base64 encoding through the
+return of the send call on the flusher thread. It excludes asynchronous
+WebKit work. On Linux, `rendererUs` uses the run time of the WebKit web
+process's main thread from `/proc/<pid>/schedstat` when a single such
+child is identifiable. This includes xterm, other UI work and benchmark
+checks. Treat it as total phase CPU per chunk. For a combined mean,
+divide the sum of the phase deltas by the sum of their chunk counts.
+`busyMiBPerSec` uses the million lines through the last write callback.
+
 ### Reading the report
 
 Compare clean revisions on the same host, display and WebKit version. Keep
@@ -153,6 +179,11 @@ cumulative Rust delivery counts and a nearest-rank summary.
 7. Check lengths, ordered byte hashes, event and write counts, pending bytes
    and pool identity. The hash and DOM checks add overhead. Compare runs
    with the same instrumentation.
+8. Start a footer shell with the local producer. Acknowledge the prompt
+   and handshake, then hold three fragments spanning a UTF-8 character
+   and an OSC title. Reload the renderer. The new xterm must show only
+   the retained suffix with the title sequence consumed. Hold a final
+   write and stop the shell. Require the killed exit and zero credit in use.
 
 Through the million-line phase, `readerPeakBytes` measures the largest
 unsent buffer for one reader and `xtermPeakBytes` counts writes pending
