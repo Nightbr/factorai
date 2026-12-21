@@ -7,7 +7,7 @@ use factorai_lib::models::{
 	Issue, IssueScope, IssueSource, IssueStateKind, LinearState, LinkedIssue, SettingKey,
 	TrackerChoice,
 };
-use factorai_lib::services::linear::{self, Client};
+use factorai_lib::services::linear::{self, AgentLink, Client};
 use factorai_lib::services::secrets::SecretError;
 use factorai_lib::services::{issue_keys, issues, profiles, settings};
 use linear_stub::{acme, offline, refused, stub, stub_by, workspace, world, World};
@@ -399,6 +399,9 @@ fn a_project_keeps_the_tracker_chosen_for_it_until_it_is_cleared() {
 	for choice in [Some(TrackerChoice::None), Some(TrackerChoice::Linear), None] {
 		w.db.with(|conn| issues::set_project_tracker(conn, "p", choice)).expect("choose");
 		assert_eq!(tracker(), choice);
+		// Nothing is connected, so the app's default is none.
+		let used = w.db.read(|conn| issues::tracker_of(conn, "p")).expect("tracker");
+		assert_eq!(used, choice.unwrap_or(TrackerChoice::None));
 	}
 }
 
@@ -563,4 +566,57 @@ fn named_keys_follow_a_session_and_go_with_it() {
 	})
 	.expect("forget");
 	assert_eq!(rows("own"), 0);
+}
+
+async fn agent_links(w: &World, client: &Client, id: &str, named: &str) -> AgentLink {
+	let id = id.to_owned();
+	let (db, secrets) = (w.db.clone(), w.secrets.clone());
+	let session = std::sync::Arc::new(move || id.clone());
+	linear::link_for_agent(db, secrets, client, named, session, 100).await.expect("link")
+}
+
+#[tokio::test]
+async fn an_agent_links_an_issue_linear_knows_and_cannot_undo_an_unlink() {
+	let (_tmp, w) = world();
+	let one = || data(json!({ "issue": node("BIL-1", "started") }));
+	let (client, requests) = stub(vec![acme("Acme"), one(), one(), one(), not_found()]);
+	w.connect(&client, "k").await;
+
+	let first = agent_links(&w, &client, "s1", " bil-1 ").await;
+	assert!(matches!(first, AgentLink::Linked(issue) if issue.key == "BIL-1"));
+	let links = linked(&w.db, &session("s1"));
+	assert_eq!(links[0].links[0].source, IssueSource::Agent);
+	let url = "https://linear.app/acme/issue/BIL-1/title";
+	assert!(matches!(agent_links(&w, &client, "s1", url).await, AgentLink::Already(_)));
+
+	unlink(&w.db, "s1", "BIL-1");
+	assert!(matches!(agent_links(&w, &client, "s1", "BIL-1").await, AgentLink::Dismissed(_)));
+	assert!(keys(&w.db, &session("s1")).is_empty());
+
+	let why = |link: AgentLink| match link {
+		AgentLink::Refused(why) => why,
+		other => panic!("{other:?}"),
+	};
+	assert!(why(agent_links(&w, &client, "s1", "UTF-8").await).contains("no issue UTF-8"));
+	assert_eq!(requests.try_iter().count(), 5);
+	// These two are answered without asking.
+	assert!(why(agent_links(&w, &client, "s1", "the retry bug").await).contains("neither"));
+	let other = "https://linear.app/globex/issue/BIL-1";
+	assert!(why(agent_links(&w, &client, "s1", other).await).contains("globex"));
+}
+
+#[tokio::test]
+async fn an_agent_is_told_when_linear_cannot_be_asked() {
+	let (_tmp, w) = world();
+	let refused_with = |link: AgentLink| match link {
+		AgentLink::Refused(why) => why,
+		other => panic!("{other:?}"),
+	};
+	let none = agent_links(&w, &offline(), "s1", "BIL-1").await;
+	assert!(refused_with(none).contains("Settings"));
+	let (client, _requests) = stub(vec![acme("Acme")]);
+	w.connect(&client, "k").await;
+	let down = agent_links(&w, &offline(), "s1", "BIL-1").await;
+	assert!(refused_with(down).contains("Linear"));
+	assert!(keys(&w.db, &session("s1")).is_empty());
 }

@@ -22,7 +22,8 @@ use crate::commands::off_main;
 use crate::db::Db;
 use crate::error::AppResult;
 use crate::models::{
-	Issue, IssueAnswer, IssueScope, IssueStateKind, LinearState, LinearStatus, SecretHome,
+	Issue, IssueAnswer, IssueScope, IssueSource, IssueStateKind, LinearState, LinearStatus,
+	SecretHome,
 };
 use crate::services::secrets::{SecretError, SecretStore};
 use crate::services::{issue_keys, issues};
@@ -774,6 +775,76 @@ pub async fn refresh(
 	Ok(answer(state, message, Vec::new()))
 }
 
+fn elsewhere(other: &str, connected: &str) -> String {
+	format!("That issue is in linear.app/{other}. You are connected to {connected}.")
+}
+
+/// What became of an agent's `linkIssue` (F34).
+#[derive(Debug)]
+pub enum AgentLink {
+	Linked(Issue),
+	Already(Issue),
+	/// The human unlinked it, and that holds.
+	Dismissed(Issue),
+	/// No link, and why, for the agent to read.
+	Refused(String),
+}
+
+/// Link the issue an agent names to its session, once Linear has said it is one.
+///
+/// `session` is asked **after** Linear answers: a Codex session can take its own
+/// id in between (ADR-0062), and a link under the old one would be lost.
+pub async fn link_for_agent(
+	db: Db,
+	secrets: Arc<SecretStore>,
+	client: &Client,
+	named: &str,
+	session: Arc<dyn Fn() -> String + Send + Sync>,
+	now: i64,
+) -> AppResult<AgentLink> {
+	let refused = |why: &str| Ok(AgentLink::Refused(why.to_owned()));
+	let Some(named) = reference(named.trim()) else {
+		return refused("That is neither an issue key like BIL-142 nor the URL of a Linear issue.");
+	};
+	let (connection, key) = match open(&db, secrets, client, false).await? {
+		Opened::Key(connection, key) => (connection, key),
+		Opened::Not(None, ..) => {
+			return refused(
+				"Linear is not connected. The human connects it in factorai's Settings, under Integrations.",
+			)
+		}
+		Opened::Not(_, _, message) => {
+			return refused(message.as_deref().unwrap_or("factorai could not read its Linear key."))
+		}
+	};
+	let Identity { workspace_id, workspace_key, workspace_name, .. } = connection.identity;
+	if let Some(other) = named.workspace.filter(|w| !w.eq_ignore_ascii_case(&workspace_key)) {
+		return refused(&elsewhere(&other, &workspace_name));
+	}
+	let issue = match client.issue(&key, &named.key).await {
+		Ok(Some(issue)) => issue.into_issue(&workspace_id, now),
+		Ok(None) => return refused(&format!("{workspace_name} has no issue {}.", named.key)),
+		Err(e) => {
+			let (_, message) = failed(client, &e);
+			return refused(message.as_deref().unwrap_or("Linear did not answer."));
+		}
+	};
+	off_main(move || {
+		db.with_mut(|conn| {
+			let id = session();
+			if issues::link(conn, &id, &issue, IssueSource::Agent, now)? {
+				return Ok(AgentLink::Linked(issue));
+			}
+			Ok(if issues::is_dismissed(conn, &id, &issue)? {
+				AgentLink::Dismissed(issue)
+			} else {
+				AgentLink::Already(issue)
+			})
+		})
+	})
+	.await
+}
+
 /// Find issues to link. Stores nothing.
 pub async fn search(
 	db: Db,
@@ -792,10 +863,8 @@ pub async fn search(
 		Some(Reference { workspace: Some(other), .. })
 			if !other.eq_ignore_ascii_case(workspace_key) =>
 		{
-			let message = format!(
-				"That issue is in linear.app/{other}. You are connected to {workspace_name}."
-			);
-			return Ok(answer(LinearState::Connected, Some(message), Vec::new()));
+			let message = Some(elsewhere(&other, workspace_name));
+			return Ok(answer(LinearState::Connected, message, Vec::new()));
 		}
 		Some(named) => match client.issue(&key, &named.key).await {
 			Ok(Some(issue)) => Ok(vec![issue]),

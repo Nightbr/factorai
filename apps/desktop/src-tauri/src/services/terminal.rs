@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use dashmap::DashMap;
+use futures_util::future::BoxFuture;
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
@@ -409,6 +410,26 @@ pub struct RoutineStore {
 	pub update: RoutineUpdate,
 }
 
+/// What a session's `linkIssue` tool needs (F34). Wired to Linear and the
+/// `session_issues` table in `lib.rs`.
+#[derive(Clone)]
+pub struct IssueLinker {
+	/// Whether a project uses Linear, asked per spawn: elsewhere the session is
+	/// not offered the tool.
+	pub offered: Arc<dyn Fn(&str) -> bool + Send + Sync>,
+	/// The project, the key or URL the agent gave, and the session's id now.
+	pub link: IssueLink,
+}
+pub type IssueLink = Arc<
+	dyn Fn(
+			String,
+			String,
+			Arc<dyn Fn() -> String + Send + Sync>,
+		) -> BoxFuture<'static, AppResult<crate::services::linear::AgentLink>>
+		+ Send
+		+ Sync,
+>;
+
 /// What `spawn_inner` needs, for either kind of PTY.
 ///
 /// **Not `SpawnOpts` with a flag on it, and not `ShellSpawnOpts` either.** Both
@@ -585,6 +606,8 @@ pub struct TerminalManager {
 	/// `None` leaves the tools advertised but answering that they are
 	/// unavailable — see [`RoutineStore`].
 	routine_store: Option<RoutineStore>,
+	/// `linkIssue`'s way to Linear; `None` offers no such tool.
+	issue_linker: Option<IssueLinker>,
 	on_worktree: WorktreeCb,
 	/// What the renderer has on screen, for the bridge's answers (F20).
 	ui: Arc<UiState>,
@@ -649,6 +672,7 @@ impl TerminalManager {
 			profile_dir: None,
 			worktree_store: None,
 			routine_store: None,
+			issue_linker: None,
 			on_worktree: Arc::new(move |e| {
 				let _ = app_worktree.emit("session:worktree", e);
 			}),
@@ -688,6 +712,7 @@ impl TerminalManager {
 			profile_dir: None,
 			worktree_store: None,
 			routine_store: None,
+			issue_linker: None,
 			on_worktree: Arc::new(|_| {}),
 			ui: Arc::new(UiState::default()),
 			on_ide_open: Arc::new(|_| {}),
@@ -760,6 +785,12 @@ impl TerminalManager {
 	/// Wired to the `routines` table in `lib.rs`.
 	pub fn with_routine_store(mut self, store: RoutineStore) -> Self {
 		self.routine_store = Some(store);
+		self
+	}
+
+	/// How the `linkIssue` tool reaches Linear (F34).
+	pub fn with_issue_linker(mut self, linker: IssueLinker) -> Self {
+		self.issue_linker = Some(linker);
 		self
 	}
 
@@ -1130,8 +1161,30 @@ impl TerminalManager {
 				(s.update)(id, patch, &update_author)
 			}),
 		};
-		let tools = AgentTools::new(routines);
-		AgentToolsServer::start(Arc::new(move |text| tools.handle(text)))
+		let mut tools = AgentTools::new(routines);
+		if let Some(linker) = self.issue_linker.as_ref().filter(|l| (l.offered)(project_id)) {
+			let (link, project) = (linker.link.clone(), project_id.to_string());
+			let session = self.session_now(session_id);
+			tools = tools.with_link_issue(Arc::new(move |named| {
+				link(project.clone(), named, session.clone())
+			}));
+		}
+		AgentToolsServer::start(tools.into_handler())
+	}
+
+	/// The id a session answers to **when asked**: the one it was spawned with,
+	/// until its agent gives it another (ADR-0062). Weak, because what asks is held
+	/// by the session's own handle.
+	fn session_now(&self, spawned_as: &str) -> Arc<dyn Fn() -> String + Send + Sync> {
+		let terminals = Arc::downgrade(&self.terminals);
+		let spawned_as = spawned_as.to_string();
+		Arc::new(move || {
+			let adopted = terminals.upgrade().and_then(|terminals| {
+				let handle = terminals.iter().find(|t| t.is_session(&spawned_as))?;
+				handle.effective_id()
+			});
+			adopted.unwrap_or_else(|| spawned_as.clone())
+		})
 	}
 
 	/// Stand up this session's IDE bridge (F20).
@@ -3159,6 +3212,29 @@ mod tests {
 		assert_eq!(live.source.attention(), None);
 	}
 
+	/// `linkIssue` is bound to a session when it starts, and a Codex takes its own
+	/// id after that (ADR-0062): the link goes to the row it has by then.
+	#[test]
+	fn what_a_session_is_called_is_read_when_asked() {
+		let (mgr, _d, _e) = make_manager();
+		let spawned_as = "11111111-2222-3333-4444-555555555555";
+		let asked = mgr.session_now(spawned_as);
+		assert_eq!(asked(), spawned_as, "before the terminal is listed");
+		let id = mgr
+			.spawn_inner(
+				agent_req(spawned_as, "11111111-aaaa-4bbb-8ccc-dddddddddddd"),
+				Some(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]),
+			)
+			.expect("spawn");
+		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
+		assert_eq!(asked(), spawned_as);
+		*handle.adopted.lock() = Some("its-own".into());
+		assert_eq!(asked(), "its-own");
+		mgr.kill_all();
+		drop(mgr);
+		assert_eq!(asked(), spawned_as, "it does not keep the terminals alive");
+	}
+
 	/// One PTY's status events leave in the order its status was written, and
 	/// none follows `Stopped` (ADR-0077) — with a writer shaped like each of the
 	/// real three running at once: the reader's titles, the idle watch, and the
@@ -3940,7 +4016,7 @@ mod tests {
 		let (mut mgr, _data, _exit) = make_manager();
 		mgr.set_binary(PathBuf::from("/bin/echo"));
 		let o = opts(80, 24);
-		let tools = AgentToolsServer::start(Arc::new(|_| None)).expect("bind");
+		let tools = AgentToolsServer::start(Arc::new(|_| Box::pin(async { None }))).expect("bind");
 
 		let argv = mgr
 			.argv_for(

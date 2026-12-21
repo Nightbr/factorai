@@ -1,0 +1,91 @@
+import { expect, test } from '@playwright/test';
+import { installMockBridge, type TestFixture } from '../smoke/fixtures';
+import { around, shot } from './capture';
+import { IDS, world } from './world';
+
+type Issue = Required<TestFixture>['issues'][number];
+
+/** The Issues tab and Linear's card (guide: files/issues.md), in billing-api. */
+
+const SESSION = `${IDS.billing.slice(0, 8)}-5e55-4000-8000-000000000001`;
+const MINUTE = 60_000;
+
+function issue(key: string, title: string, over: Partial<Issue>): Issue {
+	return {
+		workspaceId: 'w-acme',
+		id: `id-${key}`,
+		key,
+		title,
+		url: `https://linear.app/acme/issue/${key}`,
+		stateName: 'Todo',
+		stateKind: 'unstarted',
+		priority: null,
+		assignee: null,
+		assignedToMe: false,
+		excerpt: '',
+		fetchedAt: Date.now() - MINUTE,
+		missing: false,
+		...over,
+	};
+}
+
+function fixture(): TestFixture {
+	return {
+		...world(),
+		linearStatus: {
+			state: 'connected',
+			workspaceName: 'Acme',
+			workspaceKey: 'acme',
+			userName: 'Ada Lovelace',
+			storage: 'keychain',
+			message: null,
+		},
+		issues: [
+			issue('BIL-142', 'Retried webhooks write a second invoice', {
+				stateName: 'In Progress',
+				stateKind: 'started',
+				priority: 'High',
+				assignee: 'ada',
+				assignedToMe: true,
+				excerpt:
+					'A delivery the provider retries is handled twice, so the customer gets two invoices for one payment.',
+			}),
+			issue('BIL-96', 'Retry queue has no dead letter', {
+				stateName: 'Done',
+				stateKind: 'completed',
+				assignee: 'grace',
+			}),
+		],
+		issueLinks: {
+			[SESSION]: [
+				{ issueId: 'id-BIL-142', source: 'branch', linkedAt: Date.now() - 9 * MINUTE },
+				{ issueId: 'id-BIL-96', source: 'agent', linkedAt: Date.now() - 4 * MINUTE },
+			],
+		},
+	};
+}
+
+test('issues: the tab, two linked issues', async ({ page }) => {
+	await installMockBridge(page, fixture());
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await page.getByRole('tab', { name: 'Issues' }).click();
+	await expect(page.getByTestId('issue-BIL-142')).toContainText('Add to prompt');
+	await shot(page, 'issues-tab', await around([page.getByTestId('file-tree-panel')], 0));
+});
+
+test('issues: Linear connected in Settings › Integrations', async ({ page }) => {
+	await installMockBridge(page, fixture());
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByTestId('open-settings').click();
+	await page.getByTestId('settings-nav-integrations').click();
+	const modal = page.getByTestId('settings-modal');
+	const linear = modal.getByTestId('settings-linear-state');
+	await expect(linear).toHaveText('Connected');
+	await linear.click();
+	await modal.getByTestId('settings-linear-disconnect').scrollIntoViewIfNeeded();
+	await modal.locator('#settings-default-tracker').scrollIntoViewIfNeeded();
+	await shot(page, 'issues-connect', await around([modal], 0));
+});

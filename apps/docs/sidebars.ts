@@ -19,6 +19,7 @@ const sidebars: SidebarsConfig = {
 				'files/encrypted',
 				'files/changes',
 				'files/graph',
+				'files/issues',
 				'files/pull-requests',
 			],
 		},

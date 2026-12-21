@@ -5531,8 +5531,8 @@ to every agent — because the CLI registers whatever it discovers in
 `~/.claude/ide/` under the hardcoded key `ide` and then offers the model only two
 of that server's tools. F20's tools work because the *CLI* calls them; none of
 them was ever model-facing. So factorai runs a second MCP server under its own
-name, handed to each session at spawn, and that is what these four live on. Full
-reasoning and the evidence are in ADR-0029.
+name, handed to each session at spawn, and that is what these four live on, with
+F34's `linkIssue` beside them. Full reasoning and the evidence are in ADR-0029.
 
 **It reverses two-thirds of what this section used to record.** Slice 3 was
 written down as full CRUD with no provenance and no off switch, against the
@@ -8265,8 +8265,7 @@ it is missed.
 
 ## F34 — Issues
 
-Issue #93. **Being built in four slices; three have shipped: connecting Linear, the
-tab, and links made from a branch or a prompt.** [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+Issue #93. [ADR-0093](adr/0093-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
 
 A session's work usually starts from an issue. The Issues tab shows the ones
@@ -8284,8 +8283,8 @@ The tables carry the workspace, so a second one later is not a migration.
 where the key went, so nothing opens the keychain to draw a name.
 
 **When Linear is asked.** For the connection: when Settings › Integrations opens,
-on Connect and on **Check again**. For issues: while the tab is in front, below.
-Never at launch.
+on Connect and on **Check again**. For issues: while the tab is in front, below,
+and when an agent calls `linkIssue`. Never at launch.
 
 **What each failure means**
 
@@ -8330,6 +8329,22 @@ people and agents mention issues they are not working on.
 links only when the workspace has a team by that name and an issue by that number;
 a URL, only when it is of the connected workspace. A branch that carries the key
 an issue had before it moved to another team does not link.
+
+**The agent can link one too**, with the `linkIssue` tool of factorai's own MCP
+server ([ADR-0029](adr/0029-model-facing-tools-need-a-server-that-is-not-the-ide.md)),
+for an issue it searched for or created. It takes a key or a URL.
+
+- **The session is not an argument.** It is bound when the session starts, as the
+  project of the routine tools is, so an agent links to its own session only.
+- **It answers with what happened.** Linear is asked first: a key it does not know,
+  another workspace's URL or a Linear that does not answer links nothing, and the
+  agent is told which.
+- **There is no tool to unlink**, and an issue you unlinked stays unlinked: the
+  agent is told that only you can link it again
+  ([ADR-0028](adr/0028-an-agent-schedules-work-but-does-not-unschedule-it.md)
+  draws the same line for routines).
+- **It is offered only where the project's tracker is Linear** when the session
+  starts. The server's introduction then says when to use it.
 
 **Finding a key is offline.** The indexer notes it in `session_issue_keys`
 ([`02-data-model.md`](./02-data-model.md)). Linear is asked about it with the rest,
@@ -8384,8 +8399,6 @@ its right-click menu, **Issue tracker**: Default, Linear or None. None takes the
 tab away, and a stored `issues` then draws Files. The app's own default is in
 Settings › Integrations (F11), and one you chose there is never overwritten by a
 connection.
-
-**Not yet:** the agent's `linkIssue` tool. The agreed scope is on #93.
 
 **Out of scope:** OAuth (#176), other trackers (#177), several workspaces, writing
 to Linear, starting a session from an issue, and linking keys that are merely

@@ -14,5 +14,7 @@
 mod server;
 mod tools;
 
-pub use server::AgentToolsServer;
-pub use tools::{AgentTools, CreateRoutine, ListRoutines, Routines, UpdateRoutine, SERVER_NAME};
+pub use server::{AgentToolsServer, Handler};
+pub use tools::{
+	AgentTools, CreateRoutine, LinkIssue, ListRoutines, Routines, UpdateRoutine, SERVER_NAME,
+};

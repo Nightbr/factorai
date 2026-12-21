@@ -50,7 +50,7 @@ you to run. GitHub Enterprise and self-managed GitLab hosts work once the CLI is
 
 <Shot
   src={require('../../../../assets/images/guide/pull-requests-integrations@2x.png').default}
-  alt="Settings, Integrations: under Forge platforms, the GitHub and GitLab cards folded with gh and glab connected, and the switch that shows pull requests on sessions"
+  alt="Settings, Integrations: under Forge platforms, the GitHub and GitLab cards folded with gh and glab connected, the switch that shows pull requests on sessions, and the issue trackers under them"
 />
 
 The tab asks `gh` or `glab` once when the panel opens, then once a minute while it is the tab in front and

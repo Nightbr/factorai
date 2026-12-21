@@ -1,0 +1,53 @@
+---
+id: issues
+title: Issues
+---
+
+import Shot from '@site/src/components/Shot';
+
+# Issues
+
+With [Linear](https://linear.app) connected, the panel has an **Issues** tab. It lists the issues
+linked to the session in front, or to every session of the project when no session is in front.
+
+<Shot
+  src={require('../../../../assets/images/guide/issues-tab@2x.png').default}
+  alt="The Issues tab: the field to search Linear, then two linked issues. BIL-142 is open, with its state, priority, assignee, the start of its description and why it is linked"
+/>
+
+factorai only reads from Linear. Nothing in the app creates, edits or closes an issue.
+
+## Connecting Linear
+
+Open **Settings › Integrations**, find **Linear** under **Issue trackers**, paste a personal API key
+and press **Connect**. A key with read access is enough. It is kept in your system's keychain. Where
+there is none, factorai says so and keeps it in a file only your user can read.
+
+<Shot
+  src={require('../../../../assets/images/guide/issues-connect@2x.png').default}
+  alt="Settings, Integrations: under Issue trackers, the Linear card connected to a workspace"
+/>
+
+One workspace is connected at a time. **Disconnect** deletes the key.
+
+Once Linear is connected, every project has the tab. To leave one out, open the project's menu and
+set **Issue tracker** to **None**, or change the default in the same section of the settings.
+
+## Linking an issue
+
+- **Search.** Type a key or a few words in the field at the top of the tab, or paste an issue's URL.
+  An empty field lists the open issues assigned to you.
+- **From the branch.** A branch named `ada/bil-142-double-invoices` links `BIL-142`.
+- **From your prompt.** An issue's Linear URL in something you typed links it.
+- **By the agent.** An agent can link an issue to its own session over MCP. It cannot unlink one.
+
+Each card says which of these linked it. **Unlink** removes the link from the session, and only you
+can put it back: neither the branch, a prompt nor the agent links that issue to that session again.
+
+**Add to prompt** types the issue's key, title and URL into the session, and does not send it.
+
+## When Linear is asked
+
+When you open the tab, then once a minute while the tab is in front and the window has focus. The
+refresh button asks at once. When Linear cannot be reached, the issues stay as they were last read,
+and the tab says so.

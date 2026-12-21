@@ -19,6 +19,7 @@
 use std::net::{Ipv4Addr, SocketAddr, TcpListener as StdTcpListener};
 use std::sync::Arc;
 
+use futures_util::future::BoxFuture;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tracing::{debug, warn};
@@ -26,7 +27,8 @@ use tracing::{debug, warn};
 use crate::error::{AppError, AppResult};
 
 /// Turns one request message into an optional reply. `None` for a notification.
-pub type Handler = Arc<dyn Fn(&str) -> Option<String> + Send + Sync>;
+/// A future, because `linkIssue` asks Linear before it answers (F34).
+pub type Handler = Arc<dyn Fn(String) -> BoxFuture<'static, Option<String>> + Send + Sync>;
 
 /// A body larger than this is refused unread.
 ///
@@ -147,7 +149,7 @@ async fn serve(mut stream: TcpStream, token: String, handler: Handler) -> std::i
 
 		// A frame with no `id` is a notification: acknowledged with 202 and no
 		// body, which is what the MCP HTTP binding asks for.
-		match handler(&request.body) {
+		match handler(request.body).await {
 			Some(reply) => write_response(&mut stream, 200, &reply).await?,
 			None => write_response(&mut stream, 202, "").await?,
 		}
@@ -358,14 +360,11 @@ mod tests {
 	}
 
 	fn echo_server() -> AgentToolsServer {
-		AgentToolsServer::start(Arc::new(|text: &str| {
+		AgentToolsServer::start(Arc::new(|text| {
 			// A frame with no `id` is a notification and gets no reply, which is
 			// what the 202 path is for.
-			if text.contains("\"id\"") {
-				Some(format!("{{\"echoed\":{}}}", text.len()))
-			} else {
-				None
-			}
+			let answered = text.contains("\"id\"");
+			Box::pin(async move { answered.then(|| format!("{{\"echoed\":{}}}", text.len())) })
 		}))
 		.expect("bind")
 	}
@@ -387,9 +386,9 @@ mod tests {
 		// handler that ran before the check would make it cost nothing.
 		let reached = Arc::new(std::sync::atomic::AtomicBool::new(false));
 		let flag = reached.clone();
-		let server = AgentToolsServer::start(Arc::new(move |_: &str| {
+		let server = AgentToolsServer::start(Arc::new(move |_| {
 			flag.store(true, std::sync::atomic::Ordering::SeqCst);
-			Some("{}".to_string())
+			Box::pin(async { Some("{}".to_string()) })
 		}))
 		.expect("bind");
 
