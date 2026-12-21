@@ -1947,6 +1947,8 @@ fn spawn_reader(
 				match reader.read(&mut tmp) {
 					Ok(0) => break,
 					Ok(n) => {
+						#[cfg(feature = "terminal-bench")]
+						crate::terminal_bench::replay::read(&id_r, &tmp[..n]);
 						let Some(handle_r) = owner.upgrade() else { break };
 						handle_r.last_activity.store(now_ms(), Ordering::Relaxed);
 						match capability {
@@ -2014,7 +2016,7 @@ fn spawn_reader(
 					let Some(piece) = output.next(&id, remaining) else { break };
 					remaining -= piece.bytes.len();
 					#[cfg(feature = "terminal-bench")]
-					let _timer = crate::terminal_bench::sending(piece.bytes.len());
+					let _timer = crate::terminal_bench::sending(&id, &piece.bytes);
 					#[cfg(feature = "terminal-bench")]
 					if crate::terminal_bench::send_raw(&id, &piece, output) {
 						continue;

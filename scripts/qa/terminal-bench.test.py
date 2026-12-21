@@ -1,6 +1,14 @@
 """Offline checks for the native workload's acceptance rules."""
 
+import os
 import runpy
+import select
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
 import unittest
 from pathlib import Path
 
@@ -46,6 +54,69 @@ class TerminalBenchTests(unittest.TestCase):
             bench["check_feed"](feed, b"KO\r\n")
         with self.assertRaises(ValueError):
             bench["check_feed"](dict(feed, consumed=3), b"OK\r\n")
+
+    def test_producer_controls_line_endings_on_a_real_pty(self):
+        # P9 (#166). The kernel fault is intermittent. Check its precondition
+        # as well as the actual bytes, so this also fails on a clean old run.
+        producer = Path(__file__).with_name("terminal-producer.py")
+        master, slave = os.openpty()
+        try:
+            # Queue input without echo before the child starts, but leave
+            # newline conversion on for the producer to turn off itself.
+            tty.setraw(slave, termios.TCSANOW)
+            attrs = termios.tcgetattr(slave)
+            attrs[1] = termios.OPOST | termios.ONLCR
+            termios.tcsetattr(slave, termios.TCSANOW, attrs)
+            with subprocess.Popen(
+                [sys.executable, producer], stdin=slave, stdout=slave, start_new_session=True,
+                env={"LC_ALL": "C"},
+            ) as child:
+                try:
+                    os.write(master, b"?!?")
+                    data = bytearray()
+                    deadline = time.monotonic() + 20
+                    while not data.endswith(b"1000000\r\nOK\r\n"):
+                        remaining = deadline - time.monotonic()
+                        self.assertTrue(
+                            remaining > 0 and select.select([master], [], [], remaining)[0],
+                            "timeout waiting for the synthetic replay",
+                        )
+                        data.extend(os.read(master, 8192))
+                        self.assertLessEqual(len(data), 7888896 + 8)
+                    self.assertFalse(termios.tcgetattr(slave)[1] & termios.OPOST)
+                finally:
+                    if child.poll() is None:
+                        os.killpg(child.pid, signal.SIGTERM)
+        finally:
+            os.close(slave)
+            os.close(master)
+        expected = subprocess.check_output(
+            ["/usr/bin/seq", "-f", "%.0f", "1", "1000000"], env={"LC_ALL": "C"}
+        ).replace(b"\n", b"\r\n")
+        self.assertEqual(len(data), 7888896 + 8)
+        self.assertTrue(data == b"OK\r\n" + expected + b"OK\r\n")
+
+    def test_replay_diagnosis_is_optional_but_mismatches_are_fatal(self):
+        check = bench["check_replay"]
+        seq = b"1\r\n"
+        prefix = b"OK\r\n"
+        foreground = dict(bytes=7, consumed=7, hash=bench["digest"](prefix + seq))
+        loaded = dict(emittedBytes=100)
+        busy = dict(emittedBytes=103, foreground=foreground)
+        check(loaded, busy, prefix, seq, False)
+        with self.assertRaisesRegex(ValueError, "reader mismatch"):
+            check(loaded, busy, prefix, seq, True)
+        stage = dict(bytes=3, hash=bench["digest"](seq), repeatedCr=0, firstRepeatedCrAt=None)
+        busy["replay"] = dict(reader=stage, flusher=stage)
+        check(loaded, busy, prefix, seq, True)
+        for name in ("reader", "flusher"):
+            for bad in (dict(stage, hash=0), dict(stage, bytes=4, repeatedCr=1, firstRepeatedCrAt=2)):
+                with self.assertRaisesRegex(ValueError, name + " mismatch"):
+                    check(loaded, dict(busy, replay={**busy["replay"], name: bad}), prefix, seq, True)
+        with self.assertRaisesRegex(ValueError, "length mismatch"):
+            check(loaded, dict(busy, emittedBytes=104), prefix, seq, False)
+        with self.assertRaisesRegex(ValueError, "corrupt PTY output"):
+            check(loaded, dict(busy, foreground=dict(foreground, hash=0)), prefix, seq, True)
 
     def test_short_process_can_beat_spawn_but_exit_must_follow_data(self):
         check = bench["check_short"]

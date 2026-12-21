@@ -21,7 +21,7 @@ def output(*args):
     return subprocess.check_output(args, cwd=ROOT, text=True).strip()
 
 
-def capture(binary, transport):
+def capture(binary, transport, diagnose=False):
     with tempfile.TemporaryDirectory(prefix="factorai-bench-") as tmp:
         home = Path(tmp).resolve()
         checkout = home / "checkout"
@@ -61,6 +61,8 @@ def capture(binary, transport):
             LC_ALL="C",
             RUST_LOG="warn",
         )
+        if diagnose:
+            env["FACTORAI_BENCH_DIAGNOSE"] = "1"
         subprocess.run(["git", "init", "-q", str(checkout)], env=env, check=True)
         rss = []
         with (home / "log").open("w+") as log:
@@ -95,7 +97,10 @@ def capture(binary, transport):
             if app.returncode or not rows:
                 log.seek(0)
                 print(log.read()[-1500:], file=sys.stderr)
-            return {"transport": transport, "exit": app.returncode, "rssKiB": rss, "records": rows}
+            return {
+                "transport": transport, "diagnose": diagnose, "exit": app.returncode,
+                "rssKiB": rss, "records": rows,
+            }
 
 
 def decode(log):
@@ -138,6 +143,26 @@ def check_feed(feed, expected):
         feed["bytes"] == feed["consumed"] == len(expected) and feed["hash"] == digest(expected),
         "missing or corrupt PTY output",
     )
+
+
+def check_replay(loaded, busy, prefix, seq, diagnose):
+    # The Rust probes start after the typing phase. The xterm digest includes
+    # the typing prefix. Never normalize the observed bytes (#166).
+    foreground = busy["foreground"]
+    expected = len(seq)
+    sent = busy["emittedBytes"] - loaded["emittedBytes"]
+    consumed = foreground["consumed"] - len(prefix)
+    if diagnose:
+        replay = busy.get("replay", {})
+        reference = dict(bytes=expected, hash=digest(seq), repeatedCr=0, firstRepeatedCrAt=None)
+        for stage in ("reader", "flusher"):
+            observed = replay.get(stage)
+            require(observed == reference,
+                    f"replay {stage} mismatch, expected {reference}, observed {observed}, "
+                    f"sent {sent}, consumed {consumed}")
+    require(sent == consumed == expected,
+            f"replay length mismatch, expected {expected}, sent {sent}, consumed {consumed}")
+    check_feed(foreground, prefix + seq)
 
 
 def check_short(short):
@@ -274,7 +299,7 @@ def summarize(run):
         ["/usr/bin/seq", "-f", "%.0f", "1", "1000000"], env={"LC_ALL": "C"}
     ).replace(b"\n", b"\r\n")
     require(seq.count(b"\n") == 1000000, "unexpected seq output")
-    check_feed(busy["foreground"], active + seq)
+    check_replay(loaded, busy, active, seq, run.get("diagnose", False))
     check_feed(drained["foreground"], active + seq + b"OK\r\n")
     feeds = streams + [busy["foreground"]]
     require(
@@ -297,6 +322,8 @@ def main():
     parser.add_argument("--runs", type=int, default=3)
     parser.add_argument("--out", type=Path, default=ROOT / "target/terminal-bench.json")
     parser.add_argument("--compare", action="store_true", help="alternate event/channel pairs")
+    parser.add_argument("--diagnose", action="store_true",
+                        help="trace synthetic replay integrity, unsuitable for timing comparisons")
     args = parser.parse_args()
     if args.runs < 1:
         parser.error("--runs must be positive")
@@ -343,7 +370,7 @@ def main():
     order = list(schedule(args.runs, args.compare))
     for i, transport in enumerate(order):
         print(f"Run {i + 1}/{len(order)} ({transport})", flush=True)
-        run = capture(binary, transport)
+        run = capture(binary, transport, args.diagnose)
         report["runs"].append(run)
         try:
             run["summary"] = summarize(run)

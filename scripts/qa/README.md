@@ -119,6 +119,31 @@ alongside the WebKitGTK development packages. Run as an ordinary user.
 dbus-run-session -- xvfb-run -a -s "-screen 0 1600x1000x24" python3 scripts/qa/terminal-bench.py
 ```
 
+### Diagnosing a rejected replay
+
+Run `python3 scripts/qa/terminal-bench.py --runs 1 --diagnose` in the
+same environment. Use a separate `--out` path to retain the first
+report. This adds work on both Rust threads. Exclude these runs from
+timing comparisons.
+
+During the million lines, `busy.replay.reader` measures what the
+synthetic PTY returned and `busy.replay.flusher` measures the pieces
+before IPC. Both start at the trigger and cover only the foreground
+terminal. Each records bytes, a rolling hash, the number of repeated
+carriage returns and the zero-based offset of the first extra CR
+(`firstRepeatedCrAt`, null if absent). The counters span chunk boundaries.
+If the run fails during replay, check the error record too.
+
+Compare the two stages with the independently formatted reference.
+A reader mismatch puts the difference upstream of the queue. With a
+matching reader, check the flusher, then delivery and consumption.
+Subtract `loaded.foreground.consumed` from `busy.foreground.consumed`
+for bytes through the xterm callback. The foreground hash includes
+the typing prefix, so the runner checks that separately.
+
+The producer supplies CRLF explicitly in raw mode. Do not repair
+duplicate CRs in the captured data. See [the macOS replay investigation](../../specs/10-performance.md#macos-replay-integrity-166).
+
 ### Comparing PTY transports
 
 Pass `--compare --runs 4` to run eight windows per engine. The first

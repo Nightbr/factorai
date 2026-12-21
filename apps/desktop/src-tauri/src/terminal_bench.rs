@@ -1,4 +1,6 @@
 //! Local counters for specs/10-performance.md P9. Only built by the QA runner.
+pub mod replay;
+
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 
@@ -110,8 +112,9 @@ pub fn buffered(len: usize, stream: usize) {
 	PEAK.fetch_max(len, Relaxed);
 }
 
-pub fn sending(len: usize) -> SendTimer {
-	BYTES.fetch_add(len, Relaxed);
+pub fn sending(id: &str, bytes: &[u8]) -> SendTimer {
+	replay::sending(id, bytes);
+	BYTES.fetch_add(bytes.len(), Relaxed);
 	EVENTS.fetch_add(1, Relaxed);
 	SendTimer(thread_ns())
 }
@@ -129,10 +132,12 @@ pub fn install(app: &tauri::App, data: &Path) -> anyhow::Result<()> {
 	// Snapshot only at phase boundaries. Logging individual chunks would measure stdout.
 	#[cfg(target_os = "linux")]
 	let clock = std::sync::OnceLock::new();
+	let diagnose = std::env::var("FACTORAI_BENCH_DIAGNOSE").as_deref() == Ok("1");
 	app.listen("qa:terminal-sample", move |event| {
 		let Ok(mut payload) = serde_json::from_str::<serde_json::Value>(event.payload()) else {
 			return;
 		};
+		replay::sample(&mut payload, diagnose);
 		payload["sendNs"] = SEND_NS.load(Relaxed).into();
 		payload["raw"] = RAW.load(Relaxed).into();
 		#[cfg(target_os = "linux")]
