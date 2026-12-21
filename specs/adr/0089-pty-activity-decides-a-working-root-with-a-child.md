@@ -40,7 +40,9 @@ decides whether the turn is over.
 - The PTY is **busy** after about 1 s of output with no gap over 500 ms, or at
   once when the root changes to `working` from another state.
 - It becomes **quiet** after 3 s without output.
-- Output within 150 ms of input is echo and does not count.
+- While the PTY is quiet, output within 150 ms of input or a resize is echo
+  and does not count. A busy PTY counts every read, so typing during a turn
+  cannot end it.
 
 A busy PTY reads `working`. When the PTY is quiet, the process tree, now a
 classification (`Work`, `Server`, `Stale` or `None`), and the child kinds decide:
@@ -68,6 +70,11 @@ prompt shows the waveform.
 The dot leaves green up to about 4.5 s after the turn ends: 3 s of quiet plus
 the 1.5 s idle sample. When a new turn starts while the root stays `working`, the
 dot turns green within about 1 s.
+
+Typing at the prompt within 3 s of a turn's end keeps the dot green until the
+typing stops. A reader held back by output flow control (ADR-0086) for more
+than 3 s reads as quiet, and the dot can leave green mid-turn until output
+resumes.
 
 The rule depends on two more undocumented behaviours: the spinner's timing and
 the ID prefixes. If the spinner stops redrawing during a turn, a turn with a

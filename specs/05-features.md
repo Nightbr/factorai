@@ -2068,8 +2068,9 @@ hidden or tabless session. Replaying a buffer cannot generate input.
   `working` until a background child clears, during the turn and after it.
   The PTY decides whether the turn is over. It is busy after about 1 s of
   output with no gap over 500 ms, or at once when the root changes to
-  `working`. It is quiet after 3 s without output. Output within 150 ms of
-  input is echo. The process tree is read only once the PTY is quiet:
+  `working`. It is quiet after 3 s without output. While it is quiet, output
+  within 150 ms of input or a resize is echo and does not count. The process
+  tree is read only once the PTY is quiet:
 
   | PTY | Under `claude` | Status |
   | --- | --- | --- |

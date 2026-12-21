@@ -181,8 +181,14 @@ impl Activity {
 	}
 
 	/// Record a read. True when this read made a quiet PTY busy.
+	///
+	/// Echo is filtered only while quiet: mid-turn, a read that follows a key
+	/// is as likely the spinner's, and dropping it would let a fast typist
+	/// end the turn (ADR-0089).
 	pub fn output(&mut self, now: Instant) -> bool {
-		if self.last_input.is_some_and(|t| now.saturating_duration_since(t) <= ECHO) {
+		if !self.busy(now)
+			&& self.last_input.is_some_and(|t| now.saturating_duration_since(t) <= ECHO)
+		{
 			return false;
 		}
 		let since = self.last_output.map(|t| now.saturating_duration_since(t));
@@ -499,6 +505,24 @@ mod tests {
 			assert!(!activity.output(at(t, ms + 20)));
 		}
 		assert!(!activity.busy(at(t, 3000)));
+	}
+
+	#[test]
+	fn typing_during_a_turn_does_not_end_it() {
+		let t = Instant::now();
+		let mut activity = Activity::default();
+		activity.turn_started(t);
+		// Keys every 130 ms over a spinner every 112 ms, for 5 s: every read
+		// lands within the echo window of some key.
+		let mut key = 0;
+		for ms in (0..5000).step_by(112) {
+			while key <= ms {
+				activity.input(at(t, key));
+				key += 130;
+			}
+			activity.output(at(t, ms));
+			assert!(activity.busy(at(t, ms)), "{ms}");
+		}
 	}
 
 	#[test]
