@@ -32,9 +32,9 @@ test.describe('terminal copy', () => {
 		await installMockBridge(page, { ...fixtureWithFileTree(), shellSpawnId: PTY });
 	});
 
-	test('@smoke Ctrl+Shift+C copies the selection', async ({ page }) => {
+	test('@smoke the terminal copy shortcut copies the selection', async ({ page }) => {
 		await printAndSelect(page, 'alpha-copy-token');
-		await page.keyboard.press('Control+Shift+C');
+		await page.keyboard.press(process.platform === 'darwin' ? 'Meta+c' : 'Control+Shift+C');
 		await expect
 			.poll(() => page.evaluate(() => navigator.clipboard.readText()))
 			.toBe('alpha-copy-token');

@@ -13,8 +13,8 @@ import {
  *
  * Opened by the sidebar's Search trigger in most of these: CDP keystrokes are
  * not a reliable way to press `Mod` chords (ADR-0046), and the trigger is the
- * same `show()` the binding calls. One test does press the chord, since on
- * Linux Chromium `Mod` is Control and that path does work.
+ * same `show()` the binding calls. One test presses the chord displayed for
+ * this platform and checks the resulting focus.
  */
 const DIGEST = routineFixture({
 	id: 'routine-0000-4000-8000-0000000000aa',
@@ -48,7 +48,10 @@ test.describe('the command palette', () => {
 	test('@smoke Mod+K opens it from anywhere', async ({ page }) => {
 		await installMockBridge(page, fixture());
 		await page.goto('/');
-		await page.keyboard.press('Control+k');
+		await expect(page.getByTestId('sidebar-search')).toContainText(
+			process.platform === 'darwin' ? '⌘ K' : 'Ctrl+K',
+		);
+		await page.keyboard.press('ControlOrMeta+k');
 		await expect(page.getByTestId('palette-input')).toBeFocused();
 	});
 

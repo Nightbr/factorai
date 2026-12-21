@@ -277,15 +277,15 @@ test.describe('session tabs', () => {
 		// From inside the terminal, which is where focus nearly always is: the
 		// chord has to get past xterm to be any use (F28, ADR-0074).
 		await page.locator('.xterm:visible textarea').focus();
-		await page.keyboard.press('Control+1');
+		await page.keyboard.press('ControlOrMeta+1');
 		await expect(tab(/Zulu task 11/)).toHaveAttribute('aria-selected', 'true');
-		await page.keyboard.press('Control+2');
+		await page.keyboard.press('ControlOrMeta+2');
 		await expect(tab(/Zulu task 10/)).toHaveAttribute('aria-selected', 'true');
 		// 9 is the last tab, not the ninth.
-		await page.keyboard.press('Control+9');
+		await page.keyboard.press('ControlOrMeta+9');
 		await expect(tab(/Zulu task 9/)).toHaveAttribute('aria-selected', 'true');
 		// A position with no tab does nothing.
-		await page.keyboard.press('Control+5');
+		await page.keyboard.press('ControlOrMeta+5');
 		await expect(tab(/Zulu task 9/)).toHaveAttribute('aria-selected', 'true');
 	});
 
