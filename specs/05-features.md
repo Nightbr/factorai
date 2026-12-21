@@ -7326,6 +7326,10 @@ then `Ready | … ⠙` and finally `Ready | <prefix>...`. The first word before
 | `Action Required` | `waiting_input` |
 | none of these, or no title yet | `unknown` |
 
+Both phases of the blinking `Action Required` title supply the same
+`action_required` signal for F28. `Ready` alone supplies no request.
+Neither phase identifies which decision the user faces.
+
 `Waiting` is Codex waiting on the model or a tool, not on the human — the
 word is theirs and it means the opposite of ours, which is why the mapping is a
 table and not a substring match on `wait`. **[unverified]**: the exact

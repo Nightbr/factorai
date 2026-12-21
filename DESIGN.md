@@ -649,7 +649,7 @@ too loud for a mark repeated once per expanded project.
 - **Footer:** a hairline above, then the keys that drive the list —
   `↑↓ Navigate`, `↵ Open`, `Esc Close` — in the 12px label voice, each key in
   a 4px-radius hairline box. Every type-to-jump surface carries the same strip.
-- **An attention row** in the empty palette shows the reason before the project
+- **An attention row** in the empty palette shows the reason after the project
   name in the 12px label voice. Use waiting amber for requests, destructive
   for failures and muted foreground for readiness and unread replies. Keep
   the session mark and envelope. For a stopped failure use the read-only

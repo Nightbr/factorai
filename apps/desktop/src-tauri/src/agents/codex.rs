@@ -143,10 +143,10 @@ pub fn mention_message(cwd: &Path, mentions: &[(PathBuf, Option<(u32, u32)>)]) -
 pub fn classify_title(payload: &str) -> Option<Source> {
 	let trimmed = payload.trim();
 	let state = trimmed.split(" | ").next()?.trim();
-	if matches!(state, "Action Required" | "[ ! ] Action Required") {
-		return Some(Source::CodexActionRequired);
-	}
 	match state {
+		"Action Required" | "[ ! ] Action Required" | "[ . ] Action Required" => {
+			Some(Source::CodexActionRequired)
+		}
 		"Ready" => Some(Source::Title(TerminalStatus::WaitingInput)),
 		"Starting" | "Working" | "Thinking" | "Waiting" => {
 			Some(Source::Title(TerminalStatus::Working))
@@ -610,6 +610,7 @@ mod tests {
 			Some(Source::Title(TerminalStatus::WaitingInput))
 		);
 		assert_eq!(classify_title("[ ! ] Action Required"), Some(Source::CodexActionRequired));
+		assert_eq!(classify_title("[ . ] Action Required"), Some(Source::CodexActionRequired));
 		assert_eq!(classify_title("Action Required | 123..."), Some(Source::CodexActionRequired));
 		assert_eq!(classify_title("No Action Required"), None);
 		// Codex's "Waiting" is on the model, not on you.
