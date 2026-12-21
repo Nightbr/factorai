@@ -433,6 +433,13 @@ git_blob_at(path: String, commit: String, max_bytes: Option<usize>) -> Option<Fi
 // Read-only like the rest, and it doubles as the IDE bridge's path scope.
 git_worktrees(project_path: String) -> Vec<GitWorktree>
 
+// forge (F33, ADR-0082). Each one spawns `gh` on the blocking pool; the first
+// and third reach the network. None of them fails for gh missing, signed out
+// or offline: those are states in the payload.
+check_gh_cli() -> GhStatus                                    // honours github.binary
+validate_gh_binary(path: String) -> ClaudeCliStatus           // the override field's blur check
+forge_pull_requests(checkout_path: String) -> PullRequests    // every PR whose head is that branch
+
 // memory / plans — PLANNED. Neither is registered yet (roadmap item 2 (#14)).
 // `read_claude_md` / `write_claude_md` were here and are dropped: F26 makes
 // every text file editable, so the tree reads a path and `write_file` writes
@@ -1477,6 +1484,35 @@ per resolve rather than cached at connect — a worktree the agent created a sec
 ago is the case the feature exists for. The set is derived here, from git, and
 never from anything the client sent: ADR-0019 § 2 is why the agent's
 `setWorktree` moves what the panel shows and cannot move what the bridge allows.
+
+### `forge`
+
+`services/forge.rs`, F33 and [ADR-0082](adr/0082-forges-are-read-through-their-own-cli.md).
+Reads pull requests by running `gh` and parsing its `--json` output. factorai
+stores no credential.
+
+- **The binary** comes from `agent_cli::find_binary("gh", override)`, the
+  agents' three tiers keyed by name. The override is `SettingKey::GhBinaryPath`
+  (`github.binary`), read through `settings::gh_binary_override`.
+- **Every spawn has a deadline**: 15 seconds for `gh auth status`, 20 for
+  `gh pr list`. Both pipes are drained on their own threads. `gh` runs with
+  `GH_PROMPT_DISABLED`, `GH_NO_UPDATE_NOTIFIER`,
+  `GH_NO_EXTENSION_UPDATE_NOTIFIER` and `NO_COLOR` set, after
+  `child_env::changes_for_current_env()`.
+- **`gh auth status --json hosts`** gives the hosts. An older `gh` without
+  `--json` is read from its text form instead.
+- **The known hosts** are a process-wide cache, filled by `check` and by a
+  `pull_requests` that meets an unknown host while the cache is missing or more
+  than ten minutes old. A `gh` that times out counts as asked, so an offline
+  machine polling a GitLab checkout does not spawn `gh auth status` every
+  minute, and a later `gh auth login --hostname` for an Enterprise host is seen
+  within ten minutes. `is_github_host` reads it and never spawns, because
+  `git::remote_host` calls it on every status poll.
+- **Parsing is lenient.** Every `gh` field is read with a default, so a field an
+  older `gh` lacks reads as absent. The two shapes in `statusCheckRollup`
+  (`CheckRun` and `StatusContext`) are read into one.
+- **Tests** run a fake `gh` script against `tests/fixtures/forge/`, in a real
+  repository made with `git2`.
 
 ### `settings`
 

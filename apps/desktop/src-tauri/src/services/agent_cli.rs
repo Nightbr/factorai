@@ -53,7 +53,13 @@ pub fn find_agent_binary(
 	agent: &AgentDescriptor,
 	override_path: Option<&Path>,
 ) -> AppResult<PathBuf> {
-	let name = agent.binary_name;
+	find_binary(agent.binary_name, override_path)
+}
+
+/// The three tiers for any CLI by name — the agents' and `gh`'s (ADR-0082).
+/// Same override rule as [`find_agent_binary`]: a set override is the answer,
+/// with no fallback to the probe.
+pub fn find_binary(name: &str, override_path: Option<&Path>) -> AppResult<PathBuf> {
 	if let Some(p) = override_path {
 		if p.is_file() {
 			debug!(?p, name, "using the configured binary");
@@ -226,7 +232,7 @@ const VERSION_TIMEOUT: Duration = Duration::from_secs(2);
 /// binary behaving. Returns the first whitespace-separated token that looks
 /// like a semver (e.g. "0.2.34" out of "claude 0.2.34 (build abc)", "0.155.1"
 /// out of "codex-cli 0.155.1").
-fn version_for(bin: &Path) -> Option<String> {
+pub(crate) fn version_for(bin: &Path) -> Option<String> {
 	let mut child = Command::new(bin)
 		.arg("--version")
 		.stdin(Stdio::null())

@@ -398,7 +398,9 @@ export type SettingKey =
 	/** `'true'` opens every routine's session in a tab unless the routine says
 	 *  otherwise (F22, ADR-0076). Off is no row. */
 	| 'routinesOpenTab'
-	| 'updateChannel';
+	| 'updateChannel'
+	/** Absolute path to `gh` (F33, ADR-0082). Unset → the three-tier probe. */
+	| 'ghBinaryPath';
 
 /**
  * The update channel an install follows (F14, ADR-0064). Stored under
@@ -936,8 +938,95 @@ export interface GitGraph {
 	remoteHost: RemoteHost;
 }
 
-/** The forge a remote URL names. Only ever picks an icon. */
+/** The forge a remote URL names. Picks an icon, and decides whether the
+ *  panel offers a PR tab (F33). A GitHub Enterprise host counts once `gh` is
+ *  signed in to it (ADR-0082). */
 export type RemoteHost = 'gitHub' | 'gitLab' | 'other';
+
+/** What `check_gh_cli` found (F33, ADR-0082). Mirrors the Rust struct. */
+export interface GhStatus {
+	state: GhState;
+	binaryPath: string | null;
+	version: string | null;
+	/** Every host `gh auth status` reports, signed in or not. */
+	hosts: GhHost[];
+}
+
+/** The four states Settings › Integrations draws. `unreachable`: a host is
+ *  configured but did not answer — offline, or a VPN is down. */
+export type GhState = 'notInstalled' | 'signedOut' | 'connected' | 'unreachable';
+
+export interface GhHost {
+	host: string;
+	login: string | null;
+	/** The account `gh` uses for this host when it has several. */
+	active: boolean;
+	/** The login was checked against the host and is valid. */
+	ok: boolean;
+}
+
+/** Every PR whose head is one checkout's branch (F33). A failure is a
+ *  `status`, never a rejected promise: offline or signed out is something to
+ *  explain, not to toast. */
+export interface PullRequests {
+	status: PullRequestsStatus;
+	/** The branch looked up — the upstream's name when the local branch tracks
+	 *  one. Null when detached or not a repository. */
+	branch: string | null;
+	/** Open first, then by last update, newest first. */
+	pullRequests: PullRequest[];
+	/** `gh`'s own words, for `failed` only. */
+	message: string | null;
+}
+
+export type PullRequestsStatus =
+	| 'ready'
+	| 'noRepository'
+	| 'detached'
+	| 'notGitHub'
+	| 'ghMissing'
+	| 'signedOut'
+	| 'unreachable'
+	/** Several remotes and `gh` would not pick one: `gh repo set-default`. */
+	| 'noDefaultRepo'
+	| 'failed';
+
+export interface PullRequest {
+	number: number;
+	title: string;
+	url: string;
+	state: PullRequestState;
+	isDraft: boolean;
+	headRef: string;
+	baseRef: string;
+	additions: number;
+	deletions: number;
+	/** RFC 3339, as GitHub sends it. */
+	updatedAt: string;
+	reviewDecision: ReviewDecision | null;
+	checks: PullRequestCheck[];
+	rollup: CheckRollup;
+}
+
+export type PullRequestState = 'open' | 'closed' | 'merged';
+
+export type ReviewDecision = 'approved' | 'changesRequested' | 'reviewRequired';
+
+/** One check run or commit status on the PR's head. */
+export interface PullRequestCheck {
+	name: string;
+	status: CheckStatus;
+	url: string | null;
+	startedAt: string | null;
+	completedAt: string | null;
+}
+
+/** `neutral`: finished, and neither a pass nor a fail (skipped, cancelled). */
+export type CheckStatus = 'pending' | 'success' | 'failure' | 'neutral';
+
+/** One word for all of a PR's checks: any failure wins, then anything still
+ *  running, then success. `none` when the PR has no checks. */
+export type CheckRollup = 'none' | 'pending' | 'success' | 'failure';
 
 /** One file touched by a commit.
  *

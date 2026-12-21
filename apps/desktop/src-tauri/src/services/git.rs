@@ -32,7 +32,7 @@ use crate::models::{
 	GitGraphCommit, GitGraphEdge, GitGraphEdgeKind, GitGroup, GitRef, GitRefKind, GitRev,
 	GitStatus, GitWorktree, RemoteHost,
 };
-use crate::services::files;
+use crate::services::{files, forge};
 use parking_lot::Mutex;
 use tracing::debug;
 
@@ -382,6 +382,12 @@ fn remote_host(repo: &Repository) -> RemoteHost {
 		// `https://github.com/o/r` have to match, and they are not the same URL
 		// grammar. This only ever picks an icon, so a false positive is cosmetic.
 		Some(url) if url.contains("github.com") => RemoteHost::GitHub,
+		// A GitHub Enterprise host is GitHub once `gh` has been signed in to it
+		// (ADR-0082). A cache read: this runs on every status poll and must
+		// never spawn `gh`.
+		Some(url) if forge::url_host(url).is_some_and(|h| forge::is_github_host(&h)) => {
+			RemoteHost::GitHub
+		}
 		Some(url) if url.contains("gitlab") => RemoteHost::GitLab,
 		_ => RemoteHost::Other,
 	}

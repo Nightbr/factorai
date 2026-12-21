@@ -1,0 +1,26 @@
+{
+  "hosts": {
+    "ghe.example.com": [
+      {
+        "state": "error",
+        "error": "token is invalid",
+        "active": true,
+        "host": "ghe.example.com",
+        "login": "octo-user",
+        "tokenSource": "GH_ENTERPRISE_TOKEN",
+        "gitProtocol": "https"
+      }
+    ],
+    "github.com": [
+      {
+        "state": "success",
+        "active": true,
+        "host": "github.com",
+        "login": "octo-user",
+        "tokenSource": "keyring",
+        "scopes": "repo, read:org",
+        "gitProtocol": "ssh"
+      }
+    ]
+  }
+}
