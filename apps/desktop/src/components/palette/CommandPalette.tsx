@@ -102,7 +102,7 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 	const result = useMemo(() => {
 		const needsYou = new Set(
 			Object.entries(marks)
-				.filter(([, mark]) => mark.status === 'waiting_input')
+				.filter(([, mark]) => typeof mark.status !== 'string' || mark.status === 'waiting_input')
 				.map(([id]) => id),
 		);
 		return rankPalette({

@@ -2132,8 +2132,15 @@ already does — which is what makes this safe under
 
 ### UI
 
+An explicit request wins over every ordinary status, including a session
+waiting for its next prompt (ADR-0082). The session row, tab and header name
+it. The badge shows a filled amber diamond. The header and tooltip name the
+background process when both are present. Project roll-ups include sessions
+with no tab. The command palette also considers a request to be waiting on
+you. These are display choices. Guards always read execution.
+
 - Sidebar session rows, and sidebar project rows aggregating their sessions
-  **attention first** — `waiting_input > awaiting_process > working > stopped`. Same
+  **attention first** — `request > waiting_input > awaiting_process > working > unknown > stopped`. Same
   precomputed-lookup shape as F13's folder dots, but "worst" means a different
   thing here: for a changed file it is severity, for a session it is who is
   blocked, and the answer is you. A project row ranked `working` first — which
@@ -2165,11 +2172,9 @@ and `working_count` counts it for the quit guard on the same grounds.
 feature came from. `QuitConfirm` is untouched and stays mandatory — losing every
 live session at once is a different act, and ADR-0005 decided it.
 
-**Known consequence, accepted 2026-08-18.** While a permission prompt is open the
-title reads `✳`, so a session blocked on one reports `waiting_input` and closes
-without a confirm. The state that would have caught it is `needs_permission`,
-which was considered and dropped (below). What is lost is a dialog, not the
-transcript.
+A request by itself closes like a prompt. A concurrent qualifying command
+still requires the usual confirmations. Dismissing a banner, reading the
+session and clicking a notification cannot answer the CLI.
 
 ### Edge cases
 
@@ -7516,10 +7521,16 @@ Three kinds today, all from sessions:
 
 | Kind | Fires when | Default |
 | --- | --- | --- |
-| `session-needs-input` | a session reaches `waiting_input` from `working` or `awaiting_process` | on |
+| `session-needs-input` | a new explicit request, or a session reaches `waiting_input` from `working` or `awaiting_process` | on |
 | `session-exited` | a session's process ends by itself | on |
 | `session-awaiting-process` | a session reaches `awaiting_process` from `working` | off |
 
+- An explicit request bypasses boot suppression, even for folder trust.
+  Announce it once per change of reason, using the existing needs-input
+  switch and queue. Check that the same PTY still has that request when
+  the batch fires. Shell changes during the request and its dismissal
+  alone send nothing. A subsequent turn ending or background command
+  completing follows the normal rule. Never send text supplied by an OSC.
 - **"By itself" is Rust's `killed` flag on `terminal:exit`.** A close, a restart,
   a delete and the quit are all `killed: true` and are never announced: each is
   something you just did.
@@ -7580,8 +7591,9 @@ Three kinds today, all from sessions:
   (F22), and `Session <first 8 of its id>` otherwise.
 - **Several:** the title is `3 sessions want you`, and the body is one line
   each, `project · session: what happened`, for the first four, then
-  `and N more`.
-- The three texts are `Waiting for input`, `Session ended` and
+  `and N more`. Explicit requests come first.
+- A request says `Permission needed`, `Question to answer`, `Sign-in needed` or
+  `Input needed`. The usual texts are `Waiting for input`, `Session ended` and
   `Waiting on a background process`, the last being the status tooltip's own
   wording.
 

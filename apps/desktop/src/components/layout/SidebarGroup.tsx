@@ -1,10 +1,11 @@
+import { type SessionIndicator } from '@lib/sessionIndicator';
 import { DropLine } from '@components/layout/DropLine';
 import { DwellRing } from '@components/layout/DwellRing';
 import { SidebarProject } from '@components/layout/SidebarProject';
 import { useDroppable } from '@dnd-kit/core';
 import { useSortable } from '@dnd-kit/sortable';
 import { CSS as DndCss } from '@dnd-kit/utilities';
-import type { SidebarRow, TerminalStatus } from '@factorai/types';
+import type { SidebarRow } from '@factorai/types';
 import {
 	ContextMenu,
 	ContextMenuContent,
@@ -23,7 +24,7 @@ interface SidebarGroupProps {
 	row: GroupRow;
 	canReorder: boolean;
 	activeProjectId: string | undefined;
-	statusByProject: Map<string, TerminalStatus | undefined>;
+	statusByProject: Map<string, SessionIndicator | undefined>;
 	onNudge: (rowId: string, delta: -1 | 1) => void;
 	/** 0 → 1 while a drag rests on this collapsed group and the spring-open is
 	 *  filling. The same ring the group offer uses, because there is one timed

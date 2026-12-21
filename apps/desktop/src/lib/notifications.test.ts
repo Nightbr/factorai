@@ -169,6 +169,18 @@ describe('createBatcher', () => {
 });
 
 describe('composeBanner', () => {
+	it('puts explicit decisions before the four-line cutoff', () => {
+		const ordinary = ['a', 'b', 'c', 'd'].map((id) => notice(id));
+		const banner = composeBanner([...ordinary, notice('e', { needsDecision: true })], PREFS);
+		expect(banner?.body.split('\n')).toEqual([
+			'line of e',
+			'line of a',
+			'line of b',
+			'line of c',
+			'and 1 more',
+		]);
+	});
+
 	it('is the notice itself when there is one', () => {
 		expect(composeBanner([notice('a')], PREFS)).toEqual({
 			title: 'title of a',

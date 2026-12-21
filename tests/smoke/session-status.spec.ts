@@ -28,16 +28,21 @@ async function openSession(page: import('@playwright/test').Page) {
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 }
 
-async function emitStatus(page: import('@playwright/test').Page, status: TerminalStatus) {
+async function emitStatus(
+	page: import('@playwright/test').Page,
+	status: TerminalStatus,
+	attention: 'permission' | 'question' | null = null,
+) {
 	await page.evaluate(
-		({ id, status }) => {
+		({ id, status, attention }) => {
 			window.__FACTORAI_EMIT__?.('terminal:status', {
 				id,
 				status,
+				attention,
 				lastActivity: Date.now(),
 			});
 		},
-		{ id: TERMINAL_ID, status },
+		{ id: TERMINAL_ID, status, attention },
 	);
 }
 
@@ -138,4 +143,30 @@ test('@smoke a session waiting on its own background script has its own mark', a
 	await emitStatus(page, 'waiting_input');
 	await expect(page.locator('main header [title="Waiting for input"]')).toHaveCount(1);
 	await expect(page.locator(awaiting)).toHaveCount(0);
+});
+
+test('@smoke decisions win in the sidebar and tab while close still protects work', async ({
+	page,
+}) => {
+	await openSession(page);
+	await page.getByRole('button', { name: 'Expand foo' }).click();
+	await emitStatus(page, 'awaiting_process', 'permission');
+	const signal = '[role="img"][title="Permission needed · Background process running"]';
+	await expect(page.locator('main header').getByText('Permission needed')).toBeVisible();
+	await expect(page.locator('main header').getByText('Background process running')).toBeVisible();
+	await expect(page.locator('aside').locator(signal)).toHaveCount(2);
+	await expect(page.locator('aside').getByText('Permission', { exact: true })).toBeVisible();
+	await expect(page.locator('header').getByTestId('project-icon').locator(signal)).not.toHaveCount(
+		0,
+	);
+	await page.getByRole('button', { name: 'Close session' }).click();
+	await expect(page.getByText('Close this session?')).toBeVisible();
+	await page.getByRole('button', { name: 'Keep it running' }).click();
+	await emitStatus(page, 'awaiting_process', 'question');
+	await expect(page.locator('main header').getByText('Question to answer')).toBeVisible();
+	await emitStatus(page, 'awaiting_process');
+	await expect(page.locator('main header [title="Waiting on a background process"]')).toHaveCount(
+		1,
+	);
+	await expect(page.locator(signal)).toHaveCount(0);
 });

@@ -1,15 +1,16 @@
+import { type SessionIndicator } from '@lib/sessionIndicator';
+import { RequestLabel, StatusDot } from '@components/layout/StatusDot';
 import { NewSessionAgentMenu, ProjectMenu } from '@components/layout/ProjectMenu';
 import { DropLine } from '@components/layout/DropLine';
 import { DwellRing } from '@components/layout/DwellRing';
 import { ProjectIcon } from '@components/layout/ProjectIcon';
-import { StatusDot } from '@components/layout/StatusDot';
 import { RoutineOrigin } from '@components/routines/RoutineOrigin';
 import { useSortable } from '@dnd-kit/sortable';
 // Aliased for the same reason `SessionTabs` aliases it: dnd-kit's `CSS` helper
 // shadows the global one at module scope, and a file that ever calls
 // `CSS.escape` gets a runtime error instead of a transform.
 import { CSS as DndCss } from '@dnd-kit/utilities';
-import type { Project, SessionSummary, TerminalStatus } from '@factorai/types';
+import type { Project, SessionSummary } from '@factorai/types';
 import {
 	Button,
 	ContextMenu,
@@ -138,7 +139,7 @@ interface SidebarProjectProps {
 	/** Worst-status-wins roll-up of this project's live sessions, or undefined
 	 *  when it has none (F10). Was `isLive: boolean` while a live PTY was one
 	 *  state and the dot could only mean "connected". */
-	liveStatus?: TerminalStatus;
+	liveStatus?: SessionIndicator;
 	/** False under the `name` and `recent` sorts, where the displayed order is
 	 *  derived and a drop has nowhere to land. It switches off the drag, the
 	 *  keyboard nudge and the structural menu rows together — a gesture that is
@@ -635,6 +636,7 @@ export function SessionList({
 								? routineSessionLabel(routineOrigins[p.sessionId], clock24)
 								: 'New session'}
 						</span>
+						<RequestLabel status={p.status} />
 						<StatusDot
 							status={p.status}
 							background={open[p.sessionId]?.background ?? true}
@@ -880,6 +882,7 @@ function SessionRow({ session, projectId, mark, subagentCount, clock24, pad }: S
 								className="size-3.5 shrink-0 text-destructive"
 							/>
 						)}
+						{mark && <RequestLabel status={mark.status} />}
 						{mark && (
 							// Smaller than the standalone dot: down a column of nested rows the
 							// full-size dot is the loudest thing on screen. It stayed at 6px when
