@@ -14,6 +14,7 @@ pub mod media_server;
 // on Linux, where the same actions are renderer hotkeys.
 #[cfg(target_os = "macos")]
 pub mod menu;
+pub mod osc_status;
 pub mod osc_title;
 pub mod proc_tree;
 pub mod profiles;

@@ -41,6 +41,14 @@ pub struct AgentDescriptor {
 	pub config_dir_must_exist: bool,
 	/// Who names a new session (ADR-0008 vs ADR-0062).
 	pub id_source: IdSource,
+	/// Status dialect, independent of who supplies the session ID (ADR-0082).
+	pub status: Option<Status>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Status {
+	Claude,
+	Codex,
 }
 
 /// Where a new session's id comes from (ADR-0062).
@@ -61,6 +69,7 @@ const REGISTRY: [AgentDescriptor; 2] = [
 		config_dir_env: "CLAUDE_CONFIG_DIR",
 		config_dir_must_exist: false,
 		id_source: IdSource::Ours,
+		status: Some(Status::Claude),
 	},
 	AgentDescriptor {
 		id: CODEX,
@@ -69,6 +78,7 @@ const REGISTRY: [AgentDescriptor; 2] = [
 		config_dir_env: "CODEX_HOME",
 		config_dir_must_exist: true,
 		id_source: IdSource::Agent,
+		status: Some(Status::Codex),
 	},
 ];
 
