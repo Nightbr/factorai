@@ -86,7 +86,7 @@ fn approval_titles_keep_the_thread_prefix_and_depend_on_spinner() -> anyhow::Res
 				assert!(prefix_seen, "{file} must identify the thread before input");
 			} else if row["key"] == "allow" {
 				assert!(submitted);
-				assert_eq!(state, Some(expected), "{file}");
+				assert_eq!(state.as_ref(), Some(&expected), "{file}");
 				approved = true;
 			}
 		}

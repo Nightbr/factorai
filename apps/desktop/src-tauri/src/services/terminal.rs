@@ -996,14 +996,17 @@ impl TerminalManager {
 			.iter()
 			.map(|entry| {
 				let h = entry.value();
-				let live = *h.status.lock();
+				let (status, attention, signal) = {
+					let live = h.status.lock();
+					(live.status, live.source.attention(), live.source.signal())
+				};
 				TerminalStatusDto {
 					id: entry.key().clone(),
 					session_id: h.effective_id(),
 					project_id: h.project_id.clone(),
-					status: live.status,
-					attention: live.source.attention(),
-					signal: live.source.signal(),
+					status,
+					attention,
+					signal,
 					last_activity: h.last_activity.load(Ordering::Relaxed),
 					kind: h.kind,
 					client_key: h.client_key.clone(),
@@ -1993,7 +1996,7 @@ fn spawn_reader(
 									// A quiet PTY drawing again turns green now, not at
 									// the next idle sample, even when this read also
 									// repeated a report (ADR-0089).
-									let now = *handle_r.status.lock();
+									let now = handle_r.status.lock().clone();
 									if now.source.turn_ambiguous() {
 										transition_status(
 											&id_r,
@@ -2142,7 +2145,7 @@ fn try_adopt(id: &TerminalId, handle: &Arc<TerminalHandle>, payload: &str, on_ad
 
 /// A single ordered observation for both terminal_list and terminal:status.
 /// A revision distinguishes even two visits to the same source (ADR-0082).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 struct LiveStatus {
 	source: Source,
 	status: TerminalStatus,
@@ -2180,18 +2183,18 @@ fn set_status(
 fn observe_claude(id: &TerminalId, handle: &TerminalHandle, source: Source, on_status: &StatusCb) {
 	// Repeated titles and progress updates need no process walk. The watch
 	// samples again while this observation remains current.
-	let before = handle.status.lock().source;
-	if before == source {
-		return;
-	}
-	let root = |s: Source| match s {
-		Source::Reports { root, .. } => root,
-		_ => None,
+	let turn_started = {
+		let current = handle.status.lock();
+		if current.source == source {
+			return;
+		}
+		let working = |s: &Source| matches!(s, Source::Reports { root: Some(State::Working), .. });
+		working(&source) && !working(&current.source)
 	};
-	if root(source) == Some(State::Working) && root(before) != Some(State::Working) {
+	if turn_started {
 		handle.activity.lock().turn_started(Instant::now());
 	}
-	let evidence = evidence(handle, source);
+	let evidence = evidence(handle, &source);
 	transition_status(id, handle, on_status, source, evidence, None);
 }
 
@@ -2207,21 +2210,15 @@ fn transition_status(
 	sample: Option<u64>,
 ) {
 	let _order = handle.status_order.lock();
-	let status = {
+	let (status, attention, signal) = {
 		let mut current = handle.status.lock();
 		if !current.update(source, evidence, sample) {
 			return;
 		}
-		current.status
+		(current.status, current.source.attention(), current.source.signal())
 	};
 	let last_activity = handle.last_activity.load(Ordering::Relaxed);
-	(on_status)(TerminalStatusEvent {
-		id: id.clone(),
-		status,
-		attention: source.attention(),
-		signal: source.signal(),
-		last_activity,
-	});
+	(on_status)(TerminalStatusEvent { id: id.clone(), status, attention, signal, last_activity });
 }
 
 const IDLE_RECHECK: Duration = Duration::from_millis(1500);
@@ -2242,13 +2239,17 @@ impl Evidence {
 
 /// The process tree is read only when it can change the status: never for a
 /// working root alone, nor mid-turn while the PTY is busy.
-fn evidence(handle: &TerminalHandle, source: Source) -> Evidence {
+fn evidence(handle: &TerminalHandle, source: &Source) -> Evidence {
 	let busy = handle.activity.lock().busy(Instant::now());
 	let tree = if !source.checks_shell() || (source.turn_ambiguous() && busy) {
 		Background::None
 	} else {
 		handle.pid.map_or(Background::None, |pid| {
-			proc_tree::classify_background_now(pid, &mut handle.servers.lock())
+			proc_tree::classify_background_now(
+				pid,
+				&mut handle.servers.lock(),
+				source.reported_shells(),
+			)
 		})
 	};
 	Evidence { tree, busy }
@@ -2261,12 +2262,12 @@ fn spawn_idle_watch(id: TerminalId, handle: Weak<TerminalHandle>, on_status: Sta
 		.spawn(move || loop {
 			std::thread::sleep(IDLE_RECHECK);
 			let Some(handle) = handle.upgrade() else { break };
-			let now = *handle.status.lock();
+			let now = handle.status.lock().clone();
 			if now.status == TerminalStatus::Stopped {
 				break;
 			}
 			if now.source.checks_shell() {
-				let evidence = evidence(&handle, now.source);
+				let evidence = evidence(&handle, &now.source);
 				transition_status(
 					&id,
 					&handle,
@@ -3051,7 +3052,7 @@ mod tests {
 		let mut live = LiveStatus::new(TerminalStatus::WaitingInput);
 		for state in [State::Idle, State::Error, State::Done] {
 			let report = Source::Reports { root: Some(state), children: Default::default() };
-			assert!(live.update(report, Evidence::NONE, None));
+			assert!(live.update(report.clone(), Evidence::NONE, None));
 			assert!(!live.update(report, Evidence::NONE, None));
 			assert_eq!(live.status, TerminalStatus::WaitingInput);
 			assert_eq!(live.source.attention(), None);
@@ -3062,32 +3063,37 @@ mod tests {
 		assert_eq!(live.source.signal(), None);
 	}
 
-	const SHELL: Children = Children { shell: true, agent: false, other: false };
+	fn shell() -> Children {
+		Children {
+			shells: vec![proc_tree::ShellTask::parse("bgow31dec").expect("task")],
+			..Default::default()
+		}
+	}
 
 	/// F10's table for a working root with a working child (ADR-0089): the
 	/// PTY decides, and the tree only once it is quiet.
 	#[test]
 	fn a_working_root_with_a_child_follows_the_pty_before_the_tree() {
-		let background = Source::Reports { root: Some(State::Working), children: SHELL };
+		let background = Source::Reports { root: Some(State::Working), children: shell() };
 		let mut live = LiveStatus::new(TerminalStatus::Working);
 		// Mid-turn a foreground Bash call appears and exits beside a background
 		// shell, and the samples disagree. The spinner is drawing: no flicker.
 		for tree in [Background::Work, Background::None, Background::Work, Background::Server] {
-			live.update(background, Evidence { tree, busy: true }, None);
+			live.update(background.clone(), Evidence { tree, busy: true }, None);
 			assert_eq!(live.status, TerminalStatus::Working, "{tree:?}");
 		}
 		// The turn is over.
-		live.update(background, Evidence { tree: Background::Work, busy: false }, None);
+		live.update(background.clone(), Evidence { tree: Background::Work, busy: false }, None);
 		assert_eq!(live.status, TerminalStatus::AwaitingProcess);
 		live.update(
-			background,
+			background.clone(),
 			Evidence { tree: Background::Server, busy: false },
 			Some(live.revision),
 		);
 		assert_eq!(live.status, TerminalStatus::WaitingInput);
 		// A new turn draws again.
 		live.update(
-			background,
+			background.clone(),
 			Evidence { tree: Background::None, busy: true },
 			Some(live.revision),
 		);
@@ -3097,24 +3103,36 @@ mod tests {
 	#[test]
 	fn a_process_sample_belongs_to_one_observation_even_after_a_round_trip() {
 		let request =
-			|reason| Source::Reports { root: Some(State::Blocked(reason)), children: SHELL };
+			|reason| Source::Reports { root: Some(State::Blocked(reason)), children: shell() };
 		let permission = request(Attention::Permission);
 		let question = request(Attention::Question);
 		let mut live = LiveStatus::new(TerminalStatus::Working);
-		assert!(live.update(permission, Evidence { tree: Background::Work, busy: false }, None));
+		assert!(live.update(
+			permission.clone(),
+			Evidence { tree: Background::Work, busy: false },
+			None
+		));
 		let old = live.revision;
-		assert!(live.update(question, Evidence { tree: Background::Work, busy: false }, None));
-		assert!(!live.update(permission, Evidence::NONE, Some(old)));
+		assert!(live.update(
+			question.clone(),
+			Evidence { tree: Background::Work, busy: false },
+			None
+		));
+		assert!(!live.update(permission.clone(), Evidence::NONE, Some(old)));
 		assert_eq!(live.source.attention(), Some(Attention::Question));
-		assert!(live.update(permission, Evidence { tree: Background::Work, busy: false }, None));
-		assert!(!live.update(permission, Evidence::NONE, Some(old)));
+		assert!(live.update(
+			permission.clone(),
+			Evidence { tree: Background::Work, busy: false },
+			None
+		));
+		assert!(!live.update(permission.clone(), Evidence::NONE, Some(old)));
 		assert_eq!(live.status, TerminalStatus::AwaitingProcess);
 
 		// A current sample can remove the guard while the prompt remains.
-		assert!(live.update(permission, Evidence::NONE, Some(live.revision)));
+		assert!(live.update(permission.clone(), Evidence::NONE, Some(live.revision)));
 		assert_eq!(live.status, TerminalStatus::WaitingInput);
 		assert_eq!(live.source.attention(), Some(Attention::Permission));
-		assert!(!live.update(permission, Evidence::NONE, None));
+		assert!(!live.update(permission.clone(), Evidence::NONE, None));
 		let pending = live.revision;
 		assert!(live.update(Source::Title(TerminalStatus::Stopped), Evidence::NONE, None));
 		assert!(!live.update(
@@ -3122,7 +3140,11 @@ mod tests {
 			Evidence { tree: Background::Work, busy: false },
 			Some(pending)
 		));
-		assert!(!live.update(question, Evidence { tree: Background::Work, busy: false }, None));
+		assert!(!live.update(
+			question.clone(),
+			Evidence { tree: Background::Work, busy: false },
+			None
+		));
 		assert_eq!(live.status, TerminalStatus::Stopped);
 		assert_eq!(live.source.attention(), None);
 	}
@@ -3176,7 +3198,7 @@ mod tests {
 			s.spawn(|| {
 				let mut next = TerminalStatus::AwaitingProcess;
 				while !stopped(&handle) {
-					let sample = *handle.status.lock();
+					let sample = handle.status.lock().clone();
 					if sample.source.checks_shell() {
 						transition_status(
 							&id,
