@@ -272,14 +272,13 @@ test.describe('the command palette, actions', () => {
 		await expect(row).toHaveText('Unbound');
 		await row.click();
 		await page.keyboard.press('ControlOrMeta+Shift+Y');
-		await expect(row).toHaveText(mac ? '⇧ ⌘ Y' : 'Ctrl+Shift+Y');
+		const chord = mac ? '⌘ ⇧ Y' : 'Ctrl+Shift+Y';
+		await expect(row).toHaveText(chord);
 		await page.getByTestId('settings-save').click();
 		await expect(modal).toHaveCount(0);
 
 		await page.getByTestId('sidebar-search').click();
 		await page.getByTestId('palette-input').fill('theme');
-		await expect(page.getByTestId('palette-action-switchTheme')).toContainText(
-			mac ? '⇧ ⌘ Y' : 'Ctrl+Shift+Y',
-		);
+		await expect(page.getByTestId('palette-action-switchTheme')).toContainText(chord);
 	});
 });
