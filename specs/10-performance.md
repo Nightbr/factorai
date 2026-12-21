@@ -1148,6 +1148,21 @@ renderer stalls. Compare against P3 as proposals only. The targets are not
 CI thresholds. Reuse this workload for #127, #128 and #129, changing one
 part of delivery at a time.
 
+### Replay integrity (#166)
+
+The synthetic producer writes explicit CRLF with terminal output
+processing off. This applies to the million-line replay as well as the
+numbered streams and footer shell. Compare against an independently
+formatted reference. Reject a single extra byte, even when it is a
+carriage return. Never change line processing in a user's PTY to match
+the benchmark.
+
+For an integrity investigation, compare the isolated replay at the PTY
+reader, at the flusher before send and through xterm consumption. Keep
+diagnostics bounded, with no transcript or raw byte samples. Collect
+them only for the synthetic workload. Keep instrumented results separate
+from performance comparisons.
+
 ### Separating xterm rendering from frame observation (#161)
 
 Preserve the three original samples per key. Also record when xterm's
