@@ -298,6 +298,9 @@ list_skills(project_id: String) -> Vec<SkillInfo>
 start_session(project_id: String) -> SessionId          // see "Session ids" below
 terminal_spawn(opts: SpawnOpts) -> Spawned              // terminal_id, session_id, project_id, cwd?, cols, rows, initial_prompt?, agent? → { id, agent } (F30)
 terminal_write(id: TerminalId, data: String) -> ()
+terminal_output_ack(acks: Vec<TerminalOutputAck>) -> ()
+terminal_output_resume(ids: Vec<TerminalId>, epoch: String) -> ()
+terminal_output_focus(id: TerminalId) -> ()
 terminal_resize(id: TerminalId, cols: u16, rows: u16) -> ()
 terminal_kill(id: TerminalId) -> ()
 terminal_list() -> Vec<TerminalStatusDto>       // both kinds; `kind` says which
@@ -475,7 +478,7 @@ check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<Upda
 | ---------------------- | ------------------------------------ | ------------------- |
 | `indexer:progress`     | `{ processed, total, phase }`        | IndexerService      |
 | `sessions:changed`     | `{ projectId, sessionIds: [...] }`   | watcher             |
-| `terminal:data`        | `{ id, bytesB64: base64 }`              | TerminalManager     |
+| `terminal:data`        | `{ id, epoch, through, bytesB64: base64 }`              | TerminalManager     |
 | `terminal:status`      | `{ id, status, attention, signal, lastActivity }`       | TerminalManager     |
 | `terminal:exit`        | `{ id, code, killed }`               | TerminalManager     |
 | `session:adopted`      | `{ id, provisional, adopted, projectId }` | TerminalManager — a Codex session took its agent's id (F30, ADR-0062) |
@@ -587,11 +590,23 @@ Owns the `DashMap<TerminalId, Terminal>`. On `terminal_spawn`:
    spawn commands (ADR-0085). Reject malformed or live duplicate IDs before
    launching. Return that same ID. The reader fills a buffer on a blocking
    thread and a flusher emits ordered `terminal:data` pieces. The waiter
-   reaps the child, sets Stopped and waits for the final flush before
-   removing the handle and emitting exactly one `terminal:exit`. A descendant
-   can inherit the slave and keep it open. In that case seal the stream at
-   the first flush tick at least 500 ms after child exit and drain all bytes
-   accepted by then. Never emit data after exit.
+   reaps the child and sets Stopped. After the last flush and its receipt,
+   remove the handle and emit exactly one `terminal:exit`. A descendant can
+   keep the slave open. Allow 500 ms after child exit for the reader, excluding
+   time blocked on capacity. A stopped consumer must still be able to resume.
+   A factorai kill releases the wait for receipts after child exit. Quit
+   cancels outstanding waits. Never emit data after exit.
+
+**Output credit (ADR-0086).** Count raw bytes. The event's `through` is
+the exclusive cumulative offset in this PTY's stream. The epoch starts
+as the terminal UUID. `terminal_output_resume` changes the listed streams
+to a fresh renderer UUID, resetting their send cursors to the last receipt.
+Repeating the same resume is harmless. `terminal_output_ack` accepts
+`{ id, epoch, through }` entries for complete events in the current epoch.
+Ignore stale epochs, duplicate, regressive, unknown and unsent offsets.
+Receipts release the entire prefix and wake waiting readers.
+`terminal_output_focus` moves the window reserve to the named terminal.
+Killing and writing input do not acquire output capacity.
 
 **A second kind of PTY, since F23: the footer shell** (ADR-0031, ADR-0032).
 `spawn_shell` runs bare `$SHELL` through the same `spawn_inner`, so the cwd

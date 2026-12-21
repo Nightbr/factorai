@@ -184,7 +184,17 @@ pub struct TerminalStatusDto {
 #[serde(rename_all = "camelCase")]
 pub struct TerminalDataEvent {
 	pub id: TerminalId,
+	pub epoch: String,
+	pub through: u64,
 	pub bytes_b64: String,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TerminalOutputAck {
+	pub id: TerminalId,
+	pub epoch: String,
+	pub through: u64,
 }
 
 #[derive(Debug, Clone, Serialize)]

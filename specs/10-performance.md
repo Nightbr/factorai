@@ -780,9 +780,8 @@ unconditionally and emits up to 32 KiB pieces (`rs/services/terminal.rs:1519-152
 `:1575-1598`), and a waiter thread; ten PTYs are thirty threads and six
 hundred wake-ups a second at idle, and a hidden session's output crosses IPC
 at full rate although `UiState::is_active` exists and the manager holds it
-(`rs/services/ide/ui_state.rs:54-56`, `terminal.rs:485`). There is no
-backpressure: the reader-to-flusher buffer is unbounded, and if the main
-thread stalls (PERF-02) events pile up and burst.
+(`rs/services/ide/ui_state.rs:54-56`, `terminal.rs:485`). Before ADR-0086 the reader-to-flusher buffer was
+unbounded and a main thread stall (PERF-02) could pile up events.
 *Fixed by* a flush window that is 16 ms for the session in front and 100 ms
 for one that is not: ten events a second instead of sixty, for each terminal
 nobody can see. It changes how many pieces the bytes arrive in and nothing
