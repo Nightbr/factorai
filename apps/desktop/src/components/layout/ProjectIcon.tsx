@@ -56,15 +56,13 @@ export function ProjectIcon({ name, size = 24, status, sessionId }: ProjectIconP
 				<StatusDot
 					status={status}
 					sessionId={sessionId}
-					// Sat on the avatar's top-right corner: half the badge overflows to
-					// the right, a little under half above. Expressed as translates of
-					// the badge's OWN size, so the proportion holds at any `size` — a
-					// negative pixel offset would drift as the avatar grows.
-					//
-					// Overflowing costs the layout nothing: the badge is absolutely
-					// positioned, so the wrapper's box stays exactly the avatar's box and
-					// the row's baseline never moves.
-					className="-translate-y-[45%] absolute top-0 right-0 size-1.5 translate-x-1/2 ring-2 ring-card"
+					// The larger waveform sits slightly further inside the corner to
+					// leave space for the unread ring in a 30px tab (DESIGN.md § Status Dot).
+					className={
+						status === 'awaiting_process'
+							? 'absolute -top-1 -right-1 size-3 bg-card ring-1 ring-card'
+							: '-translate-y-[45%] absolute top-0 right-0 size-1.5 translate-x-1/2 ring-2 ring-card'
+					}
 				/>
 			)}
 		</span>
