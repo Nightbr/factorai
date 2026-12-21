@@ -2060,10 +2060,29 @@ hidden or tabless session. Replaying a buffer cannot generate input.
 - A root block carries a separate request for permission, a question, sign-in
   or generic input. Only a newer valid root or exit removes it. This is a
   display hint. No report, banner or read action grants permission.
-- Check the process tree for idle, done, error and blocked roots, and when
-  work includes a reported worker. A qualifying shell means
-  `awaiting_process` even with a request. Without one a working root stays
-  `working`, and idle, done, error and blocked read `waiting_input`.
+- Check the process tree for idle, done, error and blocked roots. A
+  qualifying shell means `awaiting_process` even with a request. Without
+  one, idle, done, error and blocked roots read `waiting_input`, and a
+  working root with no working child reads `working`.
+- **A working root with a working child** (ADR-0089). Claude keeps its root
+  `working` until a background child clears, during the turn and after it.
+  The PTY decides whether the turn is over. It is busy after about 1 s of
+  output with no gap over 500 ms, or at once when the root changes to
+  `working`. It is quiet after 3 s without output. Output within 150 ms of
+  input is echo. The process tree is read only once the PTY is quiet:
+
+  | PTY | Under `claude` | Status |
+  | --- | --- | --- |
+  | busy | anything | `working` |
+  | quiet | a qualifying Bash-tool shell | `awaiting_process` |
+  | quiet | a reported agent child | `awaiting_process` |
+  | quiet | only a server or a shell past the age cap | `waiting_input` |
+  | quiet | a reported shell child the tree cannot classify | `waiting_input` |
+  | quiet | only children of an unknown kind, nothing in the tree | `awaiting_process` |
+
+  A child's kind comes from its ID: `b` and 8 lowercase letters or digits
+  is a background shell, `a` and 16 hex digits an agent (Claude Code
+  2.1.353, `scripts/qa/osc-status.md`). Any other ID is of an unknown kind.
   Child IDs identify records within a PTY only. Never infer a PID from one.
 
 Keep the Claude root idle, done or error signal and Codex action-required
@@ -2109,8 +2128,9 @@ mid-spin. This rule reads the title and nothing else.
 Added 2026-12-20 (issue #75,
 [ADR-0077](adr/0077-session-status-reads-the-process-tree-when-the-title-is-idle.md)).
 `✳` means idle, and *which* idle is the process tree's call. `services/proc_tree.rs`
-reads the PTY child's tree, and the session is `awaiting_process` when all of
-these hold for at least one child of `claude`:
+reads the PTY child's tree and classifies it as `Work`, `Server`, `Stale` or
+`None` (ADR-0089). It is `Work`, and the session is `awaiting_process`, when all
+of these hold for at least one child of `claude`:
 
 - it is the **Bash tool's shell**: a shell whose arguments source
   `…/shell-snapshots/snapshot-…`. Any other child does not count: MCP servers,
@@ -2121,8 +2141,10 @@ these hold for at least one child of `claude`:
 - it is **younger than 30 minutes**. Watchers have no socket, so the age cap is
   the backstop.
 
-Otherwise the session is `waiting_input`. **Every doubt answers
-`waiting_input`**: a false calm mark hides a session that is blocked on you.
+A listening shell makes it `Server` and an old one `Stale`, unless another
+shell is `Work`. Otherwise the session is `waiting_input`. **Every doubt
+answers `waiting_input`**: a false calm mark hides a session that is blocked
+on you.
 
 **Legacy limit without negotiation.**
 The title reads `✳` while a permission prompt is open, and when Claude ends
