@@ -123,4 +123,26 @@ test.describe('pull requests tab', () => {
 			'page',
 		);
 	});
+
+	test('a stored PR tab on a checkout with none selects Files, and draws its body', async ({
+		page,
+	}) => {
+		// The panel was left on the PR tab, and this checkout is not on GitHub.
+		await page.addInitScript(() => {
+			localStorage.setItem(
+				'factorai.panel',
+				JSON.stringify({ state: { tab: 'pr', open: false }, version: 3 }),
+			);
+		});
+		await installMockBridge(
+			page,
+			withPullRequests({ status: 'notGitHub', branch: 'main', message: null, pullRequests: [] }),
+		);
+		await openPanel(page);
+
+		const tabs = page.getByRole('tablist', { name: 'Panel' }).getByRole('tab');
+		await expect(tabs).toHaveCount(3);
+		await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
+		await expect(page.getByRole('tab', { name: 'Pull requests' })).toHaveCount(0);
+	});
 });

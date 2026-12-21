@@ -28,6 +28,10 @@ export function usePullRequests(): {
 	data: PullRequests | undefined;
 	/** The checkout has a GitHub remote, whatever `gh` could say about it. */
 	isGitHub: boolean;
+	/** No answer yet for this checkout and branch, and none failed: the tab
+	 *  cannot be decided either way, so a stored `pr` holds rather than falling
+	 *  back to Files for the length of a `gh` round trip. */
+	settling: boolean;
 } {
 	const { root } = useActiveCheckout();
 	const show = usePrefsStore((s) => s.showPullRequests);
@@ -43,13 +47,20 @@ export function usePullRequests(): {
 		// answer lands under `null` and is asked for again a moment later.
 		enabled: show && panelOpen && Boolean(root) && status !== undefined,
 		staleTime: PR_POLL_MS,
-		refetchInterval: active ? PR_POLL_MS : false,
+		// Only while the last answer was GitHub's: a stored `pr` on another host
+		// draws Files, and nothing on screen would be refreshed.
+		refetchInterval: (q) =>
+			active && q.state.data && isGitHubStatus(q.state.data.status) ? PR_POLL_MS : false,
 		refetchOnWindowFocus: active,
 		retry: false,
 	});
 
 	const data = show ? query.data : undefined;
-	return { data, isGitHub: data !== undefined && isGitHubStatus(data.status) };
+	return {
+		data,
+		isGitHub: data !== undefined && isGitHubStatus(data.status),
+		settling: show && data === undefined && !query.isError,
+	};
 }
 
 /** Every answer that comes from a GitHub remote. `detached` is not one: Rust

@@ -13,7 +13,7 @@ The open one comes first and is expanded. Closed and merged ones follow, collaps
 
 <Shot
   src={require('../../../../assets/images/guide/pull-requests-tab@2x.png').default}
-  alt="The PR tab on fix/duplicate-invoices: an open pull request expanded with its review state, five checks with one still running, the sessions on the branch, and a closed pull request under it"
+  alt="The PR tab on fix/duplicate-invoices: an open pull request expanded with its review state, five checks with one still running, the sessions in the checkout, and a closed pull request under it"
 />
 
 A pull request shows its state, `base ← head`, the lines it adds and removes, when it last changed,
@@ -21,8 +21,8 @@ its review decision and its checks. Failed checks come first, then running ones.
 open its page, or **Open in browser** for the pull request itself. The sessions working in the same
 checkout are listed under it, one click away.
 
-The dot beside the tab's logo is the open pull request's checks: green passed, amber running, red
-failed. It is there whichever tab you are on.
+The dot beside the tab's logo is the open pull request's checks: green passed, a hollow ring while running,
+red failed. It is there whichever tab you are on.
 
 ## Setting it up
 

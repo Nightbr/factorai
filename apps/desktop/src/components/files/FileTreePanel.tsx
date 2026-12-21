@@ -142,10 +142,14 @@ function PanelBody() {
 	// project id, which no longer identifies one tree.
 	const { projectId, root, worktree, isLinked, isLoading } = useActiveCheckout();
 	const storedTab = usePanelStore((s) => s.tab);
-	const { data: pullRequests, isGitHub } = usePullRequests();
+	const { data: pullRequests, isGitHub, settling } = usePullRequests();
 	// A stored `pr` on a checkout with no PR tab draws Files rather than an
 	// empty panel, and comes back by itself on the next GitHub checkout (F33).
-	const tab = storedTab === 'pr' && !isGitHub ? 'files' : storedTab;
+	// While the answer is still on its way it holds, showing "Asking GitHub…",
+	// so a checkout switch does not flash Files for a `gh` round trip.
+	const holdPr = storedTab === 'pr' && settling;
+	const showPrTab = isGitHub || holdPr;
+	const tab = storedTab === 'pr' && !showPrTab ? 'files' : storedTab;
 	const setOpen = usePanelStore((s) => s.setOpen);
 	const collapseAll = usePanelStore((s) => s.collapseAll);
 	const seedRoot = usePanelStore((s) => s.seedRoot);
@@ -177,12 +181,14 @@ function PanelBody() {
 				    where you are, and the strip has room for a fourth tab. Appended
 				    rather than reordered, so muscle memory keeps its positions. */}
 				<div className="flex min-w-0 flex-1 items-center gap-0.5" role="tablist" aria-label="Panel">
-					<TabButton tab="files" label="Files" icon={Files} />
-					<TabButton tab="changes" label="Changes" icon={FileDiff} badge={<ChangesCount />} />
-					<TabButton tab="graph" label="Graph" icon={GitGraph} />
+					{/* `active` comes from the resolved tab, not the stored one, so
+					    the tab drawn selected is always the body shown. */}
+					<TabButton tab="files" label="Files" icon={Files} active={tab === 'files'} />
+					<ChangesTab active={tab === 'changes'} />
+					<TabButton tab="graph" label="Graph" icon={GitGraph} active={tab === 'graph'} />
 					{/* Only on a GitHub checkout (F33). Its active name is "PR" rather
 					    than the label: four tabs, one named, at 288px. */}
-					{isGitHub && (
+					{showPrTab && (
 						<TabButton
 							tab="pr"
 							label="Pull requests"
@@ -343,7 +349,9 @@ function TabButton({
 	shortLabel,
 	icon: Icon,
 	badge,
-	active: activeOverride,
+	active,
+	detail,
+	describedBy,
 }: {
 	tab: PanelTab;
 	label: string;
@@ -351,11 +359,14 @@ function TabButton({
 	shortLabel?: string;
 	icon: LucideIcon | ComponentType<SVGProps<SVGSVGElement>>;
 	badge?: ReactNode;
-	/** For a tab whose stored value is not always the one drawn (`pr`). */
-	active?: boolean;
+	/** Whether this is the tab whose body is shown: the resolved tab, which a
+	 *  stored `pr` on a checkout without one is not. */
+	active: boolean;
+	/** Added to the tooltip after the name, on one line. */
+	detail?: string;
+	/** The element that says what `badge` shows, for a screen reader. */
+	describedBy?: string;
 }) {
-	const stored = usePanelStore((s) => s.tab === tab);
-	const active = activeOverride ?? stored;
 	const setTab = usePanelStore((s) => s.setTab);
 
 	return (
@@ -364,7 +375,8 @@ function TabButton({
 			role="tab"
 			aria-selected={active}
 			aria-label={label}
-			title={label}
+			aria-describedby={describedBy}
+			title={detail ? `${label} · ${detail}` : label}
 			className={`flex h-7 shrink-0 items-center gap-1 rounded px-1.5 font-medium text-sm transition-colors ${
 				active ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'
 			}`}
@@ -378,22 +390,46 @@ function TabButton({
 }
 
 /**
- * How many changed files the checkout has, on the Changes tab whichever tab is
- * open — so a glance at the header says whether there is anything to review.
- * Reads the status the tree's decorations already poll, so it costs no query.
+ * The Changes tab, with how many changes the checkout has beside its icon
+ * whichever tab is open, so a glance at the header says whether there is
+ * anything to review. Reads the status the tree's decorations already poll, so
+ * it costs no query.
+ *
+ * The number is `GitStatus.total`: rows, as the Changes groups count them, so a
+ * partly-staged file counts once per group. The tooltip and a screen reader get
+ * it as words, through `aria-describedby` rather than the accessible name — the
+ * name stays "Changes", which is what every test and assistive tool finds the
+ * tab by.
  */
-function ChangesCount() {
+function ChangesTab({ active }: { active: boolean }) {
 	const { status } = useGitStatus();
 	const total = status?.total ?? 0;
-	if (total === 0) return null;
+	const words = total === 0 ? undefined : `${total} ${total === 1 ? 'change' : 'changes'}`;
 	return (
-		<span
-			data-testid="changes-count"
-			aria-hidden
-			className="rounded-full bg-border px-1.5 font-mono text-secondary-foreground text-xs"
-		>
-			{total > 99 ? '99+' : total}
-		</span>
+		<TabButton
+			tab="changes"
+			label="Changes"
+			active={active}
+			icon={FileDiff}
+			detail={words}
+			describedBy={words ? 'panel-changes-count' : undefined}
+			badge={
+				words && (
+					<>
+						<span
+							data-testid="changes-count"
+							aria-hidden
+							className="text-muted-foreground text-xs tabular-nums"
+						>
+							{total > 99 ? '99+' : total}
+						</span>
+						<span id="panel-changes-count" className="sr-only">
+							{words}
+						</span>
+					</>
+				)
+			}
+		/>
 	);
 }
 

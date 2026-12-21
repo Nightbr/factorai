@@ -204,12 +204,7 @@ function PullRequestCard({ pr, defaultOpen }: { pr: PullRequest; defaultOpen: bo
 				)}
 				<Checks checks={pr.checks} />
 				<SessionsOnBranch />
-				<Button
-					variant="outline"
-					size="sm"
-					className="gap-1.5"
-					onClick={() => void openExternally(pr.url)}
-				>
+				<Button variant="outline" size="sm" className="gap-1.5" onClick={() => openWeb(pr.url)}>
 					<ExternalLink aria-hidden /> Open in browser
 				</Button>
 			</div>
@@ -220,7 +215,9 @@ function PullRequestCard({ pr, defaultOpen }: { pr: PullRequest; defaultOpen: bo
 const CHECK: Record<CheckStatus, { icon: LucideIcon; tone: string; label: string }> = {
 	success: { icon: CircleCheck, tone: 'text-status-working', label: 'passed' },
 	failure: { icon: CircleX, tone: 'text-destructive', label: 'failed' },
-	pending: { icon: CircleDashed, tone: 'text-primary', label: 'running' },
+	// Not amber: a running check resolves by itself, and amber is the human's
+	// turn (DESIGN.md, the One Amber Rule).
+	pending: { icon: CircleDashed, tone: 'text-muted-foreground', label: 'running' },
 	neutral: { icon: CircleMinus, tone: 'text-muted-foreground', label: 'skipped' },
 };
 
@@ -242,11 +239,11 @@ function Checks({ checks }: { checks: PullRequestCheck[] }) {
 				);
 				return (
 					<li key={`${c.name}:${c.url ?? ''}`} className="text-xs">
-						{c.url ? (
+						{c.url && isWebUrl(c.url) ? (
 							<button
 								type="button"
 								title={`Open ${c.name}`}
-								onClick={() => c.url && void openExternally(c.url)}
+								onClick={() => c.url && openWeb(c.url)}
 								className="flex w-full items-center gap-1.5 rounded px-0.5 text-left text-secondary-foreground hover:text-foreground"
 							>
 								{row}
@@ -263,9 +260,21 @@ function Checks({ checks }: { checks: PullRequestCheck[] }) {
 	);
 }
 
+/** Only web links leave the app. A check's link is whatever its CI integration
+ *  set, and the shell scope that opens it also accepts absolute paths. */
+function isWebUrl(url: string): boolean {
+	return /^https?:\/\//i.test(url);
+}
+
+function openWeb(url: string) {
+	if (isWebUrl(url)) void openExternally(url);
+}
+
 /**
- * The sessions in this project working in the same checkout, so on the same
- * branch: where the PR came from, a click away (F33).
+ * The sessions in this project working in the same checkout: where the PR came
+ * from, a click away (F33). Matched by checkout, not branch, which a session
+ * does not record; in the project's main checkout that is every session that
+ * ran there, so the heading says checkout.
  */
 function SessionsOnBranch() {
 	const { projectId, projectRoot, root, worktrees } = useActiveCheckout();
@@ -286,7 +295,7 @@ function SessionsOnBranch() {
 	const more = here.length - shown.length;
 	return (
 		<div className="space-y-0.5">
-			<p className="text-muted-foreground text-xs">Sessions on this branch</p>
+			<p className="text-muted-foreground text-xs">Sessions in this checkout</p>
 			<ul data-testid="pr-sessions">
 				{shown.map((s) => (
 					<li key={s.id}>
@@ -318,7 +327,9 @@ const SESSIONS_SHOWN = 5;
 const ROLLUP: Record<Exclude<CheckRollup, 'none'>, { tone: string; label: string }> = {
 	success: { tone: 'bg-status-working', label: 'Checks passed' },
 	failure: { tone: 'bg-destructive', label: 'A check failed' },
-	pending: { tone: 'bg-primary', label: 'Checks running' },
+	// Hollow grey, the `unknown` mark's idiom (DESIGN.md, Status Dot): something
+	// is running and there is nothing to act on yet. Never filled amber.
+	pending: { tone: 'ring-1 ring-inset ring-status-unknown', label: 'Checks running' },
 };
 
 /** One dot for all of a PR's checks. Nothing at all when it has none. */
