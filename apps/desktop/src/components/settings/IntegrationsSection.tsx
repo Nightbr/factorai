@@ -1,8 +1,8 @@
 import type { ClaudeCliStatus, GhStatus } from '@factorai/types';
 import { Button, Input, SettingRow, Switch } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Check, RefreshCw, TriangleAlert, X } from 'lucide-react';
-import { useState } from 'react';
+import { Check, ChevronRight, RefreshCw, TriangleAlert, X } from 'lucide-react';
+import { type ComponentType, type ReactNode, type SVGProps, useState } from 'react';
 import IconGitHub from '~icons/simple-icons/github';
 import IconGitLab from '~icons/simple-icons/gitlab';
 import { openShellWithInput } from '@components/terminal/shells';
@@ -60,41 +60,138 @@ export function IntegrationsSection({
 	});
 
 	return (
-		<div className="space-y-2">
-			<GitHubCard
-				status={gh.data}
-				pending={gh.isPending}
-				fetching={gh.isFetching}
-				onRecheck={() => void gh.refetch()}
-				ghBinary={ghBinary}
-				onGhBinary={onGhBinary}
-				probe={probe}
-				onProbed={onProbed}
-				onLeave={onLeave}
-			/>
-			<section
-				data-testid="settings-integration-gitlab"
-				className="flex items-center gap-2 rounded-md border border-border border-dashed px-3 py-2 text-muted-foreground"
+		<div className="space-y-4">
+			{/* One group per kind of integration, headed like Profiles' agent groups.
+			    Forges are the only kind today; issue trackers and the rest join as
+			    groups of their own, each present only once it has a card (F11). */}
+			<IntegrationGroup id="forges" title="Forge platforms">
+				<GitHubCard
+					status={gh.data}
+					pending={gh.isPending}
+					fetching={gh.isFetching}
+					onRecheck={() => void gh.refetch()}
+					ghBinary={ghBinary}
+					onGhBinary={onGhBinary}
+					probe={probe}
+					onProbed={onProbed}
+					onLeave={onLeave}
+				/>
+				<GitLabCard />
+				<div className="divide-y divide-border">
+					<SettingRow
+						label="Show pull requests on sessions"
+						htmlFor="settings-show-prs"
+						description="A PR tab in the panel lists the pull requests on the branch of the checkout you are looking at. It asks gh once a minute while the tab is open."
+					>
+						<Switch
+							id="settings-show-prs"
+							data-testid="settings-show-prs"
+							checked={showPullRequests}
+							onCheckedChange={onShowPullRequests}
+						/>
+					</SettingRow>
+				</div>
+			</IntegrationGroup>
+		</div>
+	);
+}
+
+function IntegrationGroup({
+	id,
+	title,
+	children,
+}: {
+	id: string;
+	title: string;
+	children: ReactNode;
+}) {
+	const headingId = `settings-integrations-${id}`;
+	return (
+		<section aria-labelledby={headingId} data-testid={headingId} className="space-y-2">
+			<h3 id={headingId} className="text-muted-foreground text-xs uppercase tracking-wide">
+				{title}
+			</h3>
+			{children}
+		</section>
+	);
+}
+
+/**
+ * One integration as a card that folds to its header, the way an agent's card
+ * does (F11, F30): the header answers "is it working", the body is for the
+ * time it is not.
+ */
+function IntegrationCard({
+	id,
+	icon: Icon,
+	name,
+	version,
+	badge,
+	muted,
+	open,
+	onOpen,
+	children,
+}: {
+	id: string;
+	icon: ComponentType<SVGProps<SVGSVGElement>>;
+	name: string;
+	version?: string | null;
+	badge?: ReactNode;
+	muted?: boolean;
+	open: boolean;
+	onOpen: (open: boolean) => void;
+	children: ReactNode;
+}) {
+	const bodyId = `settings-integration-${id}-body`;
+	return (
+		<div data-testid={`settings-integration-${id}`} className="rounded-md border border-border">
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-controls={bodyId}
+				data-testid={`settings-integration-${id}-toggle`}
+				onClick={() => onOpen(!open)}
+				className={`flex w-full items-center gap-2 px-3 py-2 text-left ${open ? 'border-b border-border' : ''} ${
+					muted ? 'text-muted-foreground' : ''
+				}`}
 			>
-				<IconGitLab className="size-4 shrink-0" aria-hidden />
-				<h3 className="min-w-0 flex-1 truncate text-sm">GitLab</h3>
-				<span className="text-xs">Merge requests through glab, in a later release</span>
-			</section>
-			<div className="divide-y divide-border">
-				<SettingRow
-					label="Show pull requests on sessions"
-					htmlFor="settings-show-prs"
-					description="A PR tab in the panel lists the pull requests on the branch of the checkout you are looking at. It asks gh once a minute while the tab is open."
-				>
-					<Switch
-						id="settings-show-prs"
-						data-testid="settings-show-prs"
-						checked={showPullRequests}
-						onCheckedChange={onShowPullRequests}
-					/>
-				</SettingRow>
+				<ChevronRight
+					className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
+					aria-hidden
+				/>
+				<Icon className="size-4 shrink-0" aria-hidden />
+				<h4 className="min-w-0 flex-1 truncate text-sm">{name}</h4>
+				{version && <span className="font-mono text-muted-foreground text-xs">{version}</span>}
+				{badge}
+			</button>
+			<div id={bodyId} hidden={!open} className="divide-y divide-border px-3">
+				{children}
 			</div>
 		</div>
+	);
+}
+
+function GitLabCard() {
+	const [open, setOpen] = useState(false);
+	return (
+		<IntegrationCard
+			id="gitlab"
+			icon={IconGitLab}
+			name="GitLab"
+			muted
+			open={open}
+			onOpen={setOpen}
+			badge={
+				<span className="rounded bg-secondary px-1 py-px text-muted-foreground text-xs uppercase tracking-wide">
+					Later
+				</span>
+			}
+		>
+			<p className="py-2.5 text-muted-foreground text-xs">
+				A later release reads GitLab merge requests through the glab CLI, the way GitHub&apos;s are
+				read through gh. Nothing to set up yet.
+			</p>
+		</IntegrationCard>
 	);
 }
 
@@ -129,6 +226,13 @@ function GitHubCard({
 	const [checking, setChecking] = useState(false);
 	const { projectId, root } = useActiveCheckout();
 	const badge = status ? STATE_BADGE[status.state] : null;
+	// **Open by itself when there is something to do**: `gh` not connected, or
+	// an override set (the agents' rule). Collapsed when all is well. Once you
+	// fold or unfold it, your choice stands.
+	const [chosen, setChosen] = useState<boolean | null>(null);
+	const needsYou =
+		binaryOverride(ghBinary) !== null || (status !== undefined && status.state !== 'connected');
+	const open = chosen ?? needsYou;
 
 	async function probeOnBlur() {
 		const path = binaryOverride(ghBinary);
@@ -158,120 +262,116 @@ function GitHubCard({
 	const answer = probe && probe.path === current ? probe.status : null;
 
 	return (
-		<section data-testid="settings-integration-github" className="rounded-md border border-border">
-			<header className="flex items-center gap-2 border-border border-b px-3 py-2">
-				<IconGitHub className="size-4 shrink-0" aria-hidden />
-				<h3 className="min-w-0 flex-1 truncate text-sm">GitHub</h3>
-				{status?.version && (
-					<span className="font-mono text-muted-foreground text-xs">{status.version}</span>
-				)}
-				{badge && !pending && (
+		<IntegrationCard
+			id="github"
+			icon={IconGitHub}
+			name="GitHub"
+			version={status?.version}
+			muted={!pending && status?.state === 'notInstalled'}
+			open={open}
+			onOpen={setChosen}
+			badge={
+				badge &&
+				!pending && (
 					<span
 						data-testid="settings-gh-state"
 						className={`rounded px-1 py-px text-xs uppercase tracking-wide ${badge.tone}`}
 					>
 						{badge.label}
 					</span>
-				)}
-			</header>
-			<div className="divide-y divide-border px-3">
-				<SettingRow
-					label="GitHub CLI"
-					description={
-						pending
-							? 'Looking…'
-							: status?.binaryPath
-								? 'factorai reads pull requests through gh and stores no token. Signing in is gh’s own.'
-								: 'No gh binary found. Pull requests stay hidden until there is one.'
-					}
-					stacked
-				>
-					{status?.binaryPath ? (
-						<p className="break-all font-mono text-secondary-foreground text-xs">
-							{status.binaryPath}
-							<span className="text-muted-foreground">
-								{' '}
-								· {status.version ?? 'version unknown'}
-							</span>
+				)
+			}
+		>
+			<SettingRow
+				label="GitHub CLI"
+				description={
+					pending
+						? 'Looking…'
+						: status?.binaryPath
+							? 'factorai reads pull requests through gh and stores no token. Signing in is gh’s own.'
+							: 'No gh binary found. Pull requests stay hidden until there is one.'
+				}
+				stacked
+			>
+				{status?.binaryPath ? (
+					<p className="break-all font-mono text-secondary-foreground text-xs">
+						{status.binaryPath}
+						<span className="text-muted-foreground"> · {status.version ?? 'version unknown'}</span>
+					</p>
+				) : (
+					!pending && (
+						<p className="flex items-center gap-1.5 text-destructive text-xs">
+							<TriangleAlert className="size-3.5 shrink-0" aria-hidden />
+							Not found
 						</p>
-					) : (
-						!pending && (
-							<p className="flex items-center gap-1.5 text-destructive text-xs">
-								<TriangleAlert className="size-3.5 shrink-0" aria-hidden />
-								Not found
-							</p>
-						)
-					)}
+					)
+				)}
+			</SettingRow>
+
+			{status && status.hosts.length > 0 && (
+				<SettingRow label="Accounts" stacked>
+					<ul className="space-y-0.5" data-testid="settings-gh-hosts">
+						{status.hosts.map((h) => (
+							<li
+								key={`${h.host}:${h.login ?? ''}`}
+								className="flex items-center gap-1.5 font-mono text-xs"
+							>
+								{h.ok ? (
+									<Check className="size-3.5 shrink-0 text-status-working" aria-label="signed in" />
+								) : (
+									<X className="size-3.5 shrink-0 text-destructive" aria-label="not signed in" />
+								)}
+								<span className="text-secondary-foreground">{h.login ?? 'no login'}</span>
+								<span className="text-muted-foreground">on {h.host}</span>
+							</li>
+						))}
+					</ul>
 				</SettingRow>
+			)}
 
-				{status && status.hosts.length > 0 && (
-					<SettingRow label="Accounts" stacked>
-						<ul className="space-y-0.5" data-testid="settings-gh-hosts">
-							{status.hosts.map((h) => (
-								<li
-									key={`${h.host}:${h.login ?? ''}`}
-									className="flex items-center gap-1.5 font-mono text-xs"
-								>
-									{h.ok ? (
-										<Check
-											className="size-3.5 shrink-0 text-status-working"
-											aria-label="signed in"
-										/>
-									) : (
-										<X className="size-3.5 shrink-0 text-destructive" aria-label="not signed in" />
-									)}
-									<span className="text-secondary-foreground">{h.login ?? 'no login'}</span>
-									<span className="text-muted-foreground">on {h.host}</span>
-								</li>
-							))}
-						</ul>
-					</SettingRow>
+			{status && status.state !== 'connected' && (
+				<NextStep
+					status={status}
+					canOpenShell={Boolean(projectId && root)}
+					onSignIn={signIn}
+					onRecheck={onRecheck}
+					fetching={fetching}
+				/>
+			)}
+
+			<SettingRow
+				label="Override path"
+				htmlFor="settings-gh-binary"
+				description="Leave empty to keep auto-detecting. A path here is used as-is."
+				stacked
+			>
+				<Input
+					id="settings-gh-binary"
+					data-testid="settings-gh-binary"
+					// Empty, with the detected path as the placeholder — prefilling it
+					// would pin auto-detection the first time Save is pressed (F11).
+					placeholder={status?.binaryPath ?? '/path/to/gh'}
+					spellCheck={false}
+					autoComplete="off"
+					className="font-mono text-xs"
+					value={ghBinary}
+					onChange={(e) => onGhBinary(e.target.value)}
+					onBlur={() => void probeOnBlur()}
+				/>
+				{checking && <p className="text-muted-foreground text-xs">Checking…</p>}
+				{!checking && answer && !answer.installed && (
+					<p data-testid="settings-gh-binary-error" className="text-destructive text-xs">
+						Nothing runnable at that path.
+					</p>
 				)}
-
-				{status && status.state !== 'connected' && (
-					<NextStep
-						status={status}
-						canOpenShell={Boolean(projectId && root)}
-						onSignIn={signIn}
-						onRecheck={onRecheck}
-						fetching={fetching}
-					/>
+				{!checking && answer?.installed && (
+					<p className="flex items-center gap-1.5 text-primary text-xs">
+						<Check className="size-3.5 shrink-0" aria-hidden />
+						{answer.version ? `gh ${answer.version}` : 'Found, but it reported no version'}
+					</p>
 				)}
-
-				<SettingRow
-					label="Override path"
-					htmlFor="settings-gh-binary"
-					description="Leave empty to keep auto-detecting. A path here is used as-is."
-					stacked
-				>
-					<Input
-						id="settings-gh-binary"
-						data-testid="settings-gh-binary"
-						// Empty, with the detected path as the placeholder — prefilling it
-						// would pin auto-detection the first time Save is pressed (F11).
-						placeholder={status?.binaryPath ?? '/path/to/gh'}
-						spellCheck={false}
-						autoComplete="off"
-						className="font-mono text-xs"
-						value={ghBinary}
-						onChange={(e) => onGhBinary(e.target.value)}
-						onBlur={() => void probeOnBlur()}
-					/>
-					{checking && <p className="text-muted-foreground text-xs">Checking…</p>}
-					{!checking && answer && !answer.installed && (
-						<p data-testid="settings-gh-binary-error" className="text-destructive text-xs">
-							Nothing runnable at that path.
-						</p>
-					)}
-					{!checking && answer?.installed && (
-						<p className="flex items-center gap-1.5 text-primary text-xs">
-							<Check className="size-3.5 shrink-0" aria-hidden />
-							{answer.version ? `gh ${answer.version}` : 'Found, but it reported no version'}
-						</p>
-					)}
-				</SettingRow>
-			</div>
-		</section>
+			</SettingRow>
+		</IntegrationCard>
 	);
 }
 

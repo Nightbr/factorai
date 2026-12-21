@@ -2456,8 +2456,18 @@ default** and stored as no row when off, the way `updates.channel` stores
 stable; a routine may override it.
 
 **Integrations.** Added 2026-12-21 for #92, between Routines and Advanced: the
-forge CLIs factorai reads pull requests through (F33, ADR-0082). One card per
-forge. **GitHub** shows the `gh` it found, its version, a badge for the state
+forge CLIs factorai reads pull requests through (F33, ADR-0082).
+
+**Grouped by kind of integration**, each group headed like Profiles' agent
+groups. **Forge platforms** is the only group today; issue trackers (Linear and
+the like) and other kinds join as groups of their own, and a group is drawn only
+once it has a card. One card per integration, **folded to its header the way an
+agent's card is** (F30): chevron, mark, name, version, badge. GitHub's card
+**opens by itself when it needs you** (`gh` not connected, or an override set)
+and starts folded when all is well; once you fold or unfold it, your choice
+stands while the modal is open.
+
+**GitHub** shows the `gh` it found, its version, a badge for the state
 (`Connected`, `Not signed in`, `Unreachable`, `Not detected`) and one line per
 account `gh auth status` lists, each marked signed in or not. Under that, the
 one next step for a state that is not `connected`:
@@ -2475,10 +2485,10 @@ button is disabled and the row says to run the command in any terminal.
 The card also carries the **`gh` override path**, the same field the agents'
 cards have, validated on blur and stored as `github.binary`. The state is read
 **each time the section opens**, not on a poll, because `gh auth status` goes
-to the network. A **GitLab** card stands beside it, dashed and inert, saying
-merge requests arrive later through `glab`.
+to the network. A **GitLab** card stands beside it, muted and folded, with a
+`Later` badge; unfolded, it says merge requests arrive later through `glab`.
 
-Below the cards, one switch: **Show pull requests on sessions**, on by default,
+Below the cards, inside Forge platforms, one switch: **Show pull requests on sessions**, on by default,
 in `prefsStore` because only the renderer reads it (ADR-0013). Off, the panel
 has no PR tab and nothing asks `gh` anything.
 
