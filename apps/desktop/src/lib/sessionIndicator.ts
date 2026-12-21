@@ -22,5 +22,5 @@ export const requestText: Record<TerminalAttention, string> = {
 
 export function requestTitle(mark: Extract<SessionIndicator, object>): string {
 	const text = requestText[mark.attention];
-	return mark.status === 'awaiting_process' ? text + ' · Background process running' : text;
+	return mark.status === 'awaiting_process' ? `${text} · Background process running` : text;
 }

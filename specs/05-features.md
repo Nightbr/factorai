@@ -2134,7 +2134,7 @@ already does — which is what makes this safe under
 
 An explicit request wins over every ordinary status, including a session
 waiting for its next prompt (ADR-0082). The session row, tab and header name
-it. The badge shows a filled amber diamond. Its tooltip includes the
+it. The badge shows a filled amber diamond. The header and tooltip name the
 background process when both are present. Project roll-ups include sessions
 with no tab. The command palette also considers a request to be waiting on
 you. These are display choices. Guards always read execution.
@@ -7542,7 +7542,7 @@ Three kinds today, all from sessions:
   (F22), and `Session <first 8 of its id>` otherwise.
 - **Several:** the title is `3 sessions want you`, and the body is one line
   each, `project · session: what happened`, for the first four, then
-  `and N more`.
+  `and N more`. Explicit requests come first.
 - A request says `Permission needed`, `Question to answer`, `Sign-in needed` or
   `Input needed`. The usual texts are `Waiting for input`, `Session ended` and
   `Waiting on a background process`, the last being the status tooltip's own

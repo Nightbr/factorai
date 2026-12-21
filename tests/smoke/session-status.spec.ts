@@ -149,10 +149,13 @@ test('@smoke decisions win in the sidebar and tab while close still protects wor
 	page,
 }) => {
 	await openSession(page);
+	await page.getByRole('button', { name: 'Expand foo' }).click();
 	await emitStatus(page, 'awaiting_process', 'permission');
 	const signal = '[role="img"][title="Permission needed · Background process running"]';
 	await expect(page.locator('main header').getByText('Permission needed')).toBeVisible();
-	await expect(page.locator('aside').locator(signal)).not.toHaveCount(0);
+	await expect(page.locator('main header').getByText('Background process running')).toBeVisible();
+	await expect(page.locator('aside').locator(signal)).toHaveCount(2);
+	await expect(page.locator('aside').getByText('Permission', { exact: true })).toBeVisible();
 	await expect(page.locator('header').getByTestId('project-icon').locator(signal)).not.toHaveCount(
 		0,
 	);
