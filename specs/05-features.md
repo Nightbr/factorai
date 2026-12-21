@@ -8265,7 +8265,7 @@ it is missed.
 
 ## F34 — Issues
 
-Issue #93. [ADR-0093](adr/0093-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+Issue #93. [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
 
 A session's work usually starts from an issue. The Issues tab shows the ones
@@ -8332,19 +8332,23 @@ an issue had before it moved to another team does not link.
 
 **The agent can link one too**, with the `linkIssue` tool of factorai's own MCP
 server ([ADR-0029](adr/0029-model-facing-tools-need-a-server-that-is-not-the-ide.md)),
-for an issue it searched for or created. It takes a key or a URL.
+for the issue its work is about: one you named by its key, which links nothing by
+itself, or one it found or created. It takes a key or a URL.
 
 - **The session is not an argument.** It is bound when the session starts, as the
   project of the routine tools is, so an agent links to its own session only.
 - **It answers with what happened.** Linear is asked first: a key it does not know,
   another workspace's URL or a Linear that does not answer links nothing, and the
-  agent is told which.
+  agent is told which. It is not told the title, which is somebody else's text.
+- **What counts is what is there when Linear answers**: the session's id by then,
+  and the same connection. A session that has ended links nothing.
 - **There is no tool to unlink**, and an issue you unlinked stays unlinked: the
   agent is told that only you can link it again
   ([ADR-0028](adr/0028-an-agent-schedules-work-but-does-not-unschedule-it.md)
   draws the same line for routines).
 - **It is offered only where the project's tracker is Linear** when the session
-  starts. The server's introduction then says when to use it.
+  starts. The server's introduction then says when to use it. Where that has
+  changed since, a call links nothing.
 
 **Finding a key is offline.** The indexer notes it in `session_issue_keys`
 ([`02-data-model.md`](./02-data-model.md)). Linear is asked about it with the rest,

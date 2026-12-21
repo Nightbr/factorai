@@ -779,6 +779,9 @@ fn elsewhere(other: &str, connected: &str) -> String {
 	format!("That issue is in linear.app/{other}. You are connected to {connected}.")
 }
 
+/// The id a session has when asked, or `None` once its terminal is gone.
+pub type SessionNow = Arc<dyn Fn() -> Option<String> + Send + Sync>;
+
 /// What became of an agent's `linkIssue` (F34).
 #[derive(Debug)]
 pub enum AgentLink {
@@ -793,13 +796,14 @@ pub enum AgentLink {
 /// Link the issue an agent names to its session, once Linear has said it is one.
 ///
 /// `session` is asked **after** Linear answers: a Codex session can take its own
-/// id in between (ADR-0062), and a link under the old one would be lost.
+/// id in between (ADR-0062), and either kind can end or be deleted. A link under
+/// an id nobody has any more would never be shown nor cleaned up.
 pub async fn link_for_agent(
 	db: Db,
 	secrets: Arc<SecretStore>,
 	client: &Client,
 	named: &str,
-	session: Arc<dyn Fn() -> String + Send + Sync>,
+	session: SessionNow,
 	now: i64,
 ) -> AppResult<AgentLink> {
 	let refused = |why: &str| Ok(AgentLink::Refused(why.to_owned()));
@@ -831,7 +835,12 @@ pub async fn link_for_agent(
 	};
 	off_main(move || {
 		db.with_mut(|conn| {
-			let id = session();
+			if stored(conn)?.map(|c| c.identity.workspace_id) != Some(workspace_id) {
+				return refused("The human changed the Linear connection while you asked.");
+			}
+			let Some(id) = session() else {
+				return refused("This session has ended.");
+			};
 			if issues::link(conn, &id, &issue, IssueSource::Agent, now)? {
 				return Ok(AgentLink::Linked(issue));
 			}

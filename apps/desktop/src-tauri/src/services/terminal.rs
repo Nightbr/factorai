@@ -34,6 +34,7 @@ use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
 use crate::services::ide::ui_state::UiState;
+use crate::services::linear::{AgentLink, SessionNow};
 use crate::services::osc_status::{Activity, Attention, ClaudeStatus, Signal, Source, State};
 use crate::services::osc_title::TitleScanner;
 use crate::services::proc_tree::{self, Background};
@@ -414,20 +415,14 @@ pub struct RoutineStore {
 /// `session_issues` table in `lib.rs`.
 #[derive(Clone)]
 pub struct IssueLinker {
-	/// Whether a project uses Linear, asked per spawn: elsewhere the session is
-	/// not offered the tool.
+	/// Whether a project uses Linear. Asked per spawn, because elsewhere the
+	/// session is not offered the tool, and per call, because that can change.
 	pub offered: Arc<dyn Fn(&str) -> bool + Send + Sync>,
 	/// The project, the key or URL the agent gave, and the session's id now.
 	pub link: IssueLink,
 }
 pub type IssueLink = Arc<
-	dyn Fn(
-			String,
-			String,
-			Arc<dyn Fn() -> String + Send + Sync>,
-		) -> BoxFuture<'static, AppResult<crate::services::linear::AgentLink>>
-		+ Send
-		+ Sync,
+	dyn Fn(String, String, SessionNow) -> BoxFuture<'static, AppResult<AgentLink>> + Send + Sync,
 >;
 
 /// What `spawn_inner` needs, for either kind of PTY.
@@ -1129,12 +1124,7 @@ impl TerminalManager {
 	/// Binding them in a closure is what makes it impossible for a tool argument
 	/// to name another project or another author; the store itself takes both as
 	/// parameters and has no opinion.
-	fn start_agent_tools(
-		&self,
-		session_id: &str,
-		project_id: &str,
-		cwd: &Path,
-	) -> AppResult<AgentToolsServer> {
+	fn agent_tools(&self, session_id: &str, project_id: &str, cwd: &Path) -> AgentTools {
 		let store = self.routine_store.clone();
 		let author = session_id.to_string();
 		let unavailable =
@@ -1163,27 +1153,29 @@ impl TerminalManager {
 		};
 		let mut tools = AgentTools::new(routines);
 		if let Some(linker) = self.issue_linker.as_ref().filter(|l| (l.offered)(project_id)) {
-			let (link, project) = (linker.link.clone(), project_id.to_string());
+			let (linker, project) = (linker.clone(), project_id.to_string());
 			let session = self.session_now(session_id);
 			tools = tools.with_link_issue(Arc::new(move |named| {
-				link(project.clone(), named, session.clone())
+				if (linker.offered)(&project) {
+					return (linker.link)(project.clone(), named, session.clone());
+				}
+				let why = "This project no longer uses Linear in factorai.".to_string();
+				Box::pin(async { Ok(AgentLink::Refused(why)) })
 			}));
 		}
-		AgentToolsServer::start(tools.into_handler())
+		tools
 	}
 
 	/// The id a session answers to **when asked**: the one it was spawned with,
-	/// until its agent gives it another (ADR-0062). Weak, because what asks is held
-	/// by the session's own handle.
-	fn session_now(&self, spawned_as: &str) -> Arc<dyn Fn() -> String + Send + Sync> {
+	/// until its agent gives it another (ADR-0062), and none once its terminal is
+	/// gone. Weak, because what asks is held by the session's own handle.
+	fn session_now(&self, spawned_as: &str) -> SessionNow {
 		let terminals = Arc::downgrade(&self.terminals);
 		let spawned_as = spawned_as.to_string();
 		Arc::new(move || {
-			let adopted = terminals.upgrade().and_then(|terminals| {
-				let handle = terminals.iter().find(|t| t.is_session(&spawned_as))?;
-				handle.effective_id()
-			});
-			adopted.unwrap_or_else(|| spawned_as.clone())
+			let terminals = terminals.upgrade()?;
+			let handle = terminals.iter().find(|t| t.is_session(&spawned_as))?;
+			handle.effective_id()
 		})
 	}
 
@@ -1549,7 +1541,9 @@ impl TerminalManager {
 		let agent_tools = match req.session_id.as_deref() {
 			None => None,
 			Some(session_id) => {
-				match self.start_agent_tools(session_id, &req.project_id, &cwd_path) {
+				match AgentToolsServer::start(
+					self.agent_tools(session_id, &req.project_id, &cwd_path).into_handler(),
+				) {
 					Ok(server) => Some(server),
 					Err(e) => {
 						warn!(error = %e, "agent tool server did not start; the session runs without it");
@@ -3213,26 +3207,65 @@ mod tests {
 	}
 
 	/// `linkIssue` is bound to a session when it starts, and a Codex takes its own
-	/// id after that (ADR-0062): the link goes to the row it has by then.
+	/// id after that (ADR-0062): the link goes to the row it has by then, and
+	/// nowhere once the session is over.
 	#[test]
 	fn what_a_session_is_called_is_read_when_asked() {
 		let (mgr, _d, _e) = make_manager();
 		let spawned_as = "11111111-2222-3333-4444-555555555555";
 		let asked = mgr.session_now(spawned_as);
-		assert_eq!(asked(), spawned_as, "before the terminal is listed");
 		let id = mgr
 			.spawn_inner(
 				agent_req(spawned_as, "11111111-aaaa-4bbb-8ccc-dddddddddddd"),
 				Some(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]),
 			)
 			.expect("spawn");
+		assert_eq!(asked().as_deref(), Some(spawned_as));
 		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
-		assert_eq!(asked(), spawned_as);
 		*handle.adopted.lock() = Some("its-own".into());
-		assert_eq!(asked(), "its-own");
+		assert_eq!(asked().as_deref(), Some("its-own"));
 		mgr.kill_all();
+		assert_eq!(asked(), None);
 		drop(mgr);
-		assert_eq!(asked(), spawned_as, "it does not keep the terminals alive");
+		assert_eq!(asked(), None, "it does not keep the terminals alive");
+	}
+
+	#[test]
+	fn an_agent_is_offered_linkissue_where_its_project_uses_linear() {
+		let offered = Arc::new(AtomicBool::new(false));
+		let seen = Arc::new(StdMutex::new(Vec::new()));
+		let (o, s) = (offered.clone(), seen.clone());
+		let (mgr, _d, _e) = make_manager();
+		let mgr = mgr.with_issue_linker(IssueLinker {
+			offered: Arc::new(move |project| project == "p1" && o.load(Ordering::SeqCst)),
+			link: Arc::new(move |project, named, _session| {
+				s.lock().unwrap().push((project, named));
+				Box::pin(async { Ok(AgentLink::Refused("asked".into())) })
+			}),
+		});
+		let ask = |tools: &agent_tools::Handler, method: &str, params: serde_json::Value| {
+			let body = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
+			tauri::async_runtime::block_on(tools(body.to_string())).expect("a reply")
+		};
+		let list = |project: &str| {
+			let tools = mgr.agent_tools("s1", project, Path::new("/")).into_handler();
+			ask(&tools, "tools/list", serde_json::json!({})).contains("linkIssue")
+		};
+		assert!(!list("p1"));
+		offered.store(true, Ordering::SeqCst);
+		assert!(list("p1") && !list("p2"));
+
+		let tools = mgr.agent_tools("s1", "p1", Path::new("/")).into_handler();
+		let call = || {
+			let args =
+				serde_json::json!({ "name": "linkIssue", "arguments": { "issue": "BIL-1" } });
+			ask(&tools, "tools/call", args)
+		};
+		assert!(call().contains("asked"));
+		// The human turned it off since: nobody asks Linear.
+		offered.store(false, Ordering::SeqCst);
+		assert!(call().contains("no longer uses Linear"));
+		assert_eq!(*seen.lock().unwrap(), [("p1".to_string(), "BIL-1".to_string())]);
 	}
 
 	/// One PTY's status events leave in the order its status was written, and

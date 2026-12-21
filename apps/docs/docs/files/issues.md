@@ -8,7 +8,7 @@ import Shot from '@site/src/components/Shot';
 # Issues
 
 With [Linear](https://linear.app) connected, the panel has an **Issues** tab. It lists the issues
-linked to the session in front, or to every session of the project when no session is in front.
+linked to the session in front, or to any session of the project when no session is in front.
 
 <Shot
   src={require('../../../../assets/images/guide/issues-tab@2x.png').default}
@@ -30,16 +30,19 @@ there is none, factorai says so and keeps it in a file only your user can read.
 
 One workspace is connected at a time. **Disconnect** deletes the key.
 
-Once Linear is connected, every project has the tab. To leave one out, open the project's menu and
+Once Linear is connected, every project has the tab by default. To leave one out, open the project's menu and
 set **Issue tracker** to **None**, or change the default in the same section of the settings.
 
 ## Linking an issue
+
+An issue is linked to a session, so the search field is there when a session is in front.
 
 - **Search.** Type a key or a few words in the field at the top of the tab, or paste an issue's URL.
   An empty field lists the open issues assigned to you.
 - **From the branch.** A branch named `ada/bil-142-double-invoices` links `BIL-142`.
 - **From your prompt.** An issue's Linear URL in something you typed links it.
-- **By the agent.** An agent can link an issue to its own session over MCP. It cannot unlink one.
+- **By the agent.** An agent can link the issue it works on to its own session over MCP. It cannot
+  unlink one. Only sessions started after Linear was connected have the tool.
 
 Each card says which of these linked it. **Unlink** removes the link from the session, and only you
 can put it back: neither the branch, a prompt nor the agent links that issue to that session again.
@@ -48,6 +51,9 @@ can put it back: neither the branch, a prompt nor the agent links that issue to 
 
 ## When Linear is asked
 
-When you open the tab, then once a minute while the tab is in front and the window has focus. The
-refresh button asks at once. When Linear cannot be reached, the issues stay as they were last read,
-and the tab says so.
+The linked issues are refreshed when you open the tab, then once a minute while the tab is in front
+and the window has focus. The refresh button asks at once. Linear is also asked when you search, when
+an agent links an issue, and when you connect or open **Settings › Integrations**. factorai never asks
+it at launch.
+
+When Linear cannot be reached, the issues stay as they were last read, and the tab says so.
