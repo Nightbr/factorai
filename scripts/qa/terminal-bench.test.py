@@ -55,6 +55,22 @@ class TerminalBenchTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "lost"):
             check({"text": "", "order": ["spawn", "exit:0"]})
 
+    def test_pressure_requires_saturation_reserve_and_a_complete_drain(self):
+        check = bench["check_pressure"]
+        pressure = {"blocked": 1536 * 1024, "echoMs": 17}
+        peak = {"windowPeak": 2 * 1024 * 1024, "streamPeak": 512 * 1024}
+        drained = {"charged": 0, "pending": 0, "streams": [{}] * 9}
+        check(pressure, drained, [peak])
+        for key in peak:
+            with self.assertRaisesRegex(ValueError, "over output budget"):
+                check(pressure, drained, [peak, {**peak, key: peak[key] + 1}])
+        for bad in (dict(pressure, blocked=0), dict(pressure, echoMs=5000)):
+            with self.assertRaisesRegex(ValueError, "missing saturation"):
+                check(bad, drained, [peak])
+        for bad in (dict(drained, pending=1), dict(drained, charged=1), dict(drained, streams=[])):
+            with self.assertRaisesRegex(ValueError, "incomplete pressure drain"):
+                check(pressure, bad, [peak])
+
     def test_early_exit_with_success_code_is_incomplete(self):
         run = {"exit": 0, "rssKiB": [100], "records": [{"phase": "short"}, {"phase": "complete"}]}
         with self.assertRaisesRegex(ValueError, "incomplete phases"):
