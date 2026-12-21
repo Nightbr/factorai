@@ -26,6 +26,11 @@ export function comparablePath(path: string): string {
 	return isWindowsPath(path) ? path.replaceAll('\\', '/').toLowerCase() : path;
 }
 
+/** Git and the agent can spell the same Windows checkout differently (F21). */
+export function samePath(a: string, b: string): boolean {
+	return comparablePath(trimSeparator(a)) === comparablePath(trimSeparator(b));
+}
+
 /**
  * `path` expressed against the project root, for "Copy relative path" (F12).
  *

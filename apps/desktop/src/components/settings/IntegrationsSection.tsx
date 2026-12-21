@@ -24,6 +24,7 @@ import { queryKeys } from '@lib/queryKeys';
 import { binaryOverride } from '@lib/settingsDraft';
 import { openOutside } from '@lib/openOutside';
 import { cmd } from '@lib/tauri';
+import { binaryPathExample, windowsHost } from '@lib/wsl';
 import type { BinaryProbe } from '@components/settings/AgentsSection';
 
 /** Which forge CLI a card, a draft field or a probe is about. */
@@ -368,7 +369,7 @@ function ForgeCard({
 					data-testid={`settings-${forge.id}-binary`}
 					// Empty, with the detected path as the placeholder — prefilling it
 					// would pin auto-detection the first time Save is pressed (F11).
-					placeholder={status?.binaryPath ?? `/path/to/${forge.id}`}
+					placeholder={status?.binaryPath ?? binaryPathExample(forge.id)}
 					spellCheck={false}
 					autoComplete="off"
 					className="font-mono text-xs"
@@ -419,7 +420,11 @@ function NextStep({
 		return (
 			<SettingRow
 				label={`Install the ${forge.cliName}`}
-				description="Then check again. factorai finds it on your PATH, in a login shell, or in the usual install folders."
+				description={
+					windowsHost
+						? `Then check again. If ${forge.id}.exe is missing from your PATH, enter its full path below.`
+						: 'Then check again. factorai finds it on your PATH, in a login shell, or in the usual install folders.'
+				}
 				stacked
 			>
 				<div className="flex flex-wrap gap-2">

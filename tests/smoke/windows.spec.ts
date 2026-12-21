@@ -6,11 +6,54 @@ test.use({
 	userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36',
 });
 
+test.beforeEach(async ({ page }) => {
+	// Match the emulated WebView2 user agent even on macOS, where the hotkey
+	// library would otherwise resolve Mod to Command (F28).
+	await page.addInitScript(() => Object.defineProperty(navigator, 'platform', { value: 'Win32' }));
+});
+
 function calls(page: Page, command: string) {
 	return page.evaluate(
 		(name) => window.__FACTORAI_TEST_CALLS__?.filter((c) => c.name === name),
 		command,
 	);
+}
+
+for (const host of ['Windows', 'WSL']) {
+	test(`@smoke Ctrl+, opens settings with CLI paths for ${host}`, async ({ page }) => {
+		const windows = host === 'Windows';
+		if (!windows) {
+			await page.addInitScript(() => Object.assign(window, { __FACTORAI_DISTRO__: 'Debian' }));
+		}
+		await installMockBridge(page, { projects: [] });
+		await page.goto('/');
+		await expect(page.getByTestId('open-settings')).toBeVisible();
+		await page.keyboard.press('Control+Comma');
+		await page.getByTestId('settings-agent-claude-toggle').click();
+		await expect(page.getByTestId('settings-claude-binary')).toHaveAttribute(
+			'placeholder',
+			windows ? 'C:\\Tools\\claude.exe' : '/path/to/claude',
+		);
+		await page.getByTestId('settings-nav-integrations').click();
+		const field = page.getByTestId('settings-gh-binary');
+		await expect(field).toHaveAttribute(
+			'placeholder',
+			windows ? 'C:\\Tools\\gh.exe' : '/path/to/gh',
+		);
+		const value = windows ? 'C:\\Program Files\\GitHub CLI\\gh.exe' : '/usr/bin/gh';
+		await field.fill(value);
+		await field.blur();
+		await expect(page.getByTestId('settings-integration-github')).toContainText(
+			'Found, but it reported no version',
+		);
+		await page.getByTestId('settings-save').click();
+		await expect
+			.poll(() => calls(page, 'set_setting'))
+			.toContainEqual({
+				name: 'set_setting',
+				args: { key: 'ghBinaryPath', value },
+			});
+	});
 }
 
 test('@smoke Windows discovers WSL on request and launches only the selected host', async ({

@@ -1,3 +1,5 @@
+import { isWindows } from '@lib/platform';
+
 /** The shell sets these before imports so persisted tabs hydrate from the
  *  selected distribution, even on the first frame (ADR-0086). */
 declare global {
@@ -8,6 +10,13 @@ declare global {
 }
 
 export const distro = typeof window === 'undefined' ? null : (window.__FACTORAI_DISTRO__ ?? null);
+
+/** A WSL window uses Windows shortcuts but runs Linux executables (ADR-0086). */
+export const windowsHost = isWindows() && !distro;
+
+export function binaryPathExample(binary: string): string {
+	return windowsHost ? `C:\\Tools\\${binary}.exe` : `/path/to/${binary}`;
+}
 
 export function storageKey(key: string): string {
 	return distro ? `${key}.wsl.${distro.toLowerCase()}` : key;

@@ -1018,7 +1018,9 @@ F10, which owns the rule.
 **Edge cases.**
 - `claude` not in PATH → three-tier discovery (PATH → login shell →
   candidate probe) per `03-backend-rust.md`. Only fail if all three miss;
-  surface the error with a "Set claude path" override hint.
+  surface the error with a "Set claude path" override hint. Native Windows
+  looks for an executable (`.exe`) on `PATH` and in known install folders,
+  skipping the login shell. WSL uses Linux discovery.
 - **`claude` found but nothing *it* runs is** → the session's own `PATH` is
   resolved from the login shell, not inherited from this GUI process, because a
   GUI process has never sourced an rc file and so has neither Homebrew nor any
@@ -8175,6 +8177,8 @@ still pending, then success. A PR with no checks rolls up to `none`.
 
 The same three tiers as an agent's binary (annex A § A.1): the `github.binary`
 override, then `PATH`, then a login shell, then the known install locations.
+Native Windows skips the login shell and looks for `gh.exe` or `glab.exe`.
+WSL uses the Linux tools installed in the selected distribution.
 As for the agents, an override that does not resolve is not replaced by the
 probe. `gh` runs with prompts, colour and update notices turned off, and with
 the AppImage's own library paths removed from its environment

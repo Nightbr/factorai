@@ -30,6 +30,7 @@ import { usePullRequests } from '@hooks/usePullRequests';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { formatRelative } from '@lib/format';
 import { type ForgeTerms, forgeTerms } from '@lib/forgeTerms';
+import { samePath } from '@lib/paths';
 import { queryKeys } from '@lib/queryKeys';
 import { openOutside } from '@lib/openOutside';
 import { cmd } from '@lib/tauri';
@@ -328,11 +329,12 @@ function SessionsOnBranch() {
 		queryFn: () => cmd.listSessions(projectId ?? ''),
 		enabled: Boolean(projectId),
 	});
+	if (!projectId || !projectRoot || !root) return null;
 	const here = (sessionsQ.data ?? []).filter((s) => {
 		const resolved = resolveCheckout(worktrees, undefined, s);
-		return (resolved?.path ?? projectRoot) === root;
+		return samePath(resolved?.path ?? projectRoot, root);
 	});
-	if (!projectId || here.length === 0) return null;
+	if (here.length === 0) return null;
 	// The most recent few: a long-lived checkout such as the project's own has
 	// every session it ever ran, and the card is about the PR, not the history.
 	const shown = here.slice(0, SESSIONS_SHOWN);

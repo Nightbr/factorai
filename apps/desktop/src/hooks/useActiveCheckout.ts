@@ -4,6 +4,7 @@ import { useParams } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { checkoutContaining, useWorktrees } from '@hooks/useWorktrees';
+import { samePath } from '@lib/paths';
 import { cmd } from '@lib/tauri';
 import { queryKeys } from '@lib/queryKeys';
 import { useTerminalStore } from '@store/terminalStore';
@@ -117,7 +118,7 @@ export function useActiveCheckout(): ActiveCheckout {
 		// Step 4 is *not* "the checkout containing the project root": a project
 		// inside a monorepo is not its repository's checkout, and rooting the panel
 		// on the repository would silently widen what F12 shows.
-		const isLinked = Boolean(resolved && projectRoot && resolved.path !== projectRoot);
+		const isLinked = Boolean(resolved && projectRoot && !samePath(resolved.path, projectRoot));
 
 		return {
 			projectId,
@@ -150,7 +151,7 @@ export function resolveCheckout(
 	session: Pick<SessionSummary, 'worktree' | 'touchedPaths' | 'lastCwd' | 'cwd'> | undefined,
 ): GitWorktree | undefined {
 	const known = (path: string | null | undefined) =>
-		path ? worktrees.find((w) => w.path === path && w.exists) : undefined;
+		path ? worktrees.find((w) => w.exists && samePath(w.path, path)) : undefined;
 
 	return (
 		// 1. What the agent said — this run's signal ahead of the stored row,

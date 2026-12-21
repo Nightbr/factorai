@@ -66,8 +66,8 @@ import type {
 	TrackerChoice,
 } from '@factorai/types';
 import { createTerminalDelivery } from './terminalDelivery';
-import { basename } from '@lib/paths';
-import { desktopPath, distro } from '@lib/wsl';
+import { basename, isWindowsPath } from '@lib/paths';
+import { desktopPath, distro, windowsHost, wslFolder } from '@lib/wsl';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { type Banner, type NotificationTarget, targetOf } from '@lib/notifications';
 import { type UnlistenFn, listen as tauriListen } from '@tauri-apps/api/event';
@@ -1993,24 +1993,21 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			}
 			return undefined as unknown as T;
 		}
-		case 'validate_glab_binary': {
-			const path = String(args?.path ?? '');
-			const ok = path.endsWith('/glab');
-			return {
-				installed: ok,
-				binaryPath: ok ? path : null,
-				version: ok ? (fx?.glabStatus?.version ?? null) : null,
-			} as unknown as T;
-		}
+		case 'validate_glab_binary':
 		case 'validate_gh_binary': {
-			// Any path ending in `/gh` resolves, as `agentStatusFor` treats the
-			// agents: enough for the override field's blur check to be exercised.
+			// Stand in for a runnable binary by its name on the selected host.
+			const binary = name === 'validate_gh_binary' ? 'gh' : 'glab';
+			const status = binary === 'gh' ? fx?.ghStatus : fx?.glabStatus;
 			const path = String(args?.path ?? '');
-			const ok = path.endsWith('/gh');
+			const ok = windowsHost
+				? isWindowsPath(path) &&
+					!wslFolder(path) &&
+					basename(path).toLowerCase() === `${binary}.exe`
+				: path.endsWith(`/${binary}`);
 			return {
 				installed: ok,
 				binaryPath: ok ? path : null,
-				version: ok ? (fx?.ghStatus?.version ?? null) : null,
+				version: ok ? (status?.version ?? null) : null,
 			} as unknown as T;
 		}
 		case 'forge_pull_requests': {
