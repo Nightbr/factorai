@@ -2014,7 +2014,11 @@ fn spawn_reader(
 					let Some(piece) = output.next(&id, remaining) else { break };
 					remaining -= piece.bytes.len();
 					#[cfg(feature = "terminal-bench")]
-					crate::terminal_bench::delivered(piece.bytes.len());
+					let _timer = crate::terminal_bench::sending(piece.bytes.len());
+					#[cfg(feature = "terminal-bench")]
+					if crate::terminal_bench::send_raw(&id, &piece, output) {
+						continue;
+					}
 					(on_data)(TerminalDataEvent {
 						id: id.clone(),
 						epoch: piece.epoch,

@@ -808,22 +808,25 @@ PTYs is a shape worth revisiting, and it is not what this finding was about.
 ### P2 — after the tag, each measured first
 
 **PERF-15 — `terminal:data` is base64 inside JSON inside a JavaScript string, evaluated on the main thread, then decoded again.**
-Impact M to H under load, cost M (supersedes ADR-0002's event choice),
-needs a profile.
-One emit is one `webview.eval()` per webview carrying the payload once
-(verified in tauri 2.11.2); a busy session is up to 60 evaluations a second
-of up to 43 KB of source, then `JSON.parse`, then `atob` and a char-code loop
-(`ts/lib/base64.ts:5-10`) before `term.write`. The original per-terminal listeners invoked N
-callbacks on every chunk. #127 replaces them with one dispatcher per renderer
-(ADR-0085). Tauri 2's `ipc::Channel` with
-`InvokeResponseBody::Raw` delivers bytes over the custom protocol with no
-base64, no JSON and no script evaluation.
-*Fix.* `terminal_subscribe(id, Channel)` per pooled terminal, one listener
-each; keep the event for the mock lane; a spec change in `03-backend-rust.md`
-§ "Tauri events", the `packages/types` mirror, and an ADR superseding
-ADR-0002's transport.
-*Measure.* Main-thread time per chunk on WebKitGTK with `cat` of a large
-file, and the keystroke-to-glyph budget under load, before and after.
+Impact M to H under load, cost M. ADR-0002 specifies base64 events.
+One renderer listener now routes by terminal ID (ADR-0085), with raw-byte
+credit through the xterm callback (ADR-0086).
+
+The pinned Tauri 2.12.7 `ipc/channel.rs` has **two** raw paths. Below
+1,024 bytes it evaluates a JavaScript `Uint8Array` built from an array
+of decimal numbers. At 1,024 bytes and above it queues the body and
+evaluates a script to fetch it by ID. Both deliver an `ArrayBuffer` to
+the channel callback. Sending a serializable `Vec<u8>` would use JSON.
+
+**Decision (#129). Keep base64 events.** Raw channels reduced CPU on
+the flusher threads. Loaded typing at p95 reached the same frame estimate
+on each transport, 51 ms on macOS and 59 ms on Linux. Linux renderer CPU
+per million lines fell less than 1%. That gain does not justify changing
+ADR-0002 or adding a binary protocol to the shipping app. See
+[the paired measurements](#raw-channel-comparison-2026-12-21-129).
+Revisit if profiling points to transport as a bottleneck or Tauri changes
+its delivery paths. A migration would need a superseding ADR and updates
+to the IPC spec and shared types.
 
 **PERF-30 — Dragging a panel edge re-rendered the document, the tree and the sidebar every frame, and resized the PTY on each one.**
 Impact H while dragging the viewer column with a markdown file open, cost L.
@@ -1307,3 +1310,98 @@ consumption rose 1 ms. The macOS estimates fell 1 ms. Both miss the
 latency improvement. Idle wake-ups remained around 130/s and 144/s for
 ten terminals. Investigate waking on demand separately from changing
 the transport (#129).
+
+### Raw channel comparison, 2026-12-21 (#129)
+
+[Raw captures in #157](https://github.com/Nightbr/factorai/pull/157)
+· [Measured revision](https://github.com/Nightbr/factorai/commit/95ad7810495a1d65651cd9cb2d0ff914a236dc64)
+· [Rerun instructions](../scripts/qa/README.md#comparing-pty-transports)
+
+Four fresh pairs per engine, reversing which transport ran first after
+each pair. One release executable per engine, Rust 1.100.1, Tauri 2.12.7,
+`@tauri-apps/api` 2.12.5. The same 14-core M4 Max ran WKWebView on
+macOS 26.6.2 (1400×868 at 2×, 139×46 cells), then WebKitGTK 2.54.3 on
+Debian 13 arm64 under OrbStack and Xvfb (1400×900 at 1×, 140×51 cells).
+Compare within a platform. Linux used a virtual display.
+
+Both paths used ten PTYs, one terminal ID lookup per chunk and the same
+16/100 ms cadence, 32 KiB chunk limit, 512 KiB per PTY, 2 MiB per window,
+focused reserve and cumulative receipts. A single QA channel replaced
+the data event. Each message added 80 bytes for the two UUIDs and the
+offset. The exit event and Rust status scan stayed in place.
+
+Nearest ranks in ms at p50 / p95 / p99 / max across 120 keys per condition
+and 72 switches per column. Echo ends at xterm entry, consumption at the
+write callback, and frame at the first opportunity with the marker in the
+DOM. The frame estimate includes scheduling. P3 targets remain proposals.
+
+| Metric | macOS event | macOS raw | Linux event | Linux raw |
+| --- | ---: | ---: | ---: | ---: |
+| Quiet echo | 12 / 22 / 25 / 31 | 11 / 22 / 24 / 26 | 13 / 24 / 26 / 32 | 12 / 22 / 28 / 29 |
+| Quiet consumption | 12 / 22 / 25 / 31 | 12 / 22 / 24 / 26 | 13 / 25 / 27 / 33 | 13 / 22 / 28 / 29 |
+| Quiet frame | 33 / 51 / 52 / 65 | 33 / 50 / 52 / 53 | 41 / 56 / 57 / 61 | 39 / 55 / 60 / 62 |
+| Loaded echo | 11 / 22 / 24 / 24 | 9 / 22 / 24 / 24 | 11 / 24 / 28 / 113 | 13 / 23 / 29 / 32 |
+| Loaded consumption | 11 / 22 / 24 / 24 | 10 / 22 / 24 / 24 | 11 / 24 / 28 / 113 | 13 / 23 / 29 / 32 |
+| Loaded frame | 35 / 51 / 53 / 54 | 34 / 51 / 53 / 54 | 46 / 59 / 91 / 176 | 43 / 59 / 70 / 72 |
+| Loaded frames over 50 ms | 11 of 120 | 7 of 120 | 36 of 120 | 44 of 120 |
+| Tab switch | 11 / 19 / 27 / 27 | 11 / 17 / 20 / 20 | 14 / 31 / 43 / 43 | 15 / 31 / 48 / 48 |
+| Worst drift of a 16 ms timer through replay | 12 | 13 | 101 | 103 |
+| Million lines, in run order | 691 / 676 / 679 / 696 | 685 / 683 / 693 / 688 | 782 / 794 / 817 / 801 | 784 / 793 / 808 / 762 |
+| Median replay rate (MiB/s) | 10.98 | 10.96 | 9.43 | 9.54 |
+
+**CPU.** The first six rows give mean microseconds per chunk, weighted
+by the number of chunks in each run.
+The flusher clock covers framing or encoding through return from send.
+The Linux renderer clock covers the entire WebKit web process main
+thread during each phase, including xterm, frame work and validation.
+It cannot isolate decoding. No renderer CPU clock was collected on macOS.
+
+| Metric | macOS event | macOS raw | Linux event | Linux raw |
+| --- | ---: | ---: | ---: | ---: |
+| Quiet flusher | 56.44 | 28.38 | 54.52 | 34.63 |
+| Loaded flusher | 34.76 | 21.98 | 18.13 | 11.19 |
+| Replay flusher | 34.99 | 9.14 | 25.11 | 3.79 |
+| Quiet renderer | — | — | 12,008.86 | 12,341.67 |
+| Loaded renderer | — | — | 3,692.79 | 3,896.67 |
+| Replay renderer | — | — | 1,930.66 | 1,923.09 |
+| Replay chunks, total | 1,027 | 1,028 | 1,056 | 1,053 |
+| Mean renderer CPU per replay (ms) | — | — | 509.7 | 506.25 |
+
+**Memory and flow control.** Peak bytes through the million lines unless
+marked as pressure. RSS samples cover the app PID every 500 ms over
+the entire run, excluding WebKit helpers. Pressure holds nine consumers
+before the focused echo and switch.
+
+| Metric | macOS event | macOS raw | Linux event | Linux raw |
+| --- | ---: | ---: | ---: | ---: |
+| Peak app RSS (KiB) | 126,944 | 126,704 | 227,612 | 221,688 |
+| Peak unsent for one PTY | 320,256 | 320,112 | 389,025 | 283,952 |
+| Peak pending in xterm | 320,256 | 320,112 | 389,025 | 283,952 |
+| Peak sent without receipt | 320,256 | 447,368 | 524,211 | 458,776 |
+| Peak charged across the window | 479,696 | 524,288 | 524,232 | 524,200 |
+| Pressure peak per PTY | 524,288 | 524,288 | 524,288 | 524,288 |
+| Pressure peak across the window | 1,915,904 | 1,914,880 | 1,990,606 | 1,872,853 |
+| Focused echo under pressure (ms, run order) | 4 / 23 / 7 / 22 | 6 / 13 / 22 / 8 | 8 / 10 / 8 / 11 | 8 / 10 / 17 / 16 |
+
+All sixteen windows matched ordered hashes and lengths, including the
+tabless routine and the nine pressure streams. The short process delivered
+its last bytes before exit. A real reload of each renderer restored the
+23 unconfirmed footer shell bytes, including split UTF-8 and OSC, without
+the acknowledged prefix. Cancelling with the next write held left zero
+charged bytes. The channel delivered 653 messages below 1,024 bytes and 6,077
+larger messages as `ArrayBuffer` objects. Every hidden stream reached at
+least 72% of its target rate during typing.
+
+**Interpretation.** Raw delivery saved about 6.6 ms of flusher CPU per
+replay on macOS and 5.6 ms on Linux. Median replay throughput changed by
+less than 2% either way. Loaded p95 consumption was unchanged on macOS
+and 1 ms faster on Linux. Both frame estimates missed the proposed 50 ms
+target at p95. On Linux the worst observed frame improved from 176 to
+72 ms, but more keys crossed 50 ms with the channel. The event outlier
+occurred in one run. Four pairs cannot establish a reliable tail gain.
+
+Both Linux paths had one timer delay over 100 ms while typing under load.
+During the million lines the worst delay was 15 ms. The next measurement
+worth taking is a WebKitGTK main-thread trace during loaded typing,
+separating work before the xterm callback from the wait for a frame.
+Keep the existing transport in the app.

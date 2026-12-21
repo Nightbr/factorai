@@ -71,6 +71,34 @@ class TerminalBenchTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "incomplete pressure drain"):
                 check(pressure, bad, [peak])
 
+    def test_pairs_reverse_order_and_default_stays_on_events(self):
+        schedule = bench["schedule"]
+        self.assertEqual(list(schedule(2, False)), ["event", "event"])
+        self.assertEqual(list(schedule(2, True)), ["event", "channel", "channel", "event"])
+
+    def test_transport_proof_spans_both_renderers(self):
+        check = bench["check_transport"]
+        held = dict(events=7, raw=7, small=4, large=3, charged=23, bytes=23)
+        end = dict(events=9, raw=9, small=2, large=0, cancelled=True, charged=0)
+        check("channel", held, end)
+        check("event", dict(held, raw=0, small=0, large=0), dict(end, raw=0, small=0))
+        for bad in (dict(end, small=1), dict(end, raw=8), dict(end, cancelled=False),
+                    dict(end, charged=4)):
+            with self.assertRaises(ValueError):
+                check("channel", held, bad)
+        with self.assertRaises(ValueError):
+            check("channel", dict(held, small=7, large=0), end)
+        with self.assertRaises(ValueError):
+            check("event", held, end)
+
+    def test_cpu_uses_phase_deltas(self):
+        cpu = bench["cpu_per_chunk"]
+        start = dict(events=5, sendNs=5000, rendererNs=8000)
+        end = dict(events=7, sendNs=7000, rendererNs=13000)
+        self.assertEqual(cpu(start, end), dict(chunks=2, sendUs=1, rendererUs=2.5))
+        with self.assertRaises(ValueError):
+            cpu(start, start)
+
     def test_early_exit_with_success_code_is_incomplete(self):
         run = {"exit": 0, "rssKiB": [100], "records": [{"phase": "short"}, {"phase": "complete"}]}
         with self.assertRaisesRegex(ValueError, "incomplete phases"):

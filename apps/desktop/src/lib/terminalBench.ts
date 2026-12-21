@@ -6,6 +6,7 @@ import type { RegisteredRouter } from '@tanstack/react-router';
 import { emit } from '@tauri-apps/api/event';
 import { getIdentifier } from '@tauri-apps/api/app';
 import { cmd, homeDir, terminalDelivery } from './tauri';
+import { received } from './terminalBenchTransport';
 import { queryKeys } from './queryKeys';
 
 const now = () => performance.now();
@@ -38,7 +39,14 @@ let peak = 0;
 let phase = 'setup';
 let drift: number[] = [];
 const sample = (name: string, data: Record<string, unknown> = {}) => {
-	const result = emit('qa:terminal-sample', { phase: name, at: now(), drift, peak, ...data });
+	const result = emit('qa:terminal-sample', {
+		phase: name,
+		at: now(),
+		drift,
+		peak,
+		...received,
+		...data,
+	});
 	drift = [];
 	peak = pending;
 	phase = name;
@@ -146,7 +154,7 @@ async function shortProcess(projectId: string, cwd: string) {
 		terminalId,
 		{
 			data(bytes, consumed) {
-				text += atob(bytes);
+				text += String.fromCharCode(...bytes);
 				order.push('data');
 				consumed();
 			},
@@ -305,6 +313,81 @@ async function workload(router: RegisteredRouter, query: QueryClient) {
 		streams: background.map((f) => f.totals()),
 		foreground: active.totals(),
 	});
+	await beforeReload(projectId, project.realPath);
+}
+
+// Exercise a real renderer reload after the comparable P9 timings. The shell
+// writes each fragment only when asked, so separate deliveries are guaranteed.
+const reloadKey = 'qa-shell';
+async function beforeReload(projectId: string, cwd: string) {
+	const terminalId = crypto.randomUUID();
+	const clientKey = `shell:${crypto.randomUUID()}`;
+	let text = '';
+	let held = false;
+	let failure: unknown;
+	const off = terminalDelivery.connect(
+		terminalId,
+		{
+			data(bytes, consumed) {
+				text += String.fromCharCode(...bytes);
+				if (!held) consumed();
+			},
+			exit: () => {
+				failure = new Error('Shell exited before reload');
+			},
+			ready: () => {},
+			failed: (error) => {
+				failure = error;
+			},
+		},
+		async () => {
+			await cmd.shellSpawn({ terminalId, clientKey, projectId, cwd, cols: 80, rows: 24 });
+			await cmd.terminalWrite(terminalId, 'exec ../producer footer\r');
+			return () => {};
+		},
+	);
+	try {
+		await until(() => failure !== undefined || text.endsWith('READY\r\n'), 'footer shell');
+		if (failure) throw failure;
+		await sleep(100);
+		held = true;
+		text = '';
+		let expected = '';
+		for (const fragment of ['\xe2', '\x82\xac\x1b]0;ben', 'ch\x07replayed\r\n']) {
+			expected += fragment;
+			await cmd.terminalWrite(terminalId, '+');
+			await until(() => text.length >= expected.length, 'split shell output');
+			if (text !== expected) throw new Error('Corrupt shell output');
+		}
+		await sample('held', { bytes: text.length });
+		sessionStorage.setItem(reloadKey, clientKey);
+	} finally {
+		off();
+	}
+}
+
+async function afterReload(key: string) {
+	const firstLine = () =>
+		pooledTerminal(key)?.term.buffer.active.getLine(0)?.translateToString(true);
+	await until(() => firstLine() === '\u20acreplayed', 'unconfirmed shell suffix');
+	const shell = pooledTerminal(key);
+	const id = shell?.terminalId();
+	if (!shell || !id) throw new Error('Missing restored shell');
+	const feed = new Feed(key, shell);
+	feed.hold();
+	let cancelled = false;
+	const off = await terminalDelivery.onExit((e) => {
+		if (e.id === id) cancelled = e.killed;
+	});
+	try {
+		await cmd.terminalWrite(id, '?');
+		await until(() => feed.bytes === 4, 'unacknowledged shell output');
+		await cmd.terminalKill(id);
+		await until(() => cancelled, 'cancel with held receipt');
+		await sample('complete', { cancelled });
+	} finally {
+		off();
+	}
 }
 
 export async function run(router: RegisteredRouter, query: QueryClient) {
@@ -317,12 +400,17 @@ export async function run(router: RegisteredRouter, query: QueryClient) {
 	}, 16);
 	try {
 		await sleep(800);
-		await workload(router, query);
-		await sample('complete');
+		const shell = sessionStorage.getItem(reloadKey);
+		if (shell) await afterReload(shell);
+		else {
+			await workload(router, query);
+			window.location.reload();
+			return;
+		}
 	} catch (e) {
 		await sample('error', { after: phase, message: String(e) });
 	} finally {
 		clearInterval(timer);
-		await cmd.appQuitConfirmed();
 	}
+	await cmd.appQuitConfirmed();
 }

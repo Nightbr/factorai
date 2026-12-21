@@ -18,7 +18,6 @@ import { activateFileLink, fileLinkContext } from '@components/terminal/fileLink
 import { useFileLinks } from '@hooks/useFileLinks';
 import type { RoutineFireEvent, TerminalStatusDto, UnreadSession } from '@factorai/types';
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys';
-import { base64ToBytes } from '@lib/base64';
 import { formatError } from '@lib/errors';
 import { isPanelDragging, onPanelDragEnd } from '@lib/panelDrag';
 import { hotkeysOverTerminal, isDigitsOverTerminal, mergeKeymap } from '@lib/keymap';
@@ -615,7 +614,7 @@ export function attachStream(
 		{
 			data(bytes, consumed) {
 				prompt?.output();
-				term.write(base64ToBytes(bytes), consumed);
+				term.write(bytes, consumed);
 			},
 			exit({ code }) {
 				entry.startingId = undefined;
