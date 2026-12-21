@@ -1,6 +1,14 @@
 """Offline checks for the native workload's acceptance rules."""
 
+import os
 import runpy
+import select
+import signal
+import subprocess
+import sys
+import termios
+import time
+import tty
 import unittest
 from pathlib import Path
 
@@ -46,6 +54,39 @@ class TerminalBenchTests(unittest.TestCase):
             bench["check_feed"](feed, b"KO\r\n")
         with self.assertRaises(ValueError):
             bench["check_feed"](dict(feed, consumed=3), b"OK\r\n")
+
+    def test_producer_controls_line_endings_on_a_real_pty(self):
+        # P9 (#166). The kernel fault is intermittent. Check its precondition
+        # as well as the actual bytes, so this also fails on a clean old run.
+        producer = Path(__file__).with_name("terminal-producer.py")
+        master, slave = os.openpty()
+        try:
+            tty.setraw(slave, termios.TCSANOW)
+            with subprocess.Popen(
+                [sys.executable, producer], stdin=slave, stdout=slave, start_new_session=True,
+                env={"LC_ALL": "C"},
+            ) as child:
+                try:
+                    os.write(master, b"?!?")
+                    data = bytearray()
+                    deadline = time.monotonic() + 20
+                    while not data.endswith(b"1000000\r\nOK\r\n"):
+                        remaining = deadline - time.monotonic()
+                        self.assertTrue(remaining > 0 and select.select([master], [], [], remaining)[0],
+                                        "timeout waiting for the synthetic replay")
+                        data.extend(os.read(master, 8192))
+                    self.assertFalse(termios.tcgetattr(slave)[1] & termios.OPOST)
+                finally:
+                    if child.poll() is None:
+                        os.killpg(child.pid, signal.SIGTERM)
+        finally:
+            os.close(slave)
+            os.close(master)
+        expected = subprocess.check_output(
+            ["/usr/bin/seq", "-f", "%.0f", "1", "1000000"], env={"LC_ALL": "C"}
+        ).replace(b"\n", b"\r\n")
+        self.assertEqual(len(data), 7888896 + 8)
+        self.assertTrue(data == b"OK\r\n" + expected + b"OK\r\n")
 
     def test_short_process_can_beat_spawn_but_exit_must_follow_data(self):
         check = bench["check_short"]
