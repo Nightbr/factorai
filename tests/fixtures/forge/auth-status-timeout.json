@@ -1,0 +1,14 @@
+{
+  "hosts": {
+    "github.com": [
+      {
+        "state": "timeout",
+        "active": true,
+        "host": "github.com",
+        "login": "octo-user",
+        "tokenSource": "keyring",
+        "gitProtocol": "ssh"
+      }
+    ]
+  }
+}

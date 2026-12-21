@@ -775,6 +775,149 @@ pub enum RemoteHost {
 	Other,
 }
 
+/// What `check_gh_cli` found (F33, ADR-0082): where `gh` is, and whether it can
+/// answer for anyone. Mirrors `@factorai/types` `GhStatus`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhStatus {
+	pub state: GhState,
+	pub binary_path: Option<String>,
+	pub version: Option<String>,
+	/// Every host `gh auth status` reports, signed in or not. Empty when `gh`
+	/// is missing or knows no host.
+	pub hosts: Vec<GhHost>,
+}
+
+/// The four states the Integrations section draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum GhState {
+	/// No binary at the override, or none the three tiers found.
+	NotInstalled,
+	/// `gh` is here and knows no host it can use: run `gh auth login`.
+	SignedOut,
+	/// At least one host answered with a valid login.
+	Connected,
+	/// A host is configured but did not answer — offline, or a VPN is down.
+	Unreachable,
+}
+
+/// One host from `gh auth status`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GhHost {
+	pub host: String,
+	pub login: Option<String>,
+	/// The account `gh` uses for this host when it has several.
+	pub active: bool,
+	/// The login was checked against the host and is valid.
+	pub ok: bool,
+}
+
+/// Every pull request whose head is one checkout's branch (F33). A failure is
+/// a `status`, never an `Err`: offline or signed out is something to explain,
+/// not to toast. Mirrors `@factorai/types` `PullRequests`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequests {
+	pub status: PullRequestsStatus,
+	/// The branch that was looked up: the upstream's name when the local branch
+	/// tracks one, since that is the head GitHub knows. `None` when detached or
+	/// not a repository.
+	pub branch: Option<String>,
+	/// Open first, then by last update, newest first.
+	pub pull_requests: Vec<PullRequest>,
+	/// `gh`'s own words, for `failed` only.
+	pub message: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PullRequestsStatus {
+	/// The query ran; `pull_requests` may still be empty.
+	Ready,
+	/// The checkout is not in a git repository.
+	NoRepository,
+	/// HEAD is detached, so there is no branch to look a PR up by.
+	Detached,
+	/// The remote is not on GitHub (nor a host `gh` is signed in to).
+	NotGitHub,
+	GhMissing,
+	SignedOut,
+	Unreachable,
+	/// Several remotes and `gh` would not pick one: `gh repo set-default`.
+	NoDefaultRepo,
+	/// Anything else `gh` refused, with its message.
+	Failed,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequest {
+	pub number: u64,
+	pub title: String,
+	pub url: String,
+	pub state: PullRequestState,
+	pub is_draft: bool,
+	pub head_ref: String,
+	pub base_ref: String,
+	pub additions: u64,
+	pub deletions: u64,
+	/// RFC 3339, as GitHub sends it.
+	pub updated_at: String,
+	pub review_decision: Option<ReviewDecision>,
+	pub checks: Vec<PullRequestCheck>,
+	pub rollup: CheckRollup,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PullRequestState {
+	Open,
+	Closed,
+	Merged,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ReviewDecision {
+	Approved,
+	ChangesRequested,
+	ReviewRequired,
+}
+
+/// One check run or commit status on the PR's head.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestCheck {
+	pub name: String,
+	pub status: CheckStatus,
+	pub url: Option<String>,
+	pub started_at: Option<String>,
+	pub completed_at: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CheckStatus {
+	Pending,
+	Success,
+	Failure,
+	/// Neutral, skipped or cancelled: finished, and neither a pass nor a fail.
+	Neutral,
+}
+
+/// One word for all of a PR's checks: any failure wins, then anything still
+/// running, then success. `None` when the PR has no checks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CheckRollup {
+	None,
+	Pending,
+	Success,
+	Failure,
+}
+
 /// One file touched by a commit.
 ///
 /// `GitChange` minus `group`: a commit's diff is not staged, unstaged or
@@ -910,6 +1053,9 @@ pub enum SettingKey {
 	/// `alpha`. Unset → `stable`. Rust reads it because the check runs there —
 	/// the plugin's JS `check()` cannot be given an endpoint.
 	UpdateChannel,
+	/// Absolute path to the `gh` binary (F33, ADR-0082). Unset → the same
+	/// three-tier probe the agents use.
+	GhBinaryPath,
 }
 
 impl SettingKey {
@@ -928,6 +1074,7 @@ impl SettingKey {
 			SettingKey::RoutinesMaxConcurrent => "routines.max_concurrent",
 			SettingKey::RoutinesOpenTab => "routines.open_tab",
 			SettingKey::UpdateChannel => "updates.channel",
+			SettingKey::GhBinaryPath => "github.binary",
 		}
 	}
 }

@@ -2492,8 +2492,8 @@ Advanced section.
 `get_setting` / `set_setting`, keyed by a **mirrored `SettingKey` union** — see
 [`03-backend-rust.md`](./03-backend-rust.md) § `settings`. The keys: the claude
 and codex binary paths, the default agent, F22's `routines.catchup_hours`,
-`routines.max_concurrent` and `routines.open_tab`, and F14's `updates.channel`
-(ADR-0064).
+`routines.max_concurrent` and `routines.open_tab`, F14's `updates.channel`
+(ADR-0064), and F33's `github.binary` (ADR-0082).
 
 The override is read by **`find_claude_binary(override)`** rather than
 `TerminalManager`'s existing `binary_override` field. That field is documented for
@@ -3446,7 +3446,8 @@ is not one.
 The icon says **where the ref lives**: a laptop for a local branch, the forge's
 own mark for a remote one, a tag for a tag. The forge comes from `origin`'s
 configured URL, read in Rust — a config read, never a request to the forge, and
-an unrecognised host gets a generic cloud rather than a guess. GitHub and GitLab
+an unrecognised host gets a generic cloud rather than a guess. A GitHub Enterprise host counts as GitHub once `gh` is signed in to it
+(F33): the forge reads a cache of `gh`'s hosts, and still never spawns `gh`. GitHub and GitLab
 marks come from `@iconify-json/simple-icons` through the same build-time
 compilation the file-type icons use (ADR-0006); lucide has no brand set.
 
@@ -7693,3 +7694,101 @@ Focus goes where the row took you; only Escape hands it back.
 
 **Not yet:** an Actions group — every keymap action with its chord, and actions
 with none today. A later slice on this palette.
+
+## F33 — Pull requests
+
+**Decided in [ADR-0082](adr/0082-forges-are-read-through-their-own-cli.md)**:
+forges are read through their own CLI, and factorai stores no credential.
+Issue #92; the agreed scope is on the issue.
+
+A session's work usually ends in a pull request, and the agent often opens it
+itself with `gh pr create`. This feature shows, beside the session, the PRs
+for the branch its checkout is on: their state, their checks and their review.
+It only reads. Creating, reviewing or merging a PR is #32.
+
+GitHub first, through `gh`. GitLab through `glab` follows on the same model.
+
+### Which PRs belong to a checkout
+
+**A PR belongs to a checkout when its head is the checkout's branch.** The
+checkout is the one the panel shows (F21): the session's own worktree when a
+session is in front, otherwise the project's main checkout. It is never the
+repository's `HEAD` in general, which may belong to a checkout nobody is
+looking at.
+
+- **The branch name GitHub knows.** A local branch that tracks
+  `origin/feature-x` under another name is looked up as `feature-x`. One with no
+  upstream is looked up by its own name.
+- **Every PR on that branch is listed**, from `gh pr list --head <branch>
+  --state all`: open ones first, then by last update, newest first, up to 20.
+- **Which repository is asked is `gh`'s call.** `gh` runs inside the checkout,
+  so its default-repo rule applies to a fork with an upstream, and
+  `gh repo set-default` is how the human changes it. When `gh` will not pick,
+  the answer says so.
+- `--head` matches by branch name only, so a PR from a fork whose branch has the
+  same name also matches. That is rare, and the row shows its head and base.
+
+Two more ways to link a PR to a session come later in #92: a PR URL the session
+printed into its transcript, and a link added by hand.
+
+### What counts as GitHub
+
+A remote counts as GitHub when its host is `github.com` (or a subdomain of it),
+or a host that `gh auth status` lists. That is how GitHub Enterprise works,
+with no setting of ours, once `gh` is signed in there. The remote is the branch's
+upstream remote, otherwise `origin`, otherwise the first remote.
+
+The known hosts are kept from the last time `gh auth status` ran. `git_status`
+and `git_graph` read that cache for the forge icon on every poll, and never
+spawn `gh` themselves.
+
+### States, not errors
+
+`forge_pull_requests` never fails for something the human fixes outside the
+app. It answers with one of these states:
+
+| State | When |
+| --- | --- |
+| `ready` | The query ran. The list may still be empty. |
+| `noRepository` | The checkout is not in a git repository. |
+| `detached` | `HEAD` is detached or unborn, so there is no branch to ask about. |
+| `notGitHub` | The remote is on another host. The panel offers no PR tab. |
+| `ghMissing` | The remote is GitHub and no `gh` was found. |
+| `signedOut` | `gh` exits 4, or says to run `gh auth login`. |
+| `unreachable` | No answer in 20 seconds, or a network error. |
+| `noDefaultRepo` | Several remotes, and `gh` asks for `gh repo set-default`. |
+| `failed` | Anything else, with `gh`'s message. |
+
+`check_gh_cli` reports `gh` itself: `notInstalled`, `signedOut`, `connected`
+(at least one host has a valid login) or `unreachable` (a host's check timed
+out). It lists every host with its login, whether it is the active account, and
+whether its login is valid.
+
+### A PR, as the payload carries it
+
+Number, title, URL, state (`open`, `closed`, `merged`), draft flag, head and
+base branch, lines added and removed, last update, review decision
+(`approved`, `changesRequested`, `reviewRequired`, or none), and every check
+on its head.
+
+A check is a GitHub Actions check run or a commit status. Each has a name, a
+status (`pending`, `success`, `failure`, `neutral` for skipped, cancelled or
+neutral), a link, and start and end times. A check run that has not completed
+is `pending`, whatever its conclusion says. GitHub sends the zero time for
+"not yet", and it is passed on as none.
+
+**The roll-up** gives all the checks one word: any failure wins, then anything
+still pending, then success. A PR with no checks rolls up to `none`.
+
+### Finding `gh`
+
+The same three tiers as an agent's binary (annex A § A.1): the `github.binary`
+override, then `PATH`, then a login shell, then the known install locations.
+As for the agents, an override that does not resolve is not replaced by the
+probe. `gh` runs with prompts, colour and update notices turned off, and with
+the AppImage's own library paths removed from its environment
+([`03-backend-rust.md`](./03-backend-rust.md) § `TerminalManager`).
+
+**Not yet** (later PRs of #92): Settings › Integrations, the PR tab in the
+panel, the PR chip on sidebar rows and tabs, and the links from a PR back to
+its sessions.
