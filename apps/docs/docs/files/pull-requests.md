@@ -33,7 +33,7 @@ to run. GitHub Enterprise hosts work once `gh` is signed in to them.
 
 <Shot
   src={require('../../../../assets/images/guide/pull-requests-integrations@2x.png').default}
-  alt="Settings, Integrations: the GitHub card with gh connected as ada-lovelace on github.com, the override path, a GitLab card for later, and the switch that shows pull requests on sessions"
+  alt="Settings, Integrations: under Forge platforms, the GitHub card folded with gh connected, a GitLab card marked for later, and the switch that shows pull requests on sessions"
 />
 
 The tab asks `gh` once when the panel opens, then once a minute while it is the tab in front and
