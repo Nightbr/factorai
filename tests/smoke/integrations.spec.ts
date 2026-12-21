@@ -51,13 +51,18 @@ test.describe('integrations', () => {
 		// The modal gets out of the way so the shell it opened can take Enter.
 		await expect(page.getByTestId('settings-modal')).toHaveCount(0);
 		await expect(page.getByTestId('shell-pane')).toHaveCount(1);
+		// The mock shell prints no prompt, so the text goes in when the wait for
+		// one gives up (4s): hence the longer poll.
 		await expect
-			.poll(async () => {
-				const calls = await page.evaluate(() => window.__FACTORAI_TEST_CALLS__ ?? []);
-				return calls
-					.filter((c) => c.name === 'terminal_write')
-					.map((c) => (c.args as { data: string }).data);
-			})
+			.poll(
+				async () => {
+					const calls = await page.evaluate(() => window.__FACTORAI_TEST_CALLS__ ?? []);
+					return calls
+						.filter((c) => c.name === 'terminal_write')
+						.map((c) => (c.args as { data: string }).data);
+				},
+				{ timeout: 10_000 },
+			)
 			// No newline: Enter is the human's.
 			.toContain('gh auth login');
 	});

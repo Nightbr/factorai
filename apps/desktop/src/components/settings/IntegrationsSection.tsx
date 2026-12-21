@@ -145,25 +145,30 @@ function IntegrationCard({
 	const bodyId = `settings-integration-${id}-body`;
 	return (
 		<div data-testid={`settings-integration-${id}`} className="rounded-md border border-border">
-			<button
-				type="button"
-				aria-expanded={open}
-				aria-controls={bodyId}
-				data-testid={`settings-integration-${id}-toggle`}
-				onClick={() => onOpen(!open)}
-				className={`flex w-full items-center gap-2 px-3 py-2 text-left ${open ? 'border-b border-border' : ''} ${
-					muted ? 'text-muted-foreground' : ''
-				}`}
-			>
-				<ChevronRight
-					className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
-					aria-hidden
-				/>
-				<Icon className="size-4 shrink-0" aria-hidden />
-				<h4 className="min-w-0 flex-1 truncate text-sm">{name}</h4>
-				{version && <span className="font-mono text-muted-foreground text-xs">{version}</span>}
-				{badge}
-			</button>
+			{/* The disclosure pattern: the heading holds the button, not the other
+			    way round, so it stays a heading for a screen reader. A raw button
+			    because it is a full-width row, as the agent cards' header is. */}
+			<h4 className="font-normal">
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-controls={bodyId}
+					data-testid={`settings-integration-${id}-toggle`}
+					onClick={() => onOpen(!open)}
+					className={`flex w-full items-center gap-2 px-3 py-2 text-left ${open ? 'border-b border-border' : ''} ${
+						muted ? 'text-muted-foreground' : ''
+					}`}
+				>
+					<ChevronRight
+						className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
+						aria-hidden
+					/>
+					<Icon className="size-4 shrink-0" aria-hidden />
+					<span className="min-w-0 flex-1 truncate text-sm">{name}</span>
+					{version && <span className="font-mono text-muted-foreground text-xs">{version}</span>}
+					{badge}
+				</button>
+			</h4>
 			<div id={bodyId} hidden={!open} className="divide-y divide-border px-3">
 				{children}
 			</div>
@@ -230,8 +235,10 @@ function GitHubCard({
 	// an override set (the agents' rule). Collapsed when all is well. Once you
 	// fold or unfold it, your choice stands.
 	const [chosen, setChosen] = useState<boolean | null>(null);
-	const needsYou =
-		binaryOverride(ghBinary) !== null || (status !== undefined && status.state !== 'connected');
+	// The override as the modal opened with it, read once like an agent card's:
+	// clearing the field must not fold the card out from under the cursor.
+	const [hadOverride] = useState(() => binaryOverride(ghBinary) !== null);
+	const needsYou = hadOverride || (status !== undefined && status.state !== 'connected');
 	const open = chosen ?? needsYou;
 
 	async function probeOnBlur() {
