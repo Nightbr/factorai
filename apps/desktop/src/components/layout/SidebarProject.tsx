@@ -68,7 +68,7 @@ import { Fragment, type ReactNode, useMemo, useState } from 'react';
 export const SIDEBAR_SESSION_LIMIT = 10;
 
 /**
- * Pinned first, then anything with a live PTY, then newest-first (F2). The
+ * Pinned first, then tabs, tabless runs and recent history (F2). The
  * comparator is `compareSessions`, shared with the project page so the two lists
  * agree; the cap and the sub-agent filter are the sidebar's own.
  *
@@ -92,7 +92,7 @@ export const SIDEBAR_SESSION_LIMIT = 10;
  */
 export function orderSessions(
 	sessions: SessionSummary[],
-	open: Record<string, unknown>,
+	open: Record<string, Partial<SessionMark>>,
 	limit = SIDEBAR_SESSION_LIMIT,
 ): SessionSummary[] {
 	const ordered = sessions.filter((s) => s.subagentOf === null).sort(compareSessions(open));

@@ -284,7 +284,12 @@ describe('sessionMarks (F22)', () => {
 			'open-one': { projectId: 'p1', status: 'working' },
 			'routine-one': { projectId: 'p1', status: 'working' },
 		});
-		expect(marks['open-one']).toEqual({ projectId: 'p1', status: 'working', background: false });
+		expect(marks['open-one']).toEqual({
+			projectId: 'p1',
+			status: 'working',
+			background: false,
+			tabIndex: 0,
+		});
 		expect(marks['routine-one']).toEqual({
 			projectId: 'p1',
 			status: 'working',
@@ -301,7 +306,7 @@ describe('sessionMarks (F22)', () => {
 
 	it('keeps a stopped tab, which has no live process at all', () => {
 		const marks = sessionMarks([{ sessionId: 'a', projectId: 'p1' }], {});
-		expect(marks.a).toEqual({ projectId: 'p1', status: 'stopped', background: false });
+		expect(marks.a).toEqual({ projectId: 'p1', status: 'stopped', background: false, tabIndex: 0 });
 	});
 });
 
@@ -312,6 +317,37 @@ describe('compareSessions', () => {
 		pinned,
 	});
 	const ids = (list: SessionSummary[]) => list.map((s) => s.id);
+
+	it('keeps tab order, then tabless starts and then history even after a refetch', () => {
+		const open = sessionMarks(
+			[
+				{ sessionId: 'b', projectId: 'p1' },
+				{ sessionId: 'a', projectId: 'p1' },
+			],
+			{
+				r1: { projectId: 'p1', status: 'working' },
+				r2: { projectId: 'p1', status: 'working' },
+			},
+		);
+		const rows = [
+			at('z', 999),
+			at('a', 1),
+			at('b', 900),
+			{ ...at('r1', 970), createdAt: 1 },
+			{ ...at('r2', 100), createdAt: 2 },
+			at('y', 999),
+		];
+		const expected = ['b', 'a', 'r2', 'r1', 'y', 'z'];
+		expect(ids([...rows].sort(compareSessions(open)))).toEqual(expected);
+		expect(
+			orderGroups(
+				groupSessions(
+					[...rows].reverse().map((s) => (s.id === 'a' ? { ...s, updatedAt: 1234 } : s)),
+				),
+				open,
+			).map((g) => g.session.id),
+		).toEqual(expected);
+	});
 
 	it('ranks newest first when nothing is pinned or live', () => {
 		const sorted = [at('old', 100), at('new', 300), at('mid', 200)].sort(compareSessions({}));

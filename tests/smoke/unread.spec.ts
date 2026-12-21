@@ -214,3 +214,38 @@ test('@smoke a short reply is not a substring of the terminal welcome screen', a
 	await output(page, 'No');
 	await expect(marks).toHaveCount(1);
 });
+
+test('@smoke alternating replies keep both open session lists in tab order', async ({ page }) => {
+	await installMockBridge(page, fixture());
+	await page.goto('/');
+	await page.getByRole('button', { name: 'Expand foo' }).click();
+	const sidebar = page.getByTestId(`sidebar-sessions-${FOO_ID}`).getByRole('link');
+	await sidebar.filter({ hasText: 'Wire' }).click();
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await sidebar.filter({ hasText: 'Refactor' }).click();
+	await expect(page.locator('main header')).toContainText('Refactor');
+	await page.locator('aside').getByText('foo', { exact: true }).click();
+	const project = page.getByRole('main').getByRole('link', { name: /Wire|Refactor/ });
+	for (const [step, id] of [auth, settings, auth, settings].entries()) {
+		const turns = 90 + step;
+		await page.evaluate(
+			({ projectId, id, turns }) => {
+				const fx = window.__FACTORAI_TEST__;
+				if (!fx?.sessionsByProject || !fx.unread) throw Error('missing fixture');
+				fx.sessionsByProject[projectId] = fx.sessionsByProject[projectId].map((row) =>
+					row.id === id ? { ...row, updatedAt: Date.now() + turns * 1000, turnCount: turns } : row,
+				);
+				fx.unread = fx.unread.map((reply) =>
+					reply.sessionId === id ? { ...reply, activityTurn: turns } : reply,
+				);
+				window.__FACTORAI_EMIT__?.('sessions:changed', { projectId, sessionIds: [id] });
+			},
+			{ projectId: FOO_ID, id, turns },
+		);
+		await expect(page.getByText(new RegExp(turns + ' turns'))).toBeVisible();
+		for (const rows of [sidebar, project]) {
+			await expect(rows.first()).toContainText('Wire');
+			await expect(rows.nth(1)).toContainText('Refactor');
+		}
+	}
+});

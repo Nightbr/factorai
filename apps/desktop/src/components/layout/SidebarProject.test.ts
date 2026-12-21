@@ -59,13 +59,13 @@ describe('orderSessions', () => {
 		expect(ordered.map((s) => s.id)).toEqual(['running', 'fresh', 'older']);
 	});
 
-	it('orders several running sessions among themselves by recency', () => {
-		const ordered = orderSessions(
-			[session('a', 10), session('b', 20), session('c', 999)],
-			live('a', 'b'),
-		);
+	it('keeps running sessions in tab order when the second one writes', () => {
+		const ordered = orderSessions([session('a', 10), session('b', 20), session('c', 999)], {
+			a: { tabIndex: 0 },
+			b: { tabIndex: 1 },
+		});
 
-		expect(ordered.map((s) => s.id)).toEqual(['b', 'a', 'c']);
+		expect(ordered.map((s) => s.id)).toEqual(['a', 'b', 'c']);
 	});
 
 	it('caps the list and keeps the top of it', () => {
