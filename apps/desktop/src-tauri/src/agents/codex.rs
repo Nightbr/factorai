@@ -29,11 +29,9 @@ pub const SESSIONS_SUBDIR: &str = "sessions";
 /// Codex's own auto-title for a thread is found.
 pub const INDEX_FILE: &str = "session_index.jsonl";
 
-/// The title items factorai asks the Codex TUI to render, in order. The title
-/// is how both the status dot (`run-state`) and the id adoption (`thread-id`,
-/// ADR-0062) read the session, which is why the user's own
-/// `tui.terminal_title` is not honoured for a session factorai runs.
-pub const TITLE_ITEMS: &str = r#"tui.terminal_title=["run-state","thread-id"]"#;
+/// Keep status and thread identity first (ADR-0062). Codex 0.179.0 only
+/// emits `Action Required` during approval if `spinner` is enabled (ADR-0092).
+pub const TITLE_ITEMS: &str = r#"tui.terminal_title=["run-state","thread-id","spinner"]"#;
 
 /// The environment variable the bearer token for factorai's tool server
 /// travels in: Codex reads it by name from `mcp_servers.<name>.bearer_token_env_var`.
@@ -133,7 +131,7 @@ pub fn mention_message(cwd: &Path, mentions: &[(PathBuf, Option<(u32, u32)>)]) -
 
 /// What the `run-state` title item says the agent is doing.
 ///
-/// Observed 2026-09-22 with [`TITLE_ITEMS`]: `Ready`, then `Ready | <prefix>...`,
+/// Observed 2026-09-22: `Ready`, then `Ready | <prefix>...`,
 /// `Starting | …`, `Working | … ⠴` (a braille spinner trails while a task runs
 /// and for a while after), back to `Ready | …`. Source adds `Thinking`,
 /// `Waiting` — Codex waiting on the model or a tool, **not** on the human,
@@ -555,8 +553,12 @@ mod tests {
 	const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures/codex");
 
 	#[test]
-	fn a_new_session_carries_only_the_title_override() {
-		assert_eq!(argv(None, None, None), vec!["-c", TITLE_ITEMS]);
+	fn new_and_resumed_sessions_request_approval_titles_and_thread_identity() {
+		// Pin the configuration from the paired F30 captures independently of TITLE_ITEMS.
+		let title = r#"tui.terminal_title=["run-state","thread-id","spinner"]"#;
+		assert_eq!(argv(None, None, None), ["-c", title]);
+		let resumed = argv(Some("abc"), None, Some("Continue"));
+		assert!(resumed.windows(2).any(|pair| pair == ["-c", title]));
 	}
 
 	#[test]
@@ -611,7 +613,7 @@ mod tests {
 
 	#[test]
 	fn the_title_sequence_of_one_real_turn_reads_as_working_then_waiting() {
-		// Recorded 2026-09-22 through a PTY with `TITLE_ITEMS`.
+		// Recorded 2026-09-22 through a PTY.
 		assert_eq!(classify_title("Ready"), Some(Source::Title(TerminalStatus::WaitingInput)));
 		assert_eq!(
 			classify_title("Ready | 01a0c975-21fa-7e51-ae6f-cb104..."),

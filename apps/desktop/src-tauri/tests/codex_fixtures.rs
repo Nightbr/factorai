@@ -68,7 +68,7 @@ fn approval_titles_keep_the_thread_prefix_and_depend_on_spinner() -> anyhow::Res
 		("spinner.jsonl", Source::CodexActionRequired),
 	] {
 		let mut prefix_seen = false;
-		let mut state = None;
+		let mut transitions = Vec::new();
 		let mut submitted = false;
 		let mut approved = false;
 		for line in std::fs::read_to_string(root.join(file))?.lines() {
@@ -78,20 +78,31 @@ fn approval_titles_keep_the_thread_prefix_and_depend_on_spinner() -> anyhow::Res
 					assert_eq!(prefix, &id[..29]);
 					prefix_seen = true;
 				}
-				if !title.is_empty() {
-					state = codex::classify_title(title);
+				if submitted && !title.is_empty() {
+					let state = codex::classify_title(title).expect("known turn state");
+					if transitions.last() != Some(&state) {
+						transitions.push(state);
+					}
 				}
 			} else if row["key"] == "submit" {
 				submitted = true;
 				assert!(prefix_seen, "{file} must identify the thread before input");
 			} else if row["key"] == "allow" {
 				assert!(submitted);
-				assert_eq!(state.as_ref(), Some(&expected), "{file}");
+				assert_eq!(transitions.last(), Some(&expected), "{file}");
 				approved = true;
 			}
 		}
 		assert!(approved);
-		assert_eq!(state, Some(Source::Title(TerminalStatus::WaitingInput)));
+		// Repeated spinner frames and both blink phases represent one
+		// decision. After Allow, work resumes before the prompt returns.
+		let working = Source::Title(TerminalStatus::Working);
+		let ready = Source::Title(TerminalStatus::WaitingInput);
+		if expected == Source::CodexActionRequired {
+			assert_eq!(transitions, [working.clone(), expected, working, ready]);
+		} else {
+			assert_eq!(transitions, [working, ready]);
+		}
 	}
 	Ok(())
 }
