@@ -1,3 +1,4 @@
+import { UnreadProvider } from '@components/session/UnreadReply';
 import { useQueryClient } from '@tanstack/react-query';
 import { createRootRoute, Outlet, useParams, useRouter } from '@tanstack/react-router';
 import { useEffect, useRef } from 'react';
@@ -276,9 +277,11 @@ function RootLayout() {
 
 	return (
 		<>
-			<AppShell>
-				<Outlet />
-			</AppShell>
+			<UnreadProvider>
+				<AppShell>
+					<Outlet />
+				</AppShell>
+			</UnreadProvider>
 			{/* **The demoted modal** (ADR-0037). A file lands in `ViewerPane` now —
 			    a column of its own, or a split under the tree. This is the expand
 			    the pane's header asks for, so it renders only while expanded and

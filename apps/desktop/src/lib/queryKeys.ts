@@ -1,6 +1,9 @@
 import type { SettingKey, AgentId } from '@factorai/types';
 
 export const queryKeys = {
+	// The projects prefix covers membership changes and sessions:changed (F10).
+	unread: () => ['projects', 'unread'] as const,
+	unreadReply: (id: string, at: number, turn: number) => ['unread-reply', id, at, turn] as const,
 	projects: () => ['projects'] as const,
 	/** The sidebar's tree — groups and the projects in them, in order (ADR-0025).
 	 *  Its own key rather than a `projects` variant: this one is the *arrangement*

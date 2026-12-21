@@ -779,6 +779,8 @@ impl Indexer {
 		// so never moves its own cwd — the shape that reached a user on 2026-08-24,
 		// twice, the second time through `Bash` alone.
 		let mut touched_paths: Vec<String> = Vec::new();
+		// F10, ADR-0083. Timestamp, absolute event ordinal and index into this batch.
+		let mut latest_reply: Option<(i64, i64, usize)> = None;
 		let mut fts_rows: Vec<(String, String)> = Vec::new(); // (role, body)
 															  // Two independent title sources, kept apart so precedence is decided once
 															  // at the end rather than by whichever line happens to come last in the
@@ -811,11 +813,10 @@ impl Indexer {
 		// point.
 		for ev in events.by_ref() {
 			turn_count += 1;
-			if let Some(ts_str) = &ev.timestamp {
-				if let Some(ts) = parse_iso(ts_str) {
-					first_ts.get_or_insert(ts);
-					last_ts = Some(ts);
-				}
+			let event_ts = ev.timestamp.as_deref().and_then(parse_iso);
+			if let Some(ts) = event_ts {
+				first_ts.get_or_insert(ts);
+				last_ts = Some(ts);
 			}
 			if let Some(c) = &ev.cwd {
 				if cwd.is_none() {
@@ -859,6 +860,11 @@ impl Indexer {
 					// next one is tried. See jsonl::title_display.
 					if title_source.is_none() && msg.role == "user" {
 						title_source = title_display(&text);
+					}
+					if subagent_of.is_none() && msg.role == "assistant" && !text.trim().is_empty() {
+						if let Some(ts) = event_ts {
+							latest_reply = latest_reply.max(Some((ts, turn_count, fts_rows.len())));
+						}
 					}
 					fts_rows.push((msg.role.clone(), text));
 				}
@@ -977,8 +983,11 @@ impl Indexer {
 				let mut stmt = tx.prepare(
 					"INSERT INTO messages(session_id, role, body) VALUES(?1, ?2, ?3)",
 				)?;
-				for (role, body) in &fts_rows {
-					stmt.execute(params![session_id, role, body])?;
+				for (index, (role, body)) in fts_rows.iter().enumerate() {
+					let message_id = stmt.insert(params![session_id, role, body])?;
+					if let Some((at, turn, _)) = latest_reply.filter(|r| r.2 == index) {
+						crate::services::activity::record(&tx, &session_id, at, turn, message_id)?;
+					}
 				}
 			}
 			tx.commit()?;

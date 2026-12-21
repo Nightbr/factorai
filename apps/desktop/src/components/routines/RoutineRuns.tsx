@@ -1,3 +1,4 @@
+import { UnreadMark } from '@components/session/UnreadReply';
 import { EmptyHero } from '@components/layout/EmptyHero';
 import { StatusDot } from '@components/layout/StatusDot';
 import type { Project, Routine, SessionSummary } from '@factorai/types';
@@ -270,6 +271,7 @@ export function RoutineRuns({ projects, projectId, routineId, onFilter }: Routin
 										)}
 									</span>
 								</span>
+								<UnreadMark id={run.sessionId} />
 							</Link>
 							<span className="max-w-[40%] shrink-0 truncate pr-4 text-xs">
 								{run.routineId && run.routineName ? (

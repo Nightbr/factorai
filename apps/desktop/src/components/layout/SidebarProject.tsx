@@ -1,3 +1,4 @@
+import { UnreadMark } from '@components/session/UnreadReply';
 import { type SessionIndicator } from '@lib/sessionIndicator';
 import { RequestLabel, StatusDot } from '@components/layout/StatusDot';
 import { NewSessionAgentMenu, ProjectMenu } from '@components/layout/ProjectMenu';
@@ -882,6 +883,7 @@ function SessionRow({ session, projectId, mark, subagentCount, clock24, pad }: S
 								className="size-3.5 shrink-0 text-destructive"
 							/>
 						)}
+						<UnreadMark id={session.id} />
 						{mark && <RequestLabel status={mark.status} />}
 						{mark && (
 							// Smaller than the standalone dot: down a column of nested rows the

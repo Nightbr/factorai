@@ -3,7 +3,10 @@ import { UnicodeGraphemesAddon } from '@xterm/addon-unicode-graphemes';
 import { WebLinksAddon } from '@xterm/addon-web-links';
 import { Terminal as XTerm } from '@xterm/xterm';
 import '@xterm/xterm/css/xterm.css';
-import { useEffect, useRef } from 'react';
+import { type RefObject, useEffect, useRef, useState } from 'react';
+import { useUnreadSession } from '@components/session/UnreadReply';
+import { useDisplayedReply, useReplyText } from '@hooks/useDisplayedReply';
+import type { UnreadSession } from '@factorai/types';
 import { createFileLinkProvider } from '@components/terminal/fileLinkProvider';
 import {
 	createLinkHover,
@@ -815,8 +818,24 @@ interface TerminalProps {
 	sessionCwd: string | null;
 }
 
+function VisibleReply({
+	activity,
+	entry,
+	container,
+}: {
+	activity: UnreadSession;
+	entry: PooledTerm;
+	container: RefObject<HTMLDivElement | null>;
+}) {
+	const reply = useReplyText(activity);
+	useDisplayedReply(activity, reply.data, container, entry);
+	return null;
+}
+
 export function Terminal({ sessionId, projectId, projectCwd, sessionCwd }: TerminalProps) {
 	const containerRef = useRef<HTMLDivElement>(null);
+	const unread = useUnreadSession(sessionId);
+	const [displayed, setDisplayed] = useState<PooledTerm>();
 	// File links in the agent's output (F19). **Session cwd first, then the
 	// project root**: the same string for a fresh session, and different for a
 	// resumed one started in a subdirectory — or in another worktree, which is
@@ -870,6 +889,7 @@ export function Terminal({ sessionId, projectId, projectCwd, sessionCwd }: Termi
 			const adopted = entry.host.parentElement !== container;
 			if (adopted) container.appendChild(entry.host);
 			showOnly(container, entry);
+			setDisplayed(entry);
 			// Size the terminal to its container before the PTY exists, so the spawn
 			// carries the real cols/rows. `fit()` reads layout synchronously, and the
 			// host has a layout by now, so this measures the final width. If the
@@ -945,6 +965,9 @@ export function Terminal({ sessionId, projectId, projectCwd, sessionCwd }: Termi
 	return (
 		<div className="h-full w-full overflow-hidden bg-terminal p-2">
 			<div ref={containerRef} className="relative h-full w-full" />
+			{unread && displayed && displayed === pool.get(sessionId) && (
+				<VisibleReply activity={unread} entry={displayed} container={containerRef} />
+			)}
 		</div>
 	);
 }

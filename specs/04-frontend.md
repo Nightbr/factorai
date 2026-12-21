@@ -184,6 +184,11 @@ same rows, and the sidebar's default sort. It is mounted at the root and not per
 route on purpose: the lists that most need the refetch are the ones *not*
 currently mounted and polling.
 
+The session surfaces share a workspace query for unread replies keyed by
+session id (F10, ADR-0083). Refresh on project or session changes and after
+an acknowledgement. Fetch the text only for the selected terminal or a
+read-only view. Keep the viewed version with the display that produced it.
+
 The `refetchInterval`s the sidebar sets (2s projects, 5s sessions) are the net
 under a missed event, not the mechanism. They are also only half a net — they
 cover an expanded project row and nothing else, which is why the tab strip's

@@ -125,6 +125,15 @@ pub struct ImportCandidate {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
+pub struct UnreadSession {
+	pub session_id: String,
+	pub project_id: String,
+	pub activity_at: i64,
+	pub activity_turn: i64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SessionSummary {
 	pub id: String,
 	pub project_id: String,

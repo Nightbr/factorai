@@ -6,10 +6,36 @@ use tauri::{Emitter, State};
 use crate::agents::claude;
 use crate::commands::off_main;
 use crate::error::{AppError, AppResult};
+use crate::models::UnreadSession;
 use crate::models::{SearchHit, SessionEvent, SessionPage, SessionSummary};
+use crate::services::activity;
 use crate::services::jsonl::EventIter;
 use crate::services::search;
 use crate::state::AppState;
+
+#[tauri::command]
+pub async fn list_unread_sessions(state: State<'_, AppState>) -> AppResult<Vec<UnreadSession>> {
+	let db = state.db.clone();
+	off_main(move || db.read(activity::list)).await
+}
+
+#[tauri::command]
+pub async fn get_unread_reply(
+	state: State<'_, AppState>,
+	activity: UnreadSession,
+) -> AppResult<Option<String>> {
+	let db = state.db.clone();
+	off_main(move || db.read(|conn| activity::reply(conn, &activity))).await
+}
+
+#[tauri::command]
+pub async fn mark_session_viewed(
+	state: State<'_, AppState>,
+	activity: UnreadSession,
+) -> AppResult<bool> {
+	let db = state.db.clone();
+	off_main(move || db.with(|conn| activity::mark_viewed(conn, &activity))).await
+}
 
 /// Sessions in one workspace project — every agent directory linked to its
 /// folder, newest first.

@@ -1,3 +1,4 @@
+import { UnreadMark } from '@components/session/UnreadReply';
 import {
 	Command,
 	CommandDialog,
@@ -196,6 +197,7 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 									)}
 								</span>
 								<CommandShortcut className="max-w-[40%] truncate">{entry.detail}</CommandShortcut>
+								<UnreadMark id={entry.id} />
 								<SessionMarkDot mark={marks[entry.id]} />
 							</CommandItem>
 						))}

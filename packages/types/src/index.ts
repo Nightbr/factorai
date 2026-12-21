@@ -115,6 +115,14 @@ export interface ImportCandidate {
 	alreadyOpen: boolean;
 }
 
+/** The exact indexed reply a reader can acknowledge (F10, ADR-0083). */
+export interface UnreadSession {
+	sessionId: string;
+	projectId: string;
+	activityAt: number;
+	activityTurn: number;
+}
+
 export interface SessionSummary {
 	id: string;
 	projectId: string;

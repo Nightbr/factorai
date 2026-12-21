@@ -34,6 +34,7 @@ import type {
 	SearchHit,
 	SessionPage,
 	SessionSummary,
+	UnreadSession,
 	SessionWorktreeEvent,
 	SessionsChangedEvent,
 	SettingKey,
@@ -111,6 +112,11 @@ export const cmd = {
 	/** Remove a group. Its projects return to the top level **in the group's own
 	 *  position**, keeping the order they had inside it. Nothing is deleted. */
 	removeGroup: (rowId: string) => invoke<void>('remove_group', { rowId }),
+	listUnreadSessions: () => invoke<UnreadSession[]>('list_unread_sessions'),
+	getUnreadReply: (activity: UnreadSession) =>
+		invoke<string | null>('get_unread_reply', { activity }),
+	markSessionViewed: (activity: UnreadSession) =>
+		invoke<boolean>('mark_session_viewed', { activity }),
 	listSessions: (projectId: string) => invoke<SessionSummary[]>('list_sessions', { projectId }),
 	getSessionTail: (sessionId: string, limit?: number) =>
 		invoke<SessionPage>('get_session_tail', { sessionId, limit }),
@@ -789,6 +795,7 @@ interface TestFixture {
 	/** Rows the import dialog offers (F1). Also what `add_project` reads a
 	 *  session count off, so importing a candidate looks like importing. */
 	importCandidates?: ImportCandidate[];
+	unread?: (UnreadSession & { reply: string })[];
 	sessionsByProject?: Record<string, SessionSummary[]>;
 	sessionPages?: Record<string, SessionPage>;
 	terminalSpawnId?: TerminalId;
@@ -1109,6 +1116,26 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'list_import_candidates': {
 			const agent = args?.agent ?? 'claude';
 			return (fx?.importCandidates ?? []).filter((c) => c.agent === agent) as unknown as T;
+		}
+		case 'list_unread_sessions':
+			return (fx?.unread ?? []).map(({ sessionId, projectId, activityAt, activityTurn }) => ({
+				sessionId,
+				projectId,
+				activityAt,
+				activityTurn,
+			})) as unknown as T;
+		case 'get_unread_reply':
+		case 'mark_session_viewed': {
+			const shown = args?.activity as UnreadSession;
+			const match = fx?.unread?.find(
+				(a) =>
+					a.sessionId === shown.sessionId &&
+					a.activityAt === shown.activityAt &&
+					a.activityTurn === shown.activityTurn,
+			);
+			if (name === 'get_unread_reply') return (match?.reply ?? null) as unknown as T;
+			if (fx && match) fx.unread = fx.unread?.filter((a) => a !== match);
+			return Boolean(match) as unknown as T;
 		}
 		case 'list_sessions': {
 			const projectId = String(args?.projectId ?? '');
