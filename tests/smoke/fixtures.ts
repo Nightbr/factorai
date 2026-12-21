@@ -37,6 +37,9 @@ import type {
 	TerminalStatusDto,
 	SidebarRow,
 	ForgeCliStatus,
+	Issue,
+	IssueAnswer,
+	IssueSource,
 	LinearStatus,
 	PullRequests,
 } from '@factorai/types';
@@ -124,6 +127,14 @@ export interface TestFixture {
 	 *  connected, and a connect that works. */
 	linearStatus?: LinearStatus;
 	linearConnect?: LinearStatus;
+	/** Every issue Linear has (F34): what a search finds and a refresh returns.
+	 *  The ones assigned to you are those with `assignedToMe`. */
+	issues?: Issue[];
+	/** What is linked, per session. The link and unlink mocks write back into it. */
+	issueLinks?: Record<string, { issueId: string; source: IssueSource; linkedAt: number }[]>;
+	/** What `search_issues` and `refresh_issues` answer instead of `connected`. */
+	issueSearch?: Pick<IssueAnswer, 'state' | 'message'>;
+	issueRefresh?: Pick<IssueAnswer, 'state' | 'message'>;
 	/** PRs (or GitLab MRs) per checkout path (F33). No entry → `noForge`. An
 	 *  answer without `forge` is GitHub's, and a PR without `mergeStatus` has
 	 *  none. */
@@ -371,6 +382,7 @@ export function zuluProject(): Project {
 		missing: false,
 		profileId: null,
 		profileName: null,
+		tracker: null,
 		agent: 'claude',
 	};
 }
@@ -419,6 +431,7 @@ export function fixtureOneProjectOneSession(): TestFixture {
 		// every install starts as (F25 slice 3).
 		profileId: null,
 		profileName: null,
+		tracker: null,
 		agent: 'claude',
 	};
 	const session: SessionSummary = {
@@ -1160,6 +1173,7 @@ export function fixtureFileTreeInTwoProjects(): TestFixture {
 		missing: false,
 		profileId: null,
 		profileName: null,
+		tracker: null,
 		agent: 'claude',
 	};
 	const zuluRoot = zulu.realPath;

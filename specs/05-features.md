@@ -2602,6 +2602,11 @@ Linear. There is no confirmation: nothing in Linear changes, and a new key
 connects again. Like the forge cards, the state is read each time the section
 opens, not on a poll.
 
+Below the card, **Default issue tracker**: Linear or None, "For projects that do
+not choose their own." Unlike the card it is part of the draft and waits for
+Save. Stored as `issues.default_tracker`; until it is saved once it reads Linear
+when Linear is connected and None when it is not.
+
 **Advanced.** Added 2026-09-23, directly above About, with one row: the **update
 channel**, a `Select` of Stable and Alpha (F14, ADR-0064). A SQLite setting,
 because the update check that reads it runs in Rust; stable is written as *no row*,
@@ -2640,7 +2645,8 @@ Advanced section.
 [`03-backend-rust.md`](./03-backend-rust.md) § `settings`. The keys: the claude
 and codex binary paths, the default agent, F22's `routines.catchup_hours`,
 `routines.max_concurrent` and `routines.open_tab`, F14's `updates.channel`
-(ADR-0064), and F33's `github.binary` and `gitlab.binary` (ADR-0082).
+(ADR-0064), F33's `github.binary` and `gitlab.binary` (ADR-0082), and F34's
+`issues.default_tracker`.
 
 The override is read by **`find_claude_binary(override)`** rather than
 `TerminalManager`'s existing `binary_override` field. That field is documented for
@@ -2698,9 +2704,12 @@ project it shows follows the route (`/projects/$id` or
   count of changes beside its icon (`99+` past 99), whatever tab is open: the
   rows the Changes groups count, so a partly-staged file counts once per group.
   The tooltip and a screen reader get it as words (`Changes · 3 changes`, via
-  `aria-describedby`); the accessible name stays `Changes`. It reads the status
+  `aria-describedby`); the accessible name stays `Changes`. **With all five tabs
+  the active name gives way** below the width it needs: the strip is a container,
+  and at the panel's 256px minimum only the icons are left. It reads the status
   the tree's decorations already poll, so it costs no query.
-- Panel header: a `Files | Changes | Graph` tab strip (F13, F18), plus `PR` on a
+- Panel header: a `Files | Changes | Graph` tab strip (F13, F18), plus `Issues`
+  for a project with an issue tracker (F34) and `PR` on a
   GitHub checkout (F33), then collapse-all,
   refresh, close. **Refresh spins while its refetch is in flight** — added
   2026-08-20; before that a click on a large repository was indistinguishable
@@ -3431,7 +3440,7 @@ the surfaces beside it do not notice.
 | Shell pane | inside the split | the chip strip | another chip opens |
 | Shell footer | round the strip | the session above it | the project changes |
 | File panel | inside its column | the session, the top bar's toggle | the project changes |
-| A tab of the file panel | under the tab strip | the other tabs | the tab or the checkout changes |
+| A tab of the file panel | under the tab strip | the other tabs | the tab or the checkout changes, and in Issues the session |
 | Viewer, in its column, in the split and expanded | under the file tabs or the modal's header, and round the pane | the other open files | the file or its diff changes |
 | Settings | round the form, and round each section under the nav | the other sections, their unsaved edits, Save | the section changes, or Settings opens again |
 
@@ -4152,7 +4161,7 @@ bindings register at whoever owns the focus (ADR-0046).
   A failure's title is "Could not …", and under it the backend's reason without
   the `AppError` kind. The same title twice is one toast.
 - **What is a toast**: starting, closing and pinning a session; removing a
-  project and assigning its profile; the sidebar's order and its groups; every
+  project, assigning its profile and choosing its issue tracker; the sidebar's order and its groups; every
   copy; opening or revealing something outside the app. **A copy that worked
   keeps its tick where it happened.**
 - **What stays inline**: a failure with a place of its own beside what caused
@@ -8196,7 +8205,7 @@ Added 2026-12-21 for #142. The same rules, one CLI over; what differs:
 
 ### The PR tab
 
-A fourth tab in the panel (F12, Q18), after Graph, drawn with the forge's mark
+The last tab in the panel (F12, Q18), drawn with the forge's mark
 and named **PR** while active (its `aria-label` and tooltip say "Pull
 requests"); on GitLab, **MR** and "Merge requests", and a card's number reads
 `!42` rather than `#42`. **It exists only on a GitHub or GitLab checkout**: the
@@ -8256,13 +8265,14 @@ it is missed.
 
 ## F34 — Issues
 
-Issue #93. **Being built in four slices; the first, connecting Linear, shipped
-2026-12-21.** [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+Issue #93. **Being built in four slices; two have shipped: connecting Linear, and
+the tab.** [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
 
-A session's work usually starts from an issue. The Issues tab will show the ones
-linked to the session in front, and let you find and link more. Linear is the
-first tracker; GitHub Issues follows (#177).
+A session's work usually starts from an issue. The Issues tab shows the ones
+linked to the session in front, and lets you find and link more. Linear is the
+first tracker; GitHub Issues follows (#177). factorai only reads: nothing here
+writes to Linear.
 
 ### The connection
 
@@ -8273,8 +8283,9 @@ The tables carry the workspace, so a second one later is not a migration.
 ([`02-data-model.md`](./02-data-model.md)) holds the workspace, the user and
 where the key went, so nothing opens the keychain to draw a name.
 
-**When Linear is asked.** Today, only when Settings › Integrations opens, on
-Connect and on **Check again**. Never at launch.
+**When Linear is asked.** For the connection: when Settings › Integrations opens,
+on Connect and on **Check again**. For issues: while the tab is in front, below.
+Never at launch.
 
 **What each failure means**
 
@@ -8289,6 +8300,70 @@ the body is read whatever the status is.
 
 The card is Settings › Integrations' (F11).
 
-**Not yet:** the tab, search and linking by hand, a project's own tracker, links
-made from a branch name or a prompt, and the agent's `linkIssue` tool. The
-agreed scope is on #93.
+### Links
+
+**A link belongs to the session**, not to its checkout or its project. An issue
+can be linked to several sessions, and a session to several issues.
+
+- **A link records who made it**: you by hand, the branch name, your prompt or
+  the agent. The card says so.
+- **An unlink by hand holds.** Nothing but your hand links that issue to that
+  session again.
+- **It stores Linear's own id beside the key**, so an issue that moves to another
+  team keeps its links and shows its new key.
+- **The last known fields are kept**, so the tab draws offline.
+
+### The tab
+
+In the panel, just before PR (F12, Q18), with Linear's mark, and **Issues** beside
+it while active. It has no count and no dot: a link is not something to act on.
+It exists when the project's tracker is Linear, connected or not.
+
+**With a session in front:** a field, then the linked issues as cards, open ones
+first and otherwise the latest link first. The first card is expanded.
+
+- **A card** reads state mark, key, title. Expanded: the state in the team's own
+  words, the priority, the assignee ("You" when it is you), up to four lines of
+  the description, how it was linked and **Unlink**, then **Add to prompt** and
+  **Open**, which opens it in the browser. State marks use the colours of
+  DESIGN.md, and never amber.
+- **The field links an issue.** In it and empty, it offers your own open issues.
+  Typing searches the whole workspace; a pasted key or Linear URL finds that
+  issue. The results take the place of the cards while the field has the focus.
+  The arrows move, Enter or a click links, and the field keeps the focus so that
+  several can be linked in a row. Escape closes it.
+- **Add to prompt** types `BIL-142 <title> <url> ` into the session, as a paste,
+  and never sends it. A title is text somebody else wrote: line breaks, control
+  characters and invisible formatting marks are taken out first. It is disabled
+  with no running session, and **while the agent is waiting for an answer**,
+  because its question takes single keys and the digits would answer it.
+
+**On a project page** the tab lists every issue linked to a session of the
+project, each with links to those sessions. There is no field: a link needs a
+session.
+
+| Linear | The tab says |
+|---|---|
+| `notConnected` | "Connect Linear to see and link the issues this session works on." and **Open Settings › Integrations** |
+| `unreachable` | what went wrong and how old the issues shown are |
+| `keyRejected`, `keyUnavailable` | the same, and the button |
+| an issue it no longer has | on that issue's card, over its last known fields |
+
+**When it asks.** Every 60 seconds **only while the tab is in front and the window
+has focus**, and on the refresh button: one query for all the linked issues. With
+none linked it asks nothing. A search asks after a 250 ms pause in typing.
+
+### Which tracker
+
+**Connecting Linear makes it the app's default.** A project overrides that from
+its right-click menu, **Issue tracker**: Default, Linear or None. None takes the
+tab away, and a stored `issues` then draws Files. The app's own default is in
+Settings › Integrations (F11), and one you chose there is never overwritten by a
+connection.
+
+**Not yet:** links made from a branch name or a prompt, and the agent's
+`linkIssue` tool. The agreed scope is on #93.
+
+**Out of scope:** OAuth (#176), other trackers (#177), several workspaces, writing
+to Linear, starting a session from an issue, and linking keys that are merely
+mentioned in a transcript.

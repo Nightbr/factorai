@@ -10,6 +10,7 @@ pub mod git;
 pub mod glab;
 pub mod ide;
 pub mod indexer;
+pub mod issues;
 pub mod jsonl;
 pub mod linear;
 pub mod mcp_wire;

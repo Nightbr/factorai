@@ -555,6 +555,53 @@ fn a_deleted_transcript_is_reaped_from_the_index() {
 }
 
 #[test]
+fn the_reap_and_a_delete_take_a_session_s_linked_issues_with_them() {
+	use factorai_lib::models::{Issue, IssueSource};
+	use factorai_lib::services::{issues, sessions};
+	let tmp = TempDir::new().unwrap();
+	let db = open_db(tmp.path());
+	let (claude_dir, _cwd, store, session_id) = fixture_one_session(tmp.path(), &db);
+	let (indexer, _) = make_indexer(db.clone(), claude_dir.clone());
+	let issue: Issue = serde_json::from_value(serde_json::json!({
+		"workspaceId": "w", "id": "i", "key": "BIL-1", "title": "", "url": "", "stateName": "Todo",
+		"stateKind": "unstarted", "priority": null, "assignee": null, "assignedToMe": false,
+		"excerpt": "", "fetchedAt": 0, "missing": false,
+	}))
+	.expect("issue");
+	let link = || {
+		db.with_mut(|conn| issues::link(conn, &session_id, &issue, IssueSource::Hand, 1)).unwrap();
+	};
+	let rows = || {
+		db.with(|conn| {
+			let sql =
+				"SELECT (SELECT count(*) FROM session_issues) + (SELECT count(*) FROM issues)";
+			Ok(conn.query_row(sql, [], |r| r.get::<_, i64>(0))?)
+		})
+		.unwrap()
+	};
+
+	indexer.full_scan().expect("first scan");
+	link();
+	std::fs::remove_file(store.join(format!("{session_id}.jsonl"))).expect("rm transcript");
+	indexer.full_scan().expect("second scan");
+	assert_eq!(rows(), 0, "the reap");
+
+	db.with(|conn| {
+		conn.execute(
+			"INSERT INTO sessions(id, discovered_id, title, created_at, updated_at, turn_count,
+			                      file_mtime, file_size)
+			 SELECT ?1, id, '', 0, 0, 0, 0, 0 FROM discovered_projects LIMIT 1",
+			[&session_id],
+		)?;
+		Ok(())
+	})
+	.unwrap();
+	link();
+	sessions::delete(&db, &claude_dir, &session_id, false).expect("delete");
+	assert_eq!(rows(), 0, "the delete");
+}
+
+#[test]
 fn the_reap_takes_a_session_s_checkout_record_with_it() {
 	// What `ON DELETE CASCADE` used to do, before migration 0007 dropped the
 	// foreign key that could not be satisfied by a session with no row yet (F21).

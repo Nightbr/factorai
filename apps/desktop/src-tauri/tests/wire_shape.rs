@@ -26,7 +26,10 @@
 //! anyway so the file reads as a complete statement of the contract.
 
 use factorai_lib::commands::sidebar::SidebarOrder;
-use factorai_lib::models::{Project, SidebarChild, SidebarRow};
+use factorai_lib::models::{
+	IssueAnswer, IssueScope, LinearState, LinkedIssue, Project, SidebarChild, SidebarRow,
+	TrackerChoice,
+};
 
 fn project() -> Project {
 	Project {
@@ -39,6 +42,7 @@ fn project() -> Project {
 		windows_filesystem: false,
 		profile_id: Some("prof-work".into()),
 		profile_name: Some("Work".into()),
+		tracker: Some(TrackerChoice::Linear),
 	}
 }
 
@@ -67,6 +71,7 @@ fn a_project_row_matches_the_typescript_type() {
 	assert_eq!(json["project"]["profileId"], "prof-work");
 	assert_eq!(json["project"]["profileName"], "Work");
 	assert!(json["project"].get("profile_id").is_none());
+	assert_eq!(json["project"]["tracker"], "linear");
 	// The Windows-drive warning (ADR-0044). Two words on the wire, and the
 	// snake_case spelling would be the same silent `undefined` this file exists
 	// to catch.
@@ -170,7 +175,7 @@ fn the_tree_round_trips_as_the_renderer_expects() {
 /// trap is their spelling.
 #[test]
 fn the_linear_status_matches_the_typescript_type() {
-	use factorai_lib::models::{LinearState, LinearStatus, SecretHome};
+	use factorai_lib::models::{LinearStatus, SecretHome};
 	let json = serde_json::to_value(LinearStatus {
 		state: LinearState::KeyUnavailable,
 		workspace_name: Some("Acme".into()),
@@ -190,5 +195,33 @@ fn the_linear_status_matches_the_typescript_type() {
 			"storage": "file",
 			"message": null,
 		})
+	);
+}
+
+/// `{ kind, id }`, the way the renderer builds it.
+#[test]
+fn an_issue_scope_parses_what_the_renderer_sends() {
+	let parse = |json: &str| serde_json::from_str::<IssueScope>(json).expect("parse");
+	assert_eq!(parse(r#"{"kind":"session","id":"s1"}"#), IssueScope::Session("s1".into()));
+	assert_eq!(parse(r#"{"kind":"project","id":"p1"}"#), IssueScope::Project("p1".into()));
+}
+
+/// The Issues tab's rows (F34), field by field.
+#[test]
+fn a_linked_issue_matches_the_typescript_type() {
+	let json = serde_json::json!({
+		"issue": {
+			"workspaceId": "w", "id": "i", "key": "BIL-1", "title": "T", "url": "u",
+			"stateName": "Todo", "stateKind": "unstarted", "priority": null, "assignee": "ada",
+			"assignedToMe": true, "excerpt": "", "fetchedAt": 1, "missing": false,
+		},
+		"links": [{ "sessionId": "s", "sessionTitle": "", "source": "branch", "linkedAt": 2 }],
+	});
+	let linked: LinkedIssue = serde_json::from_value(json.clone()).expect("parse");
+	assert_eq!(serde_json::to_value(linked).expect("serialize"), json);
+	let answer = IssueAnswer { state: LinearState::KeyRejected, message: None, issues: vec![] };
+	assert_eq!(
+		serde_json::to_value(answer).expect("serialize"),
+		serde_json::json!({ "state": "keyRejected", "message": null, "issues": [] })
 	);
 }

@@ -35,6 +35,7 @@ const SAVED: SettingsValues = {
 	notifyKinds: {},
 	ghBinary: '',
 	glabBinary: '',
+	defaultTracker: null,
 	showPullRequests: true,
 };
 
@@ -93,6 +94,7 @@ describe('dirtySections', () => {
 			else if (key === 'routinesCatchupHours') draft.routinesCatchupHours = '12';
 			else if (key === 'routinesMaxConcurrent') draft.routinesMaxConcurrent = '4';
 			else if (key === 'keymapOverrides') draft.keymapOverrides = { openSettings: null };
+			else if (key === 'defaultTracker') draft.defaultTracker = 'none';
 			else if (key === 'updateChannel') draft.updateChannel = 'alpha';
 			else if (key === 'theme') draft.theme = 'light';
 			else if (key === 'notifyKinds') draft.notifyKinds = { 'session-exited': false };

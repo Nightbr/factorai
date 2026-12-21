@@ -307,21 +307,22 @@ pub fn delete(
 	Ok(project_id)
 }
 
-/// Drop one session's rows across the four tables that hold them, in one
-/// transaction.
+/// Drop one session's rows across the tables that hold them, in one transaction.
 ///
-/// **The same four, in the same order, as `Indexer::reap_deleted`** — this is
+/// **The same tables, in the same order, as `Indexer::reap_deleted`** — this is
 /// that removal arriving by a different route, and two lists of tables that must
-/// agree is one list waiting to drift. `session_worktrees` (F21) and
-/// `session_routines` (F22) are here rather than cascading because neither has a
-/// foreign key: both are written before the indexer has seen a transcript, so
-/// their lifetime cannot hang off `sessions` (migrations 0007, 0013).
+/// agree is one list waiting to drift. `session_worktrees` (F21),
+/// `session_routines` (F22) and `session_issues` (F34) are here rather than
+/// cascading because none has a foreign key: each is written before the indexer
+/// has seen a transcript, so their lifetime cannot hang off `sessions`
+/// (migrations 0007, 0013, 0026).
 fn drop_rows(db: &Db, session_id: &str) -> AppResult<()> {
 	db.with_mut(|conn| {
 		let tx = conn.transaction()?;
 		tx.execute("DELETE FROM messages WHERE session_id = ?1", [session_id])?;
 		tx.execute("DELETE FROM session_worktrees WHERE session_id = ?1", [session_id])?;
 		tx.execute("DELETE FROM session_routines WHERE session_id = ?1", [session_id])?;
+		crate::services::issues::forget_session(&tx, session_id)?;
 		tx.execute("DELETE FROM sessions WHERE id = ?1", [session_id])?;
 		tx.commit()?;
 		Ok(())

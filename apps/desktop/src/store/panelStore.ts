@@ -124,11 +124,12 @@ export function withExpanded(
 	return next;
 }
 
-/** The panel's tabs (F12, F13, F18, F33). Hardcoded rather than a registry —
+/** The panel's tabs (F12, F13, F18, F33, F34). Hardcoded rather than a registry —
  *  see 07-open-questions.md Q18, amended when the graph took a third slot and
- *  again when pull requests took a fourth. `pr` is shown only on a GitHub
- *  checkout; a stored `pr` elsewhere draws the Files tab rather than nothing. */
-export type PanelTab = 'files' | 'changes' | 'graph' | 'pr';
+ *  again when pull requests took a fourth and issues a fifth. `pr` is shown only
+ *  on a forge's checkout and `issues` only for a project with a tracker; either
+ *  one stored elsewhere draws the Files tab rather than nothing. */
+export type PanelTab = 'files' | 'changes' | 'graph' | 'issues' | 'pr';
 
 interface PanelState {
 	/** Is the file tree panel showing? Persisted. */

@@ -8,6 +8,7 @@
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use parking_lot::Mutex;
 use reqwest::header::{HeaderValue, AUTHORIZATION};
 use reqwest::StatusCode;
 use rusqlite::{params, Connection, OptionalExtension as _};
@@ -19,7 +20,10 @@ use tracing::{debug, warn};
 use crate::commands::off_main;
 use crate::db::Db;
 use crate::error::AppResult;
-use crate::models::{LinearState, LinearStatus, SecretHome};
+use crate::models::{
+	Issue, IssueAnswer, IssueScope, IssueStateKind, LinearState, LinearStatus, SecretHome,
+};
+use crate::services::issues;
 use crate::services::secrets::{SecretError, SecretStore};
 
 const TRACKER: &str = "linear";
@@ -38,6 +42,9 @@ pub enum LinearError {
 	Rejected,
 	#[error("Linear is limiting requests from this key. Try again in a few minutes.")]
 	RateLimited,
+	/// Linear answered, and has no such thing.
+	#[error("Linear has no such issue")]
+	NotFound,
 	#[error("{0}")]
 	Unreachable(String),
 }
@@ -56,6 +63,172 @@ pub struct Identity {
 pub struct Client {
 	endpoint: String,
 	http: OnceLock<reqwest::Client>,
+	/// What the keychain last said, so that a poll does not open it each minute
+	/// and one that refused is not asked again until the human asks.
+	key: Mutex<Option<CachedKey>>,
+	/// Held while the keychain is open, so that two requests are one prompt.
+	opening: tokio::sync::Mutex<()>,
+}
+
+/// The key of one account, or why there is none.
+type CachedKey = (String, Result<String, SecretError>);
+
+/// How many issues a search shows.
+const RESULTS: usize = 20;
+
+/// How much of a description a card shows.
+const EXCERPT_CHARS: usize = 280;
+
+/// What is read of an issue, wherever it comes from.
+const ISSUE_FIELDS: &str = "id identifier title url description priority priorityLabel \
+	state { name type } assignee { displayName isMe }";
+
+#[derive(Deserialize)]
+struct ApiIssues {
+	nodes: Vec<ApiIssue>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiIssue {
+	id: String,
+	identifier: String,
+	title: String,
+	url: String,
+	description: Option<String>,
+	/// 0 is no priority.
+	priority: f64,
+	priority_label: String,
+	state: ApiState,
+	assignee: Option<ApiUser>,
+}
+
+#[derive(Deserialize)]
+struct ApiState {
+	name: String,
+	r#type: String,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ApiUser {
+	display_name: String,
+	is_me: bool,
+}
+
+impl ApiIssue {
+	fn into_issue(self, workspace_id: &str, now: i64) -> Issue {
+		Issue {
+			workspace_id: workspace_id.to_owned(),
+			id: self.id,
+			key: self.identifier,
+			title: self.title,
+			url: self.url,
+			state_name: self.state.name,
+			state_kind: IssueStateKind::parse(&self.state.r#type),
+			priority: (self.priority > 0.0).then_some(self.priority_label),
+			assigned_to_me: self.assignee.as_ref().is_some_and(|a| a.is_me),
+			assignee: self.assignee.map(|a| a.display_name),
+			excerpt: excerpt(self.description.as_deref().unwrap_or_default()),
+			fetched_at: now,
+			missing: false,
+		}
+	}
+}
+
+/// The start of a Markdown description as one line of plain text: enough to
+/// recognise the issue by, not a rendering of it.
+fn excerpt(markdown: &str) -> String {
+	let mut words = Vec::new();
+	for line in unlinked(markdown).lines() {
+		let mut line = line.trim_start();
+		// A heading, a quote or a list item: its mark, then a space.
+		if let Some((mark, rest)) = line.split_once(' ') {
+			let numbered = mark.strip_suffix('.').is_some_and(|n| n.parse::<u32>().is_ok());
+			if numbered
+				|| matches!(mark, ">" | "-" | "*" | "+")
+				|| mark.trim_matches('#').is_empty()
+			{
+				line = rest;
+			}
+		}
+		let plain = line.replace("**", "").replace('`', "");
+		words.extend(plain.split_whitespace().map(str::to_owned));
+	}
+	let line = words.join(" ");
+	match line.char_indices().nth(EXCERPT_CHARS) {
+		Some((end, _)) => format!("{}…", line[..end].trim_end()),
+		None => line,
+	}
+}
+
+/// Markdown with each `[text](url)` as its text and each `![alt](url)` gone.
+fn unlinked(markdown: &str) -> String {
+	let mut out = String::with_capacity(markdown.len());
+	let mut rest = markdown;
+	while let Some(open) = rest.find('[') {
+		let (before, from) = rest.split_at(open);
+		let link = from.split_once("](").and_then(|(text, after)| {
+			let (_url, after) = after.split_once(')')?;
+			let text = &text[1..];
+			(!text.contains(['[', '\n'])).then_some((text, after))
+		});
+		match (link, before.strip_suffix('!')) {
+			(Some((_alt, after)), Some(before)) => {
+				out.push_str(before);
+				rest = after;
+			}
+			(Some((text, after)), None) => {
+				out.push_str(before);
+				out.push_str(text);
+				rest = after;
+			}
+			(None, _) => {
+				out.push_str(before);
+				out.push('[');
+				rest = &from[1..];
+			}
+		}
+	}
+	out.push_str(rest);
+	out
+}
+
+/// What was typed in the search field, when it names one issue.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Reference {
+	key: String,
+	/// The workspace of a URL. A bare key does not say.
+	workspace: Option<String>,
+}
+
+/// Read `BIL-142`, or a Linear issue URL. Only the shape: `UTF-8` passes, and it
+/// is Linear that says there is no such issue.
+fn reference(text: &str) -> Option<Reference> {
+	let text = text.trim();
+	let (key, workspace) = match text.split_once("linear.app/") {
+		Some(("https://" | "http://" | "", path)) => {
+			let mut parts = path.split(['/', '?', '#']);
+			let workspace = parts.next()?;
+			if parts.next()? != "issue" {
+				return None;
+			}
+			(parts.next()?, Some(workspace.to_owned()))
+		}
+		Some(_) => return None,
+		None => (text, None),
+	};
+	is_key(key).then(|| Reference { key: key.to_ascii_uppercase(), workspace })
+}
+
+/// A team's key, a dash and a number.
+fn is_key(text: &str) -> bool {
+	let Some((team, number)) = text.split_once('-') else { return false };
+	team.starts_with(|c: char| c.is_ascii_alphabetic())
+		&& team.len() <= 10
+		&& team.chars().all(|c| c.is_ascii_alphanumeric())
+		&& (1..=7).contains(&number.len())
+		&& number.chars().all(|c| c.is_ascii_digit())
 }
 
 impl Default for Client {
@@ -66,7 +239,12 @@ impl Default for Client {
 
 impl Client {
 	pub fn new(endpoint: impl Into<String>) -> Self {
-		Self { endpoint: endpoint.into(), http: OnceLock::new() }
+		Self {
+			endpoint: endpoint.into(),
+			http: OnceLock::new(),
+			key: Mutex::new(None),
+			opening: tokio::sync::Mutex::new(()),
+		}
 	}
 
 	/// The client the app uses. A dev build can be pointed at a stub, which is
@@ -154,6 +332,83 @@ impl Client {
 			user_name: data.viewer.name,
 		})
 	}
+
+	/// One issue by its key or its id, in any case. `None` when there is none.
+	async fn issue(&self, key: &str, id: &str) -> Result<Option<ApiIssue>, LinearError> {
+		#[derive(Deserialize)]
+		struct Data {
+			issue: ApiIssue,
+		}
+		let query = format!("query($id: String!) {{ issue(id: $id) {{ {ISSUE_FIELDS} }} }}");
+		match self.query::<Data>(key, &query, json!({ "id": id })).await {
+			Ok(data) => Ok(Some(data.issue)),
+			Err(LinearError::NotFound) => Ok(None),
+			Err(e) => Err(e),
+		}
+	}
+
+	/// Issues by id. One Linear no longer has is not in the answer.
+	async fn issues(&self, key: &str, ids: &[String]) -> Result<Vec<ApiIssue>, LinearError> {
+		#[derive(Deserialize)]
+		struct Data {
+			issues: ApiIssues,
+		}
+		let query = format!(
+			"query($ids: [ID!], $first: Int) {{
+			   issues(first: $first, includeArchived: true, filter: {{ id: {{ in: $ids }} }}) {{
+			     nodes {{ {ISSUE_FIELDS} }} }} }}"
+		);
+		let variables = json!({ "ids": ids, "first": ids.len() });
+		Ok(self.query::<Data>(key, &query, variables).await?.issues.nodes)
+	}
+
+	/// The open issues assigned to the key's owner, latest change first.
+	async fn assigned(&self, key: &str) -> Result<Vec<ApiIssue>, LinearError> {
+		#[derive(Deserialize)]
+		struct Data {
+			viewer: Viewer,
+		}
+		#[derive(Deserialize)]
+		#[serde(rename_all = "camelCase")]
+		struct Viewer {
+			assigned_issues: ApiIssues,
+		}
+		let query = format!(
+			"query($first: Int) {{ viewer {{ assignedIssues(first: $first, orderBy: updatedAt,
+			   filter: {{ state: {{ type: {{ nin: [\"completed\", \"canceled\", \"duplicate\"] }} }} }}) {{
+			     nodes {{ {ISSUE_FIELDS} }} }} }} }}"
+		);
+		let data: Data = self.query(key, &query, json!({ "first": RESULTS })).await?;
+		Ok(data.viewer.assigned_issues.nodes)
+	}
+
+	/// The whole workspace, as Linear ranks it.
+	async fn find(&self, key: &str, term: &str) -> Result<Vec<ApiIssue>, LinearError> {
+		#[derive(Deserialize)]
+		#[serde(rename_all = "camelCase")]
+		struct Data {
+			search_issues: ApiIssues,
+		}
+		let query = format!(
+			"query($term: String!, $first: Int) {{
+			   searchIssues(term: $term, first: $first) {{ nodes {{ {ISSUE_FIELDS} }} }} }}"
+		);
+		let data: Data = self.query(key, &query, json!({ "term": term, "first": RESULTS })).await?;
+		Ok(data.search_issues.nodes)
+	}
+
+	fn remember(&self, account: String, key: Result<String, SecretError>) {
+		*self.key.lock() = Some((account, key));
+	}
+
+	/// Drop the key held in memory, for a disconnect or a key that was refused.
+	pub fn forget_key(&self) {
+		*self.key.lock() = None;
+	}
+
+	fn remembered(&self, account: &str) -> Option<Result<String, SecretError>> {
+		self.key.lock().as_ref().filter(|(of, _)| of == account).map(|(_, key)| key.clone())
+	}
 }
 
 fn unreachable(e: reqwest::Error) -> LinearError {
@@ -192,6 +447,10 @@ fn read_answer<T: DeserializeOwned>(status: StatusCode, body: &str) -> Result<T,
 		_ => {}
 	}
 	if let Some(error) = error {
+		// Its code is `INPUT_ERROR`, which a malformed query has too.
+		if error.message.starts_with("Entity not found") {
+			return Err(LinearError::NotFound);
+		}
 		return Err(LinearError::Unreachable(format!("Linear answered: {}", error.message)));
 	}
 	answer
@@ -322,7 +581,9 @@ fn status_of(
 fn failure(e: &LinearError) -> (LinearState, Option<String>) {
 	let state = match e {
 		LinearError::Rejected => LinearState::KeyRejected,
-		LinearError::RateLimited | LinearError::Unreachable(_) => LinearState::Unreachable,
+		LinearError::RateLimited | LinearError::NotFound | LinearError::Unreachable(_) => {
+			LinearState::Unreachable
+		}
 	};
 	(state, Some(e.to_string()))
 }
@@ -335,24 +596,59 @@ fn in_words(e: &SecretError) -> String {
 	format!("{first}{}.", chars.as_str())
 }
 
-/// Whether the stored key still works, asked of Linear now.
-pub async fn status(db: Db, secrets: Arc<SecretStore>, client: &Client) -> AppResult<LinearStatus> {
+/// The connected workspace and its key, or the state that stands in the way.
+enum Opened {
+	Key(StoredConnection, String),
+	Not(Option<StoredConnection>, LinearState, Option<String>),
+}
+
+/// Get what a request needs. With `again`, a keychain that refused is asked once
+/// more, which can put its prompt on screen: only for something the human did.
+async fn open(
+	db: &Db,
+	secrets: Arc<SecretStore>,
+	client: &Client,
+	again: bool,
+) -> AppResult<Opened> {
+	let _opening = client.opening.lock().await;
 	let reader = db.clone();
-	let found = off_main(move || {
-		let Some(connection) = reader.read(stored)? else { return Ok(None) };
-		let key = key_of(&secrets, &connection);
-		Ok(Some((connection, key)))
-	})
-	.await?;
-	let Some((connection, key)) = found else {
-		return Ok(status_of(None, LinearState::NotConnected, None));
+	let Some(connection) = off_main(move || reader.read(stored)).await? else {
+		return Ok(Opened::Not(None, LinearState::NotConnected, None));
 	};
-	let key = match key {
-		Ok(key) => key,
+	let account = account(&connection.identity.workspace_id);
+	let key = match client.remembered(&account) {
+		Some(key) if key.is_ok() || !again => key,
+		_ => {
+			let of = connection.clone();
+			let key = off_main(move || Ok(key_of(&secrets, &of))).await?;
+			client.remember(account, key.clone());
+			key
+		}
+	};
+	Ok(match key {
+		Ok(key) => Opened::Key(connection, key),
 		Err(e) => {
 			warn!(error = ?e, "could not read the stored Linear key");
-			let state = LinearState::KeyUnavailable;
-			return Ok(status_of(Some(&connection), state, Some(in_words(&e))));
+			Opened::Not(Some(connection), LinearState::KeyUnavailable, Some(in_words(&e)))
+		}
+	})
+}
+
+/// What a request that failed leaves to say.
+fn failed(client: &Client, e: &LinearError) -> (LinearState, Option<String>) {
+	if *e == LinearError::Rejected {
+		// It may have been replaced since: read it afresh next time.
+		client.forget_key();
+	}
+	failure(e)
+}
+
+/// Whether the stored key still works, asked of Linear now.
+pub async fn status(db: Db, secrets: Arc<SecretStore>, client: &Client) -> AppResult<LinearStatus> {
+	let (connection, key) = match open(&db, secrets, client, true).await? {
+		Opened::Key(connection, key) => (connection, key),
+		Opened::Not(connection, state, message) => {
+			return Ok(status_of(connection.as_ref(), state, message))
 		}
 	};
 	Ok(match client.identity(&key).await {
@@ -366,8 +662,109 @@ pub async fn status(db: Db, secrets: Arc<SecretStore>, client: &Client) -> AppRe
 			status_of(Some(&live), LinearState::Connected, None)
 		}
 		Err(e) => {
-			let (state, message) = failure(&e);
+			let (state, message) = failed(client, &e);
 			status_of(Some(&connection), state, message)
+		}
+	})
+}
+
+fn answer(state: LinearState, message: Option<String>, issues: Vec<Issue>) -> IssueAnswer {
+	IssueAnswer { state, message, issues }
+}
+
+/// Ask again about every issue linked in a scope, and keep the answer. Nothing
+/// linked is nothing to ask.
+pub async fn refresh(
+	db: Db,
+	secrets: Arc<SecretStore>,
+	client: &Client,
+	scope: IssueScope,
+	by_hand: bool,
+	now: i64,
+) -> AppResult<IssueAnswer> {
+	let reader = db.clone();
+	let ids = off_main(move || {
+		reader.read(|conn| match stored(conn)? {
+			Some(c) => issues::linked_ids(conn, &c.identity.workspace_id, &scope).map(Some),
+			None => Ok(None),
+		})
+	})
+	.await?;
+	let ids = match ids {
+		None => return Ok(answer(LinearState::NotConnected, None, Vec::new())),
+		// By hand it still opens the key: that button is also the way back from a
+		// keychain that said no to a search.
+		Some(ids) if ids.is_empty() && !by_hand => {
+			return Ok(answer(LinearState::Connected, None, Vec::new()))
+		}
+		Some(ids) => ids,
+	};
+	let (connection, key) = match open(&db, secrets, client, by_hand).await? {
+		Opened::Key(connection, key) => (connection, key),
+		Opened::Not(_, state, message) => return Ok(answer(state, message, Vec::new())),
+	};
+	if ids.is_empty() {
+		return Ok(answer(LinearState::Connected, None, Vec::new()));
+	}
+	let workspace = connection.identity.workspace_id;
+	match client.issues(&key, &ids).await {
+		Ok(found) => {
+			let found: Vec<Issue> =
+				found.into_iter().map(|issue| issue.into_issue(&workspace, now)).collect();
+			off_main(move || {
+				db.with_mut(|conn| issues::store_refresh(conn, &workspace, &ids, &found))
+			})
+			.await?;
+			Ok(answer(LinearState::Connected, None, Vec::new()))
+		}
+		Err(e) => {
+			let (state, message) = failed(client, &e);
+			Ok(answer(state, message, Vec::new()))
+		}
+	}
+}
+
+/// Find issues to link. Stores nothing.
+pub async fn search(
+	db: Db,
+	secrets: Arc<SecretStore>,
+	client: &Client,
+	text: &str,
+	now: i64,
+) -> AppResult<IssueAnswer> {
+	let (connection, key) = match open(&db, secrets, client, false).await? {
+		Opened::Key(connection, key) => (connection, key),
+		Opened::Not(_, state, message) => return Ok(answer(state, message, Vec::new())),
+	};
+	let Identity { workspace_id, workspace_key, workspace_name, .. } = &connection.identity;
+	let text = text.trim();
+	let found = match reference(text) {
+		Some(Reference { workspace: Some(other), .. })
+			if !other.eq_ignore_ascii_case(workspace_key) =>
+		{
+			let message = format!(
+				"That issue is in linear.app/{other}. You are connected to {workspace_name}."
+			);
+			return Ok(answer(LinearState::Connected, Some(message), Vec::new()));
+		}
+		Some(named) => match client.issue(&key, &named.key).await {
+			Ok(Some(issue)) => Ok(vec![issue]),
+			// Shaped like a key and not one, `UTF-8` say: a word to look for.
+			Ok(None) if named.workspace.is_none() => client.find(&key, text).await,
+			Ok(None) => Ok(Vec::new()),
+			Err(e) => Err(e),
+		},
+		None if text.is_empty() => client.assigned(&key).await,
+		None => client.find(&key, text).await,
+	};
+	Ok(match found {
+		Ok(found) => {
+			let found = found.into_iter().map(|issue| issue.into_issue(workspace_id, now));
+			answer(LinearState::Connected, None, found.collect())
+		}
+		Err(e) => {
+			let (state, message) = failed(client, &e);
+			answer(state, message, Vec::new())
 		}
 	})
 }
@@ -390,7 +787,8 @@ pub async fn connect(
 			return Ok(status_of(None, state, message));
 		}
 	};
-	off_main(move || {
+	let (name, kept) = (account(&identity.workspace_id), key.clone());
+	let status = off_main(move || {
 		let _writing = secrets.writing();
 		let previous = db.read(stored)?;
 		let name = account(&identity.workspace_id);
@@ -421,7 +819,11 @@ pub async fn connect(
 		}
 		Ok(status_of(Some(&connection), LinearState::Connected, None))
 	})
-	.await
+	.await?;
+	if status.state == LinearState::Connected {
+		client.remember(name, Ok(kept));
+	}
+	Ok(status)
 }
 
 /// Forget the workspace and its key. **Always ends disconnected**, or a keychain
@@ -492,6 +894,56 @@ mod tests {
 				"{status} {body}"
 			);
 		}
+	}
+
+	/// The body Linear sent for `issue(id: "XYZ-1")` on 2026-12-21.
+	#[test]
+	fn an_unknown_issue_is_not_an_outage() {
+		let body = r#"{"errors":[{"message":"Entity not found: Issue",
+			"extensions":{"type":"invalid input","code":"INPUT_ERROR","statusCode":400}}],"data":null}"#;
+		assert_eq!(read(200, body), Err(LinearError::NotFound));
+	}
+
+	#[test]
+	fn a_key_and_an_issue_url_name_an_issue() {
+		let named = |text: &str| reference(text).map(|r| (r.key, r.workspace));
+		let acme = Some("acme".to_owned());
+		assert_eq!(named(" bil-142 "), Some(("BIL-142".into(), None)));
+		assert_eq!(named("UTF-8"), Some(("UTF-8".into(), None)));
+		for url in [
+			"https://linear.app/acme/issue/BIL-142/rounding-is-off-by-a-cent",
+			"https://linear.app/acme/issue/BIL-142",
+			"linear.app/acme/issue/bil-142?x=1",
+			"https://linear.app/acme/issue/BIL-142#comment-1",
+		] {
+			assert_eq!(named(url), Some(("BIL-142".into(), acme.clone())), "{url}");
+		}
+		for text in [
+			"",
+			"rounding",
+			"BIL-",
+			"-142",
+			"142-142",
+			"BIL-142 rounding",
+			"https://linear.app/acme/project/BIL-142",
+			"https://example.com/?u=linear.app/acme/issue/BIL-142",
+		] {
+			assert_eq!(named(text), None, "{text}");
+		}
+	}
+
+	#[test]
+	fn an_excerpt_is_plain_text_on_one_line() {
+		let markdown = "## Steps\n\n1. Open **Billing**\n- see [the `total`](https://x.test)\n\n\
+			![shot](https://x.test/a.png) [ ] left [as is]\n> off by a cent";
+		assert_eq!(
+			excerpt(markdown),
+			"Steps Open Billing see the total [ ] left [as is] off by a cent"
+		);
+		let long = excerpt(&"é".repeat(500));
+		assert_eq!(long.chars().count(), EXCERPT_CHARS + 1);
+		assert!(long.ends_with('…'));
+		assert_eq!(excerpt(""), "");
 	}
 
 	#[test]

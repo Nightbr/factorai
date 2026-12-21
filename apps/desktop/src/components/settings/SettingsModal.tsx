@@ -38,6 +38,7 @@ import {
 	openTabOf,
 	openTabSetting,
 	SETTINGS_SECTIONS,
+	trackerOf,
 	CATCHUP,
 	CONCURRENT,
 	type SettingsSection,
@@ -135,6 +136,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 			updateChannel: channelOf(await cmd.getSetting('updateChannel')),
 			ghBinary: (await cmd.getSetting('ghBinaryPath')) ?? '',
 			glabBinary: (await cmd.getSetting('glabBinaryPath')) ?? '',
+			defaultTracker: trackerOf(await cmd.getSetting('issuesDefaultTracker')),
 		}),
 		staleTime: Number.POSITIVE_INFINITY,
 		retry: false,
@@ -197,6 +199,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 									updateChannel: 'stable',
 									ghBinary: '',
 									glabBinary: '',
+									defaultTracker: null,
 								}
 							}
 							dirtyRef={dirtyRef}
@@ -222,6 +225,7 @@ interface SettingsFormProps {
 		| 'updateChannel'
 		| 'ghBinary'
 		| 'glabBinary'
+		| 'defaultTracker'
 	>;
 	/** Where the shell reads "is there an edit" from, for its click-outside
 	 *  guard. The form is the only thing that knows. */
@@ -364,6 +368,10 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				await cmd.setSetting(setting, path);
 				await queryClient.invalidateQueries({ queryKey });
 			}
+			if (draft.defaultTracker !== saved.defaultTracker) {
+				await cmd.setSetting('issuesDefaultTracker', draft.defaultTracker);
+				await queryClient.invalidateQueries({ queryKey: queryKeys.defaultTracker() });
+			}
 			queryClient.setQueryData(queryKeys.setting('claudeBinaryPath'), {
 				claudeBinary: paths.claude ?? '',
 				codexBinary: paths.codex ?? '',
@@ -373,6 +381,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				updateChannel: draft.updateChannel,
 				ghBinary: forgePaths.gh ?? '',
 				glabBinary: forgePaths.glab ?? '',
+				defaultTracker: draft.defaultTracker,
 			});
 			applyPrefs(prefsOf(draft));
 			if (channelChanged && !import.meta.env.DEV) checkNow();
@@ -657,6 +666,8 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 								onProbed={setForgeProbe}
 								showPullRequests={draft.showPullRequests}
 								onShowPullRequests={(v) => set('showPullRequests', v)}
+								defaultTracker={draft.defaultTracker}
+								onDefaultTracker={(v) => set('defaultTracker', v)}
 								onLeave={onClose}
 							/>
 						)}

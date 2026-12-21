@@ -1,7 +1,7 @@
 import { type ShortcutAction, SHORTCUT_SPECS, mergeKeymap } from '@lib/keymap';
 import { sameKindSwitches } from '@lib/notifications';
 import type { Prefs } from '@store/prefsStore';
-import type { UpdateChannel } from '@factorai/types';
+import type { TrackerChoice, UpdateChannel } from '@factorai/types';
 
 /**
  * The settings modal's draft, and what is different about it (F11).
@@ -92,6 +92,14 @@ export interface SettingsValues extends Prefs {
 	ghBinary: string;
 	/** The `glab` override's text, verbatim, for the same reason. */
 	glabBinary: string;
+	/** The tracker of a project that chose none (F34), or null while nobody has
+	 *  chosen this either and it follows the connection. */
+	defaultTracker: TrackerChoice | null;
+}
+
+/** The stored tracker, by the rule Rust's `TrackerChoice::parse` applies. */
+export function trackerOf(value: string | null | undefined): TrackerChoice | null {
+	return value === 'linear' || value === 'none' ? value : null;
 }
 
 /** A stored channel as a channel: anything but `alpha` is stable, the rule
@@ -135,6 +143,7 @@ export const SECTION_FOR: Record<keyof SettingsValues, SettingsSection> = {
 	ghBinary: 'integrations',
 	glabBinary: 'integrations',
 	showPullRequests: 'integrations',
+	defaultTracker: 'integrations',
 };
 
 /**

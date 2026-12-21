@@ -31,5 +31,8 @@ pub async fn linear_connect(state: State<'_, AppState>, key: String) -> AppResul
 #[tauri::command]
 pub async fn linear_disconnect(state: State<'_, AppState>) -> AppResult<LinearStatus> {
 	let (db, secrets) = (state.db.clone(), state.secrets.clone());
-	off_main(move || linear::disconnect(&db, &secrets)).await
+	let status = off_main(move || linear::disconnect(&db, &secrets)).await;
+	// After the row went: a poll that was reading the key would remember it again.
+	state.linear.forget_key();
+	status
 }

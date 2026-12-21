@@ -38,6 +38,7 @@ function project(id: string, name: string, lastAgo: number, count: number, order
 		missing: false,
 		profileId: null,
 		profileName: null,
+		tracker: null,
 		agent: 'claude',
 	};
 }

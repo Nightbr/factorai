@@ -349,6 +349,13 @@ hardcoded, and the fourth tab is one more line in the union type. The fourth tab
 had to pass this question's test, and it does: a PR's state and checks belong
 beside the terminal that produced the branch, and they have no cheaper home.
 
+**Amended 2026-12-21, for #93.** A fifth tab, Issues (F34), just before PR and
+shown only for a project with an issue tracker. It passes the same test: what the
+session is for belongs beside the terminal, and the prompt it feeds is there.
+Five tabs and one name fit the default 288px. They do not fit the 256px minimum,
+where the active tab drops its name. A sixth would not fit the default, so it
+would reopen this question.
+
 ---
 
 ## Q19 — Does a read-only Changes view model git's index? → **yes, three groups**

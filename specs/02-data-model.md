@@ -495,7 +495,7 @@ nothing else — it exists so a migration runs once.
 
 | col   | type    | notes                                        |
 | ----- | ------- | -------------------------------------------- |
-| key   | TEXT PK | dotted namespace: `claude.binary`, `codex.binary`, `agent.default`, `routines.catchup_hours`, `routines.max_concurrent`, `routines.open_tab` (`true`, or no row for off), `updates.channel`. One `SettingKey` variant per key, never a parameterised one (F30 § "Storage") |
+| key   | TEXT PK | dotted namespace: `claude.binary`, `codex.binary`, `agent.default`, `routines.catchup_hours`, `routines.max_concurrent`, `routines.open_tab` (`true`, or no row for off), `updates.channel`, `github.binary`, `gitlab.binary`, `issues.default_tracker` (`linear`, `none`). One `SettingKey` variant per key, never a parameterised one (F30 § "Storage") |
 | value | TEXT    | the value itself; **no row means unset**     |
 
 For things that need ACID and queries — and, since F11, **specifically for the
@@ -764,6 +764,53 @@ under `credentials/` in the data directory, is named `linear-<workspace_id>`.
 
 **One row per tracker today**, enforced by `services/linear.rs`. The primary key
 carries the workspace so that a second one is not a table rebuild.
+
+### `issues` — what the tracker last said of each linked issue (migration 0026, F34)
+
+| col            | type    | notes                                                      |
+| -------------- | ------- | ---------------------------------------------------------- |
+| tracker        | TEXT    | `linear`. PK with `workspace_id` and `issue_id`            |
+| workspace_id   | TEXT    |                                                            |
+| issue_id       | TEXT    | Linear's own id; the key changes when an issue moves team  |
+| key            | TEXT    | `BIL-142`                                                  |
+| title, url     | TEXT    |                                                            |
+| state_name     | TEXT    | the team's own word                                        |
+| state_kind     | TEXT    | Linear's `type`: `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled`, `duplicate` |
+| priority       | TEXT?   | null when it has none                                      |
+| assignee       | TEXT?   |                                                            |
+| assigned_to_me | INTEGER |                                                            |
+| excerpt        | TEXT    | the start of the description, one line of plain text       |
+| fetched_at     | INTEGER | epoch ms                                                   |
+| missing        | INTEGER | the tracker answered without it; the rest is the last it said |
+
+**One row per issue**, however many sessions it is linked to. It goes when the
+last session that names it is deleted.
+
+### `session_issues` — which issues a session is about (migration 0026, F34)
+
+| col                               | type     | notes                                  |
+| --------------------------------- | -------- | -------------------------------------- |
+| session_id                        | TEXT     | PK with the three below. No foreign key: a link can precede the index |
+| tracker, workspace_id, issue_id   | TEXT     | references `issues`                    |
+| source                            | TEXT     | `hand`, `branch`, `prompt` or `agent`  |
+| linked_at                         | INTEGER  | epoch ms                               |
+| dismissed_at                      | INTEGER? | unlinked by hand; the row stays so that only a hand links it again |
+
+A link follows its session when an agent changes the session's id, and goes when
+the session is deleted or its transcript is. **Removing a project keeps its
+links**: its transcripts are still on disk, and adding it again brings both back.
+A link made in a session that was closed before its first message stays too: one
+row that nothing reads.
+
+### `project_trackers` — a project's own issue tracker (migration 0026, F34)
+
+| col        | type    | notes                                       |
+| ---------- | ------- | ------------------------------------------- |
+| project_id | TEXT PK | cascades from `projects`                    |
+| tracker    | TEXT    | `linear` or `none`                          |
+
+No row means the app's default: the `issues.default_tracker` setting, and while
+that is unset, Linear once it is connected.
 
 ### `file_drafts` — text you typed and have not saved
 

@@ -21,7 +21,7 @@ use dashmap::DashMap;
 use parking_lot::Mutex;
 use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter};
+use tauri::{AppHandle, Emitter, Manager as _};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
@@ -617,6 +617,16 @@ impl TerminalManager {
 				let _ = app_ide_status.emit("ide:status", e);
 			}),
 			on_adopted: Arc::new(move |e| {
+				// Before the event, which is what makes the renderer read them
+				// under the new id.
+				if let Some(state) = app_adopted.try_state::<crate::state::AppState>() {
+					let moved = state.db.with(|conn| {
+						crate::services::issues::adopt(conn, &e.provisional, &e.adopted)
+					});
+					if let Err(error) = moved {
+						warn!(%error, "could not move a session's linked issues to its new id");
+					}
+				}
 				let _ = app_adopted.emit("session:adopted", e);
 			}),
 			on_data: Arc::new(move |e| {

@@ -35,6 +35,9 @@ export interface Project {
 	profileId: string | null;
 	/** That profile's name, for the menu. Null alongside a null `profileId`. */
 	profileName: string | null;
+	/** The issue tracker this project chose (F34). Null means the app's default,
+	 *  which is what no choice means. */
+	tracker: TrackerChoice | null;
 }
 
 /**
@@ -416,7 +419,10 @@ export type SettingKey =
 	| 'updateChannel'
 	/** Absolute path to `gh` (F33, ADR-0082). Unset → the three-tier probe. */
 	| 'ghBinaryPath'
-	| 'glabBinaryPath';
+	| 'glabBinaryPath'
+	/** The issue tracker of a project that does not choose its own (F34):
+	 *  `linear` or `none`. Unset → Linear once it is connected. */
+	| 'issuesDefaultTracker';
 
 /**
  * The update channel an install follows (F14, ADR-0064). Stored under
@@ -1002,6 +1008,75 @@ export interface LinearStatus {
 	storage: SecretHome | null;
 	/** What went wrong, in words for the human. Null when nothing did. */
 	message: string | null;
+}
+
+/** Which issue tracker a project uses (F34). `none` is a choice like any other:
+ *  no Issues tab. */
+export type TrackerChoice = 'linear' | 'none';
+
+/** The kinds Linear groups every workflow's own states into. The state's name is
+ *  what is shown; this picks its mark and whether the issue is open. */
+export type IssueStateKind =
+	| 'triage'
+	| 'backlog'
+	| 'unstarted'
+	| 'started'
+	| 'completed'
+	| 'canceled'
+	| 'duplicate';
+
+/** One issue, as Linear described it at `fetchedAt` (F34). */
+export interface Issue {
+	workspaceId: string;
+	/** Linear's own id. The key changes when an issue moves to another team. */
+	id: string;
+	/** What a human calls it: `BIL-142`. */
+	key: string;
+	title: string;
+	url: string;
+	stateName: string;
+	stateKind: IssueStateKind;
+	/** Linear's word for it. Null when the issue has no priority. */
+	priority: string | null;
+	assignee: string | null;
+	assignedToMe: boolean;
+	/** The start of the description, as plain text on one line. */
+	excerpt: string;
+	fetchedAt: number;
+	/** Linear answered and no longer has it, so the rest is the last it said. */
+	missing: boolean;
+}
+
+/** How an issue came to be linked to a session. */
+export type IssueSource = 'hand' | 'branch' | 'prompt' | 'agent';
+
+export interface IssueLink {
+	sessionId: string;
+	/** Empty when the session has none yet, as in `SessionSummary`. */
+	sessionTitle: string;
+	source: IssueSource;
+	linkedAt: number;
+}
+
+/** An issue and the sessions in scope it is linked to, latest link first. */
+export interface LinkedIssue {
+	issue: Issue;
+	links: IssueLink[];
+}
+
+/** Whose linked issues: one session's, or every session's of a project. */
+export interface IssueScope {
+	kind: 'session' | 'project';
+	id: string;
+}
+
+/** What came of asking Linear. Like `LinearStatus`, a failure is a state. */
+export interface IssueAnswer {
+	state: LinearState;
+	message: string | null;
+	/** What was found, for a search. Empty for a refresh, whose issues are read
+	 *  back with `linked_issues`. */
+	issues: Issue[];
 }
 
 /** `keyRejected`: Linear refused the key. `unreachable`: Linear did not answer,
