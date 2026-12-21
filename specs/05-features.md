@@ -2235,14 +2235,32 @@ Kept because each is a thing the next reader will otherwise investigate again.
   writing into `~/.claude/settings.json` or a project's
   `.claude/settings.local.json`, plus an inbound IPC channel from hook process to
   app. Not worth it for three states the title already provides.
-- **Transcript tailing.** Would separate "finished a turn" from "asked you a
-  question and stopped" — a pending `AskUserQuestion` with no `tool_result` is
-  visible in the JSONL and invisible in the title. Deferred with the unread axis
-  below.
-- **The unread / never-opened axis** (`viewed_at` per session, compared against
-  `updated_at`) — the third thing the feedback asked for. Deferred: it is durable
-  state and a migration, orthogonal to the live PTY states here, and it is what a
-  `finished` state would need to mean anything.
+- **Inferring pending questions from transcript tails.** The live request
+  signal is independent of whether someone has read a reply (ADR-0082).
+
+### Unread replies (ADR-0083)
+
+Each top-level Claude or Codex session has a read position. A nonblank
+timestamped assistant text message advances activity. User input, tool-only
+events, reasoning, titles, file timestamps, terminal output, notifications
+and status changes do not. Sub-agent transcripts have no separate marker.
+On first install or upgrade, history through that instant starts read,
+including history discovered later. A newer reply starts unread even if the
+session has never been opened, ran without a tab or has stopped.
+
+Show unread alongside the live indication in the sidebar, project list, tab,
+header, routine runs and palette. Keep ordering unchanged. Read the latest
+reply from the project list or session header without starting a process.
+The read-only view holds the version opened even if another reply arrives.
+
+Only a visible, focused window can acknowledge a reply. Either the read-only
+view has painted that reply or the selected terminal is visible at the live
+end and shows its ending. A covered, detached, offscreen or scrolled-back
+terminal cannot acknowledge it. When terminal formatting prevents a match,
+leave the read-only action available. Acknowledge only that exact version.
+Reading never sends input, clears an outstanding request, changes execution
+or relaxes a close or quit guard. F31 settings and banner delivery have no
+effect. F30 adoption uses the indexed thread id, never a provisional id.
 
 ---
 

@@ -176,6 +176,13 @@ remove_group(row_id: String) -> ()
 // keeps the raw value, because `resume_cwd` probes `encode_path(cwd)` and claude
 // encoded the path it was given. See 02-data-model.md.
 list_sessions(project_id: String) -> Vec<SessionSummary>
+
+// F10, ADR-0083. UnreadSession carries sessionId, projectId, activityAt and
+// activityTurn. The workspace list carries no message bodies. A superseded
+// or missing version returns None on read and false on acknowledgement.
+list_unread_sessions() -> Vec<UnreadSession>
+get_unread_reply(activity: UnreadSession) -> Option<String>
+mark_session_viewed(activity: UnreadSession) -> bool
 get_session_tail(session_id: String, limit: usize) -> SessionPage
 // SessionSummary also carries `worktree` (F21) — the checkout the agent last
 // signalled, LEFT JOINed from `session_worktrees`. Joined into the list rather

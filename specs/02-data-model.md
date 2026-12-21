@@ -699,6 +699,23 @@ with.
 derived from a transcript that does not exist yet — here the process does not
 exist yet either.
 
+### `session_activity` — unread replies (migration 0024, ADR-0083)
+
+`_meta.unread_since` stores the installation or upgrade instant in Unix
+milliseconds once. Only top-level assistant text with a transcript timestamp
+strictly after it participates, including on the first scan of an imported
+project. No row means read. The first qualifying reply is unread even for a
+never-opened session.
+
+- `session_id` is the primary key and references `sessions(id)` with cascading
+  deletion. The Codex rollout supplies the durable id.
+- `activity_at` (Unix ms) and `activity_turn` (one-based normalized event
+  ordinal) identify the latest reply in lexicographic order. `message_id`
+  locates its text in `messages` and is refreshed during a full parse.
+- `viewed_at` and `viewed_turn` record the exact reply shown, never wall time.
+  A missing or earlier pair means unread. Indexing and the message write
+  share a transaction. An acknowledgement for a superseded pair changes nothing.
+
 ### `session_pins` — the sessions you pinned to the top of a list
 
 | col        | type    | notes                                          |
