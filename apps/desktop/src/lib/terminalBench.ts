@@ -53,6 +53,16 @@ class Feed {
 	tail = '';
 	receivedAt = 0;
 	consumedAt = 0;
+	private held: Array<() => void> | null = null;
+
+	hold() {
+		this.held = [];
+	}
+	release() {
+		const held = this.held;
+		this.held = null;
+		for (const write of held ?? []) write();
+	}
 
 	constructor(
 		readonly sessionId: string,
@@ -70,13 +80,16 @@ class Feed {
 			for (let i = 0; i < data.length; i++)
 				this.hash = Math.imul(this.hash ^ data[i], 16777619) >>> 0;
 			const suffix = String.fromCharCode(...data.subarray(-32));
-			write(data, () => {
-				this.consumedAt = now();
-				this.consumed += data.length;
-				this.tail = (this.tail + suffix).slice(-32);
-				pending -= data.length;
-				callback?.();
-			});
+			const deliver = () =>
+				write(data, () => {
+					this.consumedAt = now();
+					this.consumed += data.length;
+					this.tail = (this.tail + suffix).slice(-32);
+					pending -= data.length;
+					callback?.();
+				});
+			if (this.held) this.held.push(deliver);
+			else deliver();
 		};
 	}
 	input(text: string) {
@@ -132,9 +145,10 @@ async function shortProcess(projectId: string, cwd: string) {
 	const off = terminalDelivery.connect(
 		terminalId,
 		{
-			data(bytes) {
+			data(bytes, consumed) {
 				text += atob(bytes);
 				order.push('data');
+				consumed();
 			},
 			exit: (e) => order.push(`exit:${String(e.code)}`),
 			ready: () => {},
@@ -264,6 +278,33 @@ async function workload(router: RegisteredRouter, query: QueryClient) {
 	const busyMs = active.consumedAt - start;
 	await check();
 	await sample('busy', { busyMs, foreground: active.totals(), pending });
+
+	// After P9's comparable timings, stall only the nine hidden consumers.
+	// Their PTYs outproduce the shared limit, leaving room for a focused echo.
+	await sleep(100);
+	for (const feed of background) {
+		feed.hold();
+		feed.input('~');
+	}
+	await until(() => pending >= 1536 * 1024 - 8192, 'shared high water');
+	await sleep(150);
+	const blocked = pending;
+	const echoStart = now();
+	active.input('?');
+	await until(() => active.tail.endsWith('OK\r\n'), 'focused echo under pressure');
+	const echoMs = active.consumedAt - echoStart;
+	await sample('pressure', { blocked, echoMs });
+	await open(tabs[0].sessionId);
+	await until(() => tabs[0].entry.host.contains(document.activeElement), 'focus switch');
+	for (const feed of background) feed.release();
+	await until(() => background.every((f) => f.tail.endsWith('DRAINED\r\n')), 'pressure drain');
+	await check();
+	await sleep(100);
+	await sample('drained', {
+		pending,
+		streams: background.map((f) => f.totals()),
+		foreground: active.totals(),
+	});
 }
 
 export async function run(router: RegisteredRouter, query: QueryClient) {

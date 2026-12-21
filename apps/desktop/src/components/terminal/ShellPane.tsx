@@ -22,6 +22,7 @@ import {
 import { isPanelDragging, onPanelDragEnd } from '@lib/panelDrag';
 import { cmd } from '@lib/tauri';
 import { type ShellPaneTab, type ShellTab, useShellStore } from '@store/shellStore';
+import { useTerminalStore } from '@store/terminalStore';
 
 /**
  * The active chip's panes, side by side (`specs/05-features.md` § F23, F24).
@@ -190,6 +191,7 @@ function PaneHost({
 	// when anything on the pane changes, and an effect keyed on identity would
 	// tear down and re-run on an `attach`.
 	const { key, cwd, dead } = pane;
+	const liveReady = useTerminalStore((s) => s.liveReady);
 
 	// File links in this pane's output (F19). **The pane's own cwd first**, then
 	// the project root: a pane spawns where it was opened and keeps that
@@ -211,7 +213,7 @@ function PaneHost({
 
 	useEffect(() => {
 		const container = containerRef.current;
-		if (!container) return;
+		if (!container || !liveReady) return;
 
 		// A dead pane whose chip has just been clicked: throw the finished
 		// terminal away so `attachStream` will spawn again. Its scrollback goes
@@ -294,7 +296,7 @@ function PaneHost({
 		};
 		// `dead` is in the list deliberately: a click on a dead chip has to re-run
 		// this effect, and the key alone does not change when it is respawned.
-	}, [projectId, key, cwd, dead]);
+	}, [projectId, key, cwd, dead, liveReady]);
 
 	// The chip's focused pane takes the caret: on the chip opening, on a split
 	// (the new pane is focused), and on a click, where xterm already has it and
@@ -302,7 +304,7 @@ function PaneHost({
 	// pane is dead: its terminal is the one being thrown away, and the respawn
 	// brings this effect back round once there is a live one to focus.
 	useEffect(() => {
-		if (!focused || dead) return;
+		if (!focused || dead || !liveReady) return;
 		const timer = setTimeout(() => {
 			const entry = entryRef.current;
 			if (!entry || entry.disposed) return;
@@ -311,7 +313,7 @@ function PaneHost({
 			entry.term.focus();
 		}, 0);
 		return () => clearTimeout(timer);
-	}, [focused, dead]);
+	}, [focused, dead, liveReady]);
 
 	return (
 		<div

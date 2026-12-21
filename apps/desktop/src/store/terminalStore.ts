@@ -81,6 +81,9 @@ function withoutFailure(failures: Record<string, FailedExit>, id: string) {
 }
 
 interface TerminalState {
+	/** Until the first live snapshot, an empty store does not mean a pane
+	 * needs a new process. A reload keeps every PTY alive (ADR-0086). */
+	liveReady: boolean;
 	/** F28. Only unexpected exits in this window. A tab is optional. */
 	failures: Record<string, FailedExit>;
 	dismissFailure: (sessionId: string, terminalId: string) => void;
@@ -252,6 +255,7 @@ function withTab(tabs: OpenTab[], sessionId: string, projectId: string): OpenTab
 export const useTerminalStore = create<TerminalState>()(
 	persist(
 		(set, get) => ({
+			liveReady: false,
 			bySession: {},
 			failures: {},
 			dismissFailure: (sessionId, terminalId) =>
@@ -412,7 +416,7 @@ export const useTerminalStore = create<TerminalState>()(
 					// never asked for. Nothing is lost: `tabs` is the persisted half
 					// and comes back on its own, which is what makes a restored strip
 					// mean anything.
-					return { bySession };
+					return { bySession, liveReady: true };
 				}),
 			reorder: (sessionId, toIndex) =>
 				set((s) => {

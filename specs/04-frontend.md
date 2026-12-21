@@ -444,7 +444,22 @@ each for 30 seconds. On overflow or timeout show the launch error and
 allow a fresh attempt. Release failed or disposed routes, and stop a
 newly spawned PTY that answers after its owner has gone. Ignore output
 for unknown IDs, including during a renderer reload. Reattach to live
-PTYs without replaying history.
+PTYs without replaying acknowledged history.
+
+**Backpressure (ADR-0086).** Batch the latest cumulative offset per PTY
+after xterm's write callback. Send after 8 ms and retry unconfirmed batches
+on rejection or timeout. Drop stale callbacks on disposal. On reload,
+install both listeners and register the live IDs before requesting the
+unconfirmed suffix under a fresh epoch. Retry a failed resume with the
+same epoch. Wait for the first live snapshot before agent and shell panes
+decide whether to launch. A slow response must not start a second PTY.
+If an old launch produces output after the reload snapshot,
+check the live list again. Adopt only unbound IDs confirmed by Rust,
+without buffering stray events or rebasing a new launch.
+For a live hidden session or shell,
+create its pooled host on first output without opening a tab or taking
+focus. Report xterm focus to Rust, including when a focused pane finishes
+launching.
 
 Resize: a `ResizeObserver` calls `FitAddon.fit()` then sends the new
 `cols`/`rows` to `terminal_resize`. **Except during a panel drag**: while a `PanelResizer`

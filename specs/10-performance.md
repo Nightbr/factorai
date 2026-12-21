@@ -780,9 +780,8 @@ unconditionally and emits up to 32 KiB pieces (`rs/services/terminal.rs:1519-152
 `:1575-1598`), and a waiter thread; ten PTYs are thirty threads and six
 hundred wake-ups a second at idle, and a hidden session's output crosses IPC
 at full rate although `UiState::is_active` exists and the manager holds it
-(`rs/services/ide/ui_state.rs:54-56`, `terminal.rs:485`). There is no
-backpressure: the reader-to-flusher buffer is unbounded, and if the main
-thread stalls (PERF-02) events pile up and burst.
+(`rs/services/ide/ui_state.rs:54-56`, `terminal.rs:485`). Before ADR-0086 the reader-to-flusher buffer was
+unbounded and a main thread stall (PERF-02) could pile up events.
 *Fixed by* a flush window that is 16 ms for the session in front and 100 ms
 for one that is not: ten events a second instead of sixty, for each terminal
 nobody can see. It changes how many pieces the bytes arrive in and nothing
@@ -1241,3 +1240,70 @@ the proposed 50 ms target at p95. These runs establish the callback
 reduction and exercise ordering. They cannot establish a consistent
 typing speedup. Peak pending bytes are observations. #128 will address
 bounds and foreground capacity.
+
+### Bounded delivery, 2026-12-21 (#128)
+
+Three clean release runs per column. The macOS baseline is the #127 capture
+above. The Linux baseline is a fresh run of the same app at `01d0b5e` on
+WebKitGTK 2.54.3 under Xvfb. Both after columns use
+[`a49a3ee`](https://github.com/Nightbr/factorai/commit/a49a3ee442f2c4152979a3139903e448f8f212b1).
+The later fixes for explicit stop and a launch crossing reload are outside
+the timed workload. See [#146](https://github.com/Nightbr/factorai/pull/146)
+for the captures. Same P9 phases and nearest ranks as above, in ms at
+p50 / p95 / p99 unless the row gives a count.
+
+| Metric | macOS before | macOS after | Linux before | Linux after |
+| --- | ---: | ---: | ---: | ---: |
+| Quiet echo | 11 / 23 / 46 | 12 / 23 / 25 | 14 / 24 / 30 | 15 / 24 / 30 |
+| Quiet consumed | 11 / 23 / 46 | 12 / 23 / 26 | 15 / 25 / 31 | 16 / 24 / 30 |
+| Quiet frame proxy | 33 / 51 / 65 | 34 / 50 / 52 | 42 / 56 / 68 | 46 / 58 / 67 |
+| Loaded echo | 12 / 22 / 29 | 10 / 21 / 24 | 12 / 23 / 26 | 11 / 24 / 34 |
+| Loaded consumed | 12 / 22 / 29 | 11 / 21 / 24 | 12 / 23 / 26 | 11 / 24 / 34 |
+| Loaded frame proxy | 35 / 52 / 63 | 36 / 51 / 53 | 46 / 64 / 105 | 47 / 82 / 146 |
+| Loaded frames over 50 ms | 14 of 90 | 11 of 90 | 20 of 90 | 27 of 90 |
+| Switch frame proxy | 12 / 18 / 19 | 11 / 16 / 24 | 14 / 26 / 35 | 14 / 21 / 31 |
+| Worst 16 ms timer drift | 12 | 15 | 108 | 95 |
+| Million lines | 678 / 683 / 683 | 678 / 707 / 707 | 785 / 798 / 798 | 785 / 803 / 803 |
+| Peak reader bytes | 318344 | 311272 | 303452 | 370316 |
+| Peak xterm pending bytes | 318344 | 311272 | 243405 | 337548 |
+| Chunks at full pool | 1,712 | 1,721 | 1,864 | 1,874 |
+| Exit before data | 0 of 3 | 0 of 3 | 0 of 3 | 0 of 3 |
+
+During those phases, the largest window balance from reader admission
+through receipt was 476,864 bytes on macOS and 524,180 on Linux. Peak
+sent but unconfirmed bytes were 311,272 and 382,608. This includes IPC,
+xterm and the return trip. Counting only pending xterm writes would miss
+part of the backlog. The 512 KiB ceiling per terminal accommodates the
+measured bursts. A stream pauses when its next read would exceed that
+budget and resumes at 256 KiB. At 1.5 MiB across the window, pause
+background readers until 1 MiB, serving one read per turn in FIFO order.
+Only the focused terminal can use the last 512 KiB. Switching focus
+does not reclaim bytes that are already in flight (ADR-0086).
+
+**Separate stress phase.** Hold writes for eight hidden tabs and one
+tabless routine, then type in the foreground. Switch to a held tab and
+release all nine. Each stream has another 768 KiB of numbered blocks.
+
+| Observed across three runs | macOS | Linux |
+| --- | ---: | ---: |
+| Held bytes before typing | 1,572,864 | 1,566,670–1,572,834 |
+| Focused key through xterm callback (ms, run order) | 13 / 12 / 18 | 9 / 9 / 20 |
+| Peak charged per PTY (bytes) | 524,288 | 524,288 |
+| Peak charged window-wide (bytes) | 1,912,832 | 1,899,490 |
+| Peak sent without receipt (bytes) | 1,912,832 | 1,858,513 |
+| Time from pressure sample to drain sample, including switch and 100 ms settling (ms) | 470–516 | 507–537 |
+| Outstanding bytes at drain | 0 | 0 |
+
+All six runs matched lengths and ordered hashes through the final marker.
+The 2 MiB limit covers decoded payload. One 8 KiB scratch read per PTY,
+allocated capacity, base64, OS buffers, WebKit and scrollback cost extra.
+Peak sampled app RSS across the extended workload was 124,960 KiB on
+macOS and 221,748 KiB on Linux, excluding WebKit helpers. A blocked child
+can delay a status report still upstream of the reader.
+
+The loaded p95 frame estimate rose from 64 to 82 ms on Linux while
+consumption rose 1 ms. The macOS estimates fell 1 ms. Both miss the
+50 ms frame target. These runs show bounded delivery, with no consistent
+latency improvement. Idle wake-ups remained around 130/s and 144/s for
+ten terminals. Investigate waking on demand separately from changing
+the transport (#129).

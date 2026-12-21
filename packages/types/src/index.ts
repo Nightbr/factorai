@@ -746,8 +746,14 @@ export interface FileChangedEvent {
 	path: string;
 }
 
-export interface TerminalDataEvent {
+/** Cumulative raw byte offset at an event boundary (ADR-0086). */
+export interface TerminalOutputAck {
 	id: TerminalId;
+	epoch: string;
+	through: number;
+}
+
+export interface TerminalDataEvent extends TerminalOutputAck {
 	bytesB64: string;
 }
 

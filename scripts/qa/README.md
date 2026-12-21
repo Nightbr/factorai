@@ -145,13 +145,22 @@ cumulative Rust delivery counts and a nearest-rank summary.
    xterm callback for `seq -f %.0f 1 1000000`, including process startup.
    Fixed formatting avoids scientific notation on macOS. The million lines
    occupy 7,888,896 bytes with CRLF.
-6. Check lengths, ordered byte hashes, event and write counts, pending bytes
+6. After the comparable timing phases, hold writes for the nine hidden
+   xterms. Each produces another 768 numbered KiB. Wait until within one
+   8 KiB read of the shared 1.5 MiB limit, measure one foreground echo
+   through consumption, switch focus to a held terminal, then release all
+   nine. Reject a missing echo, an over-budget peak, or a nonzero balance.
+7. Check lengths, ordered byte hashes, event and write counts, pending bytes
    and pool identity. The hash and DOM checks add overhead. Compare runs
    with the same instrumentation.
 
-`readerPeakBytes` is the largest single Rust reader buffer. `xtermPeakBytes`
-counts bytes awaiting xterm callbacks across the pool. Neither measures
-WebKit's internal IPC queue. RSS samples cover the app PID every 500 ms,
+Through the million-line phase, `readerPeakBytes` measures the largest
+unsent buffer for one reader and `xtermPeakBytes` counts writes pending
+across the pool. In the raw phases, `streamPeak` and `windowPeak` include
+both unsent and unconfirmed bytes. `flightPeak` counts only the latter,
+including IPC, xterm and receipts in transit. `charged` samples the current
+window balance. These counters measure decoded bytes and exclude allocator
+and WebKit overhead. RSS samples cover the app PID every 500 ms,
 excluding WebKit helpers and child processes. Delay beyond a 16 ms interval
 is a stall proxy and includes scheduling effects. Use a profiler to attribute
 long delays. The proposed targets are informational.

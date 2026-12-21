@@ -3,7 +3,7 @@ use tauri::{AppHandle, Manager, State};
 use crate::commands::off_main;
 use crate::commands::projects::project_path;
 use crate::error::AppResult;
-use crate::services::terminal::{ShellSpawnOpts, SpawnOpts, TerminalStatusDto};
+use crate::services::terminal::{ShellSpawnOpts, SpawnOpts, TerminalOutputAck, TerminalStatusDto};
 use crate::state::AppState;
 
 /// The session id to open for a "new session" in this project.
@@ -108,8 +108,26 @@ pub fn shell_name() -> String {
 }
 
 #[tauri::command]
-pub fn terminal_write(state: State<'_, AppState>, id: String, data: String) -> AppResult<()> {
-	state.terminals.write(&id, data.as_bytes())
+pub fn terminal_output_ack(state: State<'_, AppState>, acks: Vec<TerminalOutputAck>) {
+	state.terminals.output.acknowledge(&acks);
+}
+
+#[tauri::command]
+pub fn terminal_output_resume(state: State<'_, AppState>, ids: Vec<String>, epoch: String) {
+	state.terminals.output.resume(&ids, &epoch);
+}
+
+#[tauri::command]
+pub fn terminal_output_focus(state: State<'_, AppState>, id: String) {
+	state.terminals.output.focus(id);
+}
+
+/// A large paste into a blocked child must never block the UI thread
+/// responsible for returning that child's output credit (ADR-0086).
+#[tauri::command]
+pub async fn terminal_write(state: State<'_, AppState>, id: String, data: String) -> AppResult<()> {
+	let terminals = state.terminals.clone();
+	off_main(move || terminals.write(&id, data.as_bytes())).await
 }
 
 #[tauri::command]
