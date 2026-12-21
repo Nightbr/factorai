@@ -33,7 +33,7 @@ use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
 use crate::services::ide::ui_state::UiState;
-use crate::services::osc_status::{Attention, ClaudeStatus, Source};
+use crate::services::osc_status::{Attention, ClaudeStatus, Signal, Source};
 use crate::services::osc_title::TitleScanner;
 use crate::services::proc_tree;
 
@@ -160,6 +160,7 @@ pub struct TerminalStatusDto {
 	pub project_id: String,
 	pub status: TerminalStatus,
 	pub attention: Option<Attention>,
+	pub signal: Option<Signal>,
 	pub last_activity: i64,
 	/// Agent or shell (F23).
 	pub kind: TerminalKind,
@@ -188,6 +189,7 @@ pub struct TerminalStatusEvent {
 	pub id: TerminalId,
 	pub status: TerminalStatus,
 	pub attention: Option<Attention>,
+	pub signal: Option<Signal>,
 	pub last_activity: i64,
 }
 
@@ -962,6 +964,7 @@ impl TerminalManager {
 					project_id: h.project_id.clone(),
 					status: live.status,
 					attention: live.source.attention(),
+					signal: live.source.signal(),
 					last_activity: h.last_activity.load(Ordering::Relaxed),
 					kind: h.kind,
 					client_key: h.client_key.clone(),
@@ -1892,7 +1895,9 @@ fn spawn_reader(
 							Some(agents::Status::Codex) => {
 								if let Some(payload) = titles.push_payload(&tmp[..n]) {
 									if let Some(next) = codex::classify_title(&payload) {
-										set_status(&id_r, &handle_r, next, &on_status);
+										transition_status(
+											&id_r, &handle_r, &on_status, next, false, None,
+										);
 									}
 									try_adopt(&id_r, &handle_r, &payload, &on_adopted);
 								}
@@ -2052,7 +2057,8 @@ impl LiveStatus {
 			return false;
 		}
 		let status = source.execution(background);
-		let changed = (status, source.attention()) != (self.status, self.source.attention());
+		let changed = (status, source.attention(), source.signal())
+			!= (self.status, self.source.attention(), self.source.signal());
 		self.source = source;
 		self.status = status;
 		self.revision += 1;
@@ -2103,6 +2109,7 @@ fn transition_status(
 		id: id.clone(),
 		status,
 		attention: source.attention(),
+		signal: source.signal(),
 		last_activity,
 	});
 }
@@ -2778,6 +2785,23 @@ mod tests {
 			mgr.kill(&id)?;
 		}
 		Ok(())
+	}
+
+	#[test]
+	fn navigation_evidence_changes_even_when_the_dot_does_not() {
+		use crate::services::osc_status::State;
+		let mut live = LiveStatus::new(TerminalStatus::WaitingInput);
+		for state in [State::Idle, State::Error, State::Done] {
+			let report = Source::Reports { root: Some(state), child_work: false };
+			assert!(live.update(report, false, None));
+			assert!(!live.update(report, false, None));
+			assert_eq!(live.status, TerminalStatus::WaitingInput);
+			assert_eq!(live.source.attention(), None);
+		}
+		assert!(live.update(Source::CodexActionRequired, false, None));
+		assert_eq!(live.source.signal(), Some(Signal::ActionRequired));
+		assert!(live.update(Source::Title(TerminalStatus::WaitingInput), false, None));
+		assert_eq!(live.source.signal(), None);
 	}
 
 	#[test]

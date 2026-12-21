@@ -326,10 +326,11 @@ check_claude_cli() -> ClaudeCliStatus
 // somewhere (ADR-0020); a close with idle PTYs kills them in Rust and never
 // reaches the renderer.
 app_quit_confirmed() -> ()
-// TerminalStatusDto = { id, sessionId, projectId, status, attention,
+// TerminalStatusDto = { id, sessionId, projectId, status, attention, signal,
 //   lastActivity, kind, clientKey, cwd, agent }. Shells have a null sessionId.
 // attention is permission | question | auth | input | null (ADR-0082).
-// The same atomic pair travels in terminal:status, even if only one field changed.
+// signal is idle | done | error | action_required | null (F28, ADR-0084).
+// The three fields travel atomically in terminal:status on any change.
 // Work guards always read status. A request can coexist with awaiting_process.
 // status is `working | awaiting_process | waiting_input | stopped | unknown`
 // (F10, F30). There is no `idle`, and `running` was renamed `working` when its
@@ -475,7 +476,7 @@ check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<Upda
 | `indexer:progress`     | `{ processed, total, phase }`        | IndexerService      |
 | `sessions:changed`     | `{ projectId, sessionIds: [...] }`   | watcher             |
 | `terminal:data`        | `{ id, bytes: base64 }`              | TerminalManager     |
-| `terminal:status`      | `{ id, status, attention, lastActivity }`       | TerminalManager     |
+| `terminal:status`      | `{ id, status, attention, signal, lastActivity }`       | TerminalManager     |
 | `terminal:exit`        | `{ id, code, killed }`               | TerminalManager     |
 | `session:adopted`      | `{ id, provisional, adopted, projectId }` | TerminalManager — a Codex session took its agent's id (F30, ADR-0062) |
 | `session:worktree`     | `{ sessionId, path, branch }`        | IDE bridge (F21)    |

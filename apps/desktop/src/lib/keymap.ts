@@ -11,6 +11,7 @@ import { type Hotkey, formatForDisplay, parseHotkey } from '@tanstack/react-hotk
 export type ShortcutAction =
 	| 'newSession'
 	| 'openSearch'
+	| 'nextAttention'
 	| 'find'
 	| 'toggleFilePanel'
 	| 'closeFocusedTab'
@@ -80,6 +81,12 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		action: 'openSearch',
 		label: 'Search',
 		defaultHotkey: 'Mod+K',
+		overTerminal: true,
+	},
+	{
+		action: 'nextAttention',
+		label: 'Next session needing attention',
+		defaultHotkey: 'Mod+Shift+A',
 		overTerminal: true,
 	},
 	{

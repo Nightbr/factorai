@@ -12,14 +12,27 @@ import { Mail } from 'lucide-react';
 import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from 'react';
 import { useDisplayedReply, useReplyText } from '@hooks/useDisplayedReply';
 import { queryKeys } from '@lib/queryKeys';
+import { type FailedExit, useTerminalStore } from '@store/terminalStore';
 import { cmd } from '@lib/tauri';
 
-type Selection = { activity: UnreadSession; title: string };
+type Selection = {
+	activity?: UnreadSession;
+	title: string;
+	exit?: { id: string; failure: FailedExit };
+};
 const Unread = createContext<ReadonlyMap<string, UnreadSession>>(new Map());
 const OpenReply = createContext<(selection: Selection) => void>(() => {});
 
+export function useOpenReply() {
+	return useContext(OpenReply);
+}
+
+export function useUnreadSessions() {
+	return useContext(Unread);
+}
+
 export function useUnreadSession(id: string) {
-	return useContext(Unread).get(id);
+	return useUnreadSessions().get(id);
 }
 
 /** One list observer for the workspace. The reader keeps its own snapshot so
@@ -54,7 +67,7 @@ export function UnreadMark({ id }: { id: string }) {
 
 export function ReadReplyButton({ id, title }: { id: string; title: string }) {
 	const activity = useUnreadSession(id);
-	const open = useContext(OpenReply);
+	const open = useOpenReply();
 	if (!activity) return null;
 	return (
 		<Button
@@ -70,28 +83,39 @@ export function ReadReplyButton({ id, title }: { id: string; title: string }) {
 	);
 }
 
-function ReplyDialog({ activity, title, close }: Selection & { close: () => void }) {
+function ReplyDialog({ activity, title, exit, close }: Selection & { close: () => void }) {
+	function dismiss() {
+		if (exit) useTerminalStore.getState().dismissFailure(exit.id, exit.failure.terminalId);
+		close();
+	}
+	return (
+		<Dialog open onOpenChange={(value) => !value && dismiss()}>
+			<DialogContent>
+				<DialogHeader>
+					<DialogTitle>{exit ? 'Session failed' : 'Latest reply'}</DialogTitle>
+					<DialogDescription className="truncate">{title}</DialogDescription>
+				</DialogHeader>
+				{exit && <p className="text-sm">The agent exited with code {exit.failure.code}.</p>}
+				{activity && <ReplyBody activity={activity} />}
+			</DialogContent>
+		</Dialog>
+	);
+}
+
+function ReplyBody({ activity }: { activity: UnreadSession }) {
 	const body = useRef<HTMLDivElement>(null);
 	const reply = useReplyText(activity);
 	useDisplayedReply(activity, reply.data, body);
 	return (
-		<Dialog open onOpenChange={(value) => !value && close()}>
-			<DialogContent>
-				<DialogHeader>
-					<DialogTitle>Latest reply</DialogTitle>
-					<DialogDescription className="truncate">{title}</DialogDescription>
-				</DialogHeader>
-				<div
-					ref={body}
-					className="max-h-[60vh] select-text overflow-y-auto whitespace-pre-wrap break-words text-sm"
-				>
-					{reply.isPending
-						? 'Loading reply…'
-						: reply.isError
-							? 'Could not load this reply.'
-							: (reply.data ?? 'This reply is no longer current.')}
-				</div>
-			</DialogContent>
-		</Dialog>
+		<div
+			ref={body}
+			className="max-h-[60vh] select-text overflow-y-auto whitespace-pre-wrap break-words text-sm"
+		>
+			{reply.isPending
+				? 'Loading reply…'
+				: reply.isError
+					? 'Could not load this reply.'
+					: (reply.data ?? 'This reply is no longer current.')}
+		</div>
 	);
 }

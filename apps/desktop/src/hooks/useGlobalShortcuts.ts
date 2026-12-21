@@ -1,5 +1,6 @@
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { useMemo } from 'react';
+import { useAttentionNavigation } from '@hooks/useAttentionNavigation';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { useShortcuts } from '@hooks/useShortcuts';
@@ -18,6 +19,7 @@ import { usePanelStore } from '@store/panelStore';
 export function useGlobalShortcuts(): void {
 	const { projectId } = useActiveProject();
 	const startSession = useStartSession();
+	const { jump } = useAttentionNavigation();
 	const settings = useSettingsModal();
 	const togglePanel = usePanelStore((s) => s.toggle);
 	const showPalette = usePaletteStore((s) => s.show);
@@ -32,6 +34,7 @@ export function useGlobalShortcuts(): void {
 			// The command palette (F32). `find` is not here: it is the viewer's
 			// alone, and registers where the viewer is (ADR-0081).
 			openSearch: showPalette,
+			nextAttention: jump,
 			toggleFilePanel: togglePanel,
 			// Q24: opens and focuses, and does nothing when settings is already
 			// open. `open()` on an open section is exactly that — it writes the
@@ -44,7 +47,7 @@ export function useGlobalShortcuts(): void {
 			// drops the registration there.
 			quit: () => void getCurrentWindow().close(),
 		}),
-		[projectId, startSession, showPalette, togglePanel, settings],
+		[projectId, startSession, jump, showPalette, togglePanel, settings],
 	);
 
 	useShortcuts(handlers);

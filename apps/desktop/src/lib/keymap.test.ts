@@ -28,6 +28,15 @@ describe('the shipped map', () => {
 		expect(new Set(bound).size).toBe(bound.length);
 	});
 
+	it('passes the attention chord through xterm and honours overrides on either platform', () => {
+		const bound = mergeKeymap({ nextAttention: 'Mod+Shift+Y' });
+		expect(defaultKeymap().nextAttention).toBe('Mod+Shift+A');
+		expect(hotkeysOverTerminal(bound)).toContain('Mod+Shift+Y');
+		expect(hotkeysOverTerminal(bound)).not.toContain('Mod+Shift+A');
+		expect(mergeKeymap({ openSearch: 'Mod+Shift+A' }).nextAttention).toBeNull();
+		expect(mergeKeymap({ nextAttention: null }).nextAttention).toBeNull();
+	});
+
 	it('hides the Linux-only rows on macOS', () => {
 		expect(specsFor('mac').some((s) => s.action === 'quit')).toBe(false);
 		expect(specsFor('linux').some((s) => s.action === 'quit')).toBe(true);

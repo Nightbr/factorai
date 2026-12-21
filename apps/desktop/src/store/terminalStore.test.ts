@@ -9,6 +9,7 @@ function dto(sessionId: string, over: Partial<TerminalStatusDto> = {}): Terminal
 		projectId: 'p1',
 		status: 'waiting_input',
 		attention: null,
+		signal: null,
 		lastActivity: 0,
 		kind: 'agent',
 		clientKey: null,
@@ -18,7 +19,8 @@ function dto(sessionId: string, over: Partial<TerminalStatusDto> = {}): Terminal
 	};
 }
 
-const reset = () => useTerminalStore.setState({ bySession: {}, tabs: [], restartEpoch: {} });
+const reset = () =>
+	useTerminalStore.setState({ bySession: {}, failures: {}, tabs: [], restartEpoch: {} });
 const ids = () => useTerminalStore.getState().tabs.map((t) => t.sessionId);
 
 describe('adoptLive', () => {
@@ -57,6 +59,8 @@ describe('adoptLive', () => {
 			projectId: 'p1',
 			status: 'waiting_input',
 			attention: null,
+			signal: null,
+			lastActivity: 0,
 			// Carried from the DTO (F30): the header mark reads it after a reload.
 			agent: 'claude',
 			// Found running, not spawned here: its status is Rust's, so the
@@ -271,5 +275,41 @@ describe('restartEpoch', () => {
 		useTerminalStore.getState().requestRestart('a');
 
 		expect(useTerminalStore.getState().restartEpoch).toEqual({ a: 2 });
+	});
+});
+
+describe('failed exits for navigation', () => {
+	beforeEach(reset);
+	const store = useTerminalStore.getState;
+
+	it('follows adoption for a tabless run and only dismisses the run shown', () => {
+		store().attach('tmp', 't', 'p', { openTab: false });
+		store().rebindSession('tmp', 'id');
+		store().removeByTerminal('t', { code: 2, killed: false });
+		expect(store().failures.id).toMatchObject({ projectId: 'p', code: 2, terminalId: 't' });
+		store().attach('id', 't2', 'p');
+		expect(store().failures).toEqual({});
+		store().removeByTerminal('t2', { code: 1, killed: false });
+		store().dismissFailure('id', 't');
+		expect(store().failures.id.code).toBe(1);
+		store().dismissFailure('id', 't2');
+		expect(store().failures).toEqual({});
+	});
+
+	it('ignores shells, kills, clean and unknown exits and forgets a removed project', () => {
+		store().removeByTerminal('shell', { code: 2, killed: false });
+		for (const exit of [
+			{ code: 0, killed: false },
+			{ code: null, killed: false },
+			{ code: 1, killed: true },
+		]) {
+			store().attach('s', 't', 'p');
+			store().removeByTerminal('t', exit);
+			expect(store().failures).toEqual({});
+		}
+		store().attach('s', 't', 'p');
+		store().removeByTerminal('t', { code: 3, killed: false });
+		store().closeProject('p');
+		expect(store().failures).toEqual({});
 	});
 });

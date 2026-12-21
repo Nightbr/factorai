@@ -13,7 +13,7 @@ function input(overrides: Partial<PaletteInput> = {}): PaletteInput {
 		sessions: [],
 		projects: [],
 		routines: [],
-		needsYou: new Set(),
+		attention: [],
 		contentHits: [],
 		...overrides,
 	};
@@ -76,19 +76,43 @@ describe('rankPalette, empty field', () => {
 					session('mid', 'Middle', 500),
 					session('ask', 'Asks', 100),
 				],
-				needsYou: new Set(['ask']),
+				attention: [{ id: 'ask', projectId: 'p-app', reason: 'ready', at: 10 }],
 			}),
 		);
 		expect(result.sessions.map((e) => e.id)).toEqual(['ask', 'new', 'mid']);
-		expect(result.sessions[0]?.needsYou).toBe(true);
+		expect(result.sessions[0]?.target?.reason).toBe('ready');
 	});
 
 	it('shows at most the recent cap besides the ones waiting on the human', () => {
 		const many = Array.from({ length: 20 }, (_, i) => session(`s${i}`, `S${i}`, 1000 - i));
-		const result = rankPalette(input({ projects, sessions: many, needsYou: new Set(['s19']) }));
+		const result = rankPalette(
+			input({
+				projects,
+				sessions: many,
+				attention: [{ id: 's19', projectId: 'p-app', reason: 'ready', at: 10 }],
+			}),
+		);
 		expect(result.sessions).toHaveLength(EMPTY_RECENT_SESSIONS + 1);
 		expect(result.sessions[0]?.id).toBe('s19');
 		expect(result.sessions.at(-1)?.id).toBe(`s${EMPTY_RECENT_SESSIONS - 1}`);
+	});
+
+	it('promotes unindexed requests exactly once and leaves typed search alone', () => {
+		const args = input({
+			projects,
+			sessions: [session('new', 'Task', 500), session('old', 'Task', 200)],
+			attention: [
+				{ id: 'pending', projectId: 'p-site', reason: 'permission', at: 1 },
+				{ id: 'old', projectId: 'p-app', reason: 'error', at: 2 },
+			],
+			routineOrigins: { pending: { routineName: 'Nightly triage' } },
+		});
+		const empty = rankPalette(args);
+		expect(empty.sessions.map((s) => s.id)).toEqual(['pending', 'old', 'new']);
+		expect(empty.sessions[0]?.label).toBe('Nightly triage');
+		const typed = rankPalette({ ...args, query: 'task' });
+		expect(typed.sessions.map((s) => s.id)).toEqual(['new', 'old']);
+		expect(typed.sessions.every((s) => !s.target)).toBe(true);
 	});
 
 	it('lists projects by recent activity and no routines', () => {

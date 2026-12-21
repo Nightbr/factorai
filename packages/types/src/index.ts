@@ -308,6 +308,8 @@ export interface SessionAdoptedEvent {
  */
 export type TerminalKind = 'agent' | 'shell';
 
+export type TerminalSignal = 'idle' | 'done' | 'error' | 'action_required';
+
 export interface TerminalStatusDto {
 	id: TerminalId;
 	/** Null for a shell, which has no session (ADR-0032). */
@@ -315,6 +317,7 @@ export interface TerminalStatusDto {
 	projectId: string;
 	status: TerminalStatus;
 	attention: TerminalAttention | null;
+	signal: TerminalSignal | null;
 	lastActivity: number;
 	kind: TerminalKind;
 	/** The renderer's own pane key for a shell, handed straight back so a
@@ -747,6 +750,7 @@ export interface TerminalStatusEvent {
 	id: TerminalId;
 	status: TerminalStatus;
 	attention: TerminalAttention | null;
+	signal: TerminalSignal | null;
 	lastActivity: number;
 }
 

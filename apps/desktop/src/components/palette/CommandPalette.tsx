@@ -1,4 +1,7 @@
-import { UnreadMark } from '@components/session/UnreadReply';
+import { useAttentionNavigation } from '@hooks/useAttentionNavigation';
+import { type AttentionTarget, rankAttention } from '@lib/attention';
+import { requestText } from '@lib/sessionIndicator';
+import { UnreadMark, useUnreadSessions } from '@components/session/UnreadReply';
 import {
 	Command,
 	CommandDialog,
@@ -84,6 +87,11 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 		queryFn: () => cmd.listProjects(),
 	});
 	const marks = useSessionMarks();
+	const navigation = useAttentionNavigation();
+	const unread = useUnreadSessions();
+	const bySession = useTerminalStore((s) => s.bySession);
+	const failures = useTerminalStore((s) => s.failures);
+	const routineOrigins = useTerminalStore((s) => s.routineBySession);
 
 	// What was said, through the same full-text index the search page reads
 	// (F4). Its hits are sessions in the Sessions group, not a separate kind
@@ -101,22 +109,32 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 	});
 
 	const result = useMemo(() => {
-		const needsYou = new Set(
-			Object.entries(marks)
-				.filter(([, mark]) => typeof mark.status !== 'string' || mark.status === 'waiting_input')
-				.map(([id]) => id),
-		);
+		const attention = trimmed
+			? []
+			: rankAttention({ bySession, failures }, [...unread.values()], projectsQ.data ?? []);
 		return rankPalette({
 			query,
 			sessions: itemsQ.data?.sessions ?? [],
 			projects: projectsQ.data ?? [],
 			routines: itemsQ.data?.routines ?? [],
-			needsYou,
+			attention,
+			routineOrigins,
 			// Only once they answer the query on screen: hits for the previous
 			// words would rank against the new ones.
 			contentHits: settled === trimmed && settled !== '' ? (contentQ.data ?? []) : [],
 		});
-	}, [query, trimmed, settled, itemsQ.data, projectsQ.data, contentQ.data, marks]);
+	}, [
+		query,
+		trimmed,
+		settled,
+		itemsQ.data,
+		projectsQ.data,
+		contentQ.data,
+		bySession,
+		failures,
+		routineOrigins,
+		unread,
+	]);
 
 	// Said only once the content search has answered, so a query that matches
 	// nothing by title does not flash "no match" before its content hits land.
@@ -144,6 +162,11 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 	}
 
 	const openSession = (entry: PaletteEntry) => {
+		if (entry.target) {
+			onRan();
+			navigation.select(entry.target, entry.label);
+			return;
+		}
 		// **A stopped tab is a restart** (F16), as next / previous tab do: a
 		// navigate alone lands on the pooled xterm's dead pane. A session with
 		// no tab needs none — the session route starts it, as a sidebar click
@@ -174,7 +197,9 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 					</p>
 				)}
 				{result.sessions.length > 0 && (
-					<CommandGroup heading={trimmed ? 'Sessions' : 'Recent sessions'}>
+					<CommandGroup
+						heading={trimmed || result.sessions[0]?.target ? 'Sessions' : 'Recent sessions'}
+					>
 						{result.sessions.map((entry) => (
 							<CommandItem
 								key={entry.id}
@@ -197,6 +222,7 @@ function PaletteBody({ onRan }: { onRan: () => void }) {
 									)}
 								</span>
 								<CommandShortcut className="max-w-[40%] truncate">{entry.detail}</CommandShortcut>
+								{entry.target && <Reason reason={entry.target.reason} />}
 								<UnreadMark id={entry.id} />
 								<SessionMarkDot mark={marks[entry.id]} />
 							</CommandItem>
@@ -263,4 +289,15 @@ function SessionMarkDot({
 }) {
 	if (!mark) return null;
 	return <StatusDot status={mark.status} background={mark.background} className="size-1.5" />;
+}
+
+function Reason({ reason }: { reason: AttentionTarget['reason'] }) {
+	const labels = { ...requestText, error: 'Failed', unread: 'Unread reply', ready: 'Ready' };
+	const color =
+		reason === 'error'
+			? 'text-destructive'
+			: reason === 'unread' || reason === 'ready'
+				? 'text-muted-foreground'
+				: 'text-status-waiting';
+	return <span className={`shrink-0 text-xs ${color}`}>{labels[reason]}</span>;
 }

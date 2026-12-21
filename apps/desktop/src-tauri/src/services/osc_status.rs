@@ -30,13 +30,34 @@ pub enum State {
 	Error,
 }
 
+/// Additional evidence for F28. It does not change guards or F31 delivery.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Signal {
+	Idle,
+	Done,
+	Error,
+	ActionRequired,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Source {
 	Title(TerminalStatus),
+	CodexActionRequired,
 	Reports { root: Option<State>, child_work: bool },
 }
 
 impl Source {
+	pub fn signal(self) -> Option<Signal> {
+		match self {
+			Self::CodexActionRequired => Some(Signal::ActionRequired),
+			Self::Reports { root: Some(State::Idle), .. } => Some(Signal::Idle),
+			Self::Reports { root: Some(State::Done), .. } => Some(Signal::Done),
+			Self::Reports { root: Some(State::Error), .. } => Some(Signal::Error),
+			_ => None,
+		}
+	}
+
 	pub fn attention(self) -> Option<Attention> {
 		match self {
 			Self::Reports { root: Some(State::Blocked(reason)), .. } => Some(reason),
@@ -46,6 +67,7 @@ impl Source {
 
 	pub fn checks_shell(self) -> bool {
 		match self {
+			Self::CodexActionRequired => true,
 			Self::Title(title) => title == TerminalStatus::WaitingInput,
 			Self::Reports { root, child_work } => root != Some(State::Working) || child_work,
 		}
@@ -56,6 +78,7 @@ impl Source {
 			return TerminalStatus::AwaitingProcess;
 		}
 		match self {
+			Self::CodexActionRequired => TerminalStatus::WaitingInput,
 			Self::Title(status) => status,
 			Self::Reports { root: None, .. } => TerminalStatus::Unknown,
 			Self::Reports { root: Some(State::Working), .. } => TerminalStatus::Working,
