@@ -69,6 +69,8 @@ describe('reportUnexpected', () => {
 		for (const t of raised()) t.options.onDismiss();
 		reportUnexpected(new Error('x'), 'closed');
 		expect(raised().map((t) => t.title.props.count)).toEqual([1, 1]);
+		// A toast of its own: sonner still holds the closed one for a moment.
+		expect(new Set(raised().map((t) => t.options.id)).size).toBe(2);
 	});
 
 	it('hands the whole text to the raw card when there is no toaster', () => {

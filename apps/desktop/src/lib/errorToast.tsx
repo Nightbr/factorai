@@ -53,8 +53,11 @@ export function toastFailure(title: string, err: unknown): void {
 	});
 }
 
-/** Text to how often it has been said, while its toast is up. */
-const repeats = new Map<string, number>();
+/** Text to the toast that is saying it, and how often it has been said. */
+const showing = new Map<string, { id: string; count: number }>();
+/** So that no two toasts share an id: sonner keeps a closed one for a moment, and
+ *  the same error raised in it would go to the toast that is leaving. */
+let raised = 0;
 
 /**
  * Show an error that reached the window uncaught (F17's window-level half).
@@ -68,14 +71,14 @@ export function reportUnexpected(err: unknown, text: string): void {
 		showErrorNotice(text);
 		return;
 	}
-	const count = (repeats.get(text) ?? 0) + 1;
-	repeats.set(text, count);
-	toast.error(<UnexpectedTitle count={count} />, {
-		id: `unexpected:${text}`,
+	const { id, count } = showing.get(text) ?? { id: `unexpected:${++raised}`, count: 0 };
+	showing.set(text, { id, count: count + 1 });
+	toast.error(<UnexpectedTitle count={count + 1} />, {
+		id,
 		description: <UnexpectedDetail line={lineOf(err)} text={text} />,
 		closeButton: true,
 		duration: Number.POSITIVE_INFINITY,
-		onDismiss: () => repeats.delete(text),
+		onDismiss: () => showing.delete(text),
 	});
 }
 

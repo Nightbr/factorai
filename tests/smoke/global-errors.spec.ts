@@ -148,6 +148,33 @@ test.describe('window-level errors', () => {
 		await expect(page.getByTestId('settings-modal')).toBeVisible();
 	});
 
+	test('@smoke nor does the command palette', async ({ page }) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/');
+		await expect(page.locator('aside').getByText('foo')).toBeVisible();
+		await rejectUncaught(page, 'broke behind the palette');
+		await page.keyboard.press('Control+k');
+		await expect(page.getByRole('dialog')).toBeVisible();
+
+		const toast = page.locator('[data-sonner-toast]');
+		await toast.getByRole('button', { name: 'Close toast' }).click();
+		await expect(toast).toHaveCount(0);
+		await expect(page.getByRole('dialog')).toBeVisible();
+	});
+
+	test('@smoke a toast behind another keeps its contents to itself', async ({ page }) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/');
+		await expect(page.locator('aside').getByText('foo')).toBeVisible();
+		await rejectUncaught(page, 'first');
+		await rejectUncaught(page, 'second');
+		const rear = page.locator('[data-sonner-toast][data-front=false]');
+		await expect(rear.locator('[data-content]')).toHaveCSS('opacity', '0');
+		// And hovering the pile brings them all back.
+		await page.locator('[data-sonner-toast][data-front=true]').hover();
+		await expect(rear.locator('[data-content]')).toHaveCSS('opacity', '1');
+	});
+
 	test('@smoke with no toaster on the page, the raw card says it instead', async ({ page }) => {
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/');

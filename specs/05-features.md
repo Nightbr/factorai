@@ -4492,7 +4492,7 @@ There *was* a mark on the background session's tab, and it was removed rather
 than recoloured. It used `--primary`, which is `--color-status-waiting`'s exact
 value, so it was indistinguishable from "this session is waiting for you" — on a
 tab that already carries a status badge. Where the request should land instead
-is **open**: the toast primitive roadmap item 7 (#17) wants is the likely home, since
+is **open** and is #25's: a toast (§ "Error UX") is the likely home, since
 a transient event probably deserves a transient surface. Until then the bridge
 reports honestly rather than claiming a mark nobody can see, which is the same
 rule that keeps `getDiagnostics` out of the tool list.
@@ -5501,7 +5501,7 @@ the bridge-wide one — and changed the other two.
   the tooltip saying whether it was written or amended and naming the session.
   Not clickable, and not a notification: an agent writing a schedule is rare
   rather than frequent, but the mark is the ambient answer the same way the status
-  dot is, and item 7's toast is where a transient version would live if it turns
+  dot is, and a toast is where a transient version would live if it turns
   out to be wanted.
 - **The tools cannot leave the session's project.** None of them takes a
   `projectId` — it is resolved at spawn and bound into the bridge — and an id
@@ -6760,8 +6760,8 @@ messages do not:
 
 Rendered in the **banner** above the pane, the row the changed-on-disk banner
 uses, with `Try again` and `Dismiss`; a failed save uses the footer's
-`viewer-save-error` span. **No toast** — that primitive is its own roadmap item
-and this feature must not grow a private one.
+`viewer-save-error` span. **No toast**: each has a place beside what caused it
+(§ "Error UX").
 
 ### Encrypting on save
 

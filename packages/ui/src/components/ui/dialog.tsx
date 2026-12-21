@@ -43,7 +43,7 @@ interface DialogContentProps extends React.ComponentPropsWithoutRef<
 
 /** A press on a toast is not a press on the page behind the dialog, so it does
  *  not dismiss it. */
-function isOnToast(target: EventTarget | null): boolean {
+export function isOnToast(target: EventTarget | null): boolean {
 	return target instanceof Element && target.closest('[data-toaster]') !== null;
 }
 

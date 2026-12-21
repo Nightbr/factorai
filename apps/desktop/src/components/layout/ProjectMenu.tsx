@@ -117,7 +117,10 @@ export function ProjectMenu({ project, arrange }: { project: Project; arrange?: 
 				{arrange}
 				<ProfileSubmenu project={project} />
 				<ContextMenuSeparator />
-				<ContextMenuItem disabled={project.missing} onSelect={() => openOutside(project.realPath)}>
+				<ContextMenuItem
+					disabled={project.missing}
+					onSelect={() => openOutside(project.realPath, 'Could not reveal the project')}
+				>
 					<FolderOpen />
 					Reveal in file manager
 				</ContextMenuItem>

@@ -904,7 +904,7 @@ function useApplyTree(): (
 		onMutate: () => queryClient.getQueryData<SidebarRow[]>(queryKeys.sidebar()),
 		onError: (err, _next, previous) => {
 			if (previous) queryClient.setQueryData(queryKeys.sidebar(), previous);
-			toastFailure('Could not save the new order', err);
+			toastFailure('Could not save the new arrangement', err);
 		},
 		onSettled: () => queryClient.invalidateQueries({ queryKey: queryKeys.sidebar() }),
 	});

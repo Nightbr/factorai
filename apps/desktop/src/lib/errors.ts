@@ -20,6 +20,13 @@ export function formatError(e: unknown): string {
 	if (isAppError(e)) return `${e.kind}: ${e.message}`;
 	if (e instanceof Error) return e.message;
 	if (typeof e === 'string') return e;
+	if (typeof e === 'object' && e !== null) {
+		try {
+			return JSON.stringify(e);
+		} catch {
+			// Circular, or a getter that throws. String() is the honest fallback.
+		}
+	}
 	return String(e);
 }
 

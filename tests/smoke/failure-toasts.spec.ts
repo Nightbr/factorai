@@ -3,8 +3,10 @@ import {
 	FOO_ID,
 	fixtureGroupedProjects,
 	fixtureOneProjectOneSession,
+	fixtureTwoProjectsManySessions,
 	fixtureWithFileTree,
 	installMockBridge,
+	PERSO_GROUP_ID,
 	PRO_GROUP_ID,
 	type TestFixture,
 } from './fixtures';
@@ -133,6 +135,90 @@ test.describe('failures you asked for', () => {
 
 		await row.click({ button: 'right' });
 		await page.getByRole('menuitem', { name: 'Reveal in file manager' }).click();
-		await expectFailure(page, 'Could not reveal the file');
+		await expectFailure(page, 'Could not reveal it in the file manager');
+	});
+
+	test('@smoke a link the desktop would not open, over the dialog it is in', async ({ page }) => {
+		await installMockBridge(page, failing(fixtureOneProjectOneSession(), 'open'));
+		await page.goto('/?settings=about');
+		await page.getByRole('button', { name: 'Open on GitHub' }).click();
+		await expectFailure(page, 'Could not open the link');
+		await expect(page.getByTestId('settings-modal')).toBeVisible();
+	});
+
+	test('@smoke a tab that would not close stays', async ({ page }) => {
+		await installMockBridge(page, failing(fixtureOneProjectOneSession(), 'terminal_kill'));
+		await page.goto('/');
+		await openSession(page);
+		await page.getByRole('button', { name: 'Close Refactor the auth middleware' }).click();
+		await page.getByRole('button', { name: /Close & kill session/ }).click();
+		await expectFailure(page, 'Could not close the session');
+		await expect(page.locator('.xterm:visible')).toBeVisible();
+	});
+
+	test('@smoke a sidebar that would not be rearranged goes back', async ({ page }) => {
+		await installMockBridge(page, failing(fixtureTwoProjectsManySessions(), 'reorder_sidebar'));
+		await page.goto('/');
+		const rows = page.locator('[data-testid^="project-row-"]');
+		await expect(rows.first()).toContainText('zulu');
+		await page.getByRole('link', { name: 'zulu' }).focus();
+		await page.keyboard.press('Alt+ArrowDown');
+		await expectFailure(page, 'Could not save the new arrangement');
+		await expect(rows.first()).toContainText('zulu');
+	});
+
+	test('@smoke a group that could not be removed is still there', async ({ page }) => {
+		await installMockBridge(page, failing(fixtureGroupedProjects(), 'remove_group'));
+		await page.goto('/');
+		await page.getByTestId(`group-${PERSO_GROUP_ID}`).locator('> div').click({ button: 'right' });
+		await page.getByTestId(`remove-group-${PERSO_GROUP_ID}`).click();
+		await expectFailure(page, 'Could not remove the group');
+		await expect(page.getByTestId(`group-${PERSO_GROUP_ID}`)).toBeVisible();
+	});
+
+	test('@smoke a profile that was not assigned', async ({ page }) => {
+		const profile = {
+			agent: 'claude' as const,
+			configDir: '/home/mock/.claude',
+			isDefault: true,
+			isAppDefault: true,
+			missing: false,
+			createdAt: 0,
+		};
+		await installMockBridge(page, {
+			...failing(fixtureOneProjectOneSession(), 'set_project_profile'),
+			profiles: [
+				{ ...profile, id: 'profile-default', name: 'Personal' },
+				{ ...profile, id: 'profile-2', name: 'Work', isDefault: false, isAppDefault: false },
+			],
+		});
+		await page.goto('/');
+		await projectMenu(page);
+		await page.getByTestId(`project-profile-${FOO_ID}`).click();
+		await page.getByTestId(`project-profile-${FOO_ID}-profile-2`).click();
+		await expectFailure(page, 'Could not change the profile');
+	});
+
+	test('@smoke the reason and the close button are legible in the light theme', async ({
+		page,
+	}) => {
+		// Sonner colours both for its own dark theme, over ours.
+		await page.emulateMedia({ colorScheme: 'light' });
+		await installMockBridge(page, failing(fixtureOneProjectOneSession(), 'start_session'));
+		await page.goto('/');
+		await projectMenu(page);
+		await page.getByTestId(`new-session-${FOO_ID}`).click();
+		await expectFailure(page, 'Could not start a session');
+		const muted = await page.getByTestId('update-check').evaluate((el) => {
+			const probe = document.createElement('span');
+			probe.className = 'text-muted-foreground';
+			el.append(probe);
+			const color = getComputedStyle(probe).color;
+			probe.remove();
+			return color;
+		});
+		const toast = page.locator('[data-sonner-toast]');
+		await expect(toast.locator('[data-description]')).toHaveCSS('color', muted);
+		await expect(toast.locator('[data-close-button]')).toHaveCSS('color', muted);
 	});
 });

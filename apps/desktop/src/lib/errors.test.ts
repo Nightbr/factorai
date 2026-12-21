@@ -26,8 +26,13 @@ describe('formatError', () => {
 	it('falls back to String() for anything else', () => {
 		expect(formatError(42)).toBe('42');
 		expect(formatError(null)).toBe('null');
-		// An object that isn't an AppError has no kind/message to show.
-		expect(formatError({ nope: true })).toBe('[object Object]');
+	});
+
+	it('shows what is in an object that is not an AppError', () => {
+		expect(formatError({ code: 5 })).toBe('{"code":5}');
+		const circular: Record<string, unknown> = {};
+		circular.self = circular;
+		expect(formatError(circular)).toBe('[object Object]');
 	});
 });
 

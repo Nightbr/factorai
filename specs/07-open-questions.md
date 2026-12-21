@@ -576,7 +576,7 @@ prevent.
 
 **What this question does not settle**, and item 42 carries: the default
 concurrency cap, whether a queued fire is visible while it waits, where a failed
-fire surfaces (a `last_error` row, item 7's toast, or both), and whether run
+fire surfaces (a `last_error` row, a toast, or both), and whether run
 history grows past one `last_run_at`.
 
 ---
