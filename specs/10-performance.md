@@ -1138,6 +1138,20 @@ renderer stalls. Compare against P3 as proposals only. The targets are not
 CI thresholds. Reuse this workload for #127, #128 and #129, changing one
 part of delivery at a time.
 
+### Separating xterm rendering from frame observation (#161)
+
+Preserve the three original samples per key. Also record when xterm's
+`onRender` first sees the expected text in the DOM, when the benchmark's
+animation frame sees it and when the following timer runs. Pair these
+measurements by key before computing percentiles. A frame observer
+registered before xterm draws can miss the change until a later frame.
+Neither callback establishes the instant pixels reach the screen.
+
+Count hidden renders during typing. Retain the timing of long timer
+intervals so a stall outside an input can be identified. Collect native
+WebKit timelines separately from the headline timing runs. Inspector
+overhead and the virtual display limit comparisons with a physical screen.
+
 ### Baseline, 2026-12-20
 
 [Rerun instructions and metric definitions](../scripts/qa/README.md#terminal-benchmark-on-macos-and-linux)
