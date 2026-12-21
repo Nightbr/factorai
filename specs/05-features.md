@@ -2592,12 +2592,12 @@ draft, shows no dirty dot, and Cancel does not undo it.
 | `keyUnavailable` | Key unavailable | the same, what the keychain said, **Check again**, and the field |
 
 **A key kept in the private file** (a Linux system with no keychain) adds a
-notice in every state: the key is unencrypted, and installing and unlocking GNOME
-Keyring or KWallet, then connecting again, moves it. The card counts that as
+notice in every state: the key is unencrypted, and how to move it (a GNOME
+Keyring or KWallet with a default keyring, then disconnect and connect again). The card counts that as
 needing you, so it opens by itself.
 
 **Disconnect** deletes the key and always ends disconnected. When the keychain
-would not delete it, the card says the key is still stored and to revoke it in
+would not delete it, the card says the key may still be stored and to revoke it in
 Linear. There is no confirmation: nothing in Linear changes, and a new key
 connects again. Like the forge cards, the state is read each time the section
 opens, not on a poll.
@@ -8280,8 +8280,8 @@ Connect and on **Check again**. Never at launch.
 
 | State | Linear or the keychain said |
 |---|---|
-| `keyRejected` | `401`, `403`, or a GraphQL error coded `AUTHENTICATION_ERROR` or `FORBIDDEN`: revoked, or not allowed to read |
-| `unreachable` | no answer within 15 seconds, a `RATELIMITED` error, or a body factorai cannot read |
+| `keyRejected` | `401`, or a GraphQL error coded `AUTHENTICATION_ERROR` or `FORBIDDEN`: revoked, or not allowed to read |
+| `unreachable` | no answer within 15 seconds, a `RATELIMITED` error, or a body factorai cannot read, a proxy's own `403` page included |
 | `keyUnavailable` | the keychain is locked, dismissed or gone, or the private file is |
 
 Linear answers `200` with an `errors` array as readily as it answers `401`, so

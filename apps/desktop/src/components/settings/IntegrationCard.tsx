@@ -36,6 +36,7 @@ export function IntegrationCard({
 			<h4 className="font-normal">
 				<button
 					type="button"
+					id={`settings-integration-${id}-toggle`}
 					aria-expanded={open}
 					aria-controls={bodyId}
 					data-testid={`settings-integration-${id}-toggle`}

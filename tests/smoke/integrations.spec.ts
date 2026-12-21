@@ -136,4 +136,50 @@ test.describe('integrations', () => {
 		await expect(modal.getByTestId('settings-linear-state')).toHaveText(/not connected/i);
 		await expect(modal.getByTestId('settings-linear-key')).toHaveValue('');
 	});
+
+	/** The keychain was locked, a wrong key was tried, then it was unlocked. The
+	 *  refusal belongs to the attempt and does not outlive it. */
+	test('@smoke Check again finds the keychain unlocked and drops an old refusal', async ({
+		page,
+	}) => {
+		const acme = { workspaceName: 'Acme', workspaceKey: 'acme', userName: 'Ada Lovelace' };
+		await installMockBridge(page, {
+			...fixtureOneProjectOneSession(),
+			linearStatus: {
+				...acme,
+				state: 'keyUnavailable',
+				storage: 'keychain',
+				message: 'The keychain refused: it is locked.',
+			},
+			linearConnect: {
+				state: 'keyRejected',
+				workspaceName: null,
+				workspaceKey: null,
+				userName: null,
+				storage: null,
+				message: 'Linear refused the key',
+			},
+		});
+		await page.goto('/');
+		await page.getByTestId('open-settings').click();
+		await page.getByTestId('settings-nav-integrations').click();
+		const modal = page.getByTestId('settings-modal');
+		await expect(modal.getByTestId('settings-linear-problem')).toContainText('it is locked');
+		await modal.getByTestId('settings-linear-key').fill('lin_api_made_up');
+		await modal.getByTestId('settings-linear-connect').click();
+		await expect(modal.getByTestId('settings-linear-error')).toHaveText('Linear refused the key');
+
+		await page.evaluate((acme) => {
+			const fixture = window.__FACTORAI_TEST__;
+			if (!fixture) throw new Error('no fixture');
+			fixture.linearStatus = { ...acme, state: 'connected', storage: 'keychain', message: null };
+		}, acme);
+		await modal
+			.getByTestId('settings-integration-linear')
+			.getByRole('button', { name: 'Check again' })
+			.click();
+		await expect(modal.getByTestId('settings-linear-state')).toHaveText(/^connected$/i);
+		await expect(modal.getByTestId('settings-linear-error')).toHaveCount(0);
+		await expect(modal.getByTestId('settings-linear-problem')).toHaveCount(0);
+	});
 });

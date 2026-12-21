@@ -40,11 +40,12 @@ file on a Linux system that has no keychain, and then the app says so.**
    `security-framework`, the Secret Service on Linux through `secret-service`.
    One item per workspace, under the bundle identifier, so a dev build and the
    release beside it do not overwrite each other's (ADR-0024).
-3. **Only an absent keychain falls back**, to a file in the app's data
+3. **Only an absent keychain falls back** (no session bus, nothing on it that is
+   the Secret Service, or one with no default keyring to put an item in), to a file in the app's data
    directory: mode `0600` in a `0700` directory, written to a temp file and
    renamed. The settings card then says the key is unencrypted and how to move
-   it. A keychain that is there and refuses, because it is locked or its prompt
-   was dismissed, is an error the card shows: writing the key in the clear right
+   it. A keychain that is there and refuses, because it is locked, its prompt was
+   dismissed, or it timed out or failed, is an error the card shows: writing the key in the clear right
    after someone declined to unlock would be a downgrade nobody asked for.
    macOS has no fallback.
 4. **Nothing at launch.** The keychain is opened when something asks Linear, so

@@ -49,7 +49,10 @@ export function LinearCard() {
 	const [chosen, setChosen] = useState<boolean | null>(null);
 
 	const status = query.data;
-	const waiting = busy || query.isFetching;
+	// The first read has nothing to act on. A later one is only a refresh, and a
+	// keychain slow to answer it must not hold Disconnect.
+	const waiting = busy || query.isPending;
+	const problem = `settings-linear-${failure ? 'error' : 'problem'}`;
 	const badge = status ? STATE_BADGE[status.state] : null;
 	// Open by itself when there is something to do or to know: no connection, one
 	// that broke, or a key that is not encrypted.
@@ -72,6 +75,15 @@ export function LinearCard() {
 		}
 	}
 
+	/** The answer to a click, over any read still on its way: that one was asked
+	 *  before the click changed what it reports. */
+	async function settle(answer: LinearStatus) {
+		await queryClient.cancelQueries({ queryKey: queryKeys.linear() });
+		queryClient.setQueryData(queryKeys.linear(), answer);
+		// The control that had focus is gone with the state it belonged to.
+		document.getElementById('settings-integration-linear-toggle')?.focus();
+	}
+
 	async function connect(e: FormEvent) {
 		e.preventDefault();
 		if (waiting || key.trim() === '') return;
@@ -83,12 +95,19 @@ export function LinearCard() {
 			return;
 		}
 		setKey('');
-		queryClient.setQueryData(queryKeys.linear(), answer);
+		await settle(answer);
 	}
 
 	async function disconnect() {
 		const answer = await run(() => cmd.linearDisconnect());
-		if (answer) queryClient.setQueryData(queryKeys.linear(), answer);
+		if (answer) await settle(answer);
+	}
+
+	async function checkAgain() {
+		// A refusal from before says nothing about what is found now.
+		setFailure(null);
+		const { data } = await query.refetch();
+		if (data?.state === 'connected') setKey('');
 	}
 
 	return (
@@ -140,15 +159,20 @@ export function LinearCard() {
 					<TriangleAlert className="size-3.5 shrink-0" aria-hidden />
 					<span>
 						This system has no keychain factorai can use, so the key is unencrypted in a file only
-						your user can read. To move it, install and unlock GNOME Keyring or KWallet, then
-						disconnect and connect again.
+						your user can read. To move it, install GNOME Keyring or KWallet, check that it has a
+						default keyring, then disconnect and connect again.
 					</span>
 				</p>
 			)}
 
 			{status?.message && (
 				<div className="flex items-start justify-between gap-6 py-2.5">
-					<p data-testid="settings-linear-problem" className="min-w-0 text-destructive text-xs">
+					<p
+						id="settings-linear-problem"
+						role="alert"
+						data-testid="settings-linear-problem"
+						className="min-w-0 text-destructive text-xs"
+					>
 						{status.message}
 					</p>
 					{status.state !== 'notConnected' && (
@@ -156,8 +180,8 @@ export function LinearCard() {
 							variant="outline"
 							size="sm"
 							className="shrink-0"
-							disabled={waiting}
-							onClick={() => void query.refetch()}
+							disabled={busy || query.isFetching}
+							onClick={() => void checkAgain()}
 						>
 							<RefreshCw className={query.isFetching ? 'animate-spin' : undefined} aria-hidden />
 							Check again
@@ -183,6 +207,8 @@ export function LinearCard() {
 								spellCheck={false}
 								autoComplete="off"
 								className="font-mono text-xs"
+								aria-invalid={failure !== null || undefined}
+								aria-describedby={failure || status.message ? problem : undefined}
 								value={key}
 								onChange={(e) => setKey(e.target.value)}
 							/>
@@ -195,7 +221,12 @@ export function LinearCard() {
 							</Button>
 						</div>
 						{failure && (
-							<p data-testid="settings-linear-error" className="text-destructive text-xs">
+							<p
+								id="settings-linear-error"
+								role="alert"
+								data-testid="settings-linear-error"
+								className="text-destructive text-xs"
+							>
 								{failure}
 							</p>
 						)}
@@ -214,7 +245,11 @@ export function LinearCard() {
 			)}
 
 			{failure && !takesKey && (
-				<p data-testid="settings-linear-error" className="py-2.5 text-destructive text-xs">
+				<p
+					role="alert"
+					data-testid="settings-linear-error"
+					className="py-2.5 text-destructive text-xs"
+				>
 					{failure}
 				</p>
 			)}

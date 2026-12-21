@@ -97,6 +97,10 @@ gtk = "0.18.2"
 # anything else that speaks the Secret Service. On the zbus notifications
 # already use.
 secret-service = { version = "6", features = ["crypto-rust"] }
+# Its errors, to tell a keychain that is absent from one that failed, and a time
+# limit on its calls, which secret-service has no setting for. No default
+# features: the ones it needs are secret-service's own.
+zbus = { version = "6", default-features = false }
 
 # The same on macOS: the login keychain, through the crate rustls already uses
 # to read the system's certificates.

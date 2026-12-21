@@ -15,6 +15,7 @@ use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use parking_lot::{Mutex, MutexGuard};
 use tracing::warn;
 
 use crate::models::SecretHome;
@@ -52,11 +53,20 @@ pub struct SecretStore {
 	keychain: Arc<dyn Keychain>,
 	/// The directory of the fallback files, or `None` where there is no fallback.
 	files: Option<PathBuf>,
+	writing: Mutex<()>,
 }
 
 impl SecretStore {
 	pub fn new(keychain: Arc<dyn Keychain>, files: Option<PathBuf>) -> Self {
-		Self { keychain, files }
+		Self { keychain, files, writing: Mutex::new(()) }
+	}
+
+	/// Held across a change to a secret and to the row that says where it is, so
+	/// that two of them cannot leave one pointing at what the other removed.
+	/// Never by a read: one waiting on an unlock prompt must not stop a
+	/// disconnect.
+	pub fn writing(&self) -> MutexGuard<'_, ()> {
+		self.writing.lock()
 	}
 
 	/// The store this system uses. `service` names the app in the keychain: the
@@ -67,7 +77,9 @@ impl SecretStore {
 		Self::new(Arc::new(platform::System::new(service)), files)
 	}
 
-	/// Store one secret, replacing what the account had. Says where it went.
+	/// Store one secret, replacing what the account had. Says where it went, and
+	/// leaves a copy in the other home for [`SecretStore::tidy`] to remove once
+	/// the caller has recorded the answer.
 	pub fn save(
 		&self,
 		account: &str,
@@ -75,13 +87,7 @@ impl SecretStore {
 		secret: &str,
 	) -> Result<SecretHome, SecretError> {
 		match (self.keychain.set(account, label, secret), &self.files) {
-			(Ok(()), files) => {
-				// The plaintext copy an earlier save left, now that it has moved.
-				if let Some(Err(e)) = files.as_deref().map(|dir| remove_file(dir, account)) {
-					warn!(error = %e, account, "an old private key file is still there");
-				}
-				Ok(SecretHome::Keychain)
-			}
+			(Ok(()), _) => Ok(SecretHome::Keychain),
 			(Err(SecretError::NoKeychain(why)), Some(dir)) => {
 				warn!(%why, account, "no keychain, storing the key in a private file");
 				write_file(dir, account, secret)?;
@@ -100,11 +106,25 @@ impl SecretStore {
 		}
 	}
 
-	pub fn delete(&self, account: &str, home: SecretHome) -> Result<(), SecretError> {
-		match home {
-			SecretHome::Keychain => self.keychain.delete(account),
-			SecretHome::File => remove_file(self.dir()?, account),
+	/// Remove the plaintext copy of a secret that is now in the keychain.
+	pub fn tidy(&self, account: &str, home: SecretHome) {
+		if let (SecretHome::Keychain, Some(dir)) = (home, &self.files) {
+			if let Err(e) = remove_file(dir, account) {
+				warn!(error = %e, account, "an old private key file is still there");
+			}
 		}
+	}
+
+	/// Remove a secret from both homes. A keychain that was away when the key was
+	/// replaced still has the older one, and forgetting means that one too.
+	pub fn delete(&self, account: &str, home: SecretHome) -> Result<(), SecretError> {
+		let keychain = match (self.keychain.delete(account), home) {
+			// No keychain now, and none was used: there is nothing in one.
+			(Err(SecretError::NoKeychain(_)), SecretHome::File) => Ok(()),
+			(result, _) => result,
+		};
+		let file = self.files.as_deref().map_or(Ok(()), |dir| remove_file(dir, account));
+		keychain.and(file)
 	}
 
 	fn dir(&self) -> Result<&Path, SecretError> {
@@ -133,7 +153,9 @@ fn file_path(dir: &Path, account: &str) -> Result<PathBuf, SecretError> {
 fn write_file(dir: &Path, account: &str, secret: &str) -> Result<(), SecretError> {
 	let path = file_path(dir, account)?;
 	std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(file_error)?;
+	sweep(dir);
 	let mut temp = tempfile::Builder::new()
+		.prefix(PENDING)
 		.permissions(std::fs::Permissions::from_mode(0o600))
 		.tempfile_in(dir)
 		.map_err(file_error)?;
@@ -151,7 +173,24 @@ fn read_file(dir: &Path, account: &str) -> Result<Option<String>, SecretError> {
 	}
 }
 
+/// How the name of a file still being written starts.
+const PENDING: &str = ".pending-";
+
+/// Remove what a crash between a write and its rename left behind: a file with a
+/// key in it that no account names.
+fn sweep(dir: &Path) {
+	let Ok(entries) = std::fs::read_dir(dir) else { return };
+	for entry in entries.flatten() {
+		if entry.file_name().to_string_lossy().starts_with(PENDING) {
+			if let Err(e) = std::fs::remove_file(entry.path()) {
+				warn!(error = %e, "an unfinished private key file is still there");
+			}
+		}
+	}
+}
+
 fn remove_file(dir: &Path, account: &str) -> Result<(), SecretError> {
+	sweep(dir);
 	match std::fs::remove_file(file_path(dir, account)?) {
 		Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(file_error(e)),
 		_ => Ok(()),
@@ -164,8 +203,11 @@ mod platform {
 
 	use std::collections::HashMap;
 
+	use std::time::Duration;
+
 	use secret_service::blocking::SecretService;
 	use secret_service::{EncryptionType, Error};
+	use zbus::fdo;
 
 	use super::{Keychain, SecretError};
 
@@ -183,12 +225,45 @@ mod platform {
 		}
 	}
 
+	/// How long one call may take, D-Bus's own usual limit. Without it a daemon
+	/// that accepts a call and never answers holds it for ever. It does not hurry
+	/// the human: an unlock prompt's answer is a signal, not a reply.
+	const CALL_TIMEOUT: Duration = Duration::from_secs(25);
+
 	/// A session with the keychain, opened per call: one that was started, or
 	/// unlocked, since the last call is found without restarting factorai.
-	/// Failing here means nothing answered, which is what "no keychain" is.
 	fn open() -> Result<SecretService<'static>, SecretError> {
-		SecretService::connect(EncryptionType::Dh)
-			.map_err(|e| SecretError::NoKeychain(e.to_string()))
+		let bus = zbus::connection::Builder::session().method_timeout(CALL_TIMEOUT).build();
+		let bus = tauri::async_runtime::block_on(bus).map_err(|e| unopened(Error::Zbus(e)))?;
+		SecretService::connect_with_existing(EncryptionType::Dh, bus).map_err(unopened)
+	}
+
+	/// Why no session could be opened. **Absent is a list, and everything else is
+	/// a refusal**: a keychain that is installed and timed out, crashed or denied
+	/// us is not one we may write around in the clear.
+	pub(super) fn unopened(e: Error) -> SecretError {
+		use std::io::ErrorKind::{ConnectionRefused, NotFound};
+		let absent = match &e {
+			// No bus, or no address for one.
+			Error::Unavailable | Error::Zbus(zbus::Error::Address(_)) => true,
+			Error::Zbus(zbus::Error::Connection(io, _)) => {
+				matches!(io.kind(), NotFound | ConnectionRefused)
+			}
+			// A bus on which nothing is the Secret Service, or could be started
+			// as it.
+			Error::Zbus(zbus::Error::FDO(e)) => nobody(e),
+			Error::ZbusFdo(e) => nobody(e),
+			_ => false,
+		};
+		if absent {
+			SecretError::NoKeychain(e.to_string())
+		} else {
+			refused(e)
+		}
+	}
+
+	fn nobody(e: &fdo::Error) -> bool {
+		matches!(e, fdo::Error::ServiceUnknown(_) | fdo::Error::NameHasNoOwner(_))
 	}
 
 	fn refused(e: Error) -> SecretError {
@@ -302,7 +377,6 @@ mod platform {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use parking_lot::Mutex;
 	use std::collections::HashMap;
 	use tempfile::TempDir;
 
@@ -394,7 +468,63 @@ mod tests {
 		store.save("linear-w1", "Linear", "old").expect("save");
 		*keychain.fails.lock() = None;
 		assert_eq!(store.save("linear-w1", "Linear", "new"), Ok(SecretHome::Keychain));
+		store.tidy("linear-w1", SecretHome::Keychain);
 		assert!(!tmp.path().join("credentials").join("linear-w1").exists());
+	}
+
+	/// The keychain was away when the key was replaced, and came back.
+	#[test]
+	fn deleting_from_the_file_also_deletes_the_older_key_in_the_keychain() {
+		let (_tmp, keychain, store) = store();
+		store.save("linear-w1", "Linear", "old").expect("save");
+		*keychain.fails.lock() = missing();
+		assert_eq!(store.save("linear-w1", "Linear", "new"), Ok(SecretHome::File));
+		*keychain.fails.lock() = None;
+		store.delete("linear-w1", SecretHome::File).expect("delete");
+		assert!(keychain.items.lock().is_empty());
+	}
+
+	#[test]
+	fn a_key_a_crash_left_half_written_is_swept() {
+		let (tmp, keychain, store) = store();
+		*keychain.fails.lock() = missing();
+		store.save("linear-w1", "Linear", "s3cret").expect("save");
+		let left = tmp.path().join("credentials").join(".pending-x1");
+		std::fs::write(&left, "s3cret").expect("write");
+		store.delete("linear-w1", SecretHome::File).expect("delete");
+		assert!(!left.exists());
+	}
+
+	/// Only these fall back to the file, so only these may read as absent.
+	#[cfg(target_os = "linux")]
+	#[test]
+	fn a_keychain_that_failed_is_not_one_that_is_absent() {
+		use secret_service::Error;
+		use zbus::fdo;
+		let bus = |e: fdo::Error| Error::Zbus(zbus::Error::FDO(Box::new(e)));
+		let io = |kind: std::io::ErrorKind| {
+			let address = "unix:path=/nowhere".parse().expect("address");
+			let error = Arc::new(std::io::Error::from(kind));
+			Error::Zbus(zbus::Error::Connection(error, Box::new(address)))
+		};
+		for e in [
+			Error::Unavailable,
+			io(std::io::ErrorKind::NotFound),
+			io(std::io::ErrorKind::ConnectionRefused),
+			bus(fdo::Error::ServiceUnknown("no".into())),
+			bus(fdo::Error::NameHasNoOwner("no".into())),
+		] {
+			assert!(matches!(platform::unopened(e), SecretError::NoKeychain(_)));
+		}
+		for e in [
+			io(std::io::ErrorKind::TimedOut),
+			bus(fdo::Error::AccessDenied("no".into())),
+			bus(fdo::Error::NoReply("no".into())),
+			bus(fdo::Error::SpawnExecFailed("no".into())),
+			Error::Crypto("bad reply"),
+		] {
+			assert!(matches!(platform::unopened(e), SecretError::Refused(_)));
+		}
 	}
 
 	#[test]

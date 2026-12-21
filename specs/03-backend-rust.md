@@ -1599,12 +1599,19 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
   the Secret Service on Linux and the login keychain on macOS. The fallback, the
   part with rules, is tested against one in memory.
 - **`SecretError` has three cases and the difference is the design.**
-  `NoKeychain` (nothing answered on D-Bus, or there is no default keyring) falls
-  back to the file on Linux. `Refused` (locked, or its prompt dismissed) never
-  does. `File` is the private file failing.
+  `NoKeychain` (no session bus, nothing on it that is the Secret Service, or no
+  default keyring) falls back to the file on Linux. `Refused` never does, and it
+  is every other failure: locked, its prompt dismissed, timed out, denied. The
+  absent cases are the list, in `unopened`. `File` is the private file failing.
 - **`save` returns where the secret went** and the caller stores that, so `read`
-  and `delete` go to one place rather than guessing. A save that reaches the
-  keychain removes the file an earlier one left.
+  goes to one place rather than guessing. `tidy`, called once it is stored,
+  removes the file an earlier save left. `delete` clears both homes: a keychain
+  that was away when the key was replaced still has the older one.
+- **`writing()` is held across a secret and the row that names it**, by `connect`
+  and `disconnect`. A read never holds it.
+- **A call to the Secret Service has 25 seconds**, on a bus connection of our own,
+  because `secret-service` sets no limit. The human's time to answer a prompt is
+  not a call and has none.
 - **The keychain session is opened per call**, so a keyring started or unlocked
   while factorai runs is found. A call can block for as long as the human takes
   to answer an unlock prompt, so it goes through `off_main`.

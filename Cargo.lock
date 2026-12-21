@@ -1355,6 +1355,7 @@ dependencies = [
  "tungstenite",
  "uuid",
  "webkit2gtk",
+ "zbus 6.6.0",
 ]
 
 [[package]]

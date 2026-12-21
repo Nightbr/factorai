@@ -182,8 +182,10 @@ fn read_answer<T: DeserializeOwned>(status: StatusCode, body: &str) -> Result<T,
 	let code = error.and_then(|e| e.extensions["code"].as_str()).unwrap_or_default();
 
 	match (status, code) {
-		(StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN, _)
-		| (_, "AUTHENTICATION_ERROR" | "FORBIDDEN") => return Err(LinearError::Rejected),
+		// A bare 403 is as likely a proxy between us as it is Linear.
+		(StatusCode::UNAUTHORIZED, _) | (_, "AUTHENTICATION_ERROR" | "FORBIDDEN") => {
+			return Err(LinearError::Rejected)
+		}
 		(StatusCode::TOO_MANY_REQUESTS, _) | (_, "RATELIMITED") => {
 			return Err(LinearError::RateLimited)
 		}
@@ -267,6 +269,25 @@ fn store(db: &Db, connection: &StoredConnection, now: i64) -> AppResult<()> {
 	})
 }
 
+/// Keep the names Linear has now. Only a row that is still there: a disconnect
+/// may have finished while Linear was answering.
+fn rename(db: &Db, identity: &Identity) -> AppResult<()> {
+	db.with(|conn| {
+		conn.execute(
+			"UPDATE tracker_connections SET workspace_name = ?3, workspace_key = ?4, user_name = ?5
+			 WHERE tracker = ?1 AND workspace_id = ?2",
+			params![
+				TRACKER,
+				identity.workspace_id,
+				identity.workspace_name,
+				identity.workspace_key,
+				identity.user_name
+			],
+		)?;
+		Ok(())
+	})
+}
+
 /// The name a workspace's key has in the keychain, or its file's.
 fn account(workspace_id: &str) -> String {
 	format!("{TRACKER}-{workspace_id}")
@@ -316,8 +337,9 @@ fn in_words(e: &SecretError) -> String {
 
 /// Whether the stored key still works, asked of Linear now.
 pub async fn status(db: Db, secrets: Arc<SecretStore>, client: &Client) -> AppResult<LinearStatus> {
+	let reader = db.clone();
 	let found = off_main(move || {
-		let Some(connection) = db.read(stored)? else { return Ok(None) };
+		let Some(connection) = reader.read(stored)? else { return Ok(None) };
 		let key = key_of(&secrets, &connection);
 		Ok(Some((connection, key)))
 	})
@@ -336,6 +358,10 @@ pub async fn status(db: Db, secrets: Arc<SecretStore>, client: &Client) -> AppRe
 	Ok(match client.identity(&key).await {
 		// The names as Linear has them now: a workspace can be renamed.
 		Ok(identity) => {
+			if identity != connection.identity {
+				let identity = identity.clone();
+				off_main(move || rename(&db, &identity)).await?;
+			}
 			let live = StoredConnection { identity, storage: connection.storage };
 			status_of(Some(&live), LinearState::Connected, None)
 		}
@@ -365,6 +391,7 @@ pub async fn connect(
 		}
 	};
 	off_main(move || {
+		let _writing = secrets.writing();
 		let previous = db.read(stored)?;
 		let name = account(&identity.workspace_id);
 		let storage = match secrets.save(&name, SECRET_LABEL, &key) {
@@ -375,7 +402,14 @@ pub async fn connect(
 			}
 		};
 		let connection = StoredConnection { identity, storage };
-		store(&db, &connection, now)?;
+		if let Err(e) = store(&db, &connection, now) {
+			// Nothing would point at the key, so it does not stay.
+			if previous.is_none() {
+				let _ = secrets.delete(&name, storage);
+			}
+			return Err(e);
+		}
+		secrets.tidy(&name, storage);
 		// Another workspace's key has no row left to find it by.
 		if let Some(old) = previous {
 			let old_name = account(&old.identity.workspace_id);
@@ -395,13 +429,14 @@ pub async fn connect(
 /// could not be deleted is said in `message`, because then only revoking it in
 /// Linear makes it harmless.
 pub fn disconnect(db: &Db, secrets: &SecretStore) -> AppResult<LinearStatus> {
+	let _writing = secrets.writing();
 	let mut message = None;
 	if let Some(connection) = db.read(stored)? {
 		let name = account(&connection.identity.workspace_id);
 		if let Err(e) = secrets.delete(&name, connection.storage) {
 			warn!(error = %e, "could not delete the stored key");
 			message = Some(format!(
-				"Disconnected, but the key is still stored. {} Revoke it in Linear.",
+				"Disconnected, but the key may still be stored. {} Revoke it in Linear.",
 				in_words(&e)
 			));
 		}
@@ -447,6 +482,7 @@ mod tests {
 	fn an_answer_that_is_neither_is_unreachable() {
 		for (status, body) in [
 			(502, "<html>bad gateway</html>"),
+			(403, "<html>blocked by your organisation</html>"),
 			(200, "{}"),
 			(200, r#"{"data":null}"#),
 			(200, r#"{"errors":[{"message":"boom"}]}"#),
