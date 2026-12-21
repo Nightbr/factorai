@@ -197,8 +197,8 @@ a small set of signal and categorical hues that never leave their jobs.
 
 ### Secondary
 
-- **Session Green** (`oklch(68% 0.17 150)`): `working`. A steady mark. Reserve
-  session animation for unread replies (Status Dot below).
+- **Session Green** (`oklch(68% 0.17 150)`): `working`. A steady mark. No
+  session mark animates, unread replies included (Status Dot below).
 - **Inert Slate** (`oklch(55% 0.01 250)`): `stopped`. Nearly colourless by
   design. This state asks nothing of you, so it gets the least colour in the app
   — it took over the grey that the deleted `idle` state left behind, after
@@ -754,13 +754,16 @@ The mark is informational. Only the CLI takes an answer.
 **Unread replies.** A thin foreground ring around the status dot,
 waveform or request diamond marks a reply the human has yet to see (F10, ADR-0083).
 Leave the centre, its colour and its meaning intact. On a closed session
-use a small neutral centre. Pulse just the ring over 2.4s, with a little
-space between ring and centre. The ring stays visible at its quietest
-point and stays still with reduced motion. It takes up no layout space.
+use a small neutral centre. Keep the ring steady, with a little space
+between ring and centre. A pulse in every list that shows the session was
+a Christmas tree, not a signal. It takes up no layout space.
 Give it a text alternative. Remove it once the reply is seen. In the
 project list and session header keep the 12px “Unread” button to open the
-reply without starting a terminal. The dialog keeps line breaks, wraps
-long lines and lets the reader select the text.
+reply without starting a terminal. The dialog renders the reply as
+Markdown with the file viewer's prose styles, wraps long lines and lets
+the reader select the text. Single line breaks inside a paragraph are kept.
+Raw HTML shows as literal text. Web links open in the browser. Relative
+links and images stay text.
 
 **A fourth colour, and not a fourth state: `background` blue** — `working` for a
 session running with **no tab**, which today means a routine's until somebody
@@ -918,8 +921,8 @@ without that constant would simply never be drawn.
   (`text-[13px]`) to sneak past the scale.
 - **Don't** add a shadow to a surface that stays on screen; tone and a hairline
   are the elevation model. The First-Run Halo is the one exception.
-- **Don't** animate more than one thing at a time in a list. Status animation is
-  opt-in and belongs to the single dot that describes the current view.
+- **Don't** animate a session status mark, the unread ring included. A list
+  of sessions stays still.
 - **Don't** use HTML5 drag-and-drop; it is dead in this shell on macOS. Drag with
   pointer events.
 - **Don't** grant the pointer cursor with a per-control class; extend the base

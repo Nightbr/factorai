@@ -110,8 +110,13 @@ test('sessions: status marks and a request during a background command', async (
 test('sessions: unread result and reply reader', async ({ page }) => {
 	const fx = w();
 	const [stripe, checkout] = fx.sessionsByProject[IDS.billing];
-	const reply =
-		'The checkout test passes on all three browsers. The redirect now waits for the invoice to appear.';
+	// Markdown, as an agent writes it: the reader renders it (F10).
+	const reply = [
+		'**The checkout test passes** on all three browsers.',
+		'',
+		'- The redirect now waits for the invoice to appear.',
+		'- `checkout.spec.ts` no longer sleeps for two seconds.',
+	].join('\n');
 	await page.setViewportSize({ width: 900, height: 720 });
 	await installMockBridge(page, {
 		...fx,
@@ -135,9 +140,91 @@ test('sessions: unread result and reply reader', async ({ page }) => {
 
 	await main.getByRole('button', { name: /Read latest reply from Flaky/ }).click();
 	const reader = page.getByRole('dialog');
-	await expect(reader).toContainText(reply);
+	await expect(reader.locator('strong')).toHaveText('The checkout test passes');
 	await rest(page);
 	await shot(page, 'sessions-reply', await around([reader], 0));
+});
+
+test('sessions: one picture per status mark for the guide table', async ({ page }) => {
+	const fx = w();
+	const [, checkout, plan] = fx.sessionsByProject[IDS.billing];
+	// Proration runs as a routine with no tab: the blue mark (F22).
+	Object.assign(plan, {
+		routineId: 'routine-nightly',
+		routineName: 'Nightly proration check',
+		routineStartedAt: Date.now(),
+	});
+	await page.setViewportSize({ width: 900, height: 720 });
+	await installMockBridge(page, {
+		...fx,
+		terminalSpawnId: 'pty-routine',
+		pendingRoutineFires: [
+			{
+				sessionId: plan.id,
+				projectId: IDS.billing,
+				routineId: 'routine-nightly',
+				routineName: 'Nightly proration check',
+				prompt: 'Check proration on mid-cycle plan changes.',
+				openTab: false,
+				cwd: plan.cwd,
+			},
+		],
+		unread: [
+			{
+				projectId: checkout.projectId,
+				sessionId: checkout.id,
+				activityAt: checkout.updatedAt,
+				activityTurn: checkout.turnCount,
+				reply: 'The checkout test passes on all three browsers.',
+			},
+		],
+	});
+	await page.goto('/');
+	await expandProjects(page);
+	// The routine's pane is a second visible terminal, so `open` cannot be used.
+	for (const [title, id] of [
+		['Stripe retries', 'pty-stripe'],
+		['Flaky e2e', 'pty-checkout'],
+	]) {
+		await page.evaluate((id) => {
+			if (window.__FACTORAI_TEST__) window.__FACTORAI_TEST__.terminalSpawnId = id;
+		}, id);
+		await page
+			.getByRole('link', { name: new RegExp(title) })
+			.first()
+			.click();
+		await expect(page.locator('main header')).toContainText(title);
+	}
+	await status(page, 'pty-routine', 'working');
+	await status(page, 'pty-checkout', 'working');
+	await page.getByTestId('sidebar').getByText('billing-api', { exact: true }).click();
+	const main = page.getByRole('main');
+	const row = (title: RegExp) => main.getByRole('listitem').filter({ hasText: title });
+	const mark = async (name: string, title: RegExp, label: string | RegExp) => {
+		const dot = row(title).getByRole('img', { name: label });
+		await expect(dot).toBeVisible();
+		await rest(page);
+		// One fixed square per mark, centred, so the table's column lines up
+		// and the 16px ring around a waveform is never cut.
+		const box = await around([dot], 0);
+		const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
+		await shot(page, `sessions-mark-${name}`, { x: cx - 12, y: cy - 12, width: 24, height: 24 });
+	};
+	await mark('background', /Proration/, 'Working in the background — no tab open');
+	await mark('unread', /Flaky e2e/, 'Working · Unread reply');
+	const states: [string, LiveTerminal['status'], LiveTerminal['attention'], string][] = [
+		['request', 'waiting_input', 'permission', 'Permission needed'],
+		['waiting', 'waiting_input', null, 'Waiting for input'],
+		['awaiting', 'awaiting_process', null, 'Waiting on a background process'],
+		['working', 'working', null, 'Working'],
+		['unknown', 'unknown', null, 'Live, status unknown'],
+		// Last: a stopped PTY takes no further status.
+		['stopped', 'stopped', null, 'Stopped'],
+	];
+	for (const [name, state, attention, label] of states) {
+		await status(page, 'pty-stripe', state, attention);
+		await mark(name, /Stripe retries/, label);
+	}
 });
 
 test('sessions: the project page lists its sessions', async ({ page }) => {

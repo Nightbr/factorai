@@ -97,21 +97,6 @@
 	   different shape. */
 	--color-status-unknown: oklch(55% 0.01 250);
 
-	/* DESIGN.md § Status Dot. The ring remains visible between pulses. */
-	--animate-unread-pulse: unread-pulse 2.4s ease-in-out infinite;
-
-	@keyframes unread-pulse {
-		0%,
-		100% {
-			opacity: 0.6;
-			transform: scale(0.94);
-		}
-		50% {
-			opacity: 1;
-			transform: scale(1.12);
-		}
-	}
-
 	/* The first-run halo (DESIGN.md § First-Run Halo, ADR-0067): the one glow in
 	   the app, around the two buttons of an empty workspace. Slow and shallow —
 	   a breath, not a blink — and on a layer of its own, so hovering a button

@@ -68,6 +68,51 @@ test('@smoke read a stopped result without starting its agent or reading its nei
 	]);
 });
 
+test('@smoke the reply dialog renders the markdown an agent wrote', async ({ page }) => {
+	const fx = fixture();
+	fx.unread[0].reply = [
+		'## Summary',
+		'',
+		'The middleware now rejects **expired** sessions:',
+		'Tokens are checked first.',
+		'',
+		'- checks `exp` on every request',
+		'- see [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519)',
+		'',
+		'See [notes](./NOTES.md) and ![chart](https://example.com/c.png).',
+		'',
+		'[![](https://ci.example.com/badge.svg)](https://ci.example.com/run)',
+		'',
+		'<script>alert(1)</script>',
+	].join('\n');
+	await installMockBridge(page, fx);
+	await page.goto('/');
+	await page.locator('aside').getByText('foo').click();
+	await page.getByRole('button', { name: /Read latest reply from Refactor/ }).click();
+	const dialog = page.getByRole('dialog');
+	await expect(dialog.getByRole('heading', { name: 'Summary' })).toBeVisible();
+	await expect(dialog.locator('strong')).toHaveText('expired');
+	await expect(dialog.getByRole('listitem')).toHaveCount(2);
+	await expect(dialog.locator('code')).toHaveText('exp');
+	await expect(dialog).not.toContainText('**');
+	// A soft line break stays a line break (innerText follows white-space).
+	expect(await dialog.getByText(/rejects expired sessions/).innerText()).toContain(
+		'sessions:\nTokens',
+	);
+	// Web links open in the browser and never navigate the webview.
+	const url = page.url();
+	await dialog.getByRole('link', { name: 'RFC 7519' }).click();
+	expect(page.url()).toBe(url);
+	// A relative link and an image stay text; a badge link keeps a name.
+	await expect(dialog.getByRole('link', { name: 'notes' })).toHaveCount(0);
+	await expect(dialog).toContainText('See notes and chart.');
+	await expect(dialog.locator('img')).toHaveCount(0);
+	await expect(dialog.getByRole('link', { name: 'image' })).toBeVisible();
+	// Raw HTML is shown as literal text, never as an element.
+	await expect(dialog).toContainText('<script>alert(1)</script>');
+	await expect(dialog.locator('script')).toHaveCount(0);
+});
+
 test('@smoke reading a reply leaves the background process icon in place', async ({ page }) => {
 	await installMockBridge(page, fixture());
 	await page.goto('/');
@@ -84,15 +129,14 @@ test('@smoke reading a reply leaves the background process icon in place', async
 	await expect(mark).toHaveAccessibleName('Waiting on a background process · Unread reply');
 	await expect(mark.locator('svg')).toBeVisible();
 	await expect(mark.locator('span')).toBeVisible();
-	// Leave room for the ring at the widest point of its 1.12x pulse (DESIGN.md).
+	// The ring takes no layout space and still clears the title (DESIGN.md).
 	const tab = page.getByTestId('session-tabs');
 	const ring = tab.locator('[data-unread="true"] span');
-	await page.emulateMedia({ reducedMotion: 'reduce' });
 	await expect(ring).toBeVisible();
 	const bounds = await ring.boundingBox();
 	const title = await tab.getByText('Refactor the auth middleware').boundingBox();
 	if (!bounds || !title) throw Error('missing tab ring or title');
-	expect(bounds.x + bounds.width * 1.06).toBeLessThan(title.x);
+	expect(bounds.x + bounds.width).toBeLessThan(title.x);
 	await output(page, authReply);
 	await expect(mark).toHaveAccessibleName('Waiting on a background process');
 	await expect(mark.locator('span')).toHaveCount(0);
@@ -129,17 +173,15 @@ test('@smoke visible replies acknowledge only the selected session and preserve 
 	// The ring is independent of the pending request in the centre.
 	const request = page.locator('main header [data-unread="true"]');
 	await expect(request).toHaveAccessibleName(/Permission needed.*Unread reply/);
+	// The ring is steady: nothing in a list of sessions moves (DESIGN.md § Status Dot).
 	const ring = request.locator('span');
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
-	await expect(ring).toHaveCSS('animation-name', 'unread-pulse');
+	await expect(ring).toBeVisible();
+	await expect(ring).toHaveCSS('animation-name', 'none');
 	await expect(page.getByTestId('session-tabs').locator('[data-unread="true"] span')).toHaveCSS(
 		'animation-name',
-		'unread-pulse',
+		'none',
 	);
-	await page.emulateMedia({ reducedMotion: 'reduce' });
-	await expect(ring).toHaveCSS('animation-name', 'none');
-	await expect(ring).toBeVisible();
-	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await emit(page, 'tauri://focus', {});
 	await expect(request).toHaveCount(0);
 	await expect(page.getByTestId('session-tabs').locator('[data-unread="true"]')).toHaveCount(0);

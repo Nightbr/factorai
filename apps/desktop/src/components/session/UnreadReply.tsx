@@ -6,13 +6,17 @@ import {
 	DialogDescription,
 	DialogHeader,
 	DialogTitle,
+	cn,
 } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
 import { createContext, type ReactNode, useContext, useMemo, useRef, useState } from 'react';
 import { useDisplayedReply, useReplyText } from '@hooks/useDisplayedReply';
 import { queryKeys } from '@lib/queryKeys';
 import { type FailedExit, useTerminalStore } from '@store/terminalStore';
-import { cmd } from '@lib/tauri';
+import { cmd, openExternally } from '@lib/tauri';
+import { MARKDOWN_PROSE } from '@components/viewer/prose';
+import Markdown, { type Components } from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 
 type Selection = {
 	activity?: UnreadSession;
@@ -75,7 +79,7 @@ function ReplyDialog({ activity, title, exit, close }: Selection & { close: () =
 	}
 	return (
 		<Dialog open onOpenChange={(value) => !value && dismiss()}>
-			<DialogContent>
+			<DialogContent className="max-w-2xl">
 				<DialogHeader>
 					<DialogTitle>{exit ? 'Session failed' : 'Latest reply'}</DialogTitle>
 					<DialogDescription className="truncate">{title}</DialogDescription>
@@ -94,13 +98,49 @@ function ReplyBody({ activity }: { activity: UnreadSession }) {
 	return (
 		<div
 			ref={body}
-			className="max-h-[60vh] select-text overflow-y-auto whitespace-pre-wrap break-words text-sm"
+			className={cn(
+				MARKDOWN_PROSE,
+				'max-h-[60vh] max-w-none select-text overflow-y-auto break-words prose-p:whitespace-pre-line',
+			)}
 		>
-			{reply.isPending
-				? 'Loading reply…'
-				: reply.isError
-					? 'Could not load this reply.'
-					: (reply.data ?? 'This reply is no longer current.')}
+			{reply.isPending ? (
+				<p>Loading reply…</p>
+			) : reply.isError ? (
+				<p>Could not load this reply.</p>
+			) : reply.data ? (
+				<Markdown remarkPlugins={REMARK_PLUGINS} components={REPLY_COMPONENTS}>
+					{reply.data}
+				</Markdown>
+			) : (
+				<p>This reply is no longer current.</p>
+			)}
 		</div>
 	);
 }
+
+const REMARK_PLUGINS = [remarkGfm];
+
+/** Agent replies are markdown (F10). Raw HTML stays inert text: no
+ *  `rehype-raw`, as in the file viewer (F7). Web links open in the browser.
+ *  A relative link has no file to resolve against, and a remote image would
+ *  fetch on open, so both stay text. A soft line break is kept, as the
+ *  terminal showed it. */
+const REPLY_COMPONENTS: Components = {
+	a: ({ href, children }) =>
+		href && /^(https?|mailto):/i.test(href) ? (
+			<a
+				href={href}
+				onClick={(e) => {
+					e.preventDefault();
+					void openExternally(href);
+				}}
+			>
+				{children}
+			</a>
+		) : (
+			<span>{children}</span>
+		),
+	// Never empty: a badge is an image inside a link, and an empty link is an
+	// invisible tab stop with no name.
+	img: ({ alt }) => <span>{alt || 'image'}</span>,
+};
