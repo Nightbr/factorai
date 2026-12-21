@@ -174,8 +174,10 @@ cumulative Rust delivery counts and a nearest-rank summary.
 6. After the comparable timing phases, hold writes for the nine hidden
    xterms. Each produces another 768 numbered KiB. Wait until within one
    8 KiB read of the shared 1.5 MiB limit, measure one foreground echo
-   through consumption, switch focus to a held terminal, then release all
-   nine. Reject a missing echo, an over-budget peak, or a nonzero balance.
+   through consumption, then switch focus to a held terminal. At reveal,
+   before releasing its writes, require the numbered `END` line from the
+   earlier stream in the DOM. Release all nine. Reject a missing echo,
+   an over-budget peak, or a nonzero balance.
 7. Check lengths, ordered byte hashes, event and write counts, pending bytes
    and pool identity. The hash and DOM checks add overhead. Compare runs
    with the same instrumentation.
