@@ -181,3 +181,30 @@ of a parent block, with both orderings coalesced. The Rust test feeds the
 same fixtures to `TitleScanner` and checks the F10 verdict at each checkpoint.
 Neither replay answers queries. A future CLI changing the observations is a
 reason to investigate before replacing these fixtures.
+
+## Commands after exec (#168)
+
+Probed Claude Code 2.1.353 on macOS 26.6.2 (Bash and zsh) and Debian 13
+arm64 (Bash). Use the loopback test case above with a disposable stdio
+MCP helper alongside the Bash tool. Compare `python3 task.py test` with
+`exec python3 task.py test` in the same fixture. While the task is alive,
+check its parent, compare two environment entries inside the fixture,
+and inspect the targets of descriptors 1 and 2. Record only verdicts.
+
+| Process | Direct child of Claude | Child session marker is 1 | CLAUDE_PID matches Claude |
+| --- | --- | --- | --- |
+| Python under the normal wrapper | No | Yes | Yes |
+| Python after exec | Yes | Yes | Yes |
+| stdio MCP helper | Yes | No | No |
+
+Both entries were visible **inside** the task. The macOS process reader
+returned no environment for `/bin/sleep` and `/bin/cat`, so those entries
+are unsuitable for detection.
+
+The ordinary wrapper had the snapshot argument. After `exec`, the direct
+child was a session leader and both output descriptors still pointed to
+`…/claude-<uid>/<project>/<session UUID>/tasks/<Bash task ID>.output`.
+The basename matched the reported child ID plus `.output`. The MCP
+helper held pipes. On macOS, `exec /bin/sleep 12` retained the same
+descriptor pattern and the helper `caffeinate` had neither marker.
+Recheck the pattern after CLI upgrades.

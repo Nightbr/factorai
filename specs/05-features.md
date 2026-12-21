@@ -2133,9 +2133,14 @@ reads the PTY child's tree and classifies it as `Work`, `Server`, `Stale` or
 `None` (ADR-0089). It is `Work`, and the session is `awaiting_process`, when all
 of these hold for at least one child of `claude`:
 
-- it is the **Bash tool's shell**: a shell whose arguments source
-  `…/shell-snapshots/snapshot-…`. Any other child does not count: MCP servers,
-  LSPs, and a shell an MCP server started itself;
+- it is a **Bash tool command**. Recognise a shell sourcing
+  `…/shell-snapshots/snapshot-…` in its arguments. A command can replace
+  that shell with `exec`. Also recognise a direct child with stdout
+  or stderr pointing to Claude's task output path,
+  `…/claude-<uid>/<project>/<session UUID>/tasks/b<8 characters>.output`
+  ([ADR-0090](adr/0090-bash-commands-after-exec.md)). Never read the
+  file or its contents. Unmarked helpers such as MCP servers and LSPs
+  do not count.
 - it is a **direct child** of `claude`;
 - **no process in its subtree listens** on a TCP socket. A dev server the agent
   started in the background is not something it waits on;

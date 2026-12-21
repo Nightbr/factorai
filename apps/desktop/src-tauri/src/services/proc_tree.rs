@@ -9,11 +9,9 @@
 //! The rule, applied while the title reads idle, and on the reports path once
 //! a turn is over (`specs/05-features.md` § F10, ADR-0089):
 //!
-//! - **Only the Bash tool's shells count, and only direct children of
-//!   `claude`.** That shell is recognisable by the snapshot it sources:
-//!   `bash -c source …/shell-snapshots/snapshot-bash-….sh && …`. "Any shell" is
-//!   too loose: a stdio MCP server can start its own `sh -c`, and LSPs and MCP
-//!   servers are long-lived children too.
+//! - **Only direct Bash tool children count.** The wrapper sources
+//!   `…/shell-snapshots/snapshot-…`. A command replacing it with `exec` can
+//!   retain a descriptor pointing to Claude's task output (ADR-0090).
 //! - **A shell whose subtree holds a listening TCP socket is a server, not
 //!   work.** A dev server the agent started in the background is nothing it is
 //!   waiting on. The whole subtree is walked, because the listener is usually a
@@ -31,6 +29,7 @@
 //! are the two readers behind it.
 
 use std::collections::{HashSet, VecDeque};
+use std::path::Path;
 use std::time::Duration;
 
 /// How old a background shell may be and still count (F10, ADR-0077). Past
@@ -54,6 +53,8 @@ pub trait ProcSource {
 	fn children(&self, pid: u32) -> Vec<u32>;
 	/// `pid`'s argument vector, `argv[0]` first.
 	fn argv(&self, pid: u32) -> Vec<String>;
+	/// Whether stdout or stderr is a Claude Bash task output file.
+	fn has_task_output(&self, pid: u32) -> bool;
 	/// How long `pid` has been running. `None` when that cannot be read.
 	fn age(&self, pid: u32) -> Option<Duration>;
 	/// Whether any of `pids` holds a TCP socket in the `LISTEN` state.
@@ -67,6 +68,30 @@ pub fn is_tool_shell(argv: &[String]) -> bool {
 	};
 	let name = first.rsplit('/').next().unwrap_or(first);
 	name.ends_with("sh") && argv[1..].iter().any(|a| a.contains(SNAPSHOT_MARKER))
+}
+
+/// The same Bash task ID appears in reports and output filenames (ADR-0090).
+pub(super) fn is_shell_task_id(id: &str) -> bool {
+	id.strip_prefix('b').is_some_and(|s| {
+		s.len() == 8 && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+	})
+}
+
+/// Match only the observed suffix, since the temporary root varies by
+/// platform. Never open the target or record its path.
+fn is_task_output(path: &Path) -> bool {
+	let mut parts = path.iter().rev().map(|p| p.to_str().unwrap_or_default());
+	let Some(id) = parts.next().and_then(|s| s.strip_suffix(".output")) else {
+		return false;
+	};
+	is_shell_task_id(id)
+		&& parts.next() == Some("tasks")
+		&& parts.next().is_some_and(|s| s.len() == 36 && uuid::Uuid::try_parse(s).is_ok())
+		&& parts.next().is_some_and(|s| !s.is_empty())
+		&& parts
+			.next()
+			.and_then(|s| s.strip_prefix("claude-"))
+			.is_some_and(|uid| !uid.is_empty() && uid.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// What the Bash tool's shells under `claude` amount to (F10, ADR-0077,
@@ -118,7 +143,7 @@ fn classify(
 	if servers.contains(&shell) {
 		return Background::Server;
 	}
-	if !is_tool_shell(&src.argv(shell)) {
+	if !is_tool_shell(&src.argv(shell)) && !src.has_task_output(shell) {
 		return Background::None;
 	}
 	// Age before sockets: it is one read, and past the cap the socket walk
@@ -243,6 +268,13 @@ impl ProcSource for ProcFs {
 			.collect()
 	}
 
+	fn has_task_output(&self, pid: u32) -> bool {
+		[1, 2].into_iter().any(|fd| {
+			std::fs::read_link(self.root.join(format!("{pid}/fd/{fd}")))
+				.is_ok_and(|path| is_task_output(&path))
+		})
+	}
+
 	fn age(&self, pid: u32) -> Option<Duration> {
 		let start_ticks = parse_stat_start(&self.read(&format!("{pid}/stat"))?)?;
 		let uptime: f64 = self.read("uptime")?.split_whitespace().next()?.parse().ok()?;
@@ -330,7 +362,7 @@ fn lsof_names_a_process(out: &str) -> bool {
 
 #[cfg(target_os = "macos")]
 mod mac {
-	use super::{lsof_names_a_process, parse_procargs2, ProcSource};
+	use super::{is_task_output, lsof_names_a_process, parse_procargs2, Path, ProcSource};
 	use std::mem::size_of;
 	use std::process::{Command, Stdio};
 	use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -397,6 +429,28 @@ mod mac {
 			}
 			buf.truncate(size);
 			parse_procargs2(&buf)
+		}
+
+		fn has_task_output(&self, pid: u32) -> bool {
+			// The Bash tool starts a new session. Skip the usual MCP/LSP
+			// helpers before paying for lsof (ADR-0090).
+			// SAFETY: getsid takes only a process ID and returns -1 on failure.
+			if unsafe { libc::getsid(pid as libc::pid_t) } != pid as libc::pid_t {
+				return false;
+			}
+			Command::new("/usr/sbin/lsof")
+				.args(["-nP", "-b", "-w", "-a", "-p", &pid.to_string(), "-d", "1,2", "-Fn0"])
+				.stdin(Stdio::null())
+				.stderr(Stdio::null())
+				.output()
+				.is_ok_and(|out| {
+					out.stdout.split(|b| *b == 0).any(|field| {
+						field.strip_prefix(b"n").is_some_and(|name| {
+							use std::os::unix::ffi::OsStrExt;
+							is_task_output(Path::new(std::ffi::OsStr::from_bytes(name)))
+						})
+					})
+				})
 		}
 
 		fn age(&self, pid: u32) -> Option<Duration> {
@@ -482,6 +536,9 @@ mod tests {
 		}
 		fn argv(&self, pid: u32) -> Vec<String> {
 			self.argv.get(&pid).cloned().unwrap_or_default()
+		}
+		fn has_task_output(&self, _pid: u32) -> bool {
+			false
 		}
 		fn age(&self, pid: u32) -> Option<Duration> {
 			self.age.get(&pid).copied()
@@ -709,6 +766,44 @@ mod tests {
 		);
 	}
 
+	const TASK: &str =
+		"claude-501/-project/7d595e1f-b9b2-4632-889b-420b73ea07a5/tasks/b123abc45.output";
+
+	#[test]
+	fn a_task_basename_alone_does_not_identify_a_command() {
+		assert!(is_task_output(Path::new(&format!("/private/tmp/{TASK}"))));
+		for invalid in [
+			"/tmp/tasks/b123abc45.output".to_owned(),
+			TASK.replace("501", "other"),
+			TASK.replace("7d595e1f", "session"),
+			TASK.replace("tasks", "logs"),
+			TASK.replace("b123abc45", "a123abc45"),
+			format!("{TASK}.bak"),
+		] {
+			assert!(!is_task_output(Path::new(&invalid)));
+		}
+	}
+
+	#[test]
+	fn only_direct_replacements_count_and_listeners_still_win() {
+		let fx = FixtureProc::new(1000.0);
+		fx.proc(CLAUDE, &[200], &["claude"], 10);
+		fx.proc(200, &[201], &["python3", "task.py"], 940);
+		fx.proc(201, &[], &["worker"], 944);
+		let target = format!("/tmp/{TASK}");
+		let classify = || classify_background(&fx.source(), CLAUDE, AGE_CAP, &mut HashSet::new());
+		// The descendant alone is insufficient. Neither a pipe nor an
+		// unrelated log counts. Targets need not exist to be recognised.
+		std::os::unix::fs::symlink(&target, fx.0.path().join("201/fd/1")).expect("worker");
+		std::os::unix::fs::symlink("pipe:[42]", fx.0.path().join("200/fd/1")).expect("pipe");
+		assert_eq!(classify(), Background::None);
+		std::os::unix::fs::symlink(&target, fx.0.path().join("200/fd/2")).expect("stderr");
+		assert_eq!(classify(), Background::Work);
+		fx.socket(201, 5, 245);
+		fx.tcp6_row(245, "0A");
+		assert_eq!(classify(), Background::Server);
+	}
+
 	#[test]
 	fn procfs_ignores_a_shell_whose_grandchild_listens() {
 		let fx = FixtureProc::new(1000.0);
@@ -774,26 +869,45 @@ mod tests {
 
 	// ── The live system ──────────────────────────────────────────────────────
 
-	/// The real reader against a real child of this test process. `; true`
-	/// keeps `sh` from exec'ing `sleep` in its place, which would drop the
-	/// snapshot marker from the argv — the Bash tool's own command line ends in
-	/// `&& pwd -P` for the same effect.
+	// Run both probes together so a parallel test never classifies the
+	// other test's child. Closing stdin lets the child exit without a timer.
 	#[cfg(any(target_os = "linux", target_os = "macos"))]
 	#[test]
-	fn a_live_background_shell_counts_until_it_exits() {
-		let mut child = std::process::Command::new("/bin/sh")
-			.args(["-c", "sleep 30; true # /tmp/shell-snapshots/snapshot-sh-live.sh"])
-			.spawn()
-			.expect("spawn sh");
-		let me = std::process::id();
-		let mut servers = HashSet::new();
-		let deadline = std::time::Instant::now() + Duration::from_secs(5);
-		while classify_background_now(me, &mut servers) != Background::Work {
-			assert!(std::time::Instant::now() < deadline, "the live shell was never seen");
-			std::thread::sleep(Duration::from_millis(20));
+	fn live_wrapper_and_replacement_count_until_they_exit() {
+		use std::os::unix::process::CommandExt;
+		let dir = tempfile::tempdir().expect("task root");
+		let path = dir.path().join(TASK);
+		std::fs::create_dir_all(path.parent().expect("tasks")).expect("task directory");
+		let mut wrapper = std::process::Command::new("/bin/sh");
+		wrapper.args(["-c", "read line # /tmp/shell-snapshots/snapshot-sh-live.sh"]);
+		let mut replacement = std::process::Command::new("/bin/sh");
+		replacement.args(["-c", "exec /bin/cat"]).stdout(std::fs::File::create(path).expect("log"));
+		// SAFETY: setsid is async-signal-safe and has no pointer arguments.
+		unsafe {
+			replacement.pre_exec(|| {
+				if libc::setsid() < 0 {
+					return Err(std::io::Error::last_os_error());
+				}
+				Ok(())
+			});
 		}
-		child.kill().expect("kill sh");
-		child.wait().expect("reap sh");
-		assert_eq!(classify_background_now(me, &mut servers), Background::None);
+		let me = std::process::id();
+		for mut command in [wrapper, replacement] {
+			let mut child = command.stdin(std::process::Stdio::piped()).spawn().expect("spawn");
+			let mut servers = HashSet::new();
+			let deadline = std::time::Instant::now() + Duration::from_secs(5);
+			let seen = loop {
+				if classify_background_now(me, &mut servers) == Background::Work {
+					break true;
+				}
+				if std::time::Instant::now() >= deadline {
+					break false;
+				}
+				std::thread::sleep(Duration::from_millis(20));
+			};
+			child.wait().expect("close stdin and reap");
+			assert!(seen, "the live command was never seen");
+			assert_eq!(classify_background_now(me, &mut servers), Background::None);
+		}
 	}
 }
