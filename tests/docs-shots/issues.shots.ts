@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { installMockBridge, type TestFixture } from '../smoke/fixtures';
-import { around, shot } from './capture';
+import { around, panelDownTo, shot } from './capture';
 import { IDS, world } from './world';
 
 type Issue = Required<TestFixture>['issues'][number];
@@ -76,7 +76,7 @@ test('issues: the tab, two linked issues', async ({ page }) => {
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Issues' }).click();
 	await expect(page.getByTestId('issue-BIL-142')).toContainText('Add to prompt');
-	await shot(page, 'issues-tab', await around([page.getByTestId('file-tree-panel')], 0));
+	await shot(page, 'issues-tab', await panelDownTo(page, page.getByTestId('issue-list')));
 });
 
 /** The project's issues on a forge: the same two, one linked from the branch and
@@ -132,7 +132,7 @@ test('issues: the tab on GitHub', async ({ page }) => {
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Issues' }).click();
 	await expect(page.getByTestId('issue-list')).toContainText('bug, webhooks');
-	await shot(page, 'github-issues', await around([page.getByTestId('file-tree-panel')], 0));
+	await shot(page, 'github-issues', await panelDownTo(page, page.getByTestId('issue-list')));
 });
 
 test('issues: the tab on GitLab', async ({ page }) => {
@@ -149,7 +149,7 @@ test('issues: the tab on GitLab', async ({ page }) => {
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Issues' }).click();
 	await expect(page.getByTestId('issue-list')).toContainText('bug, webhooks');
-	await shot(page, 'gitlab-issues', await around([page.getByTestId('file-tree-panel')], 0));
+	await shot(page, 'gitlab-issues', await panelDownTo(page, page.getByTestId('issue-list')));
 });
 
 test("issues: Linear's search field, before anything is typed", async ({ page }) => {
@@ -172,7 +172,7 @@ test("issues: Linear's search field, before anything is typed", async ({ page })
 	await page.getByRole('tab', { name: 'Issues' }).click();
 	await page.getByTestId('issue-search').click();
 	await expect(page.getByTestId('issue-option-BIL-155')).toBeVisible();
-	await shot(page, 'linear-issues', await around([page.getByTestId('file-tree-panel')], 0));
+	await shot(page, 'linear-issues', await panelDownTo(page, page.getByTestId('issue-results')));
 });
 
 test('issues: Linear connected in Settings › Integrations', async ({ page }) => {

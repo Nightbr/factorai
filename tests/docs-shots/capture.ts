@@ -38,6 +38,14 @@ export async function around(targets: Locator[], pad = 12): Promise<Box> {
 	return { x, y, width: right - x, height: bottom - y };
 }
 
+/** The side panel from its tabs down to the end of `content`, without the empty
+ *  height under it. */
+export async function panelDownTo(page: Page, content: Locator): Promise<Box> {
+	const panel = await around([page.getByTestId('file-tree-panel')], 0);
+	const end = await around([content], 12);
+	return { ...panel, height: Math.min(panel.height, end.y + end.height - panel.y) };
+}
+
 /** A still: `name` is `<page>-<subject>`, and the file gets `@2x.png`. */
 export async function shot(page: Page, name: string, clip?: Box): Promise<string> {
 	mkdirSync(OUT, { recursive: true });

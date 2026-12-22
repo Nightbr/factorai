@@ -5,7 +5,7 @@ import { installMockBridge, type TestFixture } from '../smoke/fixtures';
 // no dependency on it (see `fixtures.ts`).
 type PullRequests = Required<TestFixture>['pullRequests'][string];
 type PullRequest = PullRequests['pullRequests'][number];
-import { around, shot } from './capture';
+import { around, panelDownTo, shot } from './capture';
 import { HOME, IDS, world } from './world';
 
 /**
@@ -173,7 +173,7 @@ test('pull requests: the tab, one open and one closed', async ({ page }) => {
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Pull requests' }).click();
 	await expect(page.getByTestId('pr-214')).toContainText('integration (postgres)');
-	await shot(page, 'pull-requests-tab', await around([page.getByTestId('file-tree-panel')], 0));
+	await shot(page, 'pull-requests-tab', await panelDownTo(page, page.getByTestId('pr-list')));
 });
 
 test('pull requests: a GitHub checkout, changes requested', async ({ page }) => {
@@ -183,7 +183,7 @@ test('pull requests: a GitHub checkout, changes requested', async ({ page }) => 
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Pull requests' }).click();
 	await expect(page.getByTestId('pr-214-review')).toContainText('Changes requested');
-	await shot(page, 'github-pull-requests', await around([page.getByTestId('file-tree-panel')], 0));
+	await shot(page, 'github-pull-requests', await panelDownTo(page, page.getByTestId('pr-list')));
 });
 
 test('pull requests: Settings › Integrations, signed in', async ({ page }) => {
@@ -208,5 +208,5 @@ test('pull requests: a GitLab checkout, its merge request', async ({ page }) => 
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Merge requests' }).click();
 	await expect(page.getByTestId('pr-42-merge')).toBeVisible();
-	await shot(page, 'gitlab-merge-requests', await around([page.getByTestId('file-tree-panel')], 0));
+	await shot(page, 'gitlab-merge-requests', await panelDownTo(page, page.getByTestId('pr-list')));
 });
