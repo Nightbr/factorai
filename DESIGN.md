@@ -16,6 +16,7 @@ colors:
   primary-foreground: "oklch(16% 0.008 250)"
   destructive: "oklch(58% 0.22 25)"
   dev: "oklch(68% 0.19 300)"
+  done: "oklch(64% 0.19 292)"
   status-working: "oklch(68% 0.17 150)"
   status-waiting: "oklch(81.3% 0.165 75)"
   status-stopped: "oklch(55% 0.01 250)"
@@ -159,8 +160,8 @@ The system is built from four near-black lightness steps at one hue (250) and a
 single warm accent. Colour is spent, not applied. Amber means *your move* —
 it is the accent, the ring, the brand mark and the `waiting` status, all at the
 same value, so the one thing that asks for the human always looks the same.
-Green means working, grey means inert, violet means this is the development
-build. Every other hue in the app is categorical rather than semantic: the
+Green means working, grey means inert, purple means it landed, violet means this
+is the development build. Every other hue in the app is categorical rather than semantic: the
 commit graph's eight lane colours mean only "not the same as my neighbour".
 
 Density is deliberate and non-negotiable. Rows are 28–30px, type has exactly two
@@ -209,6 +210,11 @@ a small set of signal and categorical hues that never leave their jobs.
 - **Build Violet** (`oklch(68% 0.19 300)`): the development-build marker, and the
   one hue nothing else in the palette uses. A release window and a dev window are
   otherwise identical on screen, and confusing them costs a live session.
+- **Landed Purple** (`done`, `oklch(64% 0.19 292)`): work that is finished and in,
+  which is a merged pull request and a completed issue, on the icon, the state
+  word and the PR tab's dot. It is worth a hue because it is worth noticing: a
+  session whose PR merged can be closed. It is darker and bluer than Build
+  Violet, which keeps its own token, and it is never a session status.
 - **The lane scale** (`lane-0`…`lane-7`): eight categorical hues for the commit
   graph's rail, chosen for legibility at a 6px pitch, for adjacent-pair contrast
   including the wrap from 7 back to 0, and for hue spacing wide enough to survive
@@ -267,7 +273,7 @@ on `[data-theme="light"]`.
 - **Amber** is `oklch(58% 0.17 75)` (`#B36600`) — see § Primary. `waiting` takes
   it too, because it *is* the accent.
 - **Status, git and lane hues** drop roughly 15–20 lightness points: `working`
-  and `background` to 55%, the git hues to about the Tailwind 700 steps, the
+  and `background` to 55%, `done` to 50%, the git hues to about the Tailwind 700 steps, the
   lanes to 50–58%. A dot that reads on near-black at 68% is a pale smudge as text
   on white. The lanes were judged at a 6px pitch on 2026-10-07 and held.
 - **The terminal** keeps xterm's ANSI defaults in dark and uses a palette made

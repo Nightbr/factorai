@@ -1,5 +1,4 @@
 import type {
-	CheckRollup,
 	CheckStatus,
 	MergeStatus,
 	PullRequest,
@@ -31,6 +30,7 @@ import { useSettingsModal } from '@hooks/useSettingsModal';
 import { formatRelative } from '@lib/format';
 import { type ForgeTerms, forgeTerms } from '@lib/forgeTerms';
 import { samePath } from '@lib/paths';
+import { cardMark, type PullRequestMark } from '@lib/pullRequests';
 import { queryKeys } from '@lib/queryKeys';
 import { openOutside } from '@lib/openOutside';
 import { cmd } from '@lib/tauri';
@@ -138,7 +138,7 @@ const STATE: Record<
 > = {
 	open: { icon: GitPullRequest, label: 'Open', tone: 'text-status-working' },
 	draft: { icon: GitPullRequestDraft, label: 'Draft', tone: 'text-muted-foreground' },
-	merged: { icon: GitMerge, label: 'Merged', tone: 'text-secondary-foreground' },
+	merged: { icon: GitMerge, label: 'Merged', tone: 'text-done' },
 	closed: { icon: GitPullRequestClosed, label: 'Closed', tone: 'text-muted-foreground' },
 };
 
@@ -182,6 +182,7 @@ function PullRequestCard({
 	const [open, setOpen] = useState(defaultOpen);
 	const state = STATE[stateOf(pr)];
 	const StateIcon = state.icon;
+	const mark = cardMark(pr, open);
 	const bodyId = `pr-${pr.number}-body`;
 
 	return (
@@ -204,7 +205,7 @@ function PullRequestCard({
 				<span className="min-w-0 flex-1 truncate text-sm" title={pr.title}>
 					{pr.title}
 				</span>
-				<RollupDot rollup={pr.rollup} />
+				{mark && <PullRequestDot mark={mark} />}
 			</button>
 			<div id={bodyId} hidden={!open} className="space-y-2 border-border border-t px-2 py-2">
 				{/* Two lines rather than one that wraps: at 288px the branch pair alone
@@ -370,22 +371,26 @@ function SessionsOnBranch() {
 /** How many sessions a card lists before it says how many more there are. */
 const SESSIONS_SHOWN = 5;
 
-const ROLLUP: Record<Exclude<CheckRollup, 'none'>, { tone: string; label: string }> = {
+/** The words for each dot, on the tab's tooltip as on the dot itself: a colour
+ *  is never the only thing that says it. */
+export const PR_MARK: Record<PullRequestMark, { tone: string; label: string }> = {
 	success: { tone: 'bg-status-working', label: 'Checks passed' },
 	failure: { tone: 'bg-destructive', label: 'A check failed' },
 	// Hollow grey, the `unknown` mark's idiom (DESIGN.md, Status Dot): something
 	// is running and there is nothing to act on yet. Never filled amber.
 	pending: { tone: 'ring-1 ring-inset ring-status-unknown', label: 'Checks running' },
+	noChecks: { tone: 'bg-status-working', label: 'Open, no checks' },
+	merged: { tone: 'bg-done', label: 'Merged' },
+	closed: { tone: 'bg-status-stopped', label: 'Closed' },
 };
 
-/** One dot for all of a PR's checks. Nothing at all when it has none. */
-export function RollupDot({ rollup }: { rollup: CheckRollup }) {
-	if (rollup === 'none') return null;
-	const { tone, label } = ROLLUP[rollup];
+/** A PR's state in one dot (F33): `tabMark` and `cardMark` say which. */
+export function PullRequestDot({ mark }: { mark: PullRequestMark }) {
+	const { tone, label } = PR_MARK[mark];
 	return (
 		<span
-			data-testid="pr-rollup"
-			data-rollup={rollup}
+			data-testid="pr-dot"
+			data-mark={mark}
 			role="img"
 			aria-label={label}
 			title={label}

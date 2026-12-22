@@ -11,14 +11,15 @@ import {
 } from 'lucide-react';
 import { shownKey } from '@lib/issues';
 
-/** Green is work going on, as everywhere else. **Never amber**: an issue in
+/** Green is work going on, as everywhere else, and purple is work that landed,
+ *  as on a merged PR. **Never amber**: an issue in
  *  triage waits for a team, not for you (DESIGN.md, the One Amber Rule). */
 export const ISSUE_STATE: Record<IssueStateKind, { icon: LucideIcon; tone: string }> = {
 	triage: { icon: CircleDotDashed, tone: 'text-secondary-foreground' },
 	backlog: { icon: CircleDashed, tone: 'text-muted-foreground' },
 	unstarted: { icon: Circle, tone: 'text-muted-foreground' },
 	started: { icon: CircleDot, tone: 'text-status-working' },
-	completed: { icon: CircleCheck, tone: 'text-secondary-foreground' },
+	completed: { icon: CircleCheck, tone: 'text-done' },
 	canceled: { icon: CircleX, tone: 'text-muted-foreground' },
 	duplicate: { icon: CircleSlash, tone: 'text-muted-foreground' },
 };
