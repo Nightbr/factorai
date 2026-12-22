@@ -526,9 +526,9 @@ struct TerminalHandle {
 	/// the status (ADR-0077). `None` if the platform did not report one, which
 	/// leaves an idle session `WaitingInput`.
 	pid: Option<u32>,
-	/// Background shells already found to be servers, so one is classified
-	/// once rather than on every re-check (`proc_tree::classify_background`).
-	servers: Mutex<HashSet<u32>>,
+	/// Background shells found to be servers, so a confirmed one is not checked
+	/// again on every sample (`proc_tree::classify_background`).
+	servers: Mutex<proc_tree::Servers>,
 	/// When a Claude PTY last drew and was typed into. Decides whether a turn
 	/// is still running when the reports cannot (F10, ADR-0089).
 	activity: Mutex<Activity>,
@@ -1785,7 +1785,7 @@ impl TerminalManager {
 			})),
 			status_order: Mutex::new(()),
 			pid,
-			servers: Mutex::new(HashSet::new()),
+			servers: Mutex::new(proc_tree::Servers::default()),
 			activity: Mutex::new(Activity::default()),
 			killed: AtomicBool::new(false),
 			last_activity: AtomicI64::new(now_ms()),

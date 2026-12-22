@@ -59,8 +59,10 @@ close warning stay in place past 30 minutes. When factorai cannot match
 the report to the command, it stops counting the command after 30 minutes.
 The command itself can keep running.
 
-Servers listening on a TCP port do not count. Codex sessions do not
-report this state.
+Servers listening on a fixed TCP port, such as a dev server, do not count.
+A temporary port that the system picks for a test does not make its run a
+server.
+Codex sessions do not report this state.
 
 ## Tabs
 

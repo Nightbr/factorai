@@ -2142,8 +2142,11 @@ of these hold for at least one child of `claude`:
   file or its contents. Unmarked helpers such as MCP servers and LSPs
   do not count.
 - it is a **direct child** of `claude`;
-- **no process in its subtree listens** on a TCP socket. A dev server the agent
-  started in the background is not something it waits on;
+- **no process in its subtree listens on a fixed TCP port**. A dev server the
+  agent started in the background is not something it waits on. A port in the
+  kernel's ephemeral range does not count, because a test's own server asks for
+  any free port. A port below 32768 is never ephemeral, whatever the range says
+  ([ADR-0100](adr/0100-a-server-listens-on-a-fixed-port-and-keeps-listening.md));
 - it is **younger than 30 minutes**, or Claude is still reporting
   **this Bash task** as working ([ADR-0091](adr/0091-age-of-reported-shells.md)).
   At and beyond the cap, match the task ID on stdout or stderr to a
@@ -2160,6 +2163,11 @@ A listening shell makes it `Server` and an expired one `Stale`, unless another
 shell is `Work`. Otherwise the session is `waiting_input`. **Every doubt
 answers `waiting_input`**: a false calm mark hides a session that is blocked
 on you.
+
+A shell is `Server` only while it listens, until every sample for 10 s has
+found the same port open. From then on it is `Server` for the rest of its life and is
+not checked again. A gap of more than 5 s between samples, such as a turn,
+starts the 10 s again (ADR-0100).
 
 **Legacy limit without negotiation.**
 The title reads `✳` while a permission prompt is open, and when Claude ends
