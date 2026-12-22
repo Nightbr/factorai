@@ -456,6 +456,32 @@ test.describe('Move to group', () => {
 		await expect(page.getByTestId(`group-children-${PERSO_GROUP_ID}`)).toContainText('zulu');
 	});
 
+	test('@smoke a highlighted row is a quiet ground, submenu trigger included', async ({ page }) => {
+		// DESIGN.md § Menus: `secondary` with `foreground` text, never the accent.
+		await installMockBridge(page, fixtureGroupedProjects());
+		await page.goto('/');
+		await topLevel(page).nth(1).click({ button: 'right' });
+
+		const [ground, text] = await page.evaluate(() => {
+			const probe = document.createElement('div');
+			probe.className = 'bg-secondary text-foreground';
+			document.body.append(probe);
+			const { backgroundColor, color } = getComputedStyle(probe);
+			probe.remove();
+			return [backgroundColor, color];
+		});
+		const trigger = page.getByRole('menuitem', { name: 'Move to group' });
+		await trigger.hover();
+		const item = page.getByRole('menuitem', { name: 'Perso', exact: true });
+		await item.hover();
+
+		// The trigger holds the ground while its submenu is open.
+		for (const row of [trigger, item]) {
+			await expect(row).toHaveCSS('background-color', ground);
+			await expect(row).toHaveCSS('color', text);
+		}
+	});
+
 	test('@smoke New group… makes a group holding that project', async ({ page }) => {
 		// The keyboard's answer to the dwell gesture.
 		await installMockBridge(page, fixtureTwoProjectsManySessions());

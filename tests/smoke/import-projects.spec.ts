@@ -40,6 +40,21 @@ test.describe('import from Claude Code', () => {
 		await expect(gone.getByRole('checkbox')).toBeEnabled();
 	});
 
+	test('@smoke the header menu keeps every row on one line', async ({ page }) => {
+		// No agent installed: the widest the rows get, "not installed" included.
+		await installMockBridge(page, fixtureImportCandidates());
+		await page.goto('/');
+		await page.getByTestId('add-project-menu').click();
+		await expect(page.getByTestId('open-import')).toContainText('not installed');
+
+		// `offsetHeight` rather than a bounding box: the menu zooms in as it opens.
+		const height = (id: string) =>
+			page.getByTestId(id).evaluate((el) => (el as HTMLElement).offsetHeight);
+		const oneLine = await height('add-project');
+		expect(await height('open-import')).toBe(oneLine);
+		expect(await height('open-import-codex')).toBe(oneLine);
+	});
+
 	test('@smoke importing the checked rows adds exactly those folders', async ({ page }) => {
 		await installMockBridge(page, fixtureImportCandidates());
 		await page.goto('/');
