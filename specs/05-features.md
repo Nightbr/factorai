@@ -8341,7 +8341,9 @@ can be linked to several sessions, and a session to several issues.
 - **The branch the session works on names it**: `feat/bil-142-retries`,
   `ada-bil-142`. The branch is every one Claude Code recorded in the transcript,
   the one a Codex thread started on, and, with the session in front, that of the
-  linked worktree it works in (F21).
+  linked worktree it works in (F21). The same Windows checkout can have
+  different case or slashes in Git and in an agent's transcript. Match it
+  as the worktree panel does, keeping Linux paths case-sensitive in WSL.
 - **Its Linear URL is in one of your prompts**, one you typed while the agent was
   working included. Yours only: not a command's or a tool's output, a skill's text,
   AGENTS.md, a summary, a notification, nor what a sub-agent was told.
