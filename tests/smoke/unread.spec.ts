@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
 	FOO_ID,
 	fixtureTwoSessionsOneProject,
@@ -40,6 +40,26 @@ async function calls(page: Page, command: string) {
 	);
 }
 
+/** The mark sets its own colour and the ring takes it (DESIGN.md § Status Dot). */
+async function ringMatches(mark: Locator, token: string) {
+	const colors = await mark.evaluate((el, token) => {
+		const probe = document.createElement('i');
+		probe.style.color = `var(${token})`;
+		el.append(probe);
+		const expected = getComputedStyle(probe).color;
+		probe.remove();
+		const ring = el.querySelector(':scope > span');
+		const svg = el.querySelector(':scope > svg');
+		return {
+			expected,
+			ring: ring && getComputedStyle(ring).borderTopColor,
+			centre: svg ? getComputedStyle(svg).stroke : getComputedStyle(el).backgroundColor,
+		};
+	}, token);
+	expect(colors.ring).toBe(colors.expected);
+	expect(colors.centre).toBe(colors.expected);
+}
+
 async function output(page: Page, text: string) {
 	await emit(page, 'terminal:data', { id: terminal, bytesB64: btoa(text + '\r\n') });
 	await expect(
@@ -57,6 +77,7 @@ test('@smoke read a stopped result without starting its agent or reading its nei
 	const marks = page.locator('aside [data-unread="true"]');
 	await expect(marks).toHaveCount(2);
 	await expect(marks.first()).toHaveAccessibleName('Unread reply');
+	await ringMatches(marks.first(), '--foreground');
 	await page.getByRole('button', { name: /Read latest reply from Refactor/ }).click();
 	await expect(page.getByRole('dialog')).toContainText(authReply);
 	await expect(marks).toHaveCount(1);
@@ -129,6 +150,22 @@ test('@smoke reading a reply leaves the background process icon in place', async
 	await expect(mark).toHaveAccessibleName('Waiting on a background process · Unread reply');
 	await expect(mark.locator('svg')).toBeVisible();
 	await expect(mark.locator('span')).toBeVisible();
+	await ringMatches(mark, '--primary');
+	await emit(page, 'terminal:status', {
+		id: terminal,
+		status: 'working',
+		lastActivity: Date.now(),
+	});
+	await ringMatches(
+		header.getByRole('img', { name: 'Working · Unread reply' }),
+		'--status-working',
+	);
+	await emit(page, 'terminal:status', {
+		id: terminal,
+		status: 'awaiting_process',
+		lastActivity: Date.now(),
+	});
+	await expect(mark).toBeVisible();
 	// The ring takes no layout space and still clears the title (DESIGN.md).
 	const tab = page.getByTestId('session-tabs');
 	const ring = tab.locator('[data-unread="true"] span');
@@ -175,6 +212,7 @@ test('@smoke visible replies acknowledge only the selected session and preserve 
 	await expect(request).toHaveAccessibleName(/Permission needed.*Unread reply/);
 	// The ring is steady: nothing in a list of sessions moves (DESIGN.md § Status Dot).
 	const ring = request.locator('span');
+	await ringMatches(request, '--primary');
 	await page.emulateMedia({ reducedMotion: 'no-preference' });
 	await expect(ring).toBeVisible();
 	await expect(ring).toHaveCSS('animation-name', 'none');

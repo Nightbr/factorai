@@ -4,16 +4,18 @@ import type { TerminalAttention, TerminalStatus } from '@factorai/types';
 import { cn } from '@factorai/ui';
 import { Activity } from 'lucide-react';
 
+/** Each mark sets its text colour and draws itself in `currentColor`, so the
+ * unread ring inherits it (DESIGN.md § Status Dot). */
 const COLOR: Record<TerminalStatus, string> = {
-	working: 'bg-status-working',
-	waiting_input: 'bg-status-waiting',
+	working: 'bg-current text-status-working',
+	waiting_input: 'bg-current text-status-waiting',
 	awaiting_process: 'text-status-awaiting',
-	stopped: 'bg-status-stopped',
+	stopped: 'bg-current text-status-stopped',
 	// **Hollow, not filled** (DESIGN.md § Status Dot, F30): a live PTY whose
 	// agent has said nothing factorai can read. `stopped`'s grey because it is
 	// the same "nothing to act on" weight; a ring because the one fact it
 	// carries is the opposite of stopped — something is running.
-	unknown: 'border border-status-unknown bg-transparent',
+	unknown: 'border border-current bg-transparent text-status-unknown',
 };
 
 const LABEL: Record<TerminalStatus, string> = {
@@ -47,21 +49,24 @@ export function RequestLabel({
 }
 
 function appearance(status: SessionIndicator | undefined, background: boolean) {
-	if (!status) return { label: undefined, shape: 'rounded-full bg-foreground' };
+	if (!status) return { label: undefined, shape: 'rounded-full bg-current text-foreground' };
 	if (typeof status === 'object') {
-		return { label: requestTitle(status), shape: 'rotate-45 rounded-[1px] bg-status-waiting' };
+		return {
+			label: requestTitle(status),
+			shape: 'rotate-45 rounded-[1px] bg-current text-status-waiting',
+		};
 	}
 	if (background && status === 'working') {
 		return {
 			label: 'Working in the background — no tab open',
-			shape: 'rounded-full bg-status-background',
+			shape: 'rounded-full bg-current text-status-background',
 		};
 	}
 	return { label: LABEL[status], shape: cn('rounded-full', COLOR[status]) };
 }
 
-/** The centre reports execution or a request. A steady outer ring marks a
- * reply not yet seen (F10, DESIGN.md § Status Dot). */
+/** The centre reports execution or a request. A steady outer ring in
+ * the same colour marks a reply not yet seen (F10, DESIGN.md § Status Dot). */
 export function StatusDot({
 	status,
 	sessionId,
@@ -112,7 +117,7 @@ export function StatusDot({
 				<span
 					aria-hidden
 					className={cn(
-						'pointer-events-none absolute rounded-full border border-foreground/85',
+						'pointer-events-none absolute rounded-full border border-current',
 						awaiting ? 'top-1/2 left-1/2 -translate-1/2' : '-inset-[3px]',
 						awaiting && (badge ? 'size-3.5' : 'size-4'),
 					)}
