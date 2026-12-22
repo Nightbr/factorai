@@ -153,7 +153,7 @@ test.describe('window-level errors', () => {
 		await page.goto('/');
 		await expect(page.locator('aside').getByText('foo')).toBeVisible();
 		await rejectUncaught(page, 'broke behind the palette');
-		await page.keyboard.press('Control+k');
+		await page.keyboard.press('ControlOrMeta+k');
 		await expect(page.getByRole('dialog')).toBeVisible();
 
 		const toast = page.locator('[data-sonner-toast]');
