@@ -86,7 +86,7 @@ async fn serve() -> anyhow::Result<()> {
 				// A full PTY can block a paste indefinitely. Queue input in
 				// order per terminal, leaving other terminals, Stop and stdin
 				// EOF responsive. Reject excess input with a command error.
-				"terminal_write" | "terminal_resize" => {
+				"terminal_write" | "terminal_resize" | "send_chat" => {
 					let Ok(slot) = slots.clone().try_acquire_owned() else {
 						let error = AppError::Process("Terminal input queue is full.".into());
 						send(&Frame::Reply { id: request.id, result: Err(json!(error)) })?;
@@ -393,6 +393,10 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 			terminal::terminal_output_focus(s, arg!("id"));
 			Value::Null
 		}
+		"send_chat" => to_value(
+			terminal::send_chat(s, arg!("id"), arg!("sessionId"), arg!("text"), arg!("mentions"))
+				.await?,
+		)?,
 		"terminal_write" => to_value(terminal::terminal_write(s, arg!("id"), arg!("data")).await?)?,
 		"terminal_resize" => {
 			to_value(terminal::terminal_resize(s, arg!("id"), arg!("cols"), arg!("rows")).await?)?

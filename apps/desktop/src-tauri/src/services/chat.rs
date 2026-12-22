@@ -7,8 +7,9 @@ use std::path::Path;
 use serde::Serialize;
 use serde_json::Value;
 
+use super::ide::{protocol::Mention, scope};
 use crate::agents::codex;
-use crate::error::AppResult;
+use crate::error::{AppError, AppResult};
 use crate::services::jsonl::flatten_message_text;
 
 const WINDOW: u64 = 1024 * 1024;
@@ -176,11 +177,114 @@ pub fn read(path: &Path, rollout: bool, before: Option<u64>) -> AppResult<ChatPa
 	Ok(ChatPage { rows, before: (cursor > 0).then_some(cursor), skipped })
 }
 
+/// Build one F3 paste. Never allow a filename or pasted text to terminate
+/// the bracket, emit a key sequence or introduce a second submit.
+pub fn prompt(cwd: &Path, text: &str, mentions: &[Mention]) -> AppResult<String> {
+	if mentions.len() > 32 {
+		return Err(AppError::InvalidInput("Attach at most 32 items.".into()));
+	}
+	let mut body = text.replace("\r\n", "\n");
+	if body.trim().is_empty() && mentions.is_empty() {
+		return Err(AppError::InvalidInput("Write a message or attach a file.".into()));
+	}
+	if body.chars().any(|c| c.is_control() && c != '\n' && c != '\t') {
+		return Err(AppError::InvalidInput("Remove control characters from the message.".into()));
+	}
+	if !mentions.is_empty() {
+		let mut roots = vec![cwd.to_path_buf()];
+		roots.extend(super::git::worktree_paths(&cwd.to_string_lossy()));
+		for mention in mentions {
+			let path = scope::resolve_within_any(&roots, &mention.path)?;
+			let range = match (mention.line_start, mention.line_end) {
+				(None, None) => String::new(),
+				(Some(a), Some(b)) if a > 0 && b >= a && path.is_file() => {
+					if a == b {
+						format!("#L{a}")
+					} else {
+						format!("#L{a}-{b}")
+					}
+				}
+				_ => {
+					return Err(AppError::InvalidInput("Check the selected file and lines.".into()))
+				}
+			};
+			if !path.is_file() && !path.is_dir() {
+				return Err(AppError::InvalidInput(format!("Cannot attach {}", path.display())));
+			}
+			let relative = path.strip_prefix(cwd).unwrap_or(&path);
+			let name = relative.to_str().ok_or_else(|| {
+				AppError::InvalidInput("The attachment path is not UTF-8.".into())
+			})?;
+			if name.chars().any(char::is_control) {
+				return Err(AppError::InvalidInput(
+					"The attachment path contains control characters.".into(),
+				));
+			}
+			if !body.is_empty() {
+				body.push('\n');
+			}
+			body.push('@');
+			if name.contains([' ', '"']) {
+				body.push_str(&serde_json::to_string(name)?);
+			} else {
+				body.push_str(if name.is_empty() { "." } else { name });
+			}
+			body.push_str(&range);
+		}
+	}
+	if body.len() > 64 * 1024 {
+		return Err(AppError::InvalidInput(
+			"Shorten the message and attachments to 64 KiB.".into(),
+		));
+	}
+	Ok(format!("\x1b[200~{body}\x1b[201~\r"))
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use serde_json::json;
 	use std::io::Write;
+	#[test]
+	fn a_draft_and_its_references_are_one_paste() -> AppResult<()> {
+		let dir = tempfile::tempdir()?;
+		let cwd = dunce::canonicalize(dir.path())?;
+		let path = cwd.join("menu item.ts");
+		std::fs::write(&path, "x")?;
+		let mention =
+			Mention { path: path.display().to_string(), line_start: Some(1), line_end: Some(3) };
+		assert_eq!(
+			prompt(&cwd, "Read\r\nthis", &[mention])?,
+			"\x1b[200~Read\nthis\n@\"menu item.ts\"#L1-3\x1b[201~\r"
+		);
+		for text in ["  ", "paste\x1b[201~", "one\rtwo", "\u{009b}201~", &"x".repeat(65537)] {
+			assert!(prompt(&cwd, text, &[]).is_err());
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn removed_and_outside_files_refuse_the_whole_draft() -> AppResult<()> {
+		let dir = tempfile::tempdir()?;
+		let cwd = dir.path().join("repo");
+		std::fs::create_dir(&cwd)?;
+		let outside = dir.path().join("outside");
+		std::fs::write(&outside, "x")?;
+		let mention = |path: &Path| Mention {
+			path: path.display().to_string(),
+			line_start: None,
+			line_end: None,
+		};
+		assert!(prompt(&cwd, "Review", &[mention(&cwd), mention(&outside)]).is_err());
+		assert!(prompt(&cwd, "Review", &[mention(&cwd.join("gone"))]).is_err());
+		#[cfg(unix)]
+		{
+			let link = cwd.join("link");
+			std::os::unix::fs::symlink(&outside, &link)?;
+			assert!(prompt(&cwd, "Review", &[mention(&link)]).is_err());
+		}
+		Ok(())
+	}
 
 	#[test]
 	fn claude_separates_tools_from_the_human_and_discards_reasoning() {

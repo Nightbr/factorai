@@ -1882,6 +1882,36 @@ impl TerminalManager {
 		Ok(id)
 	}
 
+	/// Only a positive prompt report permits a Chat turn (F3, ADR-0101).
+	/// A title alone cannot distinguish an idle agent from a trust dialog.
+	pub fn send_chat(
+		&self,
+		id: &str,
+		session_id: &str,
+		text: &str,
+		mentions: &[Mention],
+	) -> AppResult<()> {
+		let handle = self
+			.terminals
+			.get(id)
+			.map(|h| Arc::clone(&h))
+			.filter(|h| h.effective_id().as_deref() == Some(session_id) && h.agent.is_some())
+			.ok_or_else(|| AppError::NotFound("The session changed. Check Terminal.".into()))?;
+		let data = super::chat::prompt(&handle.cwd, text, mentions)?;
+		let mut writer = handle.writer.lock();
+		// Recheck after the filesystem walk and any earlier input. Do not
+		// hold the status lock while a full PTY can block.
+		if !handle.status.lock().chat_ready() {
+			return Err(AppError::InvalidInput("The agent is not ready. Check Terminal.".into()));
+		}
+		handle.activity.lock().input(Instant::now());
+		writer
+			.write_all(data.as_bytes())
+			.map_err(|e| AppError::Io(format!("Check Terminal before retrying: {e}")))?;
+		handle.last_activity.store(now_ms(), Ordering::Relaxed);
+		Ok(())
+	}
+
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
 		// A blocked PTY must not hold a shard lock while quit or the
 		// waiter removes it (ADR-0005, ADR-0098).
@@ -2290,6 +2320,11 @@ struct LiveStatus {
 }
 
 impl LiveStatus {
+	fn chat_ready(&self) -> bool {
+		self.status == TerminalStatus::WaitingInput
+			&& matches!(self.source.signal(), Some(Signal::Idle | Signal::Done))
+	}
+
 	fn new(status: TerminalStatus) -> Self {
 		Self { source: Source::Title(status), status, revision: 0 }
 	}
@@ -4355,6 +4390,28 @@ mod tests {
 			.expect_err("refused");
 		assert!(err.to_string().contains("not named this session yet"), "{err}");
 		mgr.kill(&id).unwrap();
+	}
+
+	#[test]
+	fn chat_needs_an_explicit_prompt_without_a_request() {
+		let mut live = LiveStatus::new(TerminalStatus::WaitingInput);
+		assert!(!live.chat_ready());
+		for state in [
+			State::Idle,
+			State::Done,
+			State::Working,
+			State::Error,
+			State::Blocked(Attention::Permission),
+			State::Blocked(Attention::Question),
+		] {
+			live.source = Source::Reports { root: Some(state), children: Default::default() };
+			assert_eq!(live.chat_ready(), matches!(state, State::Idle | State::Done));
+		}
+		live.source = Source::CodexActionRequired;
+		assert!(!live.chat_ready());
+		live.source = Source::Reports { root: Some(State::Done), children: Default::default() };
+		live.status = TerminalStatus::AwaitingProcess;
+		assert!(!live.chat_ready());
 	}
 
 	#[test]

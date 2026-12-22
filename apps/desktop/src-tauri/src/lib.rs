@@ -422,6 +422,7 @@ pub fn run() {
 		commands::terminal::terminal_output_resume,
 		commands::terminal::terminal_output_focus,
 		commands::terminal::terminal_write,
+		commands::terminal::send_chat,
 		commands::terminal::terminal_resize,
 		commands::terminal::terminal_kill,
 		commands::terminal::terminal_list,

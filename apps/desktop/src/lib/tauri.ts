@@ -101,7 +101,9 @@ async function listen<T>(name: string, handler: (payload: T) => void): Promise<U
 // PTY, so a paste cannot reorder later keystrokes or stall another session.
 const inputs = new Map<TerminalId, Promise<void>>();
 function terminalWrite(id: TerminalId, data: string): Promise<void> {
-	const write = () => invoke<void>('terminal_write', { id, data });
+	return orderedInput(id, () => invoke<void>('terminal_write', { id, data }));
+}
+function orderedInput(id: TerminalId, write: () => Promise<void>): Promise<void> {
 	const next = inputs.get(id)?.then(write, write) ?? write();
 	inputs.set(id, next);
 	const done = () => {
@@ -482,6 +484,8 @@ export const cmd = {
 		invoke<string>('start_session', { projectId, agent }),
 	terminalSpawn: (opts: SpawnOpts) => invoke<Spawned>('terminal_spawn', { opts }),
 	terminalWrite,
+	sendChat: (id: TerminalId, sessionId: string, text: string, mentions: Mention[]) =>
+		orderedInput(id, () => invoke<void>('send_chat', { id, sessionId, text, mentions })),
 	terminalOutputFocus: (id: TerminalId) => invoke<void>('terminal_output_focus', { id }),
 	terminalResize: (id: TerminalId, cols: number, rows: number) =>
 		invoke<void>('terminal_resize', { id, cols, rows }),
@@ -947,6 +951,7 @@ interface TestFixture {
 	sessionsByProject?: Record<string, SessionSummary[]>;
 	sessionPages?: Record<string, SessionPage>;
 	chatPages?: Record<string, ChatPage>;
+	chatFailure?: string;
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };
@@ -2256,6 +2261,9 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'terminal_output_ack':
 		case 'terminal_output_resume':
 		case 'terminal_output_focus':
+		case 'send_chat':
+			if (fx?.chatFailure) throw fx.chatFailure;
+			return undefined as unknown as T;
 		case 'terminal_write':
 		case 'terminal_resize':
 		case 'terminal_kill':

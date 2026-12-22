@@ -124,6 +124,18 @@ pub fn terminal_output_focus(state: State<'_, AppState>, id: String) {
 	state.terminals.output.focus(id);
 }
 
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn send_chat(
+	state: State<'_, AppState>,
+	id: String,
+	session_id: String,
+	text: String,
+	mentions: Vec<crate::services::ide::protocol::Mention>,
+) -> AppResult<()> {
+	let terminals = state.terminals.clone();
+	off_main(move || terminals.send_chat(&id, &session_id, &text, &mentions)).await
+}
+
 /// A large paste into a blocked child must never block the UI thread
 /// responsible for returning that child's output credit (ADR-0086).
 #[cfg_attr(feature = "desktop", tauri::command)]
