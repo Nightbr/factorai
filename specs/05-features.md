@@ -740,10 +740,35 @@ the only signal a one-item menu has room for.
 ## F3 — Session view (terminal-first)
 
 **Behavior.** Opening a session shows the embedded terminal (F5) filling
-the pane, with a thin header for the project name + session id. There is
-**no** chronological JSONL event viewer for ordinary sessions.
+the pane, with a thin header for the project name + session id. Ordinary sessions also offer **Chat** (ADR-0101).
+Both views share the same live terminal and checkout. Switching views keeps
+the terminal connected and preserves scrollback. A sub-agent remains read-only.
 
-**The header's one control is a close `×`**, an `IconButton` at the right
+### Chat in an agent session
+
+Keep the view and unsent draft per session in memory, including across Codex
+id adoption. Opening Chat reads the latest conversation once the session is
+indexed. Follow new records at the bottom, leave a reader of earlier messages
+in place and offer a way back to the latest. Page backwards in bounded windows.
+Show the speaker and time, render assistant Markdown with the unread reader's
+link and image rules, and fold tool activity into disclosures. Allow copying
+a message or code block. Skip internal instructions, reasoning and metadata.
+
+Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
+A stopped or busy agent can still have a draft. If the CLI needs a decision,
+show the reason and a direct way to reach Terminal. Keep the draft on errors.
+A successful write hands input to the CLI. Only the transcript confirms a turn.
+
+Stage file and folder references from the tree and line ranges from the
+viewer while in Chat. Offer a file picker, removable references and a way to
+inspect a file before sending. Send paths with optional inclusive line numbers
+alongside the text, once, on explicit submission. Recheck existence and F20
+scope, including linked worktrees and symlinks, in the backend. No file
+contents are copied into a prompt by the renderer.
+
+### Session controls
+
+**The header has a close `×`**, an `IconButton` at the right
 end, swapping to a labelled `Restart` when no PTY is live. Closing kills the
 process, disposes the pooled xterm and navigates back to the project — which
 is why it is a `×` and not the `Stop` it used to be: `Square` says "halt
@@ -793,12 +818,13 @@ v1 event viewer:
 > **History note.** M1 shipped a full JSONL event viewer (`EventLog` /
 > `EventCard`). It was removed in `c6374d6`: mounting 100+ stateful React
 > components in a single paint froze the WebKitGTK webview on Linux even
-> with tail-pagination. The session view is now terminal-first. The only
-> surfaces that render session content are
+> with tail-pagination. The session view is now terminal-first. The original
+> surfaces that rendered session content were
 > search results (F4), which show short `snippet()` excerpts, and the
 > sub-agent transcript view — both cheap to render and bounded.
 
-**Backend.** `get_session_tail(session_id, limit)`, and nothing else — it is
+**Backend.** Chat uses `read_chat` and `send_chat` (ADR-0101).
+`get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed
 rollout path for Codex. Wait for the session list before launching a terminal
@@ -883,8 +909,7 @@ workspace.
 **Behavior.** Launch `claude` (or `claude --resume <id>`) inside an
 xterm.js terminal, backed by a PTY in Rust.
 
-**UI.** Main pane, under F3's header — which holds the only controls there
-are: close `×` (or `Restart` when the process is dead). No toolbar. This line
+**UI.** Main pane, under F3's header — which holds the only controls there, including close `×` (or `Restart` when the process is dead). No toolbar. This line
 used to advertise "Resume/Restart, Kill, Copy selection, Search-in-terminal
 (`Cmd+F`)". `SearchAddon` is loaded but nothing drives it, so `Cmd+F` is a
 keyboard-scheme item (roadmap item 5), not a shipped one.

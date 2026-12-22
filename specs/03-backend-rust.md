@@ -243,6 +243,10 @@ list_unread_sessions() -> Vec<UnreadSession>
 get_unread_reply(activity: UnreadSession) -> Option<String>
 mark_session_viewed(activity: UnreadSession) -> bool
 get_session_tail(session_id: String, limit: usize) -> SessionPage
+// F3. before is an exclusive byte boundary, absent for the latest page.
+// ChatPage carries chronological rows and an optional earlier boundary.
+// Resolve the indexed file by id. Bound bytes read and text returned.
+read_chat(session_id: String, before: Option<u64>) -> ChatPage
 // SessionSummary also carries `worktree` (F21) — the checkout the agent last
 // signalled, LEFT JOINed from `session_worktrees`. Joined into the list rather
 // than fetched per session: the sidebar draws a mark from it on every row, and
@@ -357,6 +361,9 @@ list_skills(project_id: String) -> Vec<SkillInfo>
 start_session(project_id: String) -> SessionId          // see "Session ids" below
 terminal_spawn(opts: SpawnOpts) -> Spawned              // terminal_id, session_id, project_id, cwd?, cols, rows, initial_prompt?, agent? → { id, agent } (F30)
 terminal_write(id: TerminalId, data: String) -> ()
+// F3. Only a ready agent PTY matching both ids. Validate every mention
+// before writing a single bracketed paste and submit. No automatic retry.
+send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mention>) -> ()
 terminal_output_ack(acks: Vec<TerminalOutputAck>) -> ()
 terminal_output_resume(ids: Vec<TerminalId>, epoch: String) -> ()
 terminal_output_focus(id: TerminalId) -> ()

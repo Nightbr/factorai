@@ -77,7 +77,7 @@ apps/desktop/src/
 | `/`                        | home                  | "Select a project", or the first-run hero   |
 | `/projects`                | ProjectsView          | grid of project cards                       |
 | `/projects/$id`            | ProjectView           | `Sessions \| Routines` tabs; `?tab=routines` selects (F22)  |
-| `/projects/$id/sessions/$sessionId` | SessionView  | terminal-only (header + xterm)              |
+| `/projects/$id/sessions/$sessionId` | SessionView  | terminal by default, optional Chat (F3)              |
 | `/search?q=...`            | SearchView            | global FTS; a hit opens its session         |
 | `/routines`                | RoutinesPage          | every project's routines; `?tab=runs` the sessions they started; `?project=`, `?routine=`, `?new` (F22, ADR-0080) |
 | `/settings`                | SettingsView          | theme, font, paths                          |
@@ -213,6 +213,13 @@ The `refetchInterval`s the sidebar sets (2s projects, 5s sessions) are the net
 under a missed event, not the mechanism. They are also only half a net — they
 cover an expanded project row and nothing else, which is why the tab strip's
 titles went stale for a whole session before the listener existed.
+
+### Chat (F3)
+
+Only the open Chat reads conversation pages. Refresh the latest page on
+`sessions:changed`. Keep the terminal mounted, inert and out of view while
+reading Chat. Focus the composer on entry and restore xterm focus on return.
+Keep drafts out of localStorage and PTY output out of React.
 
 ### `sessionStore`
 
