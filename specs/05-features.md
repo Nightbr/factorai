@@ -2322,9 +2322,13 @@ letters and digits of both and ignore link targets: Claude paints a link as
 `text` or `text (url)` depending on the terminal, and Codex as `text (url)`.
 Match the last 80. If they are not there, because a table cell wrapped for
 example, accept the last block or table cell of at least 12 letters or digits.
-A reply shorter than 12 must be all there is on its rows, so that "No" never
-matches a word in the CLI's own text. Without a match the ring stays and the
-read-only action clears it. Acknowledge only that exact version.
+Shorter blocks may follow that one, so the ring can clear just before they
+paint. Try once more without the numbers of ordered lists, since Claude
+numbers a nested list with letters.
+A reply shorter than 12 must be all there is on its rows and open with its
+bullet or its text, so that "No" never matches a word in the CLI's own text or
+a tool's result. Without a match the ring stays and the read-only action
+clears it. Acknowledge only that exact version.
 Reading never sends input, clears an outstanding request, changes execution
 or relaxes a close or quit guard. F31 settings and banner delivery have no
 effect. F30 adoption uses the indexed thread id, never a provisional id.

@@ -11,9 +11,12 @@ import { unified } from 'unified';
 export type ReplyEnding = {
 	/** The last 80 letters and digits of the reply. */
 	tail: string;
+	/** The same without the numbers of ordered lists. Claude Code numbers a
+	 *  nested list with letters, then with roman numerals. */
+	unnumbered: string;
 	/** The last block or table cell long enough to stand on its own. */
 	last: string;
-	/** Painted link targets, `(https://…)`. An agent may show or omit them. */
+	/** Link targets, longest first. An agent may show, repeat or omit them. */
 	targets: string[];
 };
 
@@ -43,11 +46,15 @@ function key(text: string): string {
 	return words(text) || squash(text);
 }
 
+function without(targets: string[], text: string): string {
+	return targets.reduce((rest, target) => rest.replaceAll(target, ''), squash(text));
+}
+
 export function replyEnding(markdown: string): ReplyEnding {
-	const runs: string[] = [];
-	const targets = new Set<string>();
+	const runs: { text: string; ordinal?: boolean }[] = [];
+	const found = new Set<string>();
 	const inline = (node: Node): string => {
-		if ('url' in node) targets.add(`(${squash(node.url)})`);
+		if ('url' in node) found.add(squash(node.url));
 		if (node.type === 'image' || node.type === 'imageReference') return node.alt ?? '';
 		if ('value' in node) return node.value;
 		return 'children' in node ? node.children.map(inline).join('') : '';
@@ -59,46 +66,58 @@ export function replyEnding(markdown: string): ReplyEnding {
 			node.type === 'tableCell' ||
 			!('children' in node)
 		) {
-			runs.push(inline(node));
+			runs.push({ text: inline(node) });
 			return;
 		}
 		node.children.forEach((child, i) => {
-			// Both agents paint the number of an ordered item.
-			if (node.type === 'list' && node.ordered) runs.push(String((node.start ?? 1) + i));
+			if (node.type === 'list' && node.ordered)
+				runs.push({ text: String((node.start ?? 1) + i), ordinal: true });
 			visit(child);
 		});
 	};
 	visit(parser.parse(markdown));
+
+	const join = (parts: typeof runs) => parts.map((run) => run.text).join('');
+	// The longest first, or `/pull/1` would leave the 2 of `/pull/12` behind.
+	let targets = [...found].filter(Boolean).sort((a, b) => b.length - a.length);
+	// A reply that is only a URL has nothing else to be found by.
+	if (!without(targets, join(runs))) targets = [];
+	const tailOf = (parts: typeof runs) => key(without(targets, join(parts))).slice(-TAIL);
+	const long = runs
+		.map((run) => words(without(targets, run.text)))
+		.filter((run) => run.length >= MIN_RUN);
 	return {
-		tail: key(runs.join('')).slice(-TAIL),
-		last: (
-			runs
-				.map(words)
-				.filter((run) => run.length >= MIN_RUN)
-				.at(-1) ?? ''
-		).slice(-TAIL),
-		targets: [...targets],
+		tail: tailOf(runs),
+		unnumbered: tailOf(runs.filter((run) => !run.ordinal)),
+		last: (long.at(-1) ?? '').slice(-TAIL),
+		targets,
 	};
 }
 
-export function showsEnding(rows: string[], { tail, last, targets }: ReplyEnding): boolean {
+export function showsEnding(rows: string[], ending: ReplyEnding): boolean {
+	const { tail, unnumbered, last, targets } = ending;
 	if (!tail) return false;
-	const untargeted = (text: string) =>
-		targets.reduce((rest, target) => rest.replaceAll(target, ''), squash(text));
 	if (tail.length >= MIN_RUN) {
-		const grid = words(untargeted(rows.join('')));
-		return grid.includes(tail) || (last !== '' && grid.includes(last));
+		const grid = words(without(targets, rows.join('')));
+		if (grid.includes(tail) || (last !== '' && grid.includes(last))) return true;
+		if (unnumbered === tail || unnumbered.length < MIN_RUN) return false;
+		const plain = rows.map((row) =>
+			row.replace(/^(\s*[•⏺●]?\s*)(?:\d+|[a-z]{1,2}|[ivxlc]+)\.\s/u, '$1'),
+		);
+		return words(without(targets, plain.join(''))).includes(unnumbered);
 	}
 	// A short answer like "No" has to be all there is on its rows. More than
 	// one row, because a link's target can wrap.
 	return rows.some((first, start) => {
-		if (!first.trim()) return false;
+		// A reply opens with its bullet or its text. Any other mark is a prompt,
+		// a tool's result or a box.
+		if (!/^\s*[•⏺●#\-\p{L}\p{N}]/u.test(first)) return false;
 		let text = '';
 		for (const row of rows.slice(start, start + 6)) {
 			// What the human typed is not the reply.
 			if (/^\s*[❯›>]/u.test(row)) return false;
 			text += row;
-			if (key(untargeted(text).replace(/^[•⏺●]/u, '')) === tail) return true;
+			if (key(without(targets, text).replace(/^[•⏺●]/u, '')) === tail) return true;
 		}
 		return false;
 	});

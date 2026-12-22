@@ -70,12 +70,20 @@ describe('showsEnding', () => {
 		expect(showsEnding(['Welcome', row, ''], replyEnding('No'))).toBe(true);
 	});
 
-	it.each(['Nothing to resume', '  2. No', '❯ No', '› No', '> No', 'No, exit'])(
-		'does not take CLI chrome for a short answer: %s',
-		(row) => {
-			expect(showsEnding(['', row, ''], replyEnding('No'))).toBe(false);
-		},
-	);
+	it.each([
+		'Nothing to resume',
+		'  2. No',
+		'❯ No',
+		'› No',
+		'> No',
+		'No, exit',
+		'  ⎿  No',
+		'  └ No',
+		'│ No',
+		'✔ No',
+	])('does not take CLI chrome for a short answer: %s', (row) => {
+		expect(showsEnding(['', row, ''], replyEnding('No'))).toBe(false);
+	});
 
 	it('finds a short link whose target wraps', () => {
 		const ending = replyEnding('[PR](https://github.com/OWNER/REPO/pull/1934)');
@@ -83,6 +91,46 @@ describe('showsEnding', () => {
 			true,
 		);
 		expect(showsEnding(['● PR'], ending)).toBe(true);
+	});
+
+	it.each([
+		['as typed', ['● Open for review', '  (https://example.com/pull/204).']],
+		[
+			'twice',
+			['• Open for review (https://example.com/pull/204', '  (https://example.com/pull/204)).'],
+		],
+	])('finds a bare URL in parentheses, painted %s', (_, rows) => {
+		expect(showsEnding(rows, replyEnding('Open for review (https://example.com/pull/204).'))).toBe(
+			true,
+		);
+	});
+
+	it('finds a link target that is also typed in the reply', () => {
+		const ending = replyEnding('Read [the docs](https://e.com/a) first (https://e.com/a)');
+		expect(showsEnding(['● Read the docs first (https://e.com/a)'], ending)).toBe(true);
+	});
+
+	it('tells a target from a longer one that starts with it', () => {
+		const ending = replyEnding('Merged [first](https://e.com/1) and [then](https://e.com/12)');
+		expect(
+			showsEnding(['● Merged first (https://e.com/1) and then (https://e.com/12)'], ending),
+		).toBe(true);
+	});
+
+	it('finds a reply that is only a URL', () => {
+		const ending = replyEnding('https://example.com/pull/204');
+		expect(showsEnding(['● https://example.com/pull/204'], ending)).toBe(true);
+		expect(showsEnding(['● Working'], ending)).toBe(false);
+	});
+
+	it.each([
+		['digits', ['• Steps:', '  1. one', '     1. two', '     2. three']],
+		['letters', ['● Steps:', '  1. one', '    a. two', '    b. three']],
+	])('finds a nested ordered list numbered with %s', (_, rows) => {
+		const ending = replyEnding('Steps:\n\n1. one\n   1. two\n   2. three');
+		expect(ending.last).toBe('');
+		expect(showsEnding(rows, ending)).toBe(true);
+		expect(showsEnding(rows.slice(0, -1), ending)).toBe(false);
 	});
 
 	it('finds an answer with no words, and never an empty one', () => {
