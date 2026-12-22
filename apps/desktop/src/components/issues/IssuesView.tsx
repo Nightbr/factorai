@@ -78,7 +78,7 @@ function ScopedIssues({
 	scope: IssueScope;
 }) {
 	const queryClient = useQueryClient();
-	const { linked, answer, error } = useLinkedIssues(projectId, tracker, scope);
+	const { linked, answer, error } = useLinkedIssues(projectId, { tracker, repository }, scope);
 	const view = useRef<HTMLDivElement>(null);
 	const [searching, setSearching] = useState(false);
 	const linkedIds = useMemo(() => new Set(linked?.map((l) => l.issue.id)), [linked]);

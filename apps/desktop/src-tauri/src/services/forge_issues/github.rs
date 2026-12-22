@@ -134,14 +134,13 @@ pub(super) fn describe(
 	ids: &[String],
 	now: i64,
 ) -> Result<Described, Trouble> {
-	let mut query = String::from("query { viewer { login }");
-	if !numbers.is_empty() {
-		let _ = write!(query, " {} {{ nameWithOwner", in_repository(path));
-		for number in numbers {
-			let _ = write!(query, " n{number}: issue(number: {number}) {{ ...Fields }}");
-		}
-		query.push_str(" }");
+	// The repository even with no number to ask about: an id that is gone and a
+	// repository this login cannot see look the same from the id alone.
+	let mut query = format!("query {{ viewer {{ login }} {} {{ nameWithOwner", in_repository(path));
+	for number in numbers {
+		let _ = write!(query, " n{number}: issue(number: {number}) {{ ...Fields }}");
 	}
+	query.push_str(" }");
 	if !ids.is_empty() {
 		let _ = write!(query, " nodes(ids: {}) {{ ...Fields }}", json!(ids));
 	}
@@ -154,8 +153,9 @@ pub(super) fn describe(
 		let found = |number: &u32| Some((*number, reader.issue(&there[format!("n{number}")])?));
 		numbers.iter().filter_map(found).collect::<HashMap<_, _>>()
 	});
-	let unread = !numbers.is_empty() && by_number.is_none();
+	let unread = by_number.is_none();
 	Ok(Described {
+		name: there["nameWithOwner"].as_str().map(str::to_owned),
 		trouble: trouble.or_else(|| unread.then(|| no_such(path, &repository.host))),
 		ids: reader.issues(&data["nodes"]),
 		numbers: by_number,
@@ -199,6 +199,7 @@ pub(super) fn find(
 			return Err(Trouble::new(TrackerState::Failed, message));
 		}
 		if !name.eq_ignore_ascii_case(&path) {
+			super::learn(repository, name);
 			path = name.to_owned();
 			continue;
 		}

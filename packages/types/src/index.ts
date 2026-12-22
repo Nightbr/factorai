@@ -1047,7 +1047,7 @@ export interface Issue {
 	/** Linear's id for the workspace, or the forge's host. */
 	workspaceId: string;
 	/** The tracker's own id. The key changes when an issue moves to another team
-	 *  or repository. */
+	 *  or its repository is renamed. */
 	id: string;
 	/** What a human calls it: `BIL-142`, or `octo/billing#93`. */
 	key: string;

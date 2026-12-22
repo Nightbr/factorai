@@ -47,7 +47,7 @@ export function IssueSearch({
 	}, [text]);
 
 	const search = useQuery({
-		queryKey: queryKeys.issueSearch(projectId, tracker, asked),
+		queryKey: queryKeys.issueSearch(projectId, { tracker, repository }, asked),
 		queryFn: () => cmd.searchIssues(projectId, asked),
 		enabled: open,
 		// A failure is an answer too, and one not to keep.

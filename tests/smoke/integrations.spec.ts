@@ -43,9 +43,9 @@ test.describe('integrations', () => {
 		// by itself because it needs you; a connected glab stays folded.
 		const connections = modal.getByTestId('settings-integrations-connections');
 		await expect(connections.getByRole('heading', { level: 4 })).toHaveText([
-			/^GitHubPull requests, issues/,
-			/^GitLabMerge requests/,
-			/^LinearIssues/,
+			/^GitHub Pull requests, issues/,
+			/^GitLab Merge requests/,
+			/^Linear Issues/,
 		]);
 		await expect(modal.getByTestId('settings-integration-github-toggle')).toHaveAttribute(
 			'aria-expanded',

@@ -75,7 +75,7 @@ pub struct Routines {
 /// One session's view of factorai's tools.
 pub struct AgentTools {
 	routines: Routines,
-	/// `None` when the project's tracker is not Linear: the tool is not offered.
+	/// `None` when the project has no tracker: the tool is not offered.
 	/// With the tracker it links in, which decides how it is described.
 	link_issue: Option<(Tracker, LinkIssue)>,
 }

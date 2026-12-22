@@ -54,8 +54,7 @@ export function IntegrationCard({
 					/>
 					<Icon className="size-4 shrink-0" aria-hidden />
 					<span className="min-w-0 flex-1 truncate text-sm">
-						{name}
-						<span className="pl-2 text-muted-foreground text-xs">{provides}</span>
+						{name} <span className="pl-1 text-muted-foreground text-xs">{provides}</span>
 					</span>
 					{version && <span className="font-mono text-muted-foreground text-xs">{version}</span>}
 					{badge}

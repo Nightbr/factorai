@@ -36,7 +36,7 @@ the forge that hosts them, and there three things differ:
    there and says that the project has no remote on GitHub.
 4. **A number in a branch counts only where it opens a part of the name**:
    `93-retries`, `feat/93-retries`, `fix/93`, and `issue-93` or `gh-93`. Not after
-   `release/`, and not when another number follows it (`2026-12-22-notes`). What is
+   `release/`, and not as a piece of a date (`2026-12-22-notes`, `2026/12/22`). What is
    left is still only a candidate: it links when the forge says that the
    repository has an *issue* by that number, and a pull request is not one.
 5. **A prompt links by URL only, and only the project's own issues.** People paste
@@ -65,5 +65,8 @@ the forge that hosts them, and there three things differ:
 - A branch with the number at the end (`retries-93`) links nothing by itself.
 - The transcripts are read in full once more at the first launch, to find the
   numbers and URLs that the indexer did not note before.
+- When a project's repository changes, because an `upstream` was added or `gh repo
+  set-default` run, the numbers in its branches are asked about again in the new
+  one. What they linked before stays until it is unlinked.
 - A new tracker is a name in the list, a way to say where a project's issues are,
   and the two questions the tab asks: "these ones" and "ones like this".

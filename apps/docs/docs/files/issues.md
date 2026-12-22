@@ -31,8 +31,8 @@ A project can have its own: open its menu and choose under **Issue tracker**.
 
 ## Connecting Linear
 
-Open **Settings › Integrations**, unfold **Linear** under **Connections**, paste a personal API key
-and press **Connect**. A key with read access is enough. It is kept in your system's keychain. Where
+Open **Settings › Integrations**, paste a personal API key in the **Linear** card and press
+**Connect**. A key with read access is enough. It is kept in your system's keychain. Where
 there is none, factorai says so and keeps it in a file only your user can read.
 
 <Shot

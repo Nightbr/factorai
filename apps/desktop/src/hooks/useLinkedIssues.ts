@@ -1,4 +1,10 @@
-import type { IssueAnswer, IssueScope, LinkedIssue, Tracker } from '@factorai/types';
+import type {
+	IssueAnswer,
+	IssueScope,
+	LinkedIssue,
+	ProjectTracker,
+	Tracker,
+} from '@factorai/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import { useMemo } from 'react';
@@ -34,7 +40,7 @@ export function useIssueScope(): IssueScope | null {
  */
 export function useLinkedIssues(
 	projectId: string,
-	tracker: Tracker,
+	source: ProjectTracker & { tracker: Tracker },
 	scope: IssueScope,
 ): {
 	linked: LinkedIssue[] | undefined;
@@ -43,16 +49,19 @@ export function useLinkedIssues(
 	error: Error | null;
 } {
 	const queryClient = useQueryClient();
+	const { tracker } = source;
 	const stored = useQuery({
 		queryKey: queryKeys.linkedIssues(tracker, scope),
 		queryFn: () => cmd.linkedIssues(tracker, scope),
 		staleTime: 0,
 	});
 	const refresh = useQuery({
-		queryKey: queryKeys.issueRefresh(tracker, scope),
+		queryKey: queryKeys.issueRefresh(source, scope),
 		queryFn: async () => {
 			const answer = await cmd.refreshIssues(projectId, scope, false);
 			await queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(tracker, scope) });
+			// A forge also says what the repository is called now.
+			void queryClient.invalidateQueries({ queryKey: queryKeys.projectTrackers() });
 			return answer;
 		},
 		staleTime: ISSUE_POLL_MS,
@@ -70,14 +79,15 @@ export function useRefreshIssues(): () => void {
 	const queryClient = useQueryClient();
 	const scope = useIssueScope();
 	const { projectId } = useActiveProject();
-	const tracker = useIssueTracker()?.tracker;
+	const source = useIssueTracker();
 	return () => {
-		if (!scope || !projectId || !tracker) return;
+		if (!scope || !projectId || !source?.tracker) return;
+		const { tracker } = source;
 		// A search that failed is asked again too.
 		void queryClient.invalidateQueries({ queryKey: queryKeys.issueSearches() });
 		void queryClient
 			.fetchQuery({
-				queryKey: queryKeys.issueRefresh(tracker, scope),
+				queryKey: queryKeys.issueRefresh(source, scope),
 				queryFn: () => cmd.refreshIssues(projectId, scope, true),
 				staleTime: 0,
 				retry: false,

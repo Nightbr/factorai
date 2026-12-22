@@ -18,8 +18,9 @@ export function useDefaultTracker() {
 
 const NO_TRACKER: ProjectTracker = { tracker: null, repository: null };
 
-/** A remote is added or changed in a terminal, which tells nobody. */
-const REMOTE_STALE_MS = 60_000;
+/** How often the remotes are read again: one is added or changed in a terminal,
+ *  which tells nobody. */
+const REMOTE_POLL_MS = 60_000;
 
 /**
  * The tracker of the project on screen, and its repository on a forge (ADR-0095).
@@ -36,7 +37,8 @@ export function useIssueTracker(): ProjectTracker | undefined {
 		queryKey: queryKeys.projectTracker(project?.id ?? null, own, fallback.data),
 		queryFn: () => cmd.projectTracker(project?.id ?? ''),
 		enabled: project !== undefined && (own !== null || fallback.data !== undefined),
-		staleTime: REMOTE_STALE_MS,
+		staleTime: REMOTE_POLL_MS,
+		refetchInterval: REMOTE_POLL_MS,
 		refetchOnWindowFocus: true,
 		retry: false,
 	});

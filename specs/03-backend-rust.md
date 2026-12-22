@@ -1718,8 +1718,13 @@ comes to, worked out from its remotes each time.
   is a pull request or an id is gone: a `null` in the data and a `NOT_FOUND`
   beside it. Another error beside the data means something was withheld (an
   organisation's SSO), so nothing absent from that answer is marked `missing`.
-- **A renamed repository.** `repository()` follows the old name and `search` does
-  not, so a search reads the present name first and asks once more under it.
+- **A renamed repository.** `repository()` follows the old name, `search` does not,
+  and URLs and keys have the present one. The first refresh of a run asks for it,
+  even with nothing else to ask; it is kept in memory, and `trackers::source` gives
+  the repository under it.
+- **Every refresh asks for the repository too.** An id that is gone and one this
+  login cannot see are the same `null`, so with no repository in the answer nothing
+  is marked `missing`.
 - **Tests** (`tests/github_issues.rs`) run a stub `gh` in a real repository made
   with `git2`.
 

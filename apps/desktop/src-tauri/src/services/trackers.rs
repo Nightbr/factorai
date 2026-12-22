@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension as _};
 use crate::db::Db;
 use crate::error::AppResult;
 use crate::models::{ProjectTracker, SettingKey, Tracker, TrackerChoice};
-use crate::services::forge_issues::Repository;
+use crate::services::forge_issues::{self, Repository};
 use crate::services::{forge, linear, settings};
 
 /// The tracker of a project that chose none: the setting, or Linear once it is
@@ -116,7 +116,7 @@ pub fn source(db: &Db, project_id: &str, hosts: Hosts) -> AppResult<Source> {
 	};
 	let gh = || settings::gh_binary_override(db);
 	Ok(match folder.and_then(|folder| repository_on_github(&folder, hosts, gh)) {
-		Some(repository) => Source::Forge(repository),
+		Some(repository) => Source::Forge(forge_issues::present(repository)),
 		None if own.is_some() => Source::NoRepository(tracker),
 		None => Source::Nowhere,
 	})

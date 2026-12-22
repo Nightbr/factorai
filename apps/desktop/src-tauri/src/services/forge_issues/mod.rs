@@ -10,8 +10,10 @@
 
 mod github;
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::PathBuf;
+
+use parking_lot::RwLock;
 
 use crate::db::Db;
 use crate::error::AppResult;
@@ -37,6 +39,35 @@ pub struct Repository {
 	pub path: String,
 }
 
+impl Repository {
+	fn id(&self) -> String {
+		format!("{}/{}", self.host, self.path).to_lowercase()
+	}
+}
+
+/// What each repository asked about in this run is called now, by [`Repository::id`].
+/// A remote keeps the name a repository had before it was renamed, and the forge
+/// still answers to it, but its URLs and its issues' keys have the present one.
+static NAMES: RwLock<BTreeMap<String, String>> = RwLock::new(BTreeMap::new());
+
+/// The repository under its present name, once the forge has said it.
+pub fn present(repository: Repository) -> Repository {
+	let path = NAMES.read().get(&repository.id()).cloned();
+	Repository { path: path.unwrap_or(repository.path), ..repository }
+}
+
+fn is_known(repository: &Repository) -> bool {
+	NAMES.read().contains_key(&repository.id())
+}
+
+/// Keep what the forge calls it, and give it under that name when that is news.
+fn learn(repository: &Repository, name: &str) -> Option<Repository> {
+	let renamed = !name.eq_ignore_ascii_case(&repository.path);
+	NAMES.write().insert(repository.id(), name.to_owned());
+	let now = Repository { path: name.to_owned(), ..repository.clone() };
+	(renamed && !is_known(&now)).then_some(now)
+}
+
 /// Why there is no answer, or only a part of one, in words for the human.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Trouble {
@@ -56,6 +87,8 @@ impl Trouble {
 
 /// What a forge said about issues asked for by number and by id.
 struct Described {
+	/// What the repository is called now. `None` when it cannot be seen.
+	name: Option<String>,
 	/// Those of the numbers that are issues. `None` when it did not say.
 	numbers: Option<HashMap<u32, Issue>>,
 	ids: Vec<Issue>,
@@ -79,8 +112,10 @@ pub fn from_url(url: &str) -> Option<(String, String, u32)> {
 	let mut parts = url.split('/');
 	// As a remote's host is read: without the port.
 	let host = parts.next()?.split(':').next()?.to_ascii_lowercase();
+	let host = host.strip_prefix("www.").map_or(host.clone(), str::to_owned);
 	let parts: Vec<&str> = parts.collect();
-	let at = parts.iter().position(|part| matches!(*part, "issues" | "work_items"))?;
+	// The last one: a repository can be named `issues`.
+	let at = parts.iter().rposition(|part| matches!(*part, "issues" | "work_items"))?;
 	let number = number(parts.get(at + 1)?)?;
 	let path = parts[..at].strip_suffix(&["-"]).unwrap_or(&parts[..at]);
 	let is_repository = path.len() >= 2 && path.iter().all(|part| !part.is_empty());
@@ -135,7 +170,8 @@ pub fn no_repository(tracker: Tracker) -> IssueAnswer {
 }
 
 /// Link what the sessions in a scope name, then ask again about every issue linked
-/// there, in one query, and keep the answer. With nothing to ask it asks nothing.
+/// there, in one query, and keep the answer. With nothing to ask it asks nothing,
+/// but for the repository's present name, once a run: the URLs in a prompt have it.
 pub fn refresh(
 	db: &Db,
 	repository: &Repository,
@@ -156,7 +192,7 @@ pub fn refresh(
 		let named = issue_keys::pending(conn, scope, &asking, by_hand)?;
 		Ok((named, issues::linked_ids(conn, tracker, host, scope, MAX_REFRESHED)?))
 	})?;
-	if named.is_empty() && ids.is_empty() {
+	if named.is_empty() && ids.is_empty() && is_known(repository) {
 		return Ok(connected(Vec::new()));
 	}
 	let number_of = |key: &str| number(key.rsplit('#').next().unwrap_or_default());
@@ -164,11 +200,14 @@ pub fn refresh(
 	numbers.sort_unstable();
 	numbers.dedup();
 
-	let Described { numbers: by_number, ids: by_id, trouble } =
+	let Described { name, numbers: by_number, ids: by_id, trouble } =
 		match github::describe(&bin, repository, &repository.path, &numbers, &ids, now) {
 			Ok(described) => described,
 			Err(trouble) => return Ok(trouble.answer()),
 		};
+	if let Some(renamed) = name.and_then(|name| learn(repository, &name)) {
+		return refresh(db, &renamed, scope, by_hand, now);
+	}
 	// Gone only when nothing was withheld. Otherwise it was not described, and
 	// that is all we know.
 	let known = |id: &String| trouble.is_none() || by_id.iter().any(|issue| &issue.id == id);
@@ -277,6 +316,12 @@ mod tests {
 	use super::*;
 
 	#[test]
+	fn a_repository_can_be_named_issues() {
+		let there = ("github.com".to_owned(), "octo/issues".to_owned(), 5);
+		assert_eq!(from_url("github.com/octo/issues/issues/5"), Some(there));
+	}
+
+	#[test]
 	fn one_issue_is_named_by_number_by_repository_or_by_url() {
 		let own = |number| Some(Reference { number, path: None, host: None });
 		assert_eq!(reference("93"), own(93));
@@ -289,6 +334,7 @@ mod tests {
 			"github.com/octo/billing/issues/93?x#issuecomment-1",
 			"http://GitHub.com/octo/billing/issues/93/",
 			"https://github.com:443/octo/billing/-/issues/93",
+			"https://www.github.com/octo/billing/issues/93",
 		] {
 			let there =
 				Reference { number: 93, path: path.clone(), host: Some("github.com".into()) };

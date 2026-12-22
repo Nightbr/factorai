@@ -56,30 +56,36 @@ fn keys_in(branch: &str) -> Vec<String> {
 /// The issue numbers in a branch name: one that **opens a part** of it, so
 /// `feat/93-retries`, `93-retries` and `fix/93`, or that follows `issue-` or `gh-`
 /// there (ADR-0095). A number is a weak signal, so what reads as a version or a
-/// date is not one: `release/93`, `2.0`, `2026-12-22`.
+/// date is not one: anything under `release/`, `2.0`, `2026-12-22`, `2026/12/22`.
 fn numbers_in(branch: &str) -> Vec<u32> {
+	let branch = branch.to_ascii_lowercase();
 	let parts: Vec<&str> = branch.split('/').collect();
+	let release = parts.iter().position(|part| matches!(*part, "release" | "releases"));
+	let numbered = |at: Option<usize>| {
+		at.and_then(|at| parts.get(at)).is_some_and(|part| opening_number(part).is_some())
+	};
 	let number_of = |(at, part): (usize, &&str)| {
-		let after_release = at > 0 && matches!(parts[at - 1], "release" | "releases");
-		let part = part.to_ascii_lowercase();
-		let said = part.strip_prefix("issue-").or_else(|| part.strip_prefix("gh-"));
-		if after_release && said.is_none() {
-			return None;
+		if let Some(said) = part.strip_prefix("issue-").or_else(|| part.strip_prefix("gh-")) {
+			return forge_issues::number(opening_number(said)?.0);
 		}
-		let rest = said.unwrap_or(&part);
-		let end = rest.find(|c: char| !c.is_ascii_digit()).unwrap_or(rest.len());
-		let (digits, rest) = rest.split_at(end);
-		if !(rest.is_empty() || rest.starts_with(['-', '_'])) {
-			return None;
-		}
+		let (digits, rest) = opening_number(part)?;
 		let next = rest.get(1..).and_then(|r| r.split(['-', '_', '.']).next()).unwrap_or_default();
 		let dated = !next.is_empty() && next.chars().all(|c| c.is_ascii_digit());
-		if said.is_none() && dated {
+		let released = release.is_some_and(|release| at > release);
+		if dated || released || numbered(at.checked_sub(1)) || numbered(Some(at + 1)) {
 			return None;
 		}
 		forge_issues::number(digits)
 	};
 	parts.iter().enumerate().filter_map(number_of).collect()
+}
+
+/// The digits that a part of a branch opens with as a word, and what follows.
+fn opening_number(part: &str) -> Option<(&str, &str)> {
+	let end = part.find(|c: char| !c.is_ascii_digit()).unwrap_or(part.len());
+	let (digits, rest) = part.split_at(end);
+	let is_word = !digits.is_empty() && (rest.is_empty() || rest.starts_with(['-', '_']));
+	is_word.then_some((digits, rest))
 }
 
 /// The issues whose URL is in a prompt. A bare key or number does not count:
@@ -419,6 +425,8 @@ mod tests {
 			("fix/93", 93),
 			("ada/fix/93_retries", 93),
 			("issue-93", 93),
+			("release/issue-93", 93),
+			("2fa/93-retries", 93),
 			("GH-93-retries", 93),
 			// What an agent that answers an issue calls its branch.
 			("claude/issue-93-20261222-1405", 93),
@@ -431,6 +439,11 @@ mod tests {
 			"",
 			"release/2026-12",
 			"release/93",
+			"Release/93",
+			"release/2026/12",
+			"releases/v2/3-notes",
+			"2026/12/22-notes",
+			"notes/2026/12",
 			"2026-12-22-notes",
 			"v2.0-3",
 			"2.0",

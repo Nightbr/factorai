@@ -8288,7 +8288,8 @@ connected, and None before; one you picked is never overwritten by a connection.
 **On GitHub, the issues are those of the project's repository**, read from its
 remotes without asking anybody: the one `gh repo set-default` chose, else
 `upstream`, else `origin`, else another. A GitHub Enterprise host counts once `gh`
-knows it.
+knows it. A repository that was renamed goes by its present name, once GitHub has
+said it: a remote often keeps the old one.
 
 | | The tab |
 |---|---|
@@ -8336,8 +8337,10 @@ can be linked to several sessions, and a session to several issues.
   the agent. The card says so.
 - **An unlink by hand holds.** Nothing but your hand links that issue to that
   session again.
-- **It stores the tracker's own id beside the key**, so an issue that moves to
-  another team or repository keeps its links and shows its new key.
+- **It stores the tracker's own id beside the key**, so a Linear issue that moves to
+  another team, and any issue of a repository that is renamed, keeps its links and
+  shows its new key. An issue transferred to another GitHub repository is a new
+  issue there, and the old one reads as gone.
 - **The last known fields are kept**, so the tab draws offline.
 
 **Two things link an issue without a click:**
@@ -8345,7 +8348,7 @@ can be linked to several sessions, and a session to several issues.
 - **The branch the session works on names it.** For Linear, a key anywhere in it:
   `feat/bil-142-retries`, `ada-bil-142`. For GitHub, a number that opens a part of
   it: `93-retries`, `feat/93-retries`, `fix/93`, `issue-93`, `gh-93`. Not after
-  `release/`, and not with another number behind it (`2026-12-22-notes`). The
+  `release/`, and not as a piece of a date (`2026-12-22-notes`, `2026/12/22`). The
   branch is every one Claude Code recorded in the transcript,
   the one a Codex thread started on, and, with the session in front, that of the
   linked worktree it works in (F21).
@@ -8444,7 +8447,7 @@ session.
 With one of the first two rows of GitHub's and nothing linked, there is no field
 either: nothing can be found. **An issue the tracker no longer has** says so on its
 card, over its last known fields. That is concluded only from a full answer: when a
-part was withheld, an issue that is absent is left as it was.
+part was withheld, or the repository cannot be seen, an issue that is absent is left as it was.
 
 **When it asks.** Every 60 seconds **only while the tab is in front and the window
 has focus**, and on the refresh button: one query for all the linked issues, and one more for keys nobody has asked about

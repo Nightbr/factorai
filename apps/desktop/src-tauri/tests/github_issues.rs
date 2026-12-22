@@ -255,10 +255,12 @@ fn a_number_links_when_it_is_an_issue_and_is_asked_about_once() {
 	assert_eq!(open.workspace_id, "github.com");
 
 	// Only the two that are linked, by id. The numbers were answered.
-	w.data(2, &json!({ "viewer": null, "nodes": [issue("octo/billing", 93), null] }));
+	let mut data = by_number(&[]);
+	data["nodes"] = json!([issue("octo/billing", 93), null]);
+	w.data(2, &data);
 	assert_eq!(w.refresh("s1", false, 200).0, TrackerState::Connected);
 	let asked = &w.asked()[1];
-	assert!(asked.contains("I_octo/billing_93") && !asked.contains("repository(owner"), "{asked}");
+	assert!(asked.contains("I_octo/billing_93") && !asked.contains("issue(number"), "{asked}");
 	let missing: Vec<bool> =
 		w.linked(&IssueScope::Session("s1".into())).into_iter().map(|l| l.issue.missing).collect();
 	assert_eq!(missing, [true, false], "95 is gone");
@@ -368,13 +370,54 @@ fn nothing_typed_is_yours_first_and_then_the_latest_open_ones() {
 	assert!(w.asked()[1].contains(r#"is:issue off \"by\" one repo:octo/other"#), "{:?}", w.asked());
 }
 
+/// Names are kept for the whole process, so these repositories are of this test.
 #[test]
-fn a_renamed_repository_is_searched_by_its_new_name() {
+fn a_renamed_repository_goes_by_its_new_name() {
 	let w = World::new();
-	w.data(1, &found("octo/ledger", &[], &[]));
-	w.data(2, &found("octo/ledger", &[], &[issue("octo/ledger", 5)]));
-	assert_eq!(w.search("retries").2, ["octo/ledger#5"]);
-	assert!(w.asked()[1].contains("repo:octo/ledger is:issue retries"));
+	let old = github("octo/old-name");
+	w.data(1, &found("octo/new-name", &[], &[]));
+	w.data(2, &found("octo/new-name", &[], &[issue("octo/new-name", 5)]));
+	let answer = forge_issues::search(&w.db, &old, "retries", 1).expect("search");
+	assert_eq!(answer.issues[0].key, "octo/new-name#5");
+	assert!(w.asked()[1].contains("repo:octo/new-name is:issue retries"));
+
+	// A remote still has the old name, and a prompt has the URL of today.
+	let w = World::new();
+	w.project(&[("origin", "git@github.com:octo/before.git")]);
+	w.choose(Some(TrackerChoice::GitHub));
+	index_session(&w.db, "p1", "s1", "One");
+	named(&w.db, "s1", &[("octo/after#93", IssueSource::Prompt, "github.com")]);
+	let mut empty = by_number(&[]);
+	empty["repository"]["nameWithOwner"] = json!("octo/after");
+	let mut data = by_number(&[(93, issue("octo/after", 93))]);
+	data["repository"]["nameWithOwner"] = json!("octo/after");
+	w.data(1, &empty);
+	w.data(2, &data);
+	let scope = IssueScope::Session("s1".into());
+	let before = github("octo/before");
+	assert_eq!(w.source(Hosts::Known), Source::Forge(before.clone()));
+	let answer = forge_issues::refresh(&w.db, &before, &scope, false, 1).expect("refresh");
+	assert_eq!((answer.state, answer.message), (TrackerState::Connected, None));
+	assert_eq!(w.keys("s1"), ["octo/after#93"]);
+	assert_eq!(w.source(Hosts::Known), Source::Forge(github("octo/after")));
+}
+
+/// An account that cannot see the repository says nothing about its issues.
+#[test]
+fn an_issue_is_not_gone_because_its_repository_cannot_be_seen() {
+	let w = World::new();
+	index_session(&w.db, "p1", "s1", "One");
+	named(&w.db, "s1", &[("#93", IssueSource::Branch, "")]);
+	w.data(1, &by_number(&[(93, issue("octo/billing", 93))]));
+	w.refresh("s1", false, 100);
+	let unseen = format!(
+		r#"{{"data":{{"viewer":{{"login":"bob"}},"repository":null,"nodes":[null]}},"errors":[{NOT_FOUND},{NOT_FOUND}]}}"#
+	);
+	w.answers(2, 1, &unseen, "gh: Could not resolve to a Repository");
+	let (state, message) = w.refresh("s1", false, 200);
+	assert_eq!(state, TrackerState::Failed);
+	assert!(message.is_some_and(|m| m.contains("octo/billing on github.com")));
+	assert!(!w.linked(&IssueScope::Session("s1".into()))[0].issue.missing);
 }
 
 #[test]

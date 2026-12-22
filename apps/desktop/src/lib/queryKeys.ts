@@ -1,4 +1,11 @@
-import type { AgentId, IssueScope, SettingKey, Tracker, TrackerChoice } from '@factorai/types';
+import type {
+	AgentId,
+	IssueScope,
+	ProjectTracker,
+	SettingKey,
+	Tracker,
+	TrackerChoice,
+} from '@factorai/types';
 
 export const queryKeys = {
 	// The projects prefix covers membership changes and sessions:changed (F10).
@@ -120,13 +127,13 @@ export const queryKeys = {
 	linkedIssues: (tracker: Tracker, scope: IssueScope) =>
 		['issues', 'linked', tracker, scope.kind, scope.id] as const,
 	/** `refresh_issues`: whether the tracker answered, and what it said if not. */
-	issueRefresh: (tracker: Tracker, scope: IssueScope) =>
-		['issues', 'refresh', tracker, scope.kind, scope.id] as const,
+	issueRefresh: (source: ProjectTracker, scope: IssueScope) =>
+		['issues', 'refresh', source.tracker, source.repository, scope.kind, scope.id] as const,
 	/** Every search, for a connection that changed or a refresh. */
 	issueSearches: () => ['issues', 'search'] as const,
 	/** `search_issues`, for what is typed. */
-	issueSearch: (projectId: string, tracker: Tracker, text: string) =>
-		['issues', 'search', projectId, tracker, text] as const,
+	issueSearch: (projectId: string, source: ProjectTracker, text: string) =>
+		['issues', 'search', projectId, source.tracker, source.repository, text] as const,
 	/** `forge_pull_requests` for one checkout on one branch (F33). Keyed by the
 	 *  checkout, not the project, because a worktree is its own branch and its
 	 *  own PRs; and by the branch, so a checkout of another one asks again. */

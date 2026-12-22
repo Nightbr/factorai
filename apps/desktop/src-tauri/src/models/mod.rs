@@ -955,7 +955,7 @@ pub struct Issue {
 	/// Linear's id for the workspace, or the forge's host.
 	pub workspace_id: String,
 	/// The tracker's own id. The key changes when an issue moves to another team
-	/// or repository.
+	/// or its repository is renamed.
 	pub id: String,
 	/// What a human calls it: `BIL-142`, or `octo/billing#93`.
 	pub key: String,

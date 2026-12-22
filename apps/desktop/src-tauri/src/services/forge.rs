@@ -61,7 +61,7 @@ headRepository";
 ///
 /// `None` until the first check. Read by [`is_github_host`] — which `git_status`
 /// and `git_graph` reach on every poll through `git::remote_host` — so it must
-/// never spawn; only [`check`] and [`pull_requests`] fill it.
+/// never spawn; only [`check`] and [`refresh_hosts`] fill it.
 static GH_HOSTS: RwLock<Option<HostCache>> = parking_lot::const_rwlock(None);
 
 /// How long [`pull_requests`] trusts the host list before asking `gh` again
