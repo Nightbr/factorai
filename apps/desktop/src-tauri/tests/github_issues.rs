@@ -448,3 +448,43 @@ fn a_project_that_changes_tracker_keeps_both_sets_of_links() {
 	assert_eq!(w.keys("s1"), ["octo/billing#93"]);
 	assert!(Path::new(&w.tmp.path().join("asked")).exists());
 }
+
+/// `cargo test --test github_issues -- --ignored`, with a signed-in `gh`. Every
+/// query the app sends, read only, about public repositories. One of them has
+/// been renamed.
+#[test]
+#[ignore = "reaches GitHub through the real gh"]
+fn the_real_gh_answers_every_query_we_send() {
+	let w = World::new();
+	w.set(SettingKey::GhBinaryPath, None);
+	let there = github("cli/cli");
+	let search = |repository: &Repository, text: &str| {
+		let answer = forge_issues::search(&w.db, repository, text, 1).expect("search");
+		assert_eq!((answer.state, answer.message), (TrackerState::Connected, None), "{text}");
+		answer.issues
+	};
+	assert!(!search(&there, "").is_empty(), "open issues");
+	let found = search(&there, "is:closed label:bug \"exit code\"");
+	let issue = found.first().expect("a closed bug");
+	assert!(issue.labels.iter().any(|label| label == "bug"), "{issue:?}");
+	let number = issue.key.trim_start_matches("cli/cli#");
+	for text in [number, &issue.key, &issue.url] {
+		let one = search(&there, text);
+		assert_eq!((one.len(), &one[0].id), (1, &issue.id), "{text}");
+	}
+	let renamed = search(&github("facebook/jest"), "snapshot");
+	assert!(renamed.iter().all(|issue| issue.key.starts_with("jestjs/jest#")), "{renamed:?}");
+	assert!(!renamed.is_empty(), "the present name was asked");
+
+	// #1 to #3 of cli/cli are not all issues, and `gh` exits 1 for those that are not.
+	index_session(&w.db, "p", "s1", "");
+	w.db.with_mut(|conn| issues::link(conn, "s1", issue, IssueSource::Hand, 1)).expect("link");
+	let branch = ["#1", "#2", "#3", &format!("#{number}")];
+	named(&w.db, "s1", &branch.map(|key| (key, IssueSource::Branch, "")));
+	let scope = IssueScope::Session("s1".into());
+	let answer = forge_issues::refresh(&w.db, &there, &scope, false, 9).expect("refresh");
+	assert_eq!((answer.state, answer.message), (TrackerState::Connected, None));
+	let linked = w.linked(&scope);
+	let ours = linked.iter().find(|l| l.issue.id == issue.id).expect("still linked");
+	assert_eq!((ours.issue.fetched_at, ours.issue.missing), (9, false));
+}
