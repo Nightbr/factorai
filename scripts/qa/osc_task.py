@@ -26,7 +26,9 @@ class Background(unittest.TestCase):
 if __name__ == "__main__":
     if sys.argv[1:] == ["server"]:
         with socket.socket() as server:
-            server.bind(("127.0.0.1", 0))
+            # A fixed port: one the kernel picks is not a server (ADR-0100).
+            server.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+            server.bind(("127.0.0.1", 18417))
             server.listen()
             wait()
     else:
