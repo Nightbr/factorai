@@ -9,6 +9,8 @@ Releases before 0.49.0 are on [GitHub](https://github.com/Nightbr/factorai/relea
 
 factorai runs natively on Windows, pull requests and issues from GitHub, GitLab and Linear sit beside the session, and unread replies are marked.
 
+The highlights, with pictures: [What's new in 0.58](https://factorai.build/docs/releases/v0-58).
+
 ### Features
 
 - show Claude permission requests and questions while background work runs (#135)
