@@ -94,7 +94,8 @@ pub enum TerminalStatus {
 	/// The process is gone.
 	Stopped,
 	/// The PTY is live and its agent has said nothing factorai can read (F30,
-	/// ADR-0060): a Codex session before its first title, or any agent with no
+	/// ADR-0060): a Codex session before its first title or
+	/// report, or any agent with no
 	/// status source. A fourth status and **not a default** — `Working` stays
 	/// the launch state for Claude because its title answers within 300ms; this
 	/// is the honest answer when nothing will. Drawn hollow (DESIGN.md § Status

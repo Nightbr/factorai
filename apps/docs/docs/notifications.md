@@ -27,11 +27,12 @@ another window or while a [routine](routines) runs without a tab.
 - What you did yourself is never announced: closing, restarting or deleting a session, or quitting.
 - The brief idle period at startup is quiet. An explicit request, such as a
   folder trust prompt, can still trigger a notification during startup.
-- Claude Code and Codex can both notify you when they are blocked, finish a turn or exit. An older
-  Codex says that it is waiting but not for what, so its notification reads *Decision needed*, and
-  its startup prompts send none.
-- Codex can ask a question and keep working. You are told when it asks, and the session stays
-  marked as working.
+- Claude Code and Codex can both notify you when they are blocked, finish a turn or exit. Older
+  versions of Codex say less. Before 0.174, its folder trust prompt sends nothing. Before 0.163, it
+  says that it is waiting but not for what, so the notification reads *Decision needed*.
+- Codex's sign-in screen sends no notification.
+- Codex can ask a question and keep working. You are told once, when it asks, and the session's
+  header says *Still working* beside the question.
 - The background command notification applies to Claude Code only.
 
 ## When you get one

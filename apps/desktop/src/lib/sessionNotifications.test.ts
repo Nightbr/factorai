@@ -125,6 +125,15 @@ describe('createStatusTracker', () => {
 		expect(tracker.observe({ s1: approval }, 9000)).toMatchObject([
 			{ kind: 'session-blocked', request: { reason: 'permission' } },
 		]);
+		// Allowed: the same question is still there, and still the same news.
+		expect(tracker.observe({ s1: asked }, 12_000)).toEqual([]);
+		expect(tracker.observe({ s1: approval }, 15_000)).toHaveLength(1);
+		expect(tracker.observe({ s1: asked }, 18_000)).toEqual([]);
+		// Answered. The next question is another one.
+		expect(tracker.observe({ s1: live('working') }, 20_000)).toEqual([]);
+		expect(tracker.observe({ s1: asked }, 24_000)).toMatchObject([
+			{ kind: 'session-blocked', request: { reason: 'question' } },
+		]);
 	});
 
 	it('does not repeat a question when it becomes what Codex waits for', () => {

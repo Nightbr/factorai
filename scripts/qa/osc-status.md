@@ -231,8 +231,9 @@ replayed by `cargo test --test codex_fixtures`.
 
 - Codex sent no query. Nothing was written back except answers to the device
   attributes and cursor position requests.
-- Title and report are separate writes, in either order, at most a few
-  milliseconds apart when one event changes both.
+- Title and report are separate writes, in either order. In the captures they are
+  up to 40 ms apart when one event changes both, and the `Working` title comes
+  up to 200 ms after its report.
 - The recorder keeps one title frame of each spinner run.
 - Not captured: an MCP elicitation, a sign-in, the update prompt, an external
   editor, macOS, and a Codex older than 0.179.0.

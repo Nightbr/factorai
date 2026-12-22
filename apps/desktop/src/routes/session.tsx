@@ -18,7 +18,7 @@ import { useState } from 'react';
 import { CloseSessionConfirm, needsCloseConfirm } from '@components/dialog/CloseSessionConfirm';
 import { RequestLabel, StatusDot } from '@components/layout/StatusDot';
 import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
-import { indicator } from '@lib/sessionIndicator';
+import { indicator, underRequest } from '@lib/sessionIndicator';
 import { CheckoutMenu } from '@components/session/CheckoutMenu';
 import { SubAgentTranscript } from '@components/session/SubAgentTranscript';
 import { disposeTerminal, restartSession, Terminal } from '@components/terminal/Terminal';
@@ -233,6 +233,7 @@ function SessionView() {
 	}
 
 	const mark = indicator(live);
+	const under = underRequest(mark);
 	return (
 		<main className="flex h-full flex-col bg-terminal">
 			<header className="flex items-center gap-3 border-b border-border bg-card px-4 py-2">
@@ -242,11 +243,7 @@ function SessionView() {
 					<>
 						<StatusDot status={mark} sessionId={sessionId} />
 						<RequestLabel status={mark} full />
-						{live?.attention && live.status === 'awaiting_process' && (
-							<span className="truncate text-muted-foreground text-xs">
-								Background process running
-							</span>
-						)}
+						{under && <span className="truncate text-muted-foreground text-xs">{under}</span>}
 					</>
 				)}
 				<span className="truncate text-foreground text-sm">

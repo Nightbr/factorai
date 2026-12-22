@@ -413,7 +413,11 @@ def main():
     args = parser.parse_args()
     if not args.binary:
         parser.error("Codex binary missing")
-    version = subprocess.check_output([args.binary, "--version"], text=True).split()[-1]
+    # Any Codex command writes to its home, `--version` included.
+    with tempfile.TemporaryDirectory(prefix="osc-codex-") as home:
+        env = dict(TERM, PATH=f"{Path(args.binary).parent}:/usr/bin:/bin", CODEX_HOME=home)
+        output = subprocess.check_output([args.binary, "--version"], env=env, text=True, stderr=-3)
+    version = output.split()[-1]
     doc = {
         "version": version,
         "os": platform.system(),

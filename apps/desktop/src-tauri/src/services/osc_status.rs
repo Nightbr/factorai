@@ -344,7 +344,10 @@ impl CodexStatus {
 			*reported = true;
 			heard = true;
 			let Some(id) = id else {
-				*root = state;
+				// Codex clears its root while an editor has the terminal, writes it
+				// again after, and clears it when it exits. None of that is a new
+				// state, and the title it leaves behind may be an old one.
+				*root = state.or(*root);
 				return;
 			};
 			dialogs.retain(|(open, _)| open != id);
@@ -373,7 +376,7 @@ impl CodexStatus {
 				Some(Source::CodexAsked)
 			}
 			Some(state) => Some(root(Some(state))),
-			// No root yet, or Codex handed the terminal to an editor.
+			// Before the first root, or for a Codex that sends none.
 			None => self.title.clone().or_else(|| self.reported.then(|| root(None))),
 		}
 	}
@@ -778,9 +781,6 @@ mod tests {
 		assert_eq!(feed("7501;state=done:app=codex"), root(Some(State::Done)));
 		// The title still arrives, and no longer decides.
 		assert_eq!(feed("0;Working | 01a0c975"), root(Some(State::Done)));
-		// The terminal was handed to an editor: the title is what is left.
-		let working = Some(Source::Title(TerminalStatus::Working));
-		assert_eq!(feed("7501;state=clear"), working);
 	}
 
 	#[test]
@@ -799,16 +799,30 @@ mod tests {
 	}
 
 	#[test]
+	fn an_editor_over_a_codex_session_changes_nothing() {
+		let mut reader = CodexStatus::default();
+		let mut feed = |s: &str| reader.push(format!("\x1b]{s}\x1b\\").as_bytes()).source;
+		feed("7501;state=working:app=codex");
+		// The dot is the microphone.
+		assert_eq!(feed("0;● [ ! ] Action Required | 01a0c975"), Some(Source::CodexAsked));
+		assert_eq!(feed("7501;state=clear"), Some(Source::CodexAsked));
+		assert_eq!(feed("7501;state=working:app=codex"), Some(Source::CodexAsked));
+	}
+
+	#[test]
 	fn a_codex_startup_dialog_is_a_request_until_its_own_record_clears() {
 		let mut reader = CodexStatus::default();
 		let mut feed = |s: &str| reader.push(format!("\x1b]7501;{s}\x1b\\").as_bytes()).source;
 		let trust = "state=blocked:app=codex:kind=permission:id=startup/trust";
 		assert_eq!(feed(trust), blocked(Attention::Permission));
+		// Answered before the first title and the first root: unknown, not blocked.
+		assert_eq!(feed("state=clear:id=startup/trust"), root(None));
+		assert_eq!(feed(trust), blocked(Attention::Permission));
 		// The root is another record. It neither answers nor replaces the dialog.
 		assert_eq!(feed("state=idle:app=codex"), blocked(Attention::Permission));
 		assert_eq!(feed("state=clear:id=startup/hooks"), blocked(Attention::Permission));
 		assert_eq!(feed("state=clear:id=startup/trust"), root(Some(State::Idle)));
-		assert_eq!(feed("state=clear"), root(None));
+		assert_eq!(feed("state=clear"), root(Some(State::Idle)));
 		for n in 0..20 {
 			feed(&format!("state=blocked:app=codex:kind=auth:id=d{n}"));
 		}

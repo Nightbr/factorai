@@ -321,7 +321,7 @@ function AddToPrompt({
 }) {
 	const live = useTerminalStore((s) => s.bySession[sessionId]);
 	const running = live !== undefined && live.status !== 'stopped';
-	// Codex says so with a signal, Claude with a named reason (`lib/attention.ts`).
+	// A named reason, or the signal of a Codex that reports none (`lib/attention.ts`).
 	const asking = running && (Boolean(live.attention) || live.signal === 'action_required');
 	const why = !running
 		? 'Start the session to add it to the prompt'

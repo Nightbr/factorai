@@ -138,11 +138,12 @@ pub fn mention_message(cwd: &Path, mentions: &[(PathBuf, Option<(u32, u32)>)]) -
 /// and for a while after), back to `Ready | …`. Source adds `Thinking`,
 /// `Waiting` — Codex waiting on the model or a tool, **not** on the human,
 /// hence `Working` here — and `[ ! ] Action Required` when an approval is
-/// pending. The word is matched, never a substring, so the spinner and the id
+/// pending, after a `● ` while the microphone is on. The word is matched, never a substring, so the spinner and the id
 /// cannot vote.
 pub fn classify_title(payload: &str) -> Option<Source> {
 	let trimmed = payload.trim();
 	let state = trimmed.split(" | ").next()?.trim();
+	let state = state.strip_prefix("● ").unwrap_or(state);
 	match state {
 		"Action Required" | "[ ! ] Action Required" | "[ . ] Action Required" => {
 			Some(Source::CodexActionRequired)

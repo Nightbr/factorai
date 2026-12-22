@@ -716,8 +716,8 @@ the chip is labelled with the shell's basename from `shell_name`.
 reap that kills a pane whose own cwd has gone.
 
 5. **Status comes from the live PTY reader** (F10, F30, ADR-0082). The
-   descriptor selects Claude reports with title fallback, Codex titles with
-   ID adoption, or no status capability. The reader runs before buffering for
+   descriptor selects Claude reports with title fallback, Codex reports with
+   titles for ID adoption and fallback (ADR-0099), or no status capability. The reader runs before buffering for
    display. Only that reader can negotiate. A reply is fixed and only the
    first exact query in the first ten seconds of a Claude PTY is eligible.
 

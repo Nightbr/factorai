@@ -59,6 +59,9 @@ interface Tracked {
 	projectId: string;
 	status: TerminalStatus;
 	request: RequestReason | null;
+	/** Codex asked a question without stopping, and nothing has settled it since
+	 *  (ADR-0099). An approval can cover it and give way to it again. */
+	asked: boolean;
 	/** When `status` began, as far as this window saw. */
 	since: number;
 	/** True while the status is the seed a fresh spawn starts with, which
@@ -149,6 +152,7 @@ export function createStatusTracker(): {
 			for (const [sessionId, entry] of Object.entries(bySession)) {
 				seen.add(entry.terminalId);
 				const request = requestOf(entry);
+				const asks = request === 'question' && entry.status === 'working';
 				const prev = live.get(entry.terminalId);
 				if (!prev) {
 					live.set(entry.terminalId, {
@@ -156,6 +160,7 @@ export function createStatusTracker(): {
 						projectId: entry.projectId,
 						status: entry.status,
 						request,
+						asked: asks,
 						since: now,
 						seeded: !entry.adopted,
 					});
@@ -171,7 +176,8 @@ export function createStatusTracker(): {
 				// ADR-0082. A request can arrive during boot or over an unchanged
 				// shell. A shell changing under it, or dismissal alone, is quiet.
 				if (request) {
-					if (request !== prev.request || renamed) {
+					const returned = asks && prev.asked;
+					if ((request !== prev.request && !returned) || renamed) {
 						events.push({
 							kind: 'session-blocked',
 							sessionId,
@@ -190,6 +196,7 @@ export function createStatusTracker(): {
 					if (kind) events.push({ kind, sessionId, projectId: entry.projectId });
 				}
 				prev.request = request;
+				prev.asked = request !== null && (asks || prev.asked);
 				prev.status = entry.status;
 				if (!unchanged) prev.since = now;
 				prev.seeded = false;

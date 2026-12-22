@@ -7374,7 +7374,7 @@ the matching release tag.
   project menu already answers "which agent is this project on".
 - **A Codex session's status dot** is green while Codex is working or
   thinking, amber when it is ready for input or asking for an approval, and a
-  **hollow grey `status-unknown`** when the title has said nothing — a live PTY
+  **hollow grey `status-unknown`** when Codex has said nothing — a live PTY
   whose state factorai does not know. Never green by default.
 - **Routines can run Codex.** A routine inherits its project's agent; the
   form offers the other installed agents in a select, default *Project's
@@ -7535,14 +7535,23 @@ Read them with F10's parser and its limits. The first row that applies wins:
 | the root is `working`, the title is `Action Required` | `working` | question | none |
 | the root is `working` | `working` | none | none |
 | the root is `idle`, `done` or `error` | `waiting_input` | none | the same |
-| no root, or it was cleared | the title rule below | | |
+| no root yet | the title rule below | | |
 
 The third row is a question Codex asked while it works on. It reports only what
 stops it, so the title is the one sign of that question. When the question
 becomes what Codex waits for, the request does not change. A dialog record is
-cleared by its own ID only, never by the root.
+cleared by its own ID only, never by the root. The session header shows *Still
+working* beside the question (DESIGN.md § Status Dot).
 
-Codex clears its root when it hands the terminal to an editor and when it exits.
+Codex clears its root when it hands the terminal to an editor, and writes it
+again after. Keep the last root through a clear: the title left on screen may be
+older than it.
+
+What Codex reports depends on its version **[source]**. From 0.174.0 it reports
+trust and hook review. From 0.164.0 a blocked root has a kind, and 0.163.0 sends
+one without, read as generic input. Before that there is only the title. In
+0.179.0 the sign-in screen, the choice of folder on resume and the model
+migration notice have no record and no title, so the session stays `unknown`.
 
 #### Title
 
@@ -7885,10 +7894,10 @@ Four kinds today, all from sessions:
 - **A routine firing sends nothing** (F22). Its session reaching one of the
   states above does.
 - **A footer shell sends nothing.** It has no session.
-- **A Codex session is announced like any other**, startup prompts included. Its
-  status comes from its reports (F30, ADR-0099). A question it asks while it
-  works on is announced once, when it is asked. An approval that follows is
-  another request, and a turn that ends with the question unanswered is a
+- **A Codex session is announced like any other**, folder trust and hook review
+  included. Its status comes from its reports (F30, ADR-0099). A question it
+  asks while it works on is announced once, when it is asked. An approval that
+  follows is another request, the question coming back after it is not, and a turn that ends with the question unanswered is a
   finished turn. It is `unknown` only between spawn and its first report or
   title, and `unknown` is never an edge, so its boot is silent without the
   duration rule below.
