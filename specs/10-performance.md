@@ -68,14 +68,11 @@ fixed.
 
 ---
 
-## P3 — Budgets (proposed)
+## P3 — Budgets
 
-**Every number in this table is proposed, not agreed.** They are drawn from
-what a VS Code or Zed class desktop tool is held to, scaled to a webview
-shell, and from the one Linux run in P7. Accepting them is a decision, and it
-lands as an ADR when it is taken; until then a fix that quotes one of these
-quotes a proposal. Each budget names the surface, the machine class it is for,
-and the load it assumes, because a budget with no load is not a budget.
+[ADR-0095](adr/0095-desktop-performance-budgets.md) adopted these 15
+targets on 2026-12-22. Compare each result with the limit for its stated
+load. P4 describes the measurements and P8 records outstanding checks.
 
 Machine class: a 2020 or later laptop, integrated graphics, SSD, warm disk
 cache unless the row says cold. Workspace class: 20 projects, 300 sessions,
@@ -99,8 +96,9 @@ one 30 MB transcript among them, one repository with 10 000 commits.
 | Shipped size | AppImage ≤ 70 MB; `.dmg` ≤ 20 MB | today 88 MB and 26 MB |
 | Renderer entry chunk | ≤ 800 KB minified; Monaco, pdf.js and mermaid stay lazy | today 1.42 MB |
 
-**What a budget is not.** A target to optimise past. A surface that is inside
-its budget is done, and the entry in `DONE.md` for it is one line.
+The sidebar intervals and the sizes labelled “today” describe the original
+audit. PERF-11 changed both sidebar intervals to 15 s. The per-call limits
+still apply.
 
 ---
 
@@ -137,12 +135,13 @@ proof for anything that claims a scan became a lookup.
 Commits per second on a surface while idle, and the longest task on the main
 thread during a switch, a drag and a busy-output run.
 
-**Both engines.** WebKitGTK and WKWebView have already diverged on zoom,
-clipboard and scrolling; a renderer fix measured on one is half measured. P7's
-numbers are Linux; the macOS column is empty and P8 says who fills it.
+**Both engines.** Measure renderer changes on WebKitGTK and WKWebView.
+The engines differ in zoom, clipboard handling and scrolling. P7 records
+the original Linux audit and P9 includes terminal runs on both engines.
 
-**A fix records both numbers.** The `DONE.md` entry for a finding quotes the
-number before, the number after, the machine, the workspace and the commit.
+**A fix records both numbers.** Record the results before and after against
+the same budget, with the machine, workspace and revision, in the finding
+or its linked PR. ADR-0070 froze the earlier entries in `roadmap/DONE.md`.
 
 ---
 
@@ -1113,17 +1112,27 @@ This audit left the other P3 budgets and macOS unmeasured. The per-finding numbe
 
 ## P8 — What this spec leaves open
 
-- **macOS numbers.** P9 covers terminal timing on WKWebView. The other P3
-  budgets remain open. PERF-04 and PERF-19 must be verified on a Mac before they
-  land, and the `manual-qa` lane on that platform is what does it. This is a
-  roadmap item, not a footnote, and it is item 59's remaining checklist line.
-- **The first-paint signal.** One log line on the first `list_sidebar`
-  answer, so exec-to-populated becomes a number without a screenshot.
-- **The budgets themselves.** Proposed until an ADR accepts them.
-- **Spec drift named above.** `03-backend-rust.md` describes a connection
-  pool and a streaming parser the code does not have; both are corrected
-  when PERF-02 and PERF-03 land, and until then this spec is the one that is
-  right about them.
+[M6](06-milestones.md#m6--public-first-release) requires a measurement
+for every surface and a fix or explicit acceptance for each miss.
+[ADR-0095](adr/0095-desktop-performance-budgets.md) settles the targets.
+Outstanding checks include the following.
+
+- **Terminal latency.** P9 measures typing and pooled switches on both
+  engines. The [Linux frame estimate](#hidden-selection-redraws-163)
+  reached 61 ms at p95 under load against 50 ms. Physical presentation
+  and keyboard dispatch remain unmeasured.
+- **macOS.** [#18](https://github.com/Nightbr/factorai/issues/18) covers
+  wheel scrolling after a switch (PERF-04) and first-open header timing
+  (PERF-09). P9 covers the pooled case. A renderer change under PERF-19
+  still needs a profile on both engines.
+- **Memory.** Measure RSS for the app and WebKit helpers after an hour
+  with ten live sessions and the panel open. P7 measured idle memory.
+  P9 samples only the app process.
+- **Other surfaces.** P7 covers Linux with a smaller workspace
+  than P3 specifies. The 2 000-entry file tree took 1 911 ms
+  against 100 ms in the browser test (PERF-10, PERF-29). The Linux
+  renderer entry chunk measured 1.42 MB against 800 KB (PERF-17).
+  Both findings remain open.
 
 ## P9 — Repeatable terminal workload (#126)
 
@@ -1144,9 +1153,9 @@ Report injection to returned PTY data, xterm write callback and the first
 frame opportunity after a DOM update separately. Synthetic xterm input
 excludes keyboard dispatch. A frame opportunity is a proxy for visibility,
 never a measurement of screen presentation. Timer drift similarly estimates
-renderer stalls. Compare against P3 as proposals only. The targets are not
-CI thresholds. Reuse this workload for #127, #128 and #129, changing one
-part of delivery at a time.
+renderer stalls. Use P3 to interpret these results. The benchmark
+reports timing overruns without failing CI. Change one part of delivery
+at a time when comparing runs.
 
 ### Replay integrity (#166)
 
@@ -1221,11 +1230,11 @@ within the same clock tick.
 | Most pending at xterm (bytes) | 314,032 | 314,270 |
 | Peak app RSS (KiB) | 120,720 | 213,756 |
 
-The proposed 50 ms loaded target was exceeded at the frame proxy on both
+The 50 ms loaded target was exceeded at the frame proxy on both
 engines. Every xterm callback arrived within 31 ms of injection during
 loaded typing. Investigate scheduling and rendering after consumption
 alongside transport costs. A late proxy alone cannot identify the cause.
-Switches and busy output stayed within the proposed times. No sampled timer
+Switches and busy output stayed within the P3 limits. No sampled timer
 drift exceeded 100 ms. This cannot exclude a main-thread stall.
 
 All six captures matched the expected output, with zero outstanding writes.
@@ -1278,7 +1287,7 @@ exit. A separate deterministic test sends both before spawn resolves.
 
 Loaded typing latency was mixed. The p95 time to xterm consumption rose
 4 ms on macOS and fell 4 ms on Linux. Both frame proxies still exceeded
-the proposed 50 ms target at p95. These runs establish the callback
+the 50 ms target at p95. These runs establish the callback
 reduction and exercise ordering. They cannot establish a consistent
 typing speedup. Peak pending bytes are observations. #128 will address
 bounds and foreground capacity.
@@ -1372,7 +1381,7 @@ offset. The exit event and Rust status scan stayed in place.
 Nearest ranks in ms at p50 / p95 / p99 / max across 120 keys per condition
 and 72 switches per column. Echo ends at xterm entry, consumption at the
 write callback, and frame at the first opportunity with the marker in the
-DOM. The frame estimate includes scheduling. P3 targets remain proposals.
+DOM. The frame estimate includes scheduling.
 
 | Metric | macOS event | macOS raw | Linux event | Linux raw |
 | --- | ---: | ---: | ---: | ---: |
@@ -1434,7 +1443,7 @@ least 72% of its target rate during typing.
 **Interpretation.** Raw delivery saved about 6.6 ms of flusher CPU per
 replay on macOS and 5.6 ms on Linux. Median replay throughput changed by
 less than 2% either way. Loaded p95 consumption was unchanged on macOS
-and 1 ms faster on Linux. Both frame estimates missed the proposed 50 ms
+and 1 ms faster on Linux. Both frame estimates missed the 50 ms
 target at p95. On Linux the worst observed frame improved from 176 to
 72 ms, but more keys crossed 50 ms with the channel. The event outlier
 occurred in one run. Four pairs cannot establish a reliable tail gain.
@@ -1474,7 +1483,7 @@ within each key.
 matching DOM draw. The frame observer ran at least 10 ms after the draw
 for 179 keys. For the second slowest key, xterm drew at 30 ms, the probe
 saw the text at 75 ms and its timer ran at 87 ms. Keep both measures.
-This virtual display cannot settle the proposed physical latency budget.
+This virtual display cannot establish physical display latency.
 
 **When the stall happens.** Each loaded phase had one timer interval
 of at least 50 ms. Drift beyond the nominal 16 ms was 74, 93, 98, 96,
@@ -1620,7 +1629,7 @@ Output processing affects producer time, so use the same producer on
 both sides of a timing comparison.
 
 Both `3bf56c7` and `0e562c3` passed two macOS release runs per producer
-under load. One explicit replay took 4,174 ms, exceeding the proposed
+under load. One explicit replay took 4,174 ms, exceeding the P3
 3 s budget. Three repeats without the extra load or diagnostics took
 721, 712 and 707 ms.
 
