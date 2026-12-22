@@ -765,8 +765,11 @@ or use Alt+Enter on the focused row. Both gestures use the same selection as
 the context menu. Native file drops on the composer and the picker accept
 references inside the active checkout. A drop elsewhere does nothing. Keep
 the whole batch out if a path is outside or exceeds the 32 item limit.
-Offer removable references and a way to
-inspect a file before sending. Send paths with optional inclusive line numbers
+Type `@` at a word boundary to look up files. Use the same bounded directory
+listings as the tree. Arrows select, Tab enters a directory, Enter attaches
+the highlighted item, and Escape leaves a literal mention. Choosing an item
+removes only the lookup text and stages a reference. A lookup never sends.
+Offer removable references and a way to inspect a file before sending. Send paths with optional inclusive line numbers
 alongside the text, once, on explicit submission. Recheck existence and F20
 scope, including linked worktrees and symlinks, in the backend. No file
 contents are copied into a prompt by the renderer.

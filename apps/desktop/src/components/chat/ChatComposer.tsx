@@ -3,6 +3,7 @@ import { Button, Textarea, cn } from '@factorai/ui';
 import { ArrowUp, Paperclip, SquareTerminal } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import { pooledTerminal } from '@components/terminal/Terminal';
+import { useFileSuggestions } from './useFileSuggestions';
 import { useFileDrop } from './ChatFileDrag';
 import { AttachedFiles, stagePickedFiles } from './AttachedFiles';
 import { pickChatFiles } from '@lib/tauri';
@@ -36,6 +37,7 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 	const edit = useChatStore((s) => s.edit);
 	const live = useTerminalStore((s) => s.bySession[sessionId]);
 	const reason = blockedReason(live);
+	const suggestions = useFileSuggestions(sessionId, root, field, draft.text);
 	const { setNodeRef, highlighted } = useFileDrop(sessionId, root, draft.pending);
 	const canSend = !reason && !draft.pending && Boolean(draft.text.trim() || draft.mentions.length);
 	useLayoutEffect(() => {
@@ -114,18 +116,24 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 				{draft.mentions.length > 0 && (
 					<AttachedFiles sessionId={sessionId} root={root} draft={draft} />
 				)}
+				{suggestions.menu}
 				<Textarea
+					{...suggestions.aria}
+					onBlur={suggestions.close}
+					onSelect={suggestions.onSelect}
 					aria-label="Message"
 					ref={field}
 					rows={2}
 					value={draft.text}
 					readOnly={draft.pending}
-					placeholder={`Message ${agentName(agent) || 'the agent'}…`}
+					placeholder={`Message ${agentName(agent) || 'the agent'} or type @ for files…`}
 					className="max-h-40 min-h-12 resize-none border-0 bg-transparent p-1 text-sm focus-visible:ring-0 focus-visible:ring-offset-0"
-					onChange={(e) => edit(sessionId, { text: e.target.value })}
+					onChange={(e) => {
+						edit(sessionId, { text: e.target.value });
+						suggestions.onChange(e.currentTarget);
+					}}
 					onKeyDown={(e) => {
 						if (
-							e.key !== 'Enter' ||
 							e.nativeEvent.isComposing ||
 							e.keyCode === 229 ||
 							e.shiftKey ||
@@ -134,6 +142,7 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 							e.metaKey
 						)
 							return;
+						if (suggestions.handleKey(e) || e.key !== 'Enter') return;
 						e.preventDefault();
 						if (!e.repeat) submit();
 					}}

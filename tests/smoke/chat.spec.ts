@@ -232,3 +232,34 @@ test('@smoke native drops target the composer and reject mixed batches atomicall
 	await expect(files.getByRole('listitem')).toHaveCount(1);
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 });
+
+test('@smoke @ lookup walks the tree, attaches with Enter and leaves literal text on Escape', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.pressSequentially('Review @ap');
+	const list = page.getByRole('listbox', { name: 'Project files' });
+	await expect(list.getByRole('option', { name: 'apps' })).toHaveAttribute('aria-selected', 'true');
+	await field.press('Tab');
+	await expect(field).toHaveValue('Review @apps/');
+	await expect(list.getByRole('option', { name: 'index.ts' })).toBeVisible();
+	await field.press('ArrowDown');
+	await field.press('Enter');
+	await expect(field).toHaveValue('Review ');
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await expect(files).toContainText('apps/index.ts');
+	await field.pressSequentially('@Read');
+	await list.getByRole('option', { name: 'README.md' }).click();
+	await expect(files).toContainText('README.md');
+	await expect(field).toBeFocused();
+	await field.fill('mail me@example.org');
+	await expect(list).toHaveCount(0);
+	await field.pressSequentially(' @vendor/');
+	await expect(list).toContainText('No matches');
+	await field.press('Escape');
+	await expect(field).toHaveValue('mail me@example.org @vendor/');
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	expect(await calls(page, 'list_dir')).not.toContainEqual({ path: root + '/vendor', root });
+});
