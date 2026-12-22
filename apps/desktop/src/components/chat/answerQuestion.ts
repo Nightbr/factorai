@@ -11,7 +11,7 @@ export interface ActiveQuestion {
 	set: QuestionSet;
 }
 
-export function visibleLines(term: Terminal) {
+function visibleLines(term: Terminal) {
 	const buf = term.buffer.active;
 	return Array.from(
 		{ length: term.rows },
@@ -40,7 +40,7 @@ const changed = () => new Error('The prompt changed. Continue in Terminal.');
 
 // Wait for a matching redraw, never a fixed delay between keys. A timeout
 // ends the gesture and cannot write anything else (ADR-0102).
-export function afterRedraw(term: Terminal, signal: AbortSignal, ready: () => boolean) {
+function afterRedraw(term: Terminal, signal: AbortSignal, ready: () => boolean) {
 	return new Promise<void>((resolve, reject) => {
 		const parsed = term.onWriteParsed(check);
 		const timer = window.setTimeout(cancel, 2400);

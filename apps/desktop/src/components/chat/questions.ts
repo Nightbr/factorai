@@ -1,6 +1,6 @@
 import type { AgentId, ChatRow } from '@factorai/types';
 
-export interface Question {
+interface Question {
 	id?: string;
 	header: string;
 	question: string;
