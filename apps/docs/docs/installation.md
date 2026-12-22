@@ -62,6 +62,7 @@ If an agent is working, factorai asks for confirmation.
 **On Windows**, manage updates in the Windows workspace. Finish your work and
 close all other factorai windows, including WSL windows, before restarting to
 install. Quitting without clicking **Update ready** discards the download.
+If a check fails or the app won't restart, see [Windows updates](troubleshooting#windows-updates).
 
 **Used the `0.58.0` Windows test installer?** The updater treats that build as
 newer than any `0.58.0-alpha.N` and equal to Stable `0.58.0`. To switch to one

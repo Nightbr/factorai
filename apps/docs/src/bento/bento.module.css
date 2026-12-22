@@ -1594,6 +1594,7 @@
 }
 
 .platformAsset {
+	overflow-wrap: anywhere;
 	font-family: var(--ifm-font-family-monospace);
 	font-size: 0.72rem;
 	color: var(--fa-muted-foreground);
