@@ -196,8 +196,8 @@ pub fn no_repository(tracker: Tracker, unknown: Option<&str>) -> IssueAnswer {
 	if let Some(host) = unknown {
 		let cli = if tracker == Tracker::GitLab { "glab" } else { "gh" };
 		let message = format!(
-			"{cli} does not know {host}. If that is a {name}, sign in with \
-			 `{cli} auth login --hostname {host}`."
+			"{cli} does not know {host}. If that is a {name}, sign in: \
+			 {cli} auth login --hostname {host}"
 		);
 		return Trouble::new(TrackerState::SignedOut, message).answer();
 	}
