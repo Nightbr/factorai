@@ -82,3 +82,42 @@ test('@smoke Chat reads and pages a conversation while one terminal keeps receiv
 	expect(await calls(page, 'terminal_spawn')).toHaveLength(1);
 	expect(await calls(page, 'terminal_kill')).toHaveLength(0);
 });
+
+async function status(page: Page, attention: 'permission' | null = null) {
+	await page.evaluate(
+		({ id, attention }) => {
+			window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa('\x1b[?2004h') });
+			window.__FACTORAI_EMIT__?.('terminal:status', {
+				id,
+				status: 'waiting_input',
+				signal: attention ? null : 'idle',
+				attention,
+			});
+		},
+		{ id: terminal, attention },
+	);
+}
+
+test('@smoke Chat holds a draft during approval and sends once when the CLI is ready', async ({
+	page,
+}) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await expect(field).toBeFocused();
+	await field.fill('Read this');
+	await field.press('Shift+Enter');
+	await field.pressSequentially('and explain');
+	await status(page, 'permission');
+	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+	await field.press('Enter');
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await page.getByText('Open Terminal', { exact: true }).click();
+	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	await expect(field).toHaveValue('Read this\nand explain');
+	await status(page);
+	await field.press('Enter');
+	await expect(field).toHaveValue('');
+	expect(await calls(page, 'send_chat')).toEqual([
+		{ id: terminal, sessionId: session, text: 'Read this\nand explain', mentions: [] },
+	]);
+});

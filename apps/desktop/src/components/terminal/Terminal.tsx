@@ -195,6 +195,8 @@ export interface PooledTerm {
 	/** Set once `attachPty` has run, so the spawn + output listeners are wired
 	 *  exactly once per pooled terminal. */
 	ptyAttached: boolean;
+	/** A possible unsent terminal draft must not be submitted by Chat (F3). */
+	promptEdited?: boolean;
 	releaseStream?: () => void;
 	/** xterm can reply to an early device query before the store has the ID. */
 	startingId?: string;
@@ -517,6 +519,9 @@ export function getOrCreateTerm(
 	// Forward keystrokes to the live PTY. Reads the terminal id from the store
 	// at call time so it follows the current PTY even after a restart.
 	const dataSub = term.onData((d) => {
+		if (d === '\r' || d === '\x03' || d === '\x15') entry.promptEdited = false;
+		else if (d.startsWith('\x1b[200~') || (d && d.charCodeAt(0) >= 32 && d !== '\x7f'))
+			entry.promptEdited = true;
 		const tid = entry.terminalId() ?? entry.startingId;
 		if (tid) void cmd.terminalWrite(tid, d).catch(() => undefined);
 	});

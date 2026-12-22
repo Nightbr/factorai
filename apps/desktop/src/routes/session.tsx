@@ -1,3 +1,4 @@
+import { ChatComposer } from '@components/chat/ChatComposer';
 import { ChatHistory } from '@components/chat/ChatHistory';
 import { useChatStore } from '@store/chatStore';
 import { ReadReplyButton } from '@components/session/UnreadReply';
@@ -558,6 +559,11 @@ function SessionView() {
 									sessionId={sessionId}
 									agent={agent}
 									indexed={Boolean(session)}
+								/>
+								<ChatComposer
+									sessionId={sessionId}
+									agent={agent}
+									onTerminal={() => switchView(false)}
 								/>
 							</div>
 						</SurfaceBoundary>

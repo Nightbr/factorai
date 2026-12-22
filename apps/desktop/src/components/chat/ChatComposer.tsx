@@ -1,0 +1,127 @@
+import type { AgentId } from '@factorai/types';
+import { Button, Textarea } from '@factorai/ui';
+import { ArrowUp, SquareTerminal } from 'lucide-react';
+import { useLayoutEffect, useRef } from 'react';
+import { pooledTerminal } from '@components/terminal/Terminal';
+import { agentName } from '@lib/agents';
+import { requestText } from '@lib/sessionIndicator';
+import { emptyDraft, useChatStore } from '@store/chatStore';
+import { type LiveTerminal, useTerminalStore } from '@store/terminalStore';
+
+export function blockedReason(live?: LiveTerminal) {
+	if (!live || live.status === 'stopped') return 'Session stopped';
+	if (live.attention) return requestText[live.attention];
+	if (live.signal === 'action_required') return 'Action required';
+	if (live.status === 'working') return 'Working…';
+	if (live.status === 'awaiting_process') return 'Waiting on a background process';
+	if (live.status !== 'waiting_input' || (live.signal !== 'idle' && live.signal !== 'done'))
+		return 'Check the prompt in Terminal';
+	return null;
+}
+
+interface Props {
+	sessionId: string;
+	agent: AgentId | null;
+	onTerminal: () => void;
+}
+
+export function ChatComposer({ sessionId, agent, onTerminal }: Props) {
+	const field = useRef<HTMLTextAreaElement>(null);
+	const draft = useChatStore((s) => s.drafts[sessionId] ?? emptyDraft);
+	const edit = useChatStore((s) => s.edit);
+	const live = useTerminalStore((s) => s.bySession[sessionId]);
+	const reason = blockedReason(live);
+	const canSend = !reason && !draft.pending && Boolean(draft.text.trim() || draft.mentions.length);
+	useLayoutEffect(() => {
+		field.current?.focus();
+	}, [sessionId]);
+	useLayoutEffect(() => {
+		const el = field.current;
+		if (!el) return;
+		el.style.height = 'auto';
+		el.style.height = `${el.scrollHeight}px`;
+	}, [draft.text]);
+	function submit() {
+		if (!canSend || !live) return;
+		const entry = pooledTerminal(sessionId);
+		if (!entry?.term.modes.bracketedPasteMode || entry.terminalId() !== live.terminalId) {
+			edit(sessionId, { error: 'Safe paste is unavailable. Check Terminal before sending.' });
+			return;
+		}
+		if (entry.promptEdited) {
+			edit(sessionId, { error: 'Finish or clear the draft in Terminal first.' });
+			return;
+		}
+		void useChatStore.getState().send(sessionId, live.terminalId);
+		field.current?.focus();
+	}
+	return (
+		<div className="@container mx-auto w-full max-w-[49.5rem] shrink-0 p-3 pt-1.5">
+			{(reason || draft.error) && (
+				<div className="mb-1.5 flex min-h-7 items-center gap-2 px-1 text-xs">
+					<span
+						role="status"
+						className={
+							draft.error
+								? 'text-destructive'
+								: live?.attention
+									? 'text-primary'
+									: 'text-muted-foreground'
+						}
+					>
+						{draft.error ?? reason}
+					</span>
+					<Button
+						className="ml-auto shrink-0 px-1 text-xs"
+						size="sm"
+						variant="quiet"
+						onClick={onTerminal}
+					>
+						<SquareTerminal />
+						Open Terminal
+					</Button>
+				</div>
+			)}
+			<div className="rounded-lg border border-border bg-card p-2 focus-within:ring-1 focus-within:ring-ring">
+				<Textarea
+					aria-label="Message"
+					ref={field}
+					rows={2}
+					value={draft.text}
+					readOnly={draft.pending}
+					placeholder={`Message ${agentName(agent) || 'the agent'}…`}
+					className="max-h-40 min-h-12 resize-none border-0 bg-transparent p-1 text-sm focus-visible:ring-0 focus-visible:ring-offset-0"
+					onChange={(e) => edit(sessionId, { text: e.target.value })}
+					onKeyDown={(e) => {
+						if (
+							e.key !== 'Enter' ||
+							e.nativeEvent.isComposing ||
+							e.keyCode === 229 ||
+							e.shiftKey ||
+							e.altKey ||
+							e.ctrlKey ||
+							e.metaKey
+						)
+							return;
+						e.preventDefault();
+						if (!e.repeat) submit();
+					}}
+				/>
+				<div className="mt-1 flex h-7 items-center gap-2">
+					<span className="ml-auto truncate text-xs text-muted-foreground @max-[22rem]:hidden">
+						Shift+Enter for a new line
+					</span>
+					<Button
+						size="sm"
+						disabled={!canSend}
+						className="ml-auto gap-1 @min-[22rem]:ml-0"
+						onClick={submit}
+					>
+						{draft.pending ? 'Sending…' : 'Send'}
+						<ArrowUp />
+					</Button>
+				</div>
+			</div>
+		</div>
+	);
+}
