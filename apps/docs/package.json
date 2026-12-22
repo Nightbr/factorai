@@ -8,6 +8,7 @@
 		"build": "docusaurus build",
 		"serve": "docusaurus serve --port 3210",
 		"typecheck": "tsc --noEmit",
+		"test": "node --test \"src/**/*.test.cjs\"",
 		"lint": "oxlint src docusaurus.config.ts"
 	},
 	"dependencies": {

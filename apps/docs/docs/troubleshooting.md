@@ -22,18 +22,25 @@ For first-launch warnings, see
 *Could not start the session:* (for example `NotFound: claude CLI not found`).
 Same for `codex`.
 
-factorai checks its own `PATH`, your login shell, then `~/.local/bin`, `~/.claude/local`, mise and asdf shims, npm and pnpm global directories, nvm,
-Homebrew and `/usr/local/bin`.
+Find the agent in the same workspace as your project.
 
-To fix:
+- On **Windows**, open PowerShell and run `(Get-Command claude.exe).Source` or
+  `(Get-Command codex.exe).Source`. If the executable is outside your `PATH`,
+  locate it in File Explorer. The override requires a full path to a Windows
+  `.exe`. A `.cmd` launcher or a path into WSL won't work.
+- On **macOS, Linux or WSL**, run `command -v claude` or `command -v codex` in a
+  terminal. For WSL, run it inside the distribution you opened in factorai.
+  factorai checks its own `PATH`, your login shell, then `~/.local/bin`,
+  `~/.claude/local`, mise and asdf shims, npm and pnpm global directories,
+  nvm, Homebrew and `/usr/local/bin`.
 
-1. Run `command -v claude` (or `command -v codex`) in a terminal.
-2. In **Settings → Agents**, expand the card and paste the path into **Override path**. Leaving the
-   field checks it: *Nothing runnable at that path* means it is wrong.
-3. Press **Save**. New sessions use it.
+In **Settings → Agents**, expand the card and paste the path into **Override path**.
+Leaving the field checks it. *Nothing runnable at that path* means it is wrong.
+Press **Save**. New sessions use it.
 
-**A hook, MCP server or statusline command can't find a tool.** factorai reads your login shell's
-`PATH` once at startup. After changing shell startup files, quit and relaunch factorai.
+**A hook, MCP server or statusline command can't find a tool.** On macOS, Linux
+and WSL, factorai reads your login shell's `PATH` once at startup. After changing
+shell startup files, quit and relaunch factorai.
 
 ## Programs fail inside a session, but work in your own terminal (Linux AppImage)
 
@@ -55,6 +62,18 @@ Anything but `0` means a build before v0.18.1: update.
   [First run](first-run#adding-your-first-projects).
 - **The folder is under `/mnt/c`** (WSL). Open the folder on its Windows drive
   in the Windows window for native file watching.
+
+## Windows updates
+
+- If **Could not check for updates** mentions a missing Windows target, check
+  the channel under **Settings → Advanced**. Stable `0.57.0` predates the native
+  Windows app. Wait for a newer Stable release or
+  [switch to Alpha](installation#updates).
+- If **update controls are missing**, switch to the **Windows** workspace.
+  One installation covers all WSL windows.
+- If **Could not restart to update** mentions other windows, finish your work and close
+  the other factorai windows, including WSL windows. Click **Update ready**
+  again in the Windows workspace.
 
 ## Linux
 
