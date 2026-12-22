@@ -277,7 +277,7 @@ function SessionView() {
 				    session id below it. */}
 				{branch ? (
 					<span
-						className="flex min-w-0 max-w-[12rem] shrink-0 items-center gap-1 text-muted-foreground text-xs"
+						className="flex min-w-3 max-w-[12rem] items-center gap-1 text-muted-foreground text-xs"
 						title={`On branch ${branch}`}
 						data-testid="session-branch"
 					>
@@ -331,7 +331,7 @@ function SessionView() {
 				)}
 				{profileName && (
 					<span
-						className="flex min-w-0 max-w-[10rem] shrink-0 items-center gap-1 text-muted-foreground text-xs"
+						className="flex min-w-3 max-w-[10rem] items-center gap-1 text-muted-foreground text-xs"
 						title={`Running as the ${profileName} ${agentName(session?.agent)} profile`}
 						data-testid="session-profile"
 					>
@@ -469,7 +469,7 @@ function SessionView() {
 						className="flex shrink-0 items-center gap-1 text-destructive text-xs"
 					>
 						<TriangleAlert className="size-3.5 shrink-0" aria-hidden />
-						<span>Bridge</span>
+						<span className="@max-[32rem]:sr-only">Bridge</span>
 					</span>
 				)}
 				{isSubAgent ? (

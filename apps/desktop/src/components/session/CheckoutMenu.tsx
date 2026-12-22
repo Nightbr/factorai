@@ -63,7 +63,7 @@ export function CheckoutMenu({ worktrees, current, onSelect, onRevert }: Checkou
 					data-testid="session-worktree"
 					aria-label="Switch checkout"
 					title={`Working in ${current}`}
-					className="flex min-w-0 max-w-[12rem] shrink-0 items-center gap-1 text-muted-foreground text-xs hover:text-primary"
+					className="flex min-w-7 max-w-[12rem] items-center gap-1 text-muted-foreground text-xs hover:text-primary"
 				>
 					<FolderGit2 className="size-3 shrink-0" aria-hidden />
 					<span className="truncate">{label}</span>

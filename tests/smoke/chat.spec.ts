@@ -3,6 +3,7 @@ import {
 	FOO_ID,
 	chatRow as row,
 	fixtureWithFileTree,
+	fixtureSessionInAWorktree,
 	fixtureTwoSessionsOneProject,
 	installMockBridge,
 } from './fixtures';
@@ -61,6 +62,12 @@ test('@smoke Chat reads and pages a conversation while one terminal keeps receiv
 	const chat = page.getByRole('region', { name: 'Conversation' });
 	await expect(chat.locator('strong')).toHaveText('token');
 	await expect(chat.locator('img')).toHaveCount(0);
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	await expect(chat.locator('figcaption')).toHaveText('ts');
+	await chat.getByRole('button', { name: 'Copy code' }).click();
+	await expect
+		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+		.toBe('const ttl = 60;\n');
 	await expect(chat.locator('details')).toHaveCount(1);
 	await chat.locator('summary').click();
 	await expect(chat.locator('details')).toContainText('const ttl = 60');
@@ -348,4 +355,36 @@ test('@smoke selected source lines become a separate, inclusive draft reference'
 			],
 		}),
 	]);
+});
+
+test('@smoke Chat and Terminal remain reachable beside a long branch, checkout and approval', async ({
+	page,
+}) => {
+	const data = fixtureSessionInAWorktree();
+	const checkout = '/home/alice/code/worktrees/feature-x';
+	const branch = 'experiment/very-long-branch-name-on-a-linked-checkout';
+	const git = data.gitStatuses?.[checkout];
+	const tree = data.gitWorktrees?.[root]?.find((w) => w.path === checkout);
+	if (!git || !tree) throw new Error('Missing worktree');
+	tree.name = branch;
+	git.branch = branch;
+	await installMockBridge(page, data);
+	await page.setViewportSize({ width: 1100, height: 730 });
+	await page.goto(
+		`/#/projects/${FOO_ID}/sessions/session-uuid-002?file=${encodeURIComponent(checkout + '/switcher.ts')}`,
+	);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await expect(page.getByTestId('session-branch')).toContainText(branch);
+	const tab = page.getByRole('tab', { name: 'Chat', exact: true });
+	await tab.click();
+	await status(page, 'permission');
+	await expect(page.getByRole('button', { name: 'Open Terminal' })).toBeVisible();
+	const header = page.locator('main > header');
+	expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+	await expect(tab).toBeInViewport({ ratio: 1 });
+	await expect(page.getByRole('button', { name: 'Close session', exact: true })).toBeInViewport({
+		ratio: 1,
+	});
+	await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+	await expect(page.locator('.xterm:visible')).toBeVisible();
 });

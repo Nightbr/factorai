@@ -13,6 +13,7 @@ import {
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import { ChatLink, ChatLinks, UserMessage } from './ChatLinks';
+import { useTerminalStore } from '@store/terminalStore';
 import { emptyDraft, useChatStore } from '@store/chatStore';
 import { AgentMark } from '@components/layout/AgentMark';
 import {
@@ -38,19 +39,34 @@ function copy(text: string) {
 const components: Components = {
 	...REPLY_COMPONENTS,
 	a: ChatLink,
-	pre: ({ children }) => (
-		<div className="group/code relative">
-			<pre className="pr-9">{children}</pre>
-			<IconButton
-				title="Copy code"
-				aria-label="Copy code"
-				className="absolute right-2 top-2"
-				onClick={(event) => copy(event.currentTarget.previousElementSibling?.textContent ?? '')}
-			>
-				<Copy />
-			</IconButton>
-		</div>
-	),
+	pre: ({ node, children }) => {
+		const code = node?.children[0];
+		const names = code?.type === 'element' ? code.properties.className : null;
+		const language = Array.isArray(names)
+			? names.find((name) => String(name).startsWith('language-'))
+			: null;
+		return (
+			<figure className="not-prose my-2 overflow-hidden rounded-md border border-border bg-card">
+				<figcaption className="flex h-7 items-center justify-between gap-2 border-b border-border bg-secondary/40 px-2.5 text-xs text-muted-foreground">
+					<span className="truncate font-mono">
+						{language ? String(language).slice('language-'.length) : 'Code'}
+					</span>
+					<IconButton
+						title="Copy code"
+						aria-label="Copy code"
+						onClick={(event) =>
+							copy(event.currentTarget.closest('figure')?.querySelector('pre')?.textContent ?? '')
+						}
+					>
+						<Copy />
+					</IconButton>
+				</figcaption>
+				<pre className="m-0 overflow-x-auto px-3 py-2 text-xs leading-relaxed text-foreground">
+					{children}
+				</pre>
+			</figure>
+		);
+	},
 };
 
 // A matching reply must actually be visible before acknowledging its version (F10).
@@ -127,6 +143,7 @@ function toolDetails(item: ChatRow) {
 
 function Activity({ row, result }: Entry) {
 	const failed = row.failed || result?.failed;
+	const summary = toolSummary(row.text);
 	return (
 		<details className="group/tool rounded-md border border-border bg-card text-xs">
 			<summary className="flex h-7 list-none items-center gap-2 px-2 text-muted-foreground hover:text-foreground">
@@ -135,7 +152,9 @@ function Activity({ row, result }: Entry) {
 				<span className="max-w-[40%] truncate font-medium text-secondary-foreground">
 					{row.name || (row.kind === 'call' ? 'Tool' : 'Tool result')}
 				</span>
-				<span className="min-w-0 flex-1 truncate font-mono">{toolSummary(row.text)}</span>
+				<span className="min-w-0 flex-1 truncate font-mono" title={summary}>
+					{summary}
+				</span>
 				{failed && <span className="text-destructive">Failed</span>}
 			</summary>
 			{[row, result].map(
@@ -244,6 +263,7 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 	const [pages, setPages] = useState<number[]>([]);
 	const [following, setFollowing] = useState(true);
 	const before = pages.at(-1) ?? null;
+	const working = useTerminalStore((s) => s.bySession[sessionId]?.status === 'working');
 	const unread = useUnreadSession(sessionId);
 	const pane = useRef<HTMLDivElement>(null);
 	const history = useQuery({
@@ -326,11 +346,16 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 							<div className="m-auto flex flex-col items-center gap-2 text-center">
 								<MessageSquare className="size-6 text-muted-foreground" />
 								<p className="text-sm font-medium">
-									{earlier ? 'No messages on this page' : 'Start a conversation'}
+									{earlier
+										? 'No messages on this page'
+										: working
+											? 'Waiting for the conversation…'
+											: 'Start a conversation'}
 								</p>
-								{!earlier && (
+								{!earlier && !working && (
 									<p className="text-sm text-muted-foreground">
-										Ask {agentName(agent) || 'the agent'} a question or attach files for review.
+										Ask {agentName(agent) || 'the agent'} a question. Drop files on the message or
+										type @ to attach.
 									</p>
 								)}
 							</div>

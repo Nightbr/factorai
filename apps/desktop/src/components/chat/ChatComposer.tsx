@@ -75,13 +75,14 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 				<div className="mb-1.5 flex min-h-7 items-center gap-2 px-1 text-xs">
 					<span
 						role="status"
-						className={
+						className={cn(
+							'min-w-0 max-h-14 overflow-y-auto [overflow-wrap:anywhere]',
 							draft.error
 								? 'text-destructive'
 								: live?.attention
 									? 'text-primary'
-									: 'text-muted-foreground'
-						}
+									: 'text-muted-foreground',
+						)}
 					>
 						{draft.error ?? reason}
 					</span>
@@ -89,7 +90,10 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 						className="ml-auto shrink-0 px-1 text-xs"
 						size="sm"
 						variant="quiet"
-						onClick={onTerminal}
+						onClick={() => {
+							if (draft.error) edit(sessionId, { error: undefined });
+							onTerminal();
+						}}
 					>
 						<SquareTerminal />
 						Open Terminal
