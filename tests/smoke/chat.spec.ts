@@ -318,3 +318,34 @@ test('@smoke sending from older history returns to the latest conversation', asy
 	await expect(chat.locator('strong')).toHaveText('token');
 	expect(await calls(page, 'send_chat')).toHaveLength(1);
 });
+
+test('@smoke selected source lines become a separate, inclusive draft reference', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	await page.getByRole('button', { name: 'Attach', exact: true }).click();
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await files.getByRole('button', { name: 'Cargo.toml', exact: true }).click();
+	const editor = page.getByTestId('file-view-editor');
+	await expect(editor.locator('.view-lines')).toContainText('name = "foo"');
+	await editor.locator('.view-line').first().click();
+	await page.keyboard.press('ControlOrMeta+Home');
+	await page.keyboard.press('Shift+ArrowDown');
+	await page.keyboard.press('Shift+ArrowDown');
+	const add = page.getByTestId('viewer-add-to-claude');
+	await expect(add).toHaveAttribute('title', 'Add lines 1–2 to chat draft');
+	await add.click();
+	await expect(files).toContainText('Cargo.toml#L1-2');
+	await page.getByRole('button', { name: 'Send', exact: true }).click();
+	await expect(files).toHaveCount(0);
+	expect(await calls(page, 'send_chat')).toEqual([
+		expect.objectContaining({
+			mentions: [
+				{ path: root + '/Cargo.toml' },
+				{ path: root + '/README.md' },
+				{ path: root + '/Cargo.toml', lineStart: 1, lineEnd: 2 },
+			],
+		}),
+	]);
+});
