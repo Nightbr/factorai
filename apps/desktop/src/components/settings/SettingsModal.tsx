@@ -155,7 +155,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 			<DialogContent
 				data-testid="settings-modal"
 				hideClose
-				className="flex h-[45rem] max-h-[88vh] w-[60rem] max-w-[92vw] flex-col gap-0 overflow-hidden p-0"
+				className="flex h-[47rem] max-h-[88vh] w-[60rem] max-w-[92vw] flex-col gap-0 overflow-hidden p-0"
 				// **Click-outside does nothing while dirty.** It is the one dismissal
 				// you trigger by accident, reaching for the terminal behind the modal —
 				// unlike Esc and Cancel, which are deliberate and discard in silence.

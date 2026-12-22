@@ -183,13 +183,21 @@ test.describe('integrations', () => {
 		await expect(modal.getByTestId('settings-linear-problem')).toHaveCount(0);
 	});
 
-	test('@smoke one open card fits without scrolling in the default window', async ({ page }) => {
+	test('@smoke one open connected card fits without scrolling in the default window', async ({
+		page,
+	}) => {
 		await page.setViewportSize({ width: 1400, height: 900 });
 		const cli = (bin: string, host: string) => ({
 			state: 'connected' as const,
 			binaryPath: `/usr/bin/${bin}`,
 			version: '2.63.0',
-			hosts: [{ host, login: 'octo-user', active: true, ok: true }],
+			// Two accounts: work and personal is an ordinary setup.
+			hosts: ['octo-user', 'octo-work'].map((login, i) => ({
+				host,
+				login,
+				active: i === 0,
+				ok: true,
+			})),
 		});
 		await installMockBridge(page, {
 			...fixtureOneProjectOneSession(),
