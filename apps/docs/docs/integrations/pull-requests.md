@@ -22,8 +22,12 @@ its review decision (its merge status, on GitLab) and its checks. Failed checks 
 running ones. Click a check to open its page, or **Open in browser** for the pull request itself. The
 sessions working in the same checkout are listed under it, one click away.
 
-The dot beside the tab's logo is the open pull request's checks: green passed, a hollow ring while running,
-red failed. It is there whichever tab you are on.
+The dot beside the tab's logo is the first pull request in the list, whichever tab you are on. While it is
+open, the dot is its checks: green passed (or there are none), a hollow ring while running, red failed. Once
+it is **merged the dot turns purple**, and the session that made it can usually be closed. Grey means closed
+without merging, and no dot means the branch has no pull request. Hover the tab to read it in words.
+
+A collapsed pull request that is still open has a dot for its own checks beside its title.
 
 factorai only reads. Your agent opens a pull request with `gh` or `glab`, and you merge it on the
 forge.
@@ -41,9 +45,9 @@ page of each forge: [GitHub](./github.md#which-repository-is-asked),
 
 ## When the forge is asked
 
-The tab asks once when the panel opens, then once a minute while it is the tab in front and the
-window has focus. It also asks when the branch changes and when you press the refresh button. Nothing
-is asked while the panel is closed.
+The tab asks once when the panel opens, then once a minute while the window has focus. On another tab
+of the panel, it stops asking once the pull request is merged or closed. It also asks when the branch
+changes and when you press the refresh button. Nothing is asked while the panel is closed.
 
 To remove the tab and stop every call for pull requests, turn **Show pull requests on sessions** off
 in **Settings › Integrations** and save.

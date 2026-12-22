@@ -137,6 +137,7 @@
 	--color-input: var(--input);
 	--color-ring: var(--ring);
 	--color-dev: var(--dev);
+	--color-done: var(--done);
 	--color-terminal: var(--terminal);
 	--color-git-added: var(--git-added);
 	--color-git-modified: var(--git-modified);
@@ -218,6 +219,12 @@
 	   pair: the badge is a chip in F18's shape — border, 12% tint and text all
 	   mixed from this hue — so nothing is ever set *on* solid violet. */
 	--dev: oklch(68% 0.19 300);
+
+	/* Work that landed: a merged pull request, a completed issue (F33, F34).
+	   A step darker and bluer than `--dev`, which stays the development
+	   build's alone, and far enough from `--status-background`'s blue to be
+	   told from it as a 6px dot. */
+	--done: oklch(64% 0.19 292);
 
 	/* The terminal's own ground and text: the agent's PTY, a shell, and the
 	   transcript that stands in for a PTY. A step deeper than `--background` in
@@ -305,6 +312,7 @@
 	--input: oklch(94% 0.006 250);
 	--ring: oklch(58% 0.17 75);
 	--dev: oklch(52% 0.21 300);
+	--done: oklch(50% 0.21 292);
 	/* White paper, a step above the 98% chrome — the light theme's well goes up,
 	   not down, the way `--card` does. */
 	--terminal: oklch(100% 0 0);

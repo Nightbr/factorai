@@ -2,22 +2,19 @@ import type { PullRequests } from '@factorai/types';
 import { useQuery } from '@tanstack/react-query';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useGitStatus } from '@hooks/useGitStatus';
+import { isForgeStatus, pollInterval, PR_POLL_MS } from '@lib/pullRequests';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { usePanelStore } from '@store/panelStore';
 import { usePrefsStore } from '@store/prefsStore';
 
-/** How often the PR tab asks `gh` again while it is the tab in front (F33).
- *  A minute: CI moves in minutes, and each ask is a network round trip that
- *  counts against the account's API budget. */
-const PR_POLL_MS = 60_000;
-
 /**
  * The pull requests on the branch of the checkout the panel shows (F33).
  *
- * **Asked once when the panel opens, then every minute only while the PR tab
- * is in front**, and never while the window is in the background (the global
- * focus rule, `lib/queryFocus.ts`). The first answer is also what decides
+ * **Asked once when the panel opens, then every minute** while the PR tab is in
+ * front, or while its dot can still change behind another tab (`pollInterval`).
+ * Never while the panel is closed or the window is in the background (the
+ * global focus rule, `lib/queryFocus.ts`). The first answer is also what decides
  * whether there is a PR tab at all: Rust answers `noForge` without starting
  * `gh`, so a checkout on any other host costs one cheap call.
  *
@@ -48,11 +45,10 @@ export function usePullRequests(): {
 		// answer lands under `null` and is asked for again a moment later.
 		enabled: show && panelOpen && Boolean(root) && status !== undefined,
 		staleTime: PR_POLL_MS,
-		// Only while the last answer came from a forge: a stored `pr` on any other
-		// host draws Files, and nothing on screen would be refreshed.
-		refetchInterval: (q) =>
-			active && q.state.data && isForgeStatus(q.state.data.status) ? PR_POLL_MS : false,
-		refetchOnWindowFocus: active,
+		refetchInterval: (q) => pollInterval(q.state.data, active),
+		// The poll stops while the window is away, so coming back asks at once
+		// wherever it would have been polling.
+		refetchOnWindowFocus: (q) => active || pollInterval(q.state.data, active) !== false,
 		retry: false,
 	});
 
@@ -62,10 +58,4 @@ export function usePullRequests(): {
 		onForge: data !== undefined && isForgeStatus(data.status),
 		settling: show && data === undefined && !query.isError,
 	};
-}
-
-/** Every answer that comes from a forge's remote. `detached` is not one: Rust
- *  answers it before it looks at the remote, so it says nothing about the host. */
-function isForgeStatus(status: PullRequests['status']): boolean {
-	return status !== 'noForge' && status !== 'noRepository' && status !== 'detached';
 }

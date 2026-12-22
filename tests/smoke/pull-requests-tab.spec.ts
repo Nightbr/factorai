@@ -78,10 +78,10 @@ test.describe('pull requests tab', () => {
 		await openPanel(page);
 
 		const tab = page.getByRole('tab', { name: 'Pull requests' });
-		// The tab's dot is the open PR's roll-up, whichever tab is in front.
-		await expect(tab.getByTestId('pr-rollup')).toHaveAttribute('data-rollup', 'failure');
+		// The tab's dot is the open PR's checks, whichever tab is in front.
+		await expect(tab.getByTestId('pr-dot')).toHaveAttribute('data-mark', 'failure');
 		await tab.click();
-		await expect(tab).toHaveAttribute('title', 'Pull requests');
+		await expect(tab).toHaveAttribute('title', 'Pull requests · A check failed');
 
 		const first = page.getByTestId('pr-118');
 		const second = page.getByTestId('pr-97');
@@ -100,6 +100,36 @@ test.describe('pull requests tab', () => {
 			'lint',
 		]);
 		await expect(first.getByRole('button', { name: 'Open in browser' })).toBeVisible();
+
+		// Its checks are listed, so the title repeats them only once collapsed.
+		await expect(first.getByTestId('pr-dot')).toHaveCount(0);
+		await first.getByRole('button', { name: /#118/ }).click();
+		await expect(first.getByTestId('pr-dot')).toHaveAttribute('data-mark', 'failure');
+		await expect(second.getByTestId('pr-dot')).toHaveCount(0);
+	});
+
+	test('@smoke a merged PR marks the tab, and no title', async ({ page }) => {
+		await installMockBridge(
+			page,
+			withPullRequests({
+				status: 'ready',
+				branch: 'main',
+				message: null,
+				pullRequests: [
+					pr({ number: 120, title: 'Landed', state: 'merged', rollup: 'success' }),
+					pr({ number: 97, title: 'An older attempt', state: 'closed', rollup: 'failure' }),
+				],
+			}),
+		);
+		await openPanel(page);
+
+		const tab = page.getByRole('tab', { name: 'Pull requests' });
+		await expect(tab.getByTestId('pr-dot')).toHaveAttribute('data-mark', 'merged');
+		await expect(tab).toHaveAttribute('title', 'Pull requests · Merged');
+		await expect(tab).toHaveAccessibleDescription('Merged');
+		await tab.click();
+		await expect(page.getByTestId('pr-120').getByLabel('Merged')).toBeVisible();
+		await expect(page.getByTestId('pr-list').getByTestId('pr-dot')).toHaveCount(0);
 	});
 
 	test('@smoke no tab off a forge, and a signed-out gh leads to Settings', async ({ page }) => {
@@ -149,7 +179,7 @@ test.describe('pull requests tab', () => {
 
 		const tab = page.getByRole('tab', { name: 'Merge requests' });
 		await tab.click();
-		await expect(tab).toHaveAttribute('title', 'Merge requests');
+		await expect(tab).toHaveAttribute('title', 'Merge requests · Checks running');
 		const first = page.getByTestId('pr-42');
 		await expect(first).toContainText('!42');
 		await expect(page.getByTestId('pr-42-merge')).toHaveText('Merge: Needs approval');

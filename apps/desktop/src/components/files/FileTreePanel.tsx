@@ -1,4 +1,4 @@
-import type { CheckRollup, DirEntry, PullRequests } from '@factorai/types';
+import type { DirEntry } from '@factorai/types';
 import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import {
@@ -30,7 +30,7 @@ import IconGitLab from '~icons/simple-icons/gitlab';
 import IconLinear from '~icons/simple-icons/linear';
 import { IconButton } from '@factorai/ui';
 import { ChangesView } from '@components/files/ChangesView';
-import { PullRequestsView, RollupDot } from '@components/forge/PullRequestsView';
+import { PR_MARK, PullRequestDot, PullRequestsView } from '@components/forge/PullRequestsView';
 import { FileTreeNode } from '@components/files/FileTreeNode';
 import { FileTreeProvider } from '@components/files/fileTreeContext';
 import { GraphView } from '@components/graph/GraphView';
@@ -42,6 +42,7 @@ import { useIssueTracker } from '@hooks/useIssueTracker';
 import { useRefreshIssues } from '@hooks/useLinkedIssues';
 import { usePullRequests } from '@hooks/usePullRequests';
 import { forgeTerms } from '@lib/forgeTerms';
+import { tabMark } from '@lib/pullRequests';
 import { queryKeys } from '@lib/queryKeys';
 import { checkoutLabel } from '@hooks/useWorktrees';
 import { useActiveProject } from '@hooks/useActiveProject';
@@ -169,6 +170,7 @@ function PanelBody() {
 	const holdPr = storedTab === 'pr' && settling;
 	const showPrTab = onForge || holdPr;
 	const forge = pullRequests?.forge ?? null;
+	const prMark = tabMark(pullRequests);
 	const terms = forgeTerms(forge);
 	// The same for a stored `issues` in a project with no tracker (F34).
 	const tracker = useIssueTracker();
@@ -272,7 +274,18 @@ function PanelBody() {
 							}
 							active={tab === 'pr'}
 							named={named}
-							badge={<RollupDot rollup={openRollup(pullRequests)} />}
+							detail={prMark ? PR_MARK[prMark].label : undefined}
+							describedBy={prMark ? 'panel-pr-mark' : undefined}
+							badge={
+								prMark && (
+									<>
+										<PullRequestDot mark={prMark} />
+										<span id="panel-pr-mark" className="sr-only">
+											{PR_MARK[prMark].label}
+										</span>
+									</>
+								)
+							}
 						/>
 					)}
 				</div>
@@ -608,13 +621,6 @@ function ChangesTab({ active, named }: { active: boolean; named: boolean }) {
 			}
 		/>
 	);
-}
-
-/** The checks of the PR you are most likely working on — the first, when it
- *  is open. A merged PR's green is history, not news, so it draws no dot. */
-function openRollup(prs: PullRequests | undefined): CheckRollup {
-	const first = prs?.pullRequests[0];
-	return first?.state === 'open' ? first.rollup : 'none';
 }
 
 /** The project directory as a tree node, so the root row behaves like any

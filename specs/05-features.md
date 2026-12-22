@@ -8320,8 +8320,8 @@ Added 2026-12-21 for #142. The same rules, one CLI over; what differs:
 ### The PR tab
 
 The last tab in the panel (F12, Q18), drawn with the forge's mark
-and named **PR** when names are drawn (its `aria-label` and tooltip say "Pull
-requests"); on GitLab, **MR** and "Merge requests", and a card's number reads
+and named **PR** when names are drawn (its `aria-label` says "Pull
+requests", and its tooltip adds what the dot says); on GitLab, **MR** and "Merge requests", and a card's number reads
 `!42` rather than `#42`. **It exists only on a GitHub or GitLab checkout**: the
 answer is one of `ready`, `cliMissing`, `signedOut`, `unreachable`,
 `noDefaultRepo` or `failed`. On `noForge`, `noRepository` or `detached` the
@@ -8329,14 +8329,29 @@ strip keeps three tabs, and a stored `pr` draws Files until the next forge
 checkout. The switch in Settings ›
 Integrations removes it everywhere and stops every call.
 
-Beside the mark, **a dot for the checks of the first PR when it is open**
-(green passed, a hollow grey ring while running, red failed). Never amber: a
-running check resolves by itself, and amber is the human's turn (DESIGN.md).
-A merged or closed PR draws none: its checks are history, not news.
+Beside the mark, **one dot for the first PR** (owner decision, 2026-12-22): its
+checks while it is open, and how it ended after that.
+
+| First PR | Dot |
+|---|---|
+| Open or draft, checks passed | green |
+| Open or draft, a check failed | red |
+| Open or draft, checks running | hollow grey ring |
+| Open or draft, no checks | green, and the tooltip says "Open, no checks" |
+| Merged | purple (`done`, DESIGN.md) |
+| Closed without merging | grey |
+
+So a tab with no dot is a branch with no PR. **Merged is the one to notice**:
+where one session is one PR, it says the session has nothing left to do. Never
+amber: a running check resolves by itself, and amber is the human's turn
+(DESIGN.md). The tab's tooltip and its description for a screen reader say the
+same in words.
 
 The tab lists **every PR whose head is the branch**, open first and newest
 first, as cards. The first is expanded; the rest are collapsed. A card's row:
-state icon, number, title, roll-up dot. Expanded: the state, `base ← head`,
+state icon, number, title. **A collapsed card of an open PR adds the dot of its
+checks**, since its list of checks is hidden; an expanded card, or a merged or
+closed PR, draws none. Expanded: the state, `base ← head`,
 lines added and removed, the last update; the review decision (GitHub) or the
 merge status (GitLab) when there is one; **the checks, failures first, then running, then passed, then skipped**,
 each opening its page in the browser when it has an `http(s)` link; the **sessions of this
@@ -8357,9 +8372,12 @@ sidebar's order with a count of the rest; and **Open in browser**.
 decides whether the tab exists (`noForge` never lists anything; at most it
 reads `gh`'s and `glab`'s host lists, once each per ten minutes, and probes for
 a CLI that is not installed no more often than that). Then every
-60s **only while the PR tab is in front and the window has focus**, again on a
-change of branch (the query is keyed by it), and on the refresh button. Nothing
-asks while the panel is closed.
+60s **while the window has focus**, again on a change of branch (the query is
+keyed by it), and on the refresh button. Nothing asks while the panel is closed.
+**With another tab in front, it asks only while the dot can still change**: the
+first PR is open, the branch has no PR yet, or the forge did not answer. A
+merged or closed first PR is settled, so the asking stops until the PR tab is in
+front again (owner decision, 2026-12-22).
 
 **While an answer is on its way** — the first one, or a new checkout's or
 branch's — a stored `pr` keeps the PR tab, drawn with a generic pull-request
@@ -8530,7 +8548,8 @@ first and otherwise the latest link first. The first card is expanded.
   labels; the assignee ("You" when it is you), up to four lines of
   the description, how it was linked and **Unlink**, then **Add to prompt** and
   **Open**, which opens it in the browser. State marks use the colours of
-  DESIGN.md, and never amber.
+  DESIGN.md, and never amber: green for work under way, and purple (`done`) for
+  a completed issue, as for a merged PR.
 - **The field links an issue.** In it and empty, it offers open issues: on Linear
   yours, on a forge the repository's with yours first, because most have no
   assignee. Typing searches the whole workspace, or the repository; a key, a number
