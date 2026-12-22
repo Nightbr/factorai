@@ -18,7 +18,7 @@ own, and so is the token.
 2. Open **Settings › Integrations**. The **GitLab** card opens by itself while something is missing.
 3. Press **Open a terminal**. It types `glab auth login` into a terminal in the project. Press Enter
    there to run it, and follow its questions. With no project open, run the command in any terminal.
-4. Come back to **Settings › Integrations**. The badge says **Connected**, and the card lists each
+4. Come back to **Settings › Integrations**. The badge says **Connected**. Unfold the card to see each
    account and its host.
 
 <Shot
