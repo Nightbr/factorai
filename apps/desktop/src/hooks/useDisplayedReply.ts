@@ -2,6 +2,7 @@ import type { UnreadSession } from '@factorai/types';
 import { focusManager, useQuery, useQueryClient } from '@tanstack/react-query';
 import { type RefObject, useEffect } from 'react';
 import type { PooledTerm } from '@components/terminal/Terminal';
+import { type ReplyEnding, replyEnding, showsEnding } from '@lib/paintedReply';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 
@@ -27,24 +28,17 @@ function visible(node: HTMLElement): boolean {
 
 // A transcript can reach the index before the CLI paints, or while a resume
 // is still at its welcome screen. Only match the visible grid, never history.
-function compact(text: string): string {
-	return text.replace(/[\s*`_~]/gu, '');
-}
-
-function showsReply({ term, host, disposed }: PooledTerm, ending: string) {
-	if (disposed || !ending) return false;
+function showsReply({ term, host, disposed }: PooledTerm, ending: ReplyEnding) {
+	if (disposed) return false;
 	const buffer = term.buffer.active;
 	if (buffer.viewportY !== buffer.baseY) return false;
-	// The buffer can be ahead of the DOM renderer. Check what painted, and
-	// keep short answers like "No" from matching a word in the CLI chrome.
+	// The buffer can be ahead of the DOM renderer. Check what painted.
 	const grid = host.querySelector('.xterm-rows');
 	if (!grid) return false;
-	if (ending.length < 12) {
-		return Array.from(grid.children).some(
-			(row) => compact(row.textContent ?? '').replace(/^[•⏺●]/u, '') === ending,
-		);
-	}
-	return compact(grid.textContent ?? '').includes(ending);
+	return showsEnding(
+		Array.from(grid.children, (row) => row.textContent ?? ''),
+		ending,
+	);
 }
 
 /** F10, ADR-0083. A mounted route, delivered notification or terminal focus
@@ -59,13 +53,13 @@ export function useDisplayedReply(
 	useEffect(() => {
 		const node = entry?.host ?? container.current;
 		if (!node || !text) return;
-		const ending = compact(text.slice(-512)).slice(-80);
+		const ending = entry && replyEnding(text);
 		let frame = 0;
 		let pending = false;
 		const check = () => {
 			frame = 0;
 			if (pending || !container.current?.contains(node) || !visible(node)) return;
-			if (entry && !showsReply(entry, ending)) return;
+			if (entry && ending && !showsReply(entry, ending)) return;
 			pending = true;
 			void cmd
 				.markSessionViewed(activity)
