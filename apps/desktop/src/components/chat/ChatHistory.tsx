@@ -6,13 +6,16 @@ import {
 	ChevronRight,
 	ChevronUp,
 	Copy,
+	CircleHelp,
 	MessageSquare,
 	User,
 	Wrench,
 } from 'lucide-react';
-import { memo, useLayoutEffect, useRef, useState } from 'react';
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
 import { ChatLink, ChatLinks, UserMessage } from './ChatLinks';
+import { QuestionCard } from './QuestionCard';
+import { questionsFor, recordedAnswers } from './questions';
 import { useTerminalStore } from '@store/terminalStore';
 import { emptyDraft, useChatStore } from '@store/chatStore';
 import { AgentMark } from '@components/layout/AgentMark';
@@ -143,20 +146,52 @@ function toolDetails(item: ChatRow) {
 
 function Activity({ row, result }: Entry) {
 	const failed = row.failed || result?.failed;
+	const question = row.name === 'AskUserQuestion' || row.name === 'request_user_input';
+	const set =
+		question && result
+			? questionsFor(row, row.name === 'AskUserQuestion' ? 'claude' : 'codex')
+			: null;
+	const answers = set && result ? recordedAnswers(set, result) : [];
 	const summary = toolSummary(row.text);
 	return (
 		<details className="group/tool rounded-md border border-border bg-card text-xs">
 			<summary className="flex h-7 list-none items-center gap-2 px-2 text-muted-foreground hover:text-foreground">
 				<ChevronRight className="size-3 shrink-0 group-open/tool:rotate-90" />
-				<Wrench className="size-3.5 shrink-0" />
+				{question ? (
+					<CircleHelp className="size-3.5 shrink-0" />
+				) : (
+					<Wrench className="size-3.5 shrink-0" />
+				)}
 				<span className="max-w-[40%] truncate font-medium text-secondary-foreground">
-					{row.name || (row.kind === 'call' ? 'Tool' : 'Tool result')}
+					{question
+						? answers.length
+							? 'Answered'
+							: 'Question'
+						: row.name || (row.kind === 'call' ? 'Tool' : 'Tool result')}
 				</span>
-				<span className="min-w-0 flex-1 truncate font-mono" title={summary}>
+				<span className={cn('min-w-0 flex-1 truncate', !question && 'font-mono')} title={summary}>
 					{summary}
 				</span>
+				{!!answers.length && (
+					<span
+						className="max-w-[50%] truncate font-medium text-foreground"
+						title={answers.join(' · ')}
+					>
+						{answers.join(' · ')}
+					</span>
+				)}
 				{failed && <span className="text-destructive">Failed</span>}
 			</summary>
+			{set && !!answers.length && (
+				<dl className="grid gap-1 border-t border-border p-2 text-sm">
+					{set.questions.map((q, i) => (
+						<div key={q.question}>
+							<dt className="text-xs text-muted-foreground">{q.question}</dt>
+							<dd className="[overflow-wrap:anywhere]">{answers[i]}</dd>
+						</div>
+					))}
+				</dl>
+			)}
 			{[row, result].map(
 				(item) =>
 					item && (
@@ -264,6 +299,10 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 	const [following, setFollowing] = useState(true);
 	const before = pages.at(-1) ?? null;
 	const working = useTerminalStore((s) => s.bySession[sessionId]?.status === 'working');
+	const questionTerminal = useTerminalStore((s) => {
+		const live = s.bySession[sessionId];
+		return live?.attention === 'question' && live.status !== 'working' ? live.terminalId : null;
+	});
 	const unread = useUnreadSession(sessionId);
 	const pane = useRef<HTMLDivElement>(null);
 	const history = useQuery({
@@ -276,6 +315,21 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 		refetchOnWindowFocus: before === null,
 	});
 	const page = history.data;
+	// On the first Codex turn, adoption and the index event can both arrive
+	// before the question lands in the rollout. Catch up only while a
+	// blocking question is missing from the page the user is following (F3).
+	const last = page?.rows.at(-1);
+	const missingQuestion =
+		last?.kind !== 'call' ||
+		(last.name !== 'request_user_input' && last.name !== 'AskUserQuestion');
+	const { refetch } = history;
+	useEffect(() => {
+		if (!indexed || !questionTerminal || !following || before !== null || !missingQuestion) return;
+		const timers = [250, 1000, 3000].map((ms) =>
+			window.setTimeout(() => void refetch({ cancelRefetch: false }), ms),
+		);
+		return () => timers.forEach((timer) => clearTimeout(timer));
+	}, [before, following, indexed, missingQuestion, questionTerminal, refetch]);
 	const earlier = page?.before;
 	const latest = page?.rows
 		.slice()
@@ -290,8 +344,9 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 		follow();
 		const observer = new ResizeObserver(follow);
 		observer.observe(el);
+		if (questionTerminal && el.firstElementChild) observer.observe(el.firstElementChild);
 		return () => observer.disconnect();
-	}, [page, following]);
+	}, [page, following, questionTerminal]);
 	useLayoutEffect(
 		() =>
 			useChatStore.subscribe((now, previous) => {
@@ -369,7 +424,21 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 					<ChatLinks root={root}>
 						{page &&
 							pairTools(page.rows).map(({ row, result }) =>
-								row.kind === 'call' || row.kind === 'result' ? (
+								questionTerminal &&
+								before === null &&
+								row.kind === 'call' &&
+								row === page.rows.at(-1) &&
+								!result ? (
+									<QuestionCard
+										key={row.key}
+										sessionId={sessionId}
+										terminalId={questionTerminal}
+										row={row}
+										agent={agent}
+									>
+										<Activity row={row} />
+									</QuestionCard>
+								) : row.kind === 'call' || row.kind === 'result' ? (
 									<Activity key={row.key} row={row} result={result} />
 								) : (
 									<Message
