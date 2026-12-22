@@ -3,6 +3,7 @@ import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import {
 	ChevronsDownUp,
+	CircleDot,
 	FileDiff,
 	Files,
 	FolderGit2,
@@ -168,7 +169,8 @@ function PanelBody() {
 	// The same for a stored `issues` in a project with no tracker (F34).
 	const tracker = useIssueTracker();
 	const showIssuesTab =
-		tracker === 'linear' || (storedTab === 'issues' && tracker === undefined && Boolean(projectId));
+		Boolean(tracker?.tracker) ||
+		(storedTab === 'issues' && tracker === undefined && Boolean(projectId));
 	const refreshIssues = useRefreshIssues();
 	const hidden = (storedTab === 'pr' && !showPrTab) || (storedTab === 'issues' && !showIssuesTab);
 	const tab = hidden ? 'files' : storedTab;
@@ -238,13 +240,14 @@ function PanelBody() {
 						active={tab === 'graph'}
 						nameClass={nameClass}
 					/>
-					{/* Only for a project with a tracker, drawn as that tracker (F34).
+					{/* Only for a project with a tracker (F34): Linear's mark for Linear,
+					    and an issue's for a forge, whose own mark is the PR tab's.
 					    No count and no dot: a link is not something to act on. */}
 					{showIssuesTab && (
 						<TabButton
 							tab="issues"
 							label="Issues"
-							icon={IconLinear}
+							icon={tracker?.tracker === 'linear' ? IconLinear : CircleDot}
 							active={tab === 'issues'}
 							nameClass={nameClass}
 						/>

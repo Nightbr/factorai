@@ -39,11 +39,14 @@ test.describe('integrations', () => {
 		const modal = page.getByTestId('settings-modal');
 		await expect(modal.getByTestId('settings-gh-state')).toHaveText(/not signed in/i);
 		await expect(modal.getByTestId('settings-gh-hosts')).toContainText('octo-user');
-		// Grouped by kind, each card folded to its header like an agent's. GitHub
-		// opens by itself because it needs you; a connected glab stays folded.
-		await expect(modal.getByTestId('settings-integrations-forges')).toContainText(
-			/forge platforms/i,
-		);
+		// Each service once, folded to its header like an agent's card. GitHub opens
+		// by itself because it needs you; a connected glab stays folded.
+		const connections = modal.getByTestId('settings-integrations-connections');
+		await expect(connections.getByRole('heading', { level: 4 })).toHaveText([
+			/^GitHubPull requests, issues/,
+			/^GitLabMerge requests/,
+			/^LinearIssues/,
+		]);
 		await expect(modal.getByTestId('settings-integration-github-toggle')).toHaveAttribute(
 			'aria-expanded',
 			'true',
@@ -97,9 +100,6 @@ test.describe('integrations', () => {
 		await page.getByTestId('open-settings').click();
 		await page.getByTestId('settings-nav-integrations').click();
 		const modal = page.getByTestId('settings-modal');
-		await expect(modal.getByTestId('settings-integrations-trackers')).toContainText(
-			/issue trackers/i,
-		);
 		await expect(modal.getByTestId('settings-linear-state')).toHaveText(/not connected/i);
 		await expect(modal.getByTestId('settings-linear-connect')).toBeDisabled();
 

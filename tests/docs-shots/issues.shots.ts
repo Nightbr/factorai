@@ -12,6 +12,7 @@ const MINUTE = 60_000;
 
 function issue(key: string, title: string, over: Partial<Issue>): Issue {
 	return {
+		tracker: 'linear',
 		workspaceId: 'w-acme',
 		id: `id-${key}`,
 		key,
@@ -20,6 +21,7 @@ function issue(key: string, title: string, over: Partial<Issue>): Issue {
 		stateName: 'Todo',
 		stateKind: 'unstarted',
 		priority: null,
+		labels: [],
 		assignee: null,
 		assignedToMe: false,
 		excerpt: '',

@@ -1,13 +1,14 @@
-import type { IssueAnswer, IssueScope, LinkedIssue } from '@factorai/types';
+import type { IssueAnswer, IssueScope, LinkedIssue, Tracker } from '@factorai/types';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import { useMemo } from 'react';
 import { useActiveProject } from '@hooks/useActiveProject';
+import { useIssueTracker } from '@hooks/useIssueTracker';
 import { openFirst } from '@lib/issues';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 
-/** How often Linear is asked about the linked issues while they are on screen.
+/** How often the tracker is asked about the linked issues while they are on screen.
  *  A minute, as for pull requests: an issue moves when somebody moves it. */
 const ISSUE_POLL_MS = 60_000;
 
@@ -22,32 +23,36 @@ export function useIssueScope(): IssueScope | null {
 }
 
 /**
- * The linked issues, and whether Linear still answers for them (F34).
+ * The linked issues, and whether their tracker still answers for them (F34).
  *
  * **Two questions, because one of them can wait for a network.** What is linked
  * comes from the store and paints at once, offline included. The refresh writes
- * what Linear says into that store, and only its state comes back here.
+ * what the tracker says into that store, and only its state comes back here.
  *
  * Only the tab in front mounts this, and the global focus rule
  * (`lib/queryFocus.ts`) stops the poll while the window is in the background.
  */
-export function useLinkedIssues(scope: IssueScope): {
+export function useLinkedIssues(
+	projectId: string,
+	tracker: Tracker,
+	scope: IssueScope,
+): {
 	linked: LinkedIssue[] | undefined;
 	answer: IssueAnswer | undefined;
-	/** The store or the command failed. What Linear answers is never one. */
+	/** The store or the command failed. What a tracker answers is never one. */
 	error: Error | null;
 } {
 	const queryClient = useQueryClient();
 	const stored = useQuery({
-		queryKey: queryKeys.linkedIssues(scope),
-		queryFn: () => cmd.linkedIssues(scope),
+		queryKey: queryKeys.linkedIssues(tracker, scope),
+		queryFn: () => cmd.linkedIssues(tracker, scope),
 		staleTime: 0,
 	});
 	const refresh = useQuery({
-		queryKey: queryKeys.issueRefresh(scope),
+		queryKey: queryKeys.issueRefresh(tracker, scope),
 		queryFn: async () => {
-			const answer = await cmd.refreshIssues(scope, false);
-			await queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(scope) });
+			const answer = await cmd.refreshIssues(projectId, scope, false);
+			await queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(tracker, scope) });
 			return answer;
 		},
 		staleTime: ISSUE_POLL_MS,
@@ -64,18 +69,22 @@ export function useLinkedIssues(scope: IssueScope): {
 export function useRefreshIssues(): () => void {
 	const queryClient = useQueryClient();
 	const scope = useIssueScope();
+	const { projectId } = useActiveProject();
+	const tracker = useIssueTracker()?.tracker;
 	return () => {
-		if (!scope) return;
+		if (!scope || !projectId || !tracker) return;
 		// A search that failed is asked again too.
 		void queryClient.invalidateQueries({ queryKey: queryKeys.issueSearches() });
 		void queryClient
 			.fetchQuery({
-				queryKey: queryKeys.issueRefresh(scope),
-				queryFn: () => cmd.refreshIssues(scope, true),
+				queryKey: queryKeys.issueRefresh(tracker, scope),
+				queryFn: () => cmd.refreshIssues(projectId, scope, true),
 				staleTime: 0,
 				retry: false,
 			})
-			.then(() => queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(scope) }))
+			.then(() =>
+				queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(tracker, scope) }),
+			)
 			.catch(() => undefined);
 	};
 }

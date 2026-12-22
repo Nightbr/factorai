@@ -26,7 +26,7 @@ use crate::models::{
 	PullRequestCheck, PullRequestState, PullRequests, PullRequestsStatus,
 };
 use crate::services::agent_cli::{self, ClaudeCliStatus};
-use crate::services::forge::{self, HeadBranch};
+use crate::services::forge::{self, remote_path, HeadBranch};
 
 const GLAB: &str = "glab";
 
@@ -345,7 +345,7 @@ pub(crate) fn merge_requests(
 	let Ok(bin) = agent_cli::find_binary(GLAB, override_path) else {
 		return forge::status_only(PullRequestsStatus::CliMissing, branch);
 	};
-	let Some(source) = head.remote_url.as_deref().and_then(project_path) else {
+	let Some(source) = head.remote_url.as_deref().and_then(remote_path) else {
 		return failed(branch, "the remote's URL names no GitLab project".to_string());
 	};
 	let target = parent_project(repo, host, &source).unwrap_or_else(|| source.clone());
@@ -437,22 +437,6 @@ fn classify_failure(text: &str) -> PullRequestsStatus {
 	}
 }
 
-/// The project a remote URL names: its whole path, which on GitLab may hold
-/// nested groups (`group/sub/project`), without `.git`. `None` for a URL with
-/// no path.
-fn project_path(url: &str) -> Option<String> {
-	let path = if let Some((_, rest)) = url.split_once("://") {
-		rest.split_once('/')?.1
-	} else {
-		url.split_once(':')?.1
-	};
-	let path = path.trim_matches('/');
-	let path = path.strip_suffix(".git").unwrap_or(path);
-	(path.contains('/')).then(|| path.to_string())
-}
-
-/// The project behind the remote named `upstream`, when there is one on
-/// `host`.
 /// The project a fork's merge requests live in: the remote named `upstream`,
 /// otherwise `origin` when the branch is pushed somewhere else — both only on
 /// the same host. `None` when neither is another project (F33 § GitLab).
@@ -464,7 +448,7 @@ fn parent_project(repo: &Repository, host: &str, source: &str) -> Option<String>
 		if forge::url_host(url).as_deref() != Some(host.as_str()) {
 			return None;
 		}
-		project_path(url).filter(|p| p != source)
+		remote_path(url).filter(|p| p != source)
 	})
 }
 
@@ -765,19 +749,16 @@ mod tests {
 
 	#[test]
 	fn project_path_keeps_nested_groups() {
+		assert_eq!(remote_path("git@gitlab.com:octo/billing.git").as_deref(), Some("octo/billing"));
 		assert_eq!(
-			project_path("git@gitlab.com:octo/billing.git").as_deref(),
-			Some("octo/billing")
-		);
-		assert_eq!(
-			project_path("https://gitlab.corp.example/team/sub/svc.git/").as_deref(),
+			remote_path("https://gitlab.corp.example/team/sub/svc.git/").as_deref(),
 			Some("team/sub/svc")
 		);
 		assert_eq!(
-			project_path("ssh://git@gitlab.com:2222/octo/billing").as_deref(),
+			remote_path("ssh://git@gitlab.com:2222/octo/billing").as_deref(),
 			Some("octo/billing")
 		);
-		assert_eq!(project_path("https://gitlab.com/octo"), None);
+		assert_eq!(remote_path("https://gitlab.com/octo"), None);
 	}
 
 	#[test]

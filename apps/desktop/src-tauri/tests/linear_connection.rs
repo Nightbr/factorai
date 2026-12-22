@@ -3,7 +3,9 @@
 
 mod linear_stub;
 
-use factorai_lib::models::{IssueScope, IssueSource, LinearState, LinearStatus, SecretHome};
+use factorai_lib::models::{
+	IssueScope, IssueSource, LinearState, LinearStatus, SecretHome, Tracker, TrackerState,
+};
 use factorai_lib::services::linear::{self, Client};
 use factorai_lib::services::secrets::SecretError;
 use factorai_lib::services::{issue_keys, issues};
@@ -171,9 +173,9 @@ async fn the_real_api_answers_every_query_we_send() {
 		async move { linear::search(db, secrets, client, &text, 1).await.expect("search") }
 	};
 	let assigned = search(String::new()).await;
-	assert!(assigned.state == LinearState::Connected, "assigned");
+	assert!(assigned.state == TrackerState::Connected, "assigned");
 	let found = search("the".into()).await;
-	assert!(found.state == LinearState::Connected && !found.issues.is_empty(), "search");
+	assert!(found.state == TrackerState::Connected && !found.issues.is_empty(), "search");
 
 	let issue = found.issues[0].clone();
 	for reference in [issue.key.to_lowercase(), issue.url.clone()] {
@@ -183,15 +185,15 @@ async fn the_real_api_answers_every_query_we_send() {
 	let team = issue.key.split('-').next().unwrap_or_default();
 	let none =
 		search(format!("https://linear.app/{}/issue/{team}-999999", workspace_key(&w))).await;
-	assert!(none.state == LinearState::Connected && none.issues.is_empty(), "no such issue");
+	assert!(none.state == TrackerState::Connected && none.issues.is_empty(), "no such issue");
 
 	w.db.with_mut(|conn| issues::link(conn, "s1", &issue, IssueSource::Hand, 1)).expect("link");
 	let scope = IssueScope::Session("s1".into());
 	let again = linear::refresh(w.db.clone(), w.secrets.clone(), &client, scope.clone(), false, 5)
 		.await
 		.expect("refresh");
-	assert!(again.state == LinearState::Connected, "refresh");
-	let linked = w.db.read(|conn| issues::linked(conn, &scope)).expect("linked");
+	assert!(again.state == TrackerState::Connected, "refresh");
+	let linked = w.db.read(|conn| issues::linked(conn, Tracker::Linear, &scope)).expect("linked");
 	assert!(linked.len() == 1 && linked[0].issue.fetched_at == 5, "refreshed");
 	assert!(!linked[0].issue.missing, "still there");
 
@@ -211,7 +213,7 @@ async fn the_real_api_answers_every_query_we_send() {
 	.expect("remember");
 	let scope = IssueScope::Session("s2".into());
 	let keys = linear::refresh(w.db.clone(), w.secrets.clone(), &client, scope.clone(), false, 5);
-	assert!(keys.await.expect("refresh").state == LinearState::Connected, "keys");
-	let linked = w.db.read(|conn| issues::linked(conn, &scope)).expect("linked");
+	assert!(keys.await.expect("refresh").state == TrackerState::Connected, "keys");
+	let linked = w.db.read(|conn| issues::linked(conn, Tracker::Linear, &scope)).expect("linked");
 	assert!(linked.len() == 1 && linked[0].issue.id == issue.id, "the one that is an issue");
 }

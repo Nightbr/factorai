@@ -33,6 +33,7 @@ import type {
 	ProfileInput,
 	ProfilesChangedEvent,
 	Project,
+	ProjectTracker,
 	QuitRequestedEvent,
 	Routine,
 	RoutineFireEvent,
@@ -63,6 +64,7 @@ import type {
 	AgentId,
 	SessionAdoptedEvent,
 	Spawned,
+	Tracker,
 	TrackerChoice,
 } from '@factorai/types';
 import { createTerminalDelivery } from './terminalDelivery';
@@ -314,26 +316,31 @@ export const cmd = {
 	/** Forget the workspace and delete the key. `message` says so when the key
 	 *  could not be deleted. */
 	linearDisconnect: () => invoke<LinearStatus>('linear_disconnect'),
-	/** The issues linked in a scope, as Linear last described them (F34). Reads
+	/** The issues linked in a scope, as `tracker` last described them (F34). Reads
 	 *  the store, so it answers offline. */
-	linkedIssues: (scope: IssueScope) => invoke<LinkedIssue[]>('linked_issues', { scope }),
-	/** Ask Linear about those issues again. `byHand` may make the keychain ask
+	linkedIssues: (tracker: Tracker, scope: IssueScope) =>
+		invoke<LinkedIssue[]>('linked_issues', { tracker, scope }),
+	/** Ask the project's tracker about those issues again. `byHand` may make the keychain ask
 	 *  the human to unlock it; the poll never does. */
-	refreshIssues: (scope: IssueScope, byHand: boolean) =>
-		invoke<IssueAnswer>('refresh_issues', { scope, byHand }),
-	/** Nothing typed is the open issues assigned to you; a key or a Linear URL is
-	 *  that issue; anything else is searched for. */
-	searchIssues: (text: string) => invoke<IssueAnswer>('search_issues', { text }),
+	refreshIssues: (projectId: string, scope: IssueScope, byHand: boolean) =>
+		invoke<IssueAnswer>('refresh_issues', { projectId, scope, byHand }),
+	/** Nothing typed is the open issues most likely meant; a key, a number or a URL
+	 *  is that issue; anything else is searched for. */
+	searchIssues: (projectId: string, text: string) =>
+		invoke<IssueAnswer>('search_issues', { projectId, text }),
 	/** Link by hand, which is also what undoes an unlink. */
 	linkIssue: (sessionId: string, issue: Issue) => invoke<void>('link_issue', { sessionId, issue }),
 	unlinkIssue: (sessionId: string, issue: Issue) =>
 		invoke<void>('unlink_issue', {
 			sessionId,
+			tracker: issue.tracker,
 			workspaceId: issue.workspaceId,
 			issueId: issue.id,
 		}),
-	/** The tracker of a project that does not choose its own. */
+	/** The choice a project that does not make its own gets. */
 	defaultTracker: () => invoke<TrackerChoice>('default_tracker'),
+	/** What a project's choice, or the default, comes to. May wait for `gh`. */
+	projectTracker: (projectId: string) => invoke<ProjectTracker>('project_tracker', { projectId }),
 	/** Null goes back to the app's default. */
 	setProjectTracker: (projectId: string, tracker: TrackerChoice | null) =>
 		invoke<void>('set_project_tracker', { projectId, tracker }),
@@ -954,7 +961,10 @@ interface TestFixture {
 	linearStatus?: LinearStatus;
 	/** What `linear_connect` answers. Absent → connected to a made-up Acme. */
 	linearConnect?: LinearStatus;
-	/** Every issue Linear has (F34): what a search finds and a refresh returns.
+	/** The GitHub repository of a project, per project id (F34). */
+	repositories?: Record<string, string>;
+	/** Every issue there is (F34): what a search finds and a refresh returns.
+	 *  Each is its own tracker's.
 	 *  The ones assigned to you are those with `assignedToMe`. */
 	issues?: Issue[];
 	/** What is linked, per session. The link and unlink mocks write back into it. */
@@ -1048,8 +1058,12 @@ function testFixture(): TestFixture | undefined {
 }
 
 /** `linked_issues` over the fixture: each issue once, latest link first. */
-function mockLinkedIssues(fx: TestFixture | undefined, scope: IssueScope): LinkedIssue[] {
-	if (!fx?.linearStatus) return [];
+function mockLinkedIssues(
+	fx: TestFixture | undefined,
+	tracker: Tracker,
+	scope: IssueScope,
+): LinkedIssue[] {
+	if (!fx || (tracker === 'linear' && !fx.linearStatus)) return [];
 	const sessions = Object.values(fx.sessionsByProject ?? {}).flat();
 	const inScope = Object.entries(fx.issueLinks ?? {}).filter(([id]) =>
 		scope.kind === 'session'
@@ -1068,12 +1082,31 @@ function mockLinkedIssues(fx: TestFixture | undefined, scope: IssueScope): Linke
 	);
 	links.sort((a, b) => b.link.linkedAt - a.link.linkedAt);
 	return (fx.issues ?? [])
+		.filter((issue) => issue.tracker === tracker)
 		.map((issue) => ({
 			issue,
 			links: links.filter((l) => l.issueId === issue.id).map((l) => l.link),
 		}))
 		.filter((l) => l.links.length > 0)
 		.sort((a, b) => (b.links[0]?.linkedAt ?? 0) - (a.links[0]?.linkedAt ?? 0));
+}
+
+/** `default_tracker` over the fixture. */
+function mockDefaultTracker(fx: TestFixture | undefined): TrackerChoice {
+	const connected = fx?.linearStatus && fx.linearStatus.state !== 'notConnected';
+	const chosen = fx?.settings?.issuesDefaultTracker as TrackerChoice | undefined;
+	return chosen ?? (connected ? 'linear' : 'none');
+}
+
+/** `project_tracker` over the fixture: a default that does not fit is no tracker,
+ *  and a project's own choice stays to say so. */
+function mockProjectTracker(fx: TestFixture | undefined, projectId: string): ProjectTracker {
+	const own = fx?.projects?.find((p) => p.id === projectId)?.tracker ?? null;
+	const choice = own ?? mockDefaultTracker(fx);
+	const repository = fx?.repositories?.[projectId] ?? null;
+	if (choice === 'none' || (choice === 'github' && !repository && !own))
+		return { tracker: null, repository: null };
+	return { tracker: choice, repository: choice === 'github' ? repository : null };
 }
 
 /** What `linear_status` answers with no connection (F34). */
@@ -1904,11 +1937,10 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'linear_disconnect':
 			if (fx) fx.linearStatus = undefined;
 			return LINEAR_OFF as unknown as T;
-		case 'default_tracker': {
-			const chosen = fx?.settings?.issuesDefaultTracker;
-			const connected = fx?.linearStatus && fx.linearStatus.state !== 'notConnected';
-			return (chosen ?? (connected ? 'linear' : 'none')) as unknown as T;
-		}
+		case 'default_tracker':
+			return mockDefaultTracker(fx) as unknown as T;
+		case 'project_tracker':
+			return mockProjectTracker(fx, String(args?.projectId)) as unknown as T;
 		case 'set_project_tracker': {
 			const tracker = (args?.tracker ?? null) as TrackerChoice | null;
 			if (fx?.projects) {
@@ -1917,14 +1949,20 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			return undefined as unknown as T;
 		}
 		case 'linked_issues':
-			return mockLinkedIssues(fx, args?.scope as IssueScope) as unknown as T;
+			return mockLinkedIssues(
+				fx,
+				args?.tracker as Tracker,
+				args?.scope as IssueScope,
+			) as unknown as T;
 		case 'refresh_issues': {
-			const state = fx?.linearStatus?.state ?? 'notConnected';
+			const { tracker } = mockProjectTracker(fx, String(args?.projectId));
+			const state =
+				tracker === 'linear' ? (fx?.linearStatus?.state ?? 'notConnected') : 'connected';
 			const scope = args?.scope as IssueScope | undefined;
 			const named = scope?.kind === 'session' ? (fx?.issueKeys?.[scope.id] ?? []) : [];
-			// What the session names and Linear knows becomes a link, once.
+			// What the session names and the tracker knows becomes a link, once.
 			for (const { key, source } of named) {
-				const issue = fx?.issues?.find((i) => i.key === key);
+				const issue = fx?.issues?.find((i) => i.key === key && i.tracker === tracker);
 				const links = (scope && fx?.issueLinks?.[scope.id]) ?? [];
 				if (!fx || !scope || !issue || links.some((l) => l.issueId === issue.id)) continue;
 				fx.issueLinks = {
@@ -1938,13 +1976,23 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			const text = String(args?.text ?? '')
 				.trim()
 				.toLowerCase();
-			const key = text.match(/issue\/([a-z0-9]+-\d+)/)?.[1] ?? text;
+			const { tracker, repository } = mockProjectTracker(fx, String(args?.projectId));
+			// `BIL-1` or its URL; on a forge `93`, `#93` or its URL.
+			const url = text.match(/github\.com\/(.+)\/issues\/(\d+)/);
+			const number = text.match(/^#?(\d+)$/)?.[1];
+			const key = url
+				? `${url[1]}#${url[2]}`
+				: tracker === 'github' && number
+					? `${repository?.toLowerCase()}#${number}`
+					: (text.match(/issue\/([a-z0-9]+-\d+)/)?.[1] ?? text);
 			const open = (i: Issue) => !['completed', 'canceled', 'duplicate'].includes(i.stateKind);
-			const issues = (fx?.issues ?? []).filter((i) =>
-				text === ''
-					? i.assignedToMe && open(i)
-					: i.key.toLowerCase() === key || i.title.toLowerCase().includes(text),
-			);
+			const issues = (fx?.issues ?? [])
+				.filter((i) => i.tracker === tracker)
+				.filter((i) =>
+					text === ''
+						? (tracker === 'github' || i.assignedToMe) && open(i)
+						: i.key.toLowerCase() === key || i.title.toLowerCase().includes(text),
+				);
 			const failed = fx?.issueSearch;
 			return (failed
 				? { ...failed, issues: [] }

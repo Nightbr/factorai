@@ -97,9 +97,9 @@ export interface SettingsValues extends Prefs {
 	defaultTracker: TrackerChoice | null;
 }
 
-/** The stored tracker, by the rule Rust's `TrackerChoice::parse` applies. */
+/** The stored choice, by the rule Rust's `TrackerChoice::parse` applies. */
 export function trackerOf(value: string | null | undefined): TrackerChoice | null {
-	return value === 'linear' || value === 'none' ? value : null;
+	return value === 'linear' || value === 'github' || value === 'none' ? value : null;
 }
 
 /** A stored channel as a channel: anything but `alpha` is stable, the rule

@@ -10,7 +10,7 @@ import {
 	SettingRow,
 	Switch,
 } from '@factorai/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, RefreshCw, TriangleAlert, X } from 'lucide-react';
 import { type ComponentType, type ReactNode, type SVGProps, useState } from 'react';
 import IconGitHub from '~icons/simple-icons/github';
@@ -21,7 +21,8 @@ import { openShellWithInput } from '@components/terminal/shells';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useDefaultTracker } from '@hooks/useIssueTracker';
 import { queryKeys } from '@lib/queryKeys';
-import { binaryOverride } from '@lib/settingsDraft';
+import { TRACKER_NAME } from '@lib/issues';
+import { binaryOverride, trackerOf } from '@lib/settingsDraft';
 import { openOutside } from '@lib/openOutside';
 import { cmd } from '@lib/tauri';
 import type { BinaryProbe } from '@components/settings/AgentsSection';
@@ -37,7 +38,8 @@ interface ForgeCli {
 	name: string;
 	icon: ComponentType<SVGProps<SVGSVGElement>>;
 	cliName: string;
-	/** What the forge calls them, for the sentences that say what is hidden. */
+	/** What is read through it, for the card's header and the sentences that say
+	 *  what is hidden. */
 	items: string;
 	signIn: string;
 	installUrl: string;
@@ -54,7 +56,7 @@ const FORGES: ForgeCli[] = [
 		name: 'GitHub',
 		icon: IconGitHub,
 		cliName: 'GitHub CLI',
-		items: 'Pull requests',
+		items: 'Pull requests, issues',
 		signIn: 'gh auth login',
 		installUrl: 'https://cli.github.com',
 		installLabel: 'Open cli.github.com',
@@ -96,17 +98,18 @@ interface IntegrationsSectionProps {
 }
 
 /**
- * What factorai reads from outside the repository, one group per kind (F11).
+ * What factorai reads from outside the repository (F11). **Each service once**,
+ * under Connections, whatever it is read for; what sessions do with them is below,
+ * under On sessions.
  *
- * **Forge platforms** (F33, ADR-0082) go through their own CLIs, so those cards
+ * GitHub and GitLab (F33, ADR-0082) go through their own CLIs, so those cards
  * configure nothing secret: they say where `gh` and `glab` are, who they are
  * signed in as, and how to fix it when they are neither. Signing in is the CLI's
  * own flow, typed into a footer shell for the human to run.
  *
- * **Issue trackers** (F34, ADR-0094) have no CLI to lean on, so the Linear card
- * takes a key, and takes nothing from the draft here: it writes as you click.
- * The default tracker below it is a preference like the others, and waits for
- * Save.
+ * Linear (F34, ADR-0094) has no CLI to lean on, so its card takes a key, and takes
+ * nothing from the draft here: it writes as you click. What is under On sessions
+ * is a preference like the others, and waits for Save.
  */
 export function IntegrationsSection({
 	binaries,
@@ -123,9 +126,7 @@ export function IntegrationsSection({
 	const inForce = useDefaultTracker();
 	return (
 		<div className="space-y-4">
-			{/* One group per kind of integration, headed like Profiles' agent groups,
-			    each present only once it has a card (F11). */}
-			<IntegrationGroup id="forges" title="Forge platforms">
+			<IntegrationGroup id="connections" title="Connections">
 				{FORGES.map((forge) => (
 					<ForgeCard
 						key={forge.id}
@@ -137,6 +138,9 @@ export function IntegrationsSection({
 						onLeave={onLeave}
 					/>
 				))}
+				<LinearCard />
+			</IntegrationGroup>
+			<IntegrationGroup id="sessions" title="On sessions">
 				<div className="divide-y divide-border">
 					<SettingRow
 						label="Show pull requests on sessions"
@@ -150,32 +154,32 @@ export function IntegrationsSection({
 							onCheckedChange={onShowPullRequests}
 						/>
 					</SettingRow>
-				</div>
-			</IntegrationGroup>
-			<IntegrationGroup id="trackers" title="Issue trackers">
-				<LinearCard />
-				<SettingRow
-					label="Default issue tracker"
-					htmlFor="settings-default-tracker"
-					description="For projects that do not choose their own."
-				>
-					<Select
-						value={defaultTracker ?? inForce.data ?? 'none'}
-						onValueChange={(v) => onDefaultTracker(v === 'linear' ? 'linear' : 'none')}
+					<SettingRow
+						label="Default issue tracker"
+						htmlFor="settings-default-tracker"
+						description="For projects that do not choose their own. GitHub leaves out the ones hosted elsewhere."
 					>
-						<SelectTrigger
-							id="settings-default-tracker"
-							data-testid="settings-default-tracker"
-							className="w-32"
+						<Select
+							value={defaultTracker ?? inForce.data ?? 'none'}
+							onValueChange={(v) => onDefaultTracker(trackerOf(v) ?? 'none')}
 						>
-							<SelectValue />
-						</SelectTrigger>
-						<SelectContent>
-							<SelectItem value="linear">Linear</SelectItem>
-							<SelectItem value="none">None</SelectItem>
-						</SelectContent>
-					</Select>
-				</SettingRow>
+							<SelectTrigger
+								id="settings-default-tracker"
+								data-testid="settings-default-tracker"
+								className="w-32"
+							>
+								<SelectValue />
+							</SelectTrigger>
+							<SelectContent>
+								{(['linear', 'github', 'none'] as const).map((choice) => (
+									<SelectItem key={choice} value={choice}>
+										{TRACKER_NAME[choice]}
+									</SelectItem>
+								))}
+							</SelectContent>
+						</Select>
+					</SettingRow>
+				</div>
 			</IntegrationGroup>
 		</div>
 	);
@@ -223,6 +227,7 @@ function ForgeCard({
 	onProbed: (probe: BinaryProbe | null) => void;
 	onLeave: () => void;
 }) {
+	const queryClient = useQueryClient();
 	const query = useQuery({
 		queryKey: forge.queryKey,
 		queryFn: forge.check,
@@ -237,7 +242,12 @@ function ForgeCard({
 	const status = query.data;
 	const pending = query.isPending;
 	const fetching = query.isFetching;
-	const onRecheck = () => void query.refetch();
+	async function onRecheck() {
+		await query.refetch();
+		// The Issues tab reads through the same CLI (F34).
+		void queryClient.invalidateQueries({ queryKey: queryKeys.projectTrackers() });
+		void queryClient.invalidateQueries({ queryKey: queryKeys.issues() });
+	}
 	const [checking, setChecking] = useState(false);
 	const { projectId, root } = useActiveCheckout();
 	const badge = status ? STATE_BADGE[status.state] : null;
@@ -283,6 +293,7 @@ function ForgeCard({
 			id={forge.card}
 			icon={forge.icon}
 			name={forge.name}
+			provides={forge.items}
 			version={status?.version}
 			muted={!pending && status?.state === 'notInstalled'}
 			open={open}
@@ -305,8 +316,8 @@ function ForgeCard({
 					pending
 						? 'Looking…'
 						: status?.binaryPath
-							? `factorai reads ${forge.items.toLowerCase()} through ${forge.id} and stores no token. Signing in is ${forge.id}’s own.`
-							: `No ${forge.id} binary found. ${forge.items} stay hidden until there is one.`
+							? `factorai reads through ${forge.id} and stores no token. Signing in is ${forge.id}’s own.`
+							: `No ${forge.id} binary found. ${forge.name} has nothing to show until there is one.`
 				}
 				stacked
 			>
@@ -464,7 +475,7 @@ function NextStep({
 	return (
 		<SettingRow
 			label="No host answered"
-			description={`${forge.id} is signed in but could not reach its host: offline, or a VPN is down. ${forge.items} stay hidden until it answers.`}
+			description={`${forge.id} is signed in but could not reach its host: offline, or a VPN is down.`}
 			stacked
 		>
 			{recheck}

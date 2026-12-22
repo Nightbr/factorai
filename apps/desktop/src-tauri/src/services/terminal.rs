@@ -28,13 +28,14 @@ use uuid::Uuid;
 
 use crate::agents::{self, claude, codex, AgentDescriptor, IdSource};
 use crate::error::{AppError, AppResult};
+use crate::models::Tracker;
 use crate::services::agent_cli::find_agent_binary;
 use crate::services::agent_tools::{self, AgentTools, AgentToolsServer};
 use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
 use crate::services::ide::ui_state::UiState;
-use crate::services::linear::{AgentLink, SessionNow};
+use crate::services::issues::{AgentLink, SessionNow};
 use crate::services::osc_status::{Activity, Attention, ClaudeStatus, Signal, Source, State};
 use crate::services::osc_title::TitleScanner;
 use crate::services::proc_tree::{self, Background};
@@ -411,16 +412,17 @@ pub struct RoutineStore {
 	pub update: RoutineUpdate,
 }
 
-/// What a session's `linkIssue` tool needs (F34). Wired to Linear and the
+/// What a session's `linkIssue` tool needs (F34). Wired to the trackers and the
 /// `session_issues` table in `lib.rs`.
 #[derive(Clone)]
 pub struct IssueLinker {
-	/// Whether a project uses Linear. Asked per spawn, because elsewhere the
-	/// session is not offered the tool, and per call, because that can change.
-	pub offered: Arc<dyn Fn(&str) -> bool + Send + Sync>,
-	/// The project, the key or URL the agent gave, and the session's id now.
+	/// The tracker a project uses. Asked per spawn, because with none the session
+	/// is not offered the tool, and per call, because that can change.
+	pub offered: IssueTracker,
+	/// The project, what the agent named, and the session's id now.
 	pub link: IssueLink,
 }
+pub type IssueTracker = Arc<dyn Fn(&str) -> Option<Tracker> + Send + Sync>;
 pub type IssueLink = Arc<
 	dyn Fn(String, String, SessionNow) -> BoxFuture<'static, AppResult<AgentLink>> + Send + Sync,
 >;
@@ -1152,16 +1154,20 @@ impl TerminalManager {
 			}),
 		};
 		let mut tools = AgentTools::new(routines);
-		if let Some(linker) = self.issue_linker.as_ref().filter(|l| (l.offered)(project_id)) {
+		let offered = self.issue_linker.as_ref().and_then(|l| Some((l, (l.offered)(project_id)?)));
+		if let Some((linker, tracker)) = offered {
 			let (linker, project) = (linker.clone(), project_id.to_string());
 			let session = self.session_now(session_id);
-			tools = tools.with_link_issue(Arc::new(move |named| {
-				if (linker.offered)(&project) {
+			let link = move |named| {
+				if (linker.offered)(&project).is_some() {
 					return (linker.link)(project.clone(), named, session.clone());
 				}
-				let why = "This project no longer uses Linear in factorai.".to_string();
-				Box::pin(async { Ok(AgentLink::Refused(why)) })
-			}));
+				let why = "This project no longer has an issue tracker in factorai.".to_string();
+				let refused: BoxFuture<'static, _> =
+					Box::pin(async { Ok(AgentLink::Refused(why)) });
+				refused
+			};
+			tools = tools.with_link_issue(tracker, Arc::new(link));
 		}
 		tools
 	}
@@ -3231,13 +3237,15 @@ mod tests {
 	}
 
 	#[test]
-	fn an_agent_is_offered_linkissue_where_its_project_uses_linear() {
+	fn an_agent_is_offered_linkissue_where_its_project_has_a_tracker() {
 		let offered = Arc::new(AtomicBool::new(false));
 		let seen = Arc::new(StdMutex::new(Vec::new()));
 		let (o, s) = (offered.clone(), seen.clone());
 		let (mgr, _d, _e) = make_manager();
 		let mgr = mgr.with_issue_linker(IssueLinker {
-			offered: Arc::new(move |project| project == "p1" && o.load(Ordering::SeqCst)),
+			offered: Arc::new(move |project| {
+				(project == "p1" && o.load(Ordering::SeqCst)).then_some(Tracker::GitHub)
+			}),
 			link: Arc::new(move |project, named, _session| {
 				s.lock().unwrap().push((project, named));
 				Box::pin(async { Ok(AgentLink::Refused("asked".into())) })
@@ -3262,9 +3270,9 @@ mod tests {
 			ask(&tools, "tools/call", args)
 		};
 		assert!(call().contains("asked"));
-		// The human turned it off since: nobody asks Linear.
+		// The human turned it off since: nobody is asked.
 		offered.store(false, Ordering::SeqCst);
-		assert!(call().contains("no longer uses Linear"));
+		assert!(call().contains("no longer has an issue tracker"));
 		assert_eq!(*seen.lock().unwrap(), [("p1".to_string(), "BIL-1".to_string())]);
 	}
 

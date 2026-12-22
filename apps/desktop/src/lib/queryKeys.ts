@@ -1,4 +1,4 @@
-import type { AgentId, IssueScope, SettingKey } from '@factorai/types';
+import type { AgentId, IssueScope, SettingKey, Tracker, TrackerChoice } from '@factorai/types';
 
 export const queryKeys = {
 	// The projects prefix covers membership changes and sessions:changed (F10).
@@ -105,16 +105,28 @@ export const queryKeys = {
 	linear: () => ['linear'] as const,
 	/** `default_tracker` (F34). */
 	defaultTracker: () => ['default-tracker'] as const,
+	/** Every project's: a CLI that was just found or signed in may know a host. */
+	projectTrackers: () => ['project-tracker'] as const,
+	/** `project_tracker`, by the project's own choice and the default. Both, because
+	 *  one that does not fit is silent as a default and explained as a choice. */
+	projectTracker: (
+		projectId: string | null,
+		own: TrackerChoice | null,
+		fallback: TrackerChoice | undefined,
+	) => ['project-tracker', projectId, own, fallback] as const,
 	/** Everything the Issues tab shows (F34), for a change to the connection. */
 	issues: () => ['issues'] as const,
-	/** `linked_issues`: the store, which never waits for Linear. */
-	linkedIssues: (scope: IssueScope) => ['issues', 'linked', scope.kind, scope.id] as const,
-	/** `refresh_issues`: whether Linear answered, and what it said if not. */
-	issueRefresh: (scope: IssueScope) => ['issues', 'refresh', scope.kind, scope.id] as const,
+	/** `linked_issues`: the store, which never waits for a tracker. */
+	linkedIssues: (tracker: Tracker, scope: IssueScope) =>
+		['issues', 'linked', tracker, scope.kind, scope.id] as const,
+	/** `refresh_issues`: whether the tracker answered, and what it said if not. */
+	issueRefresh: (tracker: Tracker, scope: IssueScope) =>
+		['issues', 'refresh', tracker, scope.kind, scope.id] as const,
 	/** Every search, for a connection that changed or a refresh. */
 	issueSearches: () => ['issues', 'search'] as const,
 	/** `search_issues`, for what is typed. */
-	issueSearch: (text: string) => ['issues', 'search', text] as const,
+	issueSearch: (projectId: string, tracker: Tracker, text: string) =>
+		['issues', 'search', projectId, tracker, text] as const,
 	/** `forge_pull_requests` for one checkout on one branch (F33). Keyed by the
 	 *  checkout, not the project, because a worktree is its own branch and its
 	 *  own PRs; and by the branch, so a checkout of another one asks again. */

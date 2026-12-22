@@ -1,14 +1,15 @@
-import type { Issue } from '@factorai/types';
+import type { Issue, Tracker } from '@factorai/types';
 import { Input } from '@factorai/ui';
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
 import { Check, Plus } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useState } from 'react';
 import { IssueLine } from '@components/issues/IssueState';
 import { formatError } from '@lib/errors';
+import { shownKey, TRACKER_NAME, TRACKER_TERMS } from '@lib/issues';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 
-/** How long typing must pause before Linear is asked. */
+/** How long typing must pause before the tracker is asked. */
 const SEARCH_DEBOUNCE_MS = 250;
 
 const optionId = (issue: Issue) => `issue-option-${issue.id}`;
@@ -16,16 +17,22 @@ const optionId = (issue: Issue) => `issue-option-${issue.id}`;
 /**
  * The field that links an issue (F34), and what it finds in place of the cards.
  *
- * Empty, it offers your own open issues; a key or a Linear URL finds that issue;
- * anything else searches the workspace. A combobox: the arrows move and Enter
+ * Empty, it offers open issues, yours first or yours alone (ADR-0095); a key, a
+ * number or a URL finds that issue; anything else searches. A combobox: the arrows move and Enter
  * links, and the focus never leaves the field, so several can be linked in a row.
  */
 export function IssueSearch({
+	projectId,
+	tracker,
+	repository,
 	open,
 	onOpen,
 	linkedIds,
 	onLink,
 }: {
+	projectId: string;
+	tracker: Tracker;
+	repository: string | null;
 	open: boolean;
 	onOpen: (open: boolean) => void;
 	linkedIds: ReadonlySet<string>;
@@ -40,8 +47,8 @@ export function IssueSearch({
 	}, [text]);
 
 	const search = useQuery({
-		queryKey: queryKeys.issueSearch(asked),
-		queryFn: () => cmd.searchIssues(asked),
+		queryKey: queryKeys.issueSearch(projectId, tracker, asked),
+		queryFn: () => cmd.searchIssues(projectId, asked),
 		enabled: open,
 		// A failure is an answer too, and one not to keep.
 		staleTime: (query) => (query.state.data?.state === 'connected' ? 30_000 : 0),
@@ -53,7 +60,8 @@ export function IssueSearch({
 	const waiting = search.isPending || search.isPlaceholderData || asked !== text.trim();
 	const said = search.error ? formatError(search.error) : search.data?.message;
 
-	const nothing = waiting ? 'Asking Linear…' : asked === '' ? 'No open issue.' : 'No issue found.';
+	const asking = `Asking ${TRACKER_NAME[tracker]}…`;
+	const nothing = waiting ? asking : asked === '' ? 'No open issue.' : 'No issue found.';
 
 	function close() {
 		setText('');
@@ -91,7 +99,7 @@ export function IssueSearch({
 				aria-autocomplete="list"
 				aria-activedescendant={open && issues[at] ? optionId(issues[at]) : undefined}
 				data-testid="issue-search"
-				placeholder="Link an issue: search, key or URL"
+				placeholder={TRACKER_TERMS[tracker].placeholder}
 				spellCheck={false}
 				autoComplete="off"
 				className="px-2"
@@ -116,7 +124,7 @@ export function IssueSearch({
 						id="issue-results-heading"
 						className="px-1 text-muted-foreground text-xs uppercase tracking-wide"
 					>
-						{asked === '' ? 'Assigned to you' : 'Results'}
+						{asked === '' ? TRACKER_TERMS[tracker].suggested : 'Results'}
 					</p>
 					{/* Always there, so that a screen reader is told when it changes. */}
 					<p role="status" className="px-1 text-muted-foreground text-xs">
@@ -141,7 +149,7 @@ export function IssueSearch({
 									id={optionId(issue)}
 									role="option"
 									aria-selected={i === at}
-									aria-label={`${issue.key} ${issue.title}${linked ? ', linked' : ''}`}
+									aria-label={`${shownKey(issue, repository)} ${issue.title}${linked ? ', linked' : ''}`}
 									data-testid={`issue-option-${issue.key}`}
 									className={`flex w-full items-center gap-1.5 rounded px-1 py-1 text-left ${
 										i === at ? 'bg-secondary' : ''
@@ -151,7 +159,7 @@ export function IssueSearch({
 									onMouseMove={() => setActive(i)}
 									onClick={() => !linked && onLink(issue)}
 								>
-									<IssueLine issue={issue} />
+									<IssueLine issue={issue} repository={repository} />
 									<Mark
 										className={`size-3.5 shrink-0 ${linked ? 'text-foreground' : 'text-muted-foreground'}`}
 										aria-hidden
