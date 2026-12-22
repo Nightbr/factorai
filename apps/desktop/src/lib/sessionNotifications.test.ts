@@ -112,6 +112,40 @@ describe('createStatusTracker', () => {
 		]);
 	});
 
+	it('announces a question Codex asks while working once, then what blocks it', () => {
+		// ADR-0099: the session is still `working` while the question waits.
+		const tracker = createStatusTracker();
+		const asked = { ...live('working'), attention: 'question' as const };
+		tracker.observe({ s1: live('unknown') }, 0);
+		tracker.observe({ s1: live('working') }, 1000);
+		expect(tracker.observe({ s1: asked }, 5000)).toMatchObject([
+			{ kind: 'session-blocked', request: { reason: 'question' } },
+		]);
+		const approval = { ...live('waiting_input'), attention: 'permission' as const };
+		expect(tracker.observe({ s1: approval }, 9000)).toMatchObject([
+			{ kind: 'session-blocked', request: { reason: 'permission' } },
+		]);
+	});
+
+	it('does not repeat a question when it becomes what Codex waits for', () => {
+		const tracker = createStatusTracker();
+		tracker.observe({ s1: { ...live('working'), attention: 'question' } }, 0);
+		const stopped = { ...live('waiting_input'), attention: 'question' as const };
+		expect(tracker.observe({ s1: stopped }, 9000)).toEqual([]);
+	});
+
+	it('announces the end of a turn that left its question unanswered', () => {
+		const tracker = createStatusTracker();
+		tracker.observe({ s1: live('working') }, 0);
+		tracker.observe({ s1: { ...live('working'), attention: 'question' } }, 5000);
+		expect(tracker.observe({ s1: { ...live('waiting_input'), signal: 'done' } }, 9000)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 's1', projectId: 'p1' },
+		]);
+		// Answered instead: Codex works on, and nothing ended.
+		tracker.observe({ s1: { ...live('working'), attention: 'question' } }, 20_000);
+		expect(tracker.observe({ s1: live('working') }, 25_000)).toEqual([]);
+	});
+
 	it('announces a Codex request that is its first title', () => {
 		const tracker = createStatusTracker();
 		tracker.observe({ s1: live('unknown') }, 0);

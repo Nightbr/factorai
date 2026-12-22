@@ -50,6 +50,13 @@ The second used the same request and tool on resume, so the file already
 existed. The [release source](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/chatwidget/status_surfaces.rs#L429-L437)
 checks the spinner setting before rendering an approval.
 
+## Status reports
+
+[status.json](status.json) was recorded on 2026-12-22 on Linux by
+[`osc-codex.py`](../../../../scripts/qa/osc-status.md#codex), against a scripted
+local model. It holds the OSC 0 and OSC 7501 frames of ten cases. The thread
+ids are random and belong to deleted sessions.
+
 ## Sanitization
 
 The three rollouts retain the actual line order, timestamps, ordinals,

@@ -2085,11 +2085,11 @@ hidden or tabless session. Replaying a buffer cannot generate input.
   2.1.353, `scripts/qa/osc-status.md`). Any other ID is of an unknown kind.
   Child IDs identify records within a PTY only. Never infer a PID from one.
 
-Keep the Claude root idle, done or error signal and Codex action-required
-title separately for F28. Include changes in the atomic status event and
-snapshot even when execution and the pending request stay the same. It
-affects navigation, and F31 announces the Codex title as a request
-(ADR-0097). It never affects the work guards.
+Keep the root idle, done or error signal, and the action-required title of a
+Codex that sends no report (F30), separately for F28. Include changes in the
+atomic status event and snapshot even when execution and the pending request
+stay the same. They affect navigation, and F31 announces that title as a
+request (ADR-0097). They never affect the work guards.
 
 ### Backend — legacy title fallback
 
@@ -6990,13 +6990,13 @@ its strongest signal. Footer shells have no session. Use this order.
 
 1. Permission requests, including during background work.
 2. Explicit questions.
-3. Sign-in, generic input and Codex `Action Required`. Never infer a specific
-   decision from the Codex title.
-4. An explicit Claude root error or an agent process that exited on its own
+3. Sign-in, generic input and the `Action Required` title of a Codex that sends
+   no report (F30). Never infer a specific decision from that title.
+4. An explicit root error from Claude or Codex or an agent process that exited on its own
    with a known nonzero code. Ignore deliberate kills and unknown exit codes.
 5. An unread reply for a stopped session or a session at a prompt.
 6. Readiness alone for agents reporting only a ready title (including the
-   Claude legacy title and Codex `Ready`). Explicit Claude idle or done with
+   Claude legacy title and Codex `Ready`). An explicit idle or done report with
    no unread reply needs no visit.
 
 Never promote work in progress, an unknown state or a pure background wait
@@ -7515,8 +7515,39 @@ each PTY carries its own, so two provisional sessions never claim one file.
 ### Status
 
 The agent descriptor selects the Status capability (ADR-0060, ADR-0082).
-Claude uses F10 with an optional structured reply. Codex keeps the title
-classifier and ID adoption below. An absent capability never negotiates.
+Claude uses F10 with an optional structured reply. Codex reports without being
+asked, and its title fills the gaps (ADR-0099). An absent capability never
+negotiates, and nothing is ever written back to Codex.
+
+#### Reports
+
+**[checked, 0.179.0]** Codex writes OSC 7501 records with `app=codex`
+([captures](../tests/fixtures/codex/0.179.0/status.json),
+[source](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/tui/src/terminal_program_status.rs)).
+One record has no ID and describes the session. A startup dialog has its own,
+such as `startup/trust` or `startup/hooks`, and opens before the first title.
+Read them with F10's parser and its limits. The first row that applies wins:
+
+| Codex says | `SessionStatus` | request | signal |
+|---|---|---|---|
+| a dialog record is `blocked` | `waiting_input` | its kind | none |
+| the root is `blocked` | `waiting_input` | its kind | none |
+| the root is `working`, the title is `Action Required` | `working` | question | none |
+| the root is `working` | `working` | none | none |
+| the root is `idle`, `done` or `error` | `waiting_input` | none | the same |
+| no root, or it was cleared | the title rule below | | |
+
+The third row is a question Codex asked while it works on. It reports only what
+stops it, so the title is the one sign of that question. When the question
+becomes what Codex waits for, the request does not change. A dialog record is
+cleared by its own ID only, never by the root.
+
+Codex clears its root when it hands the terminal to an editor and when it exits.
+
+#### Title
+
+The title always supplies the thread prefix. It decides the state only while no
+root is known: for a Codex that sends no report, and before its first one.
 
 Read the first field before ` | `. A trailing spinner and the thread ID
 do not affect classification. **[checked, 0.179.0]** With the original
@@ -7824,7 +7855,7 @@ Four kinds today, all from sessions:
 
 | Kind | Fires when | Default |
 | --- | --- | --- |
-| `session-blocked` | a new explicit request: Claude's question, permission, sign-in or input (ADR-0082), or Codex's `Action Required` | on |
+| `session-blocked` | a new explicit request: a question, permission, sign-in or input that Claude (ADR-0082) or Codex (ADR-0099) reports, or the `Action Required` title of a Codex that reports nothing | on |
 | `session-needs-input` | a session reaches `waiting_input` from `working` or `awaiting_process` with no request: its turn is over | off |
 | `session-exited` | a session's process ends by itself | on |
 | `session-awaiting-process` | a session reaches `awaiting_process` from `working` | off |
@@ -7832,9 +7863,10 @@ Four kinds today, all from sessions:
 - An explicit request bypasses boot suppression, even for folder trust.
   Announce it once per change of reason, as `session-blocked`. Check that the
   same PTY still has that request when the batch fires. A session renamed
-  while its request is held (ADR-0062) is announced under its new id. Shell changes during the request and its dismissal
-  alone send nothing. A subsequent turn ending or background command
-  completing follows the normal rule. Never send text supplied by an OSC.
+  while its request is held (ADR-0062) is announced under its new id. Shell
+  changes during the request and its dismissal alone send nothing. A subsequent
+  turn ending or background command completing follows the normal rule. Never
+  send text supplied by an OSC.
 - **"By itself" is Rust's `killed` flag on `terminal:exit`.** A close, a restart,
   a delete and the quit are all `killed: true` and are never announced: each is
   something you just did.
@@ -7853,14 +7885,16 @@ Four kinds today, all from sessions:
 - **A routine firing sends nothing** (F22). Its session reaching one of the
   states above does.
 - **A footer shell sends nothing.** It has no session.
-- **A Codex session is announced like any other.** Its status comes from its
-  own title (F30): `Ready` after work is a finished turn, and `Action Required`
-  is a request, for an approval and a question alike. `Action Required` followed
-  by `Ready` is a finished turn: Codex keeps that title while it works on past a
-  question nobody has answered, and drops it with the turn. It is `unknown` only
-  between spawn and its first title, and `unknown` is never an edge, so its boot
-  is silent without the duration rule below. **Its startup prompts, such as
-  folder trust, set no title and are not announced** (ADR-0097).
+- **A Codex session is announced like any other**, startup prompts included. Its
+  status comes from its reports (F30, ADR-0099). A question it asks while it
+  works on is announced once, when it is asked. An approval that follows is
+  another request, and a turn that ends with the question unanswered is a
+  finished turn. It is `unknown` only between spawn and its first report or
+  title, and `unknown` is never an edge, so its boot is silent without the
+  duration rule below.
+- **A Codex that sends no report has only its title** (ADR-0097). `Action
+  Required` is then a request with no reason, `Ready` after it is a finished
+  turn, and its startup prompts are not announced.
 
 ### What does not count as an edge
 
@@ -7905,7 +7939,7 @@ Four kinds today, all from sessions:
   each, `project · session: what happened`, for the first four, then
   `and N more`. Explicit requests come first.
 - A request says `Permission needed`, `Question to answer`, `Sign-in needed` or
-  `Input needed`, and for Codex, whose title has no reason, `Decision needed`. The usual
+  `Input needed`, or `Decision needed` when only a Codex title asks. The usual
   texts are `Waiting for input`, `Session ended` and
   `Waiting on a background process`, the last being the status tooltip's own
   wording.

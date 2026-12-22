@@ -1,5 +1,6 @@
-//! Claude's subset of the Program Status Protocol, alongside the legacy
-//! title classifier. One instance per live PTY (F10, F30, ADR-0082).
+//! The subset of the Program Status Protocol that Claude and Codex write,
+//! alongside their titles. One reader per live PTY (F10, F30, ADR-0082,
+//! ADR-0099).
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,7 @@ use serde::Serialize;
 use super::osc_title::{classify, TitleScanner};
 use super::proc_tree::{Background, ShellTask};
 use super::terminal::TerminalStatus;
+use crate::agents::codex;
 
 const REPLY: &[u8] =
 	b"\x1b]7501;?:states=idle,working,done,blocked,error:kinds=permission,question,auth\x1b\\";
@@ -33,7 +35,8 @@ pub enum State {
 }
 
 /// Additional evidence for F28. `ActionRequired` is also what F31 announces as
-/// a Codex request (ADR-0097). None of it changes guards.
+/// a request from a Codex that sends no report (ADR-0097). None of it changes
+/// guards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Signal {
@@ -79,7 +82,12 @@ impl Children {
 pub enum Source {
 	Title(TerminalStatus),
 	CodexActionRequired,
-	Reports { root: Option<State>, children: Children },
+	/// Codex works on past a question nobody has answered yet (ADR-0099).
+	CodexAsked,
+	Reports {
+		root: Option<State>,
+		children: Children,
+	},
 }
 
 impl Source {
@@ -105,6 +113,7 @@ impl Source {
 	pub fn attention(&self) -> Option<Attention> {
 		match self {
 			Self::Reports { root: Some(State::Blocked(reason)), .. } => Some(*reason),
+			Self::CodexAsked => Some(Attention::Question),
 			_ => None,
 		}
 	}
@@ -112,6 +121,7 @@ impl Source {
 	pub fn checks_shell(&self) -> bool {
 		match self {
 			Self::CodexActionRequired => true,
+			Self::CodexAsked => false,
 			Self::Title(title) => *title == TerminalStatus::WaitingInput,
 			Self::Reports { root, children } => *root != Some(State::Working) || children.any(),
 		}
@@ -150,6 +160,7 @@ impl Source {
 		}
 		match self {
 			Self::CodexActionRequired => TerminalStatus::WaitingInput,
+			Self::CodexAsked => TerminalStatus::Working,
 			Self::Title(status) => *status,
 			Self::Reports { root: None, .. } => TerminalStatus::Unknown,
 			Self::Reports { root: Some(State::Working), .. } => TerminalStatus::Working,
@@ -253,7 +264,7 @@ impl ClaudeStatus {
 					return;
 				}
 			} else if self.answered {
-				let Some(Report { id, state }) = parse(payload) else { return };
+				let Some(Report { id, state }) = parse(payload, "claude-code") else { return };
 				if let Some(id) = id {
 					self.workers.retain(|other| {
 						other != id
@@ -289,6 +300,85 @@ impl ClaudeStatus {
 	}
 }
 
+/// What one read of a Codex PTY said. The title is kept as text because the
+/// thread id rides in it (ADR-0062).
+#[derive(Debug, Default, PartialEq)]
+pub struct CodexRead {
+	pub source: Option<Source>,
+	pub title: Option<String>,
+}
+
+/// Codex's titles and reports as one state (F30, ADR-0099).
+///
+/// Codex reports without being asked, so there is no reply here. A startup
+/// dialog has a record of its own, under an ID, because it opens before the
+/// session's root record exists.
+#[derive(Default)]
+pub struct CodexStatus {
+	scanner: TitleScanner,
+	title: Option<Source>,
+	reported: bool,
+	root: Option<State>,
+	dialogs: Vec<(String, Attention)>,
+}
+
+impl CodexStatus {
+	pub fn push(&mut self, bytes: &[u8]) -> CodexRead {
+		let Self { scanner, title, reported, root, dialogs } = self;
+		let mut read = CodexRead::default();
+		let mut heard = false;
+		scanner.frames(bytes, |code, payload, raw| {
+			if matches!(code, 0 | 2) {
+				let text = String::from_utf8_lossy(payload).into_owned();
+				if let Some(next) = codex::classify_title(&text) {
+					*title = Some(next);
+					heard = true;
+				}
+				read.title = Some(text);
+				return;
+			}
+			if code != 7501 || raw.len() > 4096 || !raw.starts_with(b"\x1b]7501;") {
+				return;
+			}
+			let Some(Report { id, state }) = parse(payload, "codex") else { return };
+			*reported = true;
+			heard = true;
+			let Some(id) = id else {
+				*root = state;
+				return;
+			};
+			dialogs.retain(|(open, _)| open != id);
+			if let Some(State::Blocked(reason)) = state {
+				if dialogs.len() == 8 {
+					dialogs.remove(0);
+				}
+				dialogs.push((id.to_owned(), reason));
+			}
+		});
+		if heard {
+			read.source = self.source();
+		}
+		read
+	}
+
+	fn source(&self) -> Option<Source> {
+		let root = |state| Source::Reports { root: state, children: Children::default() };
+		if let Some((_, reason)) = self.dialogs.last() {
+			return Some(root(Some(State::Blocked(*reason))));
+		}
+		match self.root {
+			// Codex does not report a question it asks while it works on.
+			// Only its title says so.
+			Some(State::Working) if self.title == Some(Source::CodexActionRequired) => {
+				Some(Source::CodexAsked)
+			}
+			Some(state) => Some(root(Some(state))),
+			// No root yet, or Codex handed the terminal to an editor.
+			None => self.title.clone().or_else(|| self.reported.then(|| root(None))),
+		}
+	}
+}
+
 struct Report<'a> {
 	id: Option<&'a str>,
 	// Only an explicit clear has no state.
@@ -312,7 +402,7 @@ fn valid_text(value: &str, max: usize) -> bool {
 	})
 }
 
-fn parse(payload: &[u8]) -> Option<Report<'_>> {
+fn parse<'a>(payload: &'a [u8], program: &str) -> Option<Report<'a>> {
 	let mut seen = HashSet::new();
 	let (mut app, mut id, mut kind, mut state) = (None, None, None, None);
 	for pair in std::str::from_utf8(payload).ok()?.split(':') {
@@ -342,7 +432,7 @@ fn parse(payload: &[u8]) -> Option<Report<'_>> {
 			_ => {}
 		}
 	}
-	if app != Some("claude-code") && !(state == Some("clear") && app.is_none()) {
+	if app != Some(program) && !(state == Some("clear") && app.is_none()) {
 		return None;
 	}
 	let state = match (state?, kind) {
@@ -658,5 +748,70 @@ mod tests {
 			next,
 			Some(Source::Reports { root: Some(State::Error), children: Children::default() })
 		);
+	}
+
+	fn blocked(reason: Attention) -> Option<Source> {
+		Some(Source::Reports { root: Some(State::Blocked(reason)), children: Children::default() })
+	}
+
+	fn root(state: Option<State>) -> Option<Source> {
+		Some(Source::Reports { root: state, children: Children::default() })
+	}
+
+	#[test]
+	fn codex_titles_decide_until_a_valid_report_arrives() {
+		let mut reader = CodexStatus::default();
+		let mut feed = |s: &str| reader.push(format!("\x1b]{s}\x07").as_bytes()).source;
+		let ready = Some(Source::Title(TerminalStatus::WaitingInput));
+		assert_eq!(feed("0;Ready | 01a0c975"), ready);
+		assert_eq!(feed("0;[ ! ] Action Required"), Some(Source::CodexActionRequired));
+		for foreign in [
+			"7501;?",
+			"7501;state=working:app=claude-code",
+			"7501;state=working",
+			"7501;state=blocked:app=codex:kind=maybe",
+			"8;;https://example.com",
+		] {
+			assert_eq!(feed(foreign), None, "{foreign}");
+		}
+		assert_eq!(feed("0;Ready | 01a0c975"), ready);
+		assert_eq!(feed("7501;state=done:app=codex"), root(Some(State::Done)));
+		// The title still arrives, and no longer decides.
+		assert_eq!(feed("0;Working | 01a0c975"), root(Some(State::Done)));
+		// The terminal was handed to an editor: the title is what is left.
+		let working = Some(Source::Title(TerminalStatus::Working));
+		assert_eq!(feed("7501;state=clear"), working);
+	}
+
+	#[test]
+	fn a_codex_question_does_not_hide_the_approval_that_follows() {
+		let mut reader = CodexStatus::default();
+		let mut feed = |s: &str| reader.push(format!("\x1b]{s}\x1b\\").as_bytes()).source;
+		feed("7501;state=working:app=codex");
+		assert_eq!(feed("0;[ ! ] Action Required | 01a0c975"), Some(Source::CodexAsked));
+		assert_eq!(
+			feed("7501;state=blocked:app=codex:kind=permission"),
+			blocked(Attention::Permission)
+		);
+		assert_eq!(feed("0;[ . ] Action Required | 01a0c975"), blocked(Attention::Permission));
+		assert_eq!(feed("7501;state=working:app=codex"), Some(Source::CodexAsked));
+		assert_eq!(feed("0;Working | 01a0c975"), root(Some(State::Working)));
+	}
+
+	#[test]
+	fn a_codex_startup_dialog_is_a_request_until_its_own_record_clears() {
+		let mut reader = CodexStatus::default();
+		let mut feed = |s: &str| reader.push(format!("\x1b]7501;{s}\x1b\\").as_bytes()).source;
+		let trust = "state=blocked:app=codex:kind=permission:id=startup/trust";
+		assert_eq!(feed(trust), blocked(Attention::Permission));
+		// The root is another record. It neither answers nor replaces the dialog.
+		assert_eq!(feed("state=idle:app=codex"), blocked(Attention::Permission));
+		assert_eq!(feed("state=clear:id=startup/hooks"), blocked(Attention::Permission));
+		assert_eq!(feed("state=clear:id=startup/trust"), root(Some(State::Idle)));
+		assert_eq!(feed("state=clear"), root(None));
+		for n in 0..20 {
+			feed(&format!("state=blocked:app=codex:kind=auth:id=d{n}"));
+		}
+		assert_eq!(reader.dialogs.len(), 8);
 	}
 }

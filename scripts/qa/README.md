@@ -18,6 +18,7 @@ Desktop verification tools, including Linux/X11 shell wrappers and the
 | `kill.sh` | Descends pgrep tree from launcher pid, kills children deepest-first; sweeps stray dev factorai subtrees | ✓ exit 0, no survivors |
 | `_resolve_wid.sh` | Internal helper: picks the right factorai window from `wmctrl -lG` (skips the 10×10 phantom + outer frame) | — |
 | `osc-probe.sh` | Boots a real `claude` in a PTY and prints the OSC sequences it writes — the re-check for F10's status rule | ✓ both modes, macOS 2026-08-18 |
+| `osc-codex.py --out FILE` | Drives a real `codex` through ten scripted cases against a loopback model, with no account and no API call, and records its titles and OSC 7501 reports. See [the status investigation](osc-status.md#codex) | ✓ 10 cases, Linux 2026-12-22 |
 | `f19-links.sh` | Prints one line per file-link case — run it *inside* a footer shell pane and the agent's terminal and click what it says should link (F19) | ✓ both surfaces, macOS 2026-09-16 |
 
 ## `f19-links.sh` — manual checks without X11
@@ -44,7 +45,7 @@ for the agent, the pane's own for a shell — and that is where a regression wou
 land. What this catches that `pnpm e2e` cannot: `path_kinds` answered by a real
 filesystem, from output a real shell really wrote.
 
-## Claude Code status probes
+## Agent status probes
 
 For the OSC 7501 capture matrix, live-model opt-in and offline replay, see
 [the status investigation](osc-status.md). The default capture uses local
