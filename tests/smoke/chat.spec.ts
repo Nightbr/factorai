@@ -269,30 +269,120 @@ test('@smoke Chat accepts a tree selection by pointer or Alt+Enter without openi
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 });
 
+async function dropFiles(page: Page, paths: string[], inside = true) {
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.evaluate(
+		(el, { inside, paths }) => {
+			const rect = el.getBoundingClientRect();
+			const position = inside
+				? { x: (rect.left + 3) * devicePixelRatio, y: (rect.top + 3) * devicePixelRatio }
+				: { x: 3, y: 3 };
+			window.__FACTORAI_EMIT__?.('mock:file-drag', { type: 'drop', position, paths });
+		},
+		{ paths, inside },
+	);
+}
+
 test('@smoke native drops target the composer and reject mixed batches atomically', async ({
 	page,
 }) => {
 	await start(page);
-	const field = page.getByRole('textbox', { name: 'Message' });
 	const files = page.getByRole('list', { name: 'Attached references' });
-	async function drop(paths: string[], inside = true) {
-		await field.evaluate(
-			(el, { inside, paths }) => {
-				const rect = el.getBoundingClientRect();
-				const position = inside
-					? { x: (rect.left + 3) * devicePixelRatio, y: (rect.top + 3) * devicePixelRatio }
-					: { x: 3, y: 3 };
-				window.__FACTORAI_EMIT__?.('mock:file-drag', { type: 'drop', position, paths });
-			},
-			{ paths, inside },
-		);
-	}
-	await drop([`${root}/Cargo.toml`], false);
-	await drop([`${root}/README.md`, `${root}-other/src`]);
+	await dropFiles(page, [`${root}/Cargo.toml`], false);
+	await dropFiles(page, [`${root}/README.md`, `${root}-other/src`]);
 	await expect(page.getByText('Choose files inside the current checkout.')).toBeVisible();
 	await expect(files).toHaveCount(0);
-	await drop([`${root}/README.md`]);
+	await dropFiles(page, [`${root}/README.md`]);
 	await expect(files.getByRole('listitem')).toHaveCount(1);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+async function imagePrompt(page: Page, line: string, through: number) {
+	await page.evaluate(
+		({ line, through, id }) => {
+			const screen = `\x1b[?2004h\x1b[2J\x1b[H${line}`;
+			const bytesB64 = btoa(String.fromCharCode(...new TextEncoder().encode(screen)));
+			window.__FACTORAI_EMIT__?.('terminal:data', { id, epoch: id, through, bytesB64 });
+		},
+		{ line, through, id: terminal },
+	);
+}
+
+test('@smoke dropped and picked images preview locally and wait for each live paste', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	await imagePrompt(page, '❯ ', 100);
+	const path = '/home/alice/Downloads/invoice details.png';
+	const logo = `${root}/logo.png`;
+	const file = `${root}/README.md`;
+	await page.evaluate(
+		({ path, logo, file }) => {
+			const fx = window.__FACTORAI_TEST__;
+			if (!fx?.images?.[logo]) throw new Error('Missing image fixture');
+			fx.images[path] = { ...fx.images[logo], path };
+			fx.filePick = [logo, file];
+		},
+		{ path, logo, file },
+	);
+	await dropFiles(page, [path]);
+	const preview = page.getByRole('button', { name: 'Preview invoice details.png' });
+	await expect(preview).toContainText('Outside project');
+	await preview.click();
+	const image = page.getByRole('dialog').getByRole('img', { name: 'invoice details.png' });
+	await expect(image).toHaveJSProperty('naturalWidth', 1);
+	await expect(image).toHaveAttribute('src', /^data:image\/png;base64,/);
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Attach', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Preview logo.png' })).toBeEnabled();
+	expect(await calls(page, 'chat_image_input')).toHaveLength(0);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Compare the invoices');
+	await field.press('Enter');
+	const steps = () => calls(page, 'chat_image_input');
+	await expect.poll(steps).toHaveLength(1);
+	await expect(field).toHaveAttribute('readonly', '');
+	await imagePrompt(page, '❯ [Image #3] ', 200);
+	await expect.poll(steps).toHaveLength(2);
+	await imagePrompt(page, '❯ [Image #3] [Image #4] ', 300);
+	await expect(field).toHaveValue('');
+	expect(await steps()).toEqual(
+		[0, 1, 2].map((staged) => ({
+			sessionId: session,
+			observed: { id: terminal, epoch: terminal, through: 100 * (staged + 1) },
+			batch: {
+				images: [
+					{ path, external: true },
+					{ path: logo, external: false },
+				],
+				text: 'Compare the invoices',
+				mentions: [{ path: file }],
+				staged,
+			},
+		})),
+	);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke a changed image prompt keeps the draft and never submits a literal path', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	await imagePrompt(page, '› ', 100);
+	await dropFiles(page, [`${root}/logo.png`]);
+	const remove = page.getByRole('button', { name: 'Remove logo.png' });
+	await expect(remove).toBeEnabled();
+	await page.getByRole('button', { name: 'Send', exact: true }).click();
+	await expect.poll(() => calls(page, 'chat_image_input')).toHaveLength(1);
+	await imagePrompt(page, '› /tmp/logo.png\r\n[Image #1] ', 200);
+	await status(page, 'permission');
+	await imagePrompt(page, '› [Image #1] ', 300);
+	await expect(page.getByText('The image prompt changed. Check Terminal.')).toBeVisible();
+	await remove.click();
+	await expect(remove).toHaveCount(0);
+	expect(await calls(page, 'chat_image_input')).toHaveLength(1);
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 });
 
