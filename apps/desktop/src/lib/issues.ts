@@ -3,6 +3,8 @@ import type { Issue, IssueStateKind, LinkedIssue, Tracker, TrackerChoice } from 
 export const TRACKER_NAME: Record<TrackerChoice, string> = {
 	linear: 'Linear',
 	github: 'GitHub',
+	gitlab: 'GitLab',
+	remote: 'By remote',
 	none: 'None',
 };
 
@@ -21,6 +23,11 @@ export const TRACKER_TERMS: Record<
 		suggested: 'Open issues',
 		gone: 'GitHub no longer has this issue, or your account cannot see it.',
 	},
+	gitlab: {
+		placeholder: 'Link an issue: search, number or URL',
+		suggested: 'Open issues',
+		gone: 'GitLab no longer has this issue, or your account cannot see it.',
+	},
 };
 
 /** An issue's key as it reads in a project: `#93` in its own repository, and
@@ -32,12 +39,15 @@ export function shownKey(issue: Pick<Issue, 'key'>, repository: string | null): 
 }
 
 /** Whether **Open** may hand this URL to the system: https, and on the tracker's
- *  own host. The shell scope that opens a link also accepts absolute paths. */
+ *  own host. A self-managed GitLab can have nothing but http. The shell scope that
+ *  opens a link also accepts absolute paths. */
 export function opens(issue: Pick<Issue, 'tracker' | 'workspaceId' | 'url'>): boolean {
 	const host = issue.tracker === 'linear' ? 'linear.app' : issue.workspaceId;
+	const http = issue.tracker === 'gitlab' && host !== 'gitlab.com';
 	try {
 		const url = new URL(issue.url);
-		return url.protocol === 'https:' && url.hostname === host;
+		const web = url.protocol === 'https:' || (http && url.protocol === 'http:');
+		return web && url.hostname === host;
 	} catch {
 		return false;
 	}

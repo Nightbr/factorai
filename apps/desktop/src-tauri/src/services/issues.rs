@@ -217,7 +217,7 @@ pub fn linked(
 			Some(connection) => Some(connection.identity.workspace_id),
 			None => return Ok(Vec::new()),
 		},
-		Tracker::GitHub => None,
+		Tracker::GitHub | Tracker::GitLab => None,
 	};
 	let (from, id) = in_scope(scope);
 	let sql = format!(
@@ -348,6 +348,73 @@ pub fn forget_session(tx: &Transaction<'_>, session_id: &str) -> rusqlite::Resul
 	Ok(())
 }
 
+/// The start of a Markdown description as one line of plain text: enough to
+/// recognise the issue by, not a rendering of it.
+pub fn excerpt(markdown: &str) -> String {
+	let mut words = Vec::new();
+	for line in unlinked(&uncommented(markdown)).lines() {
+		let mut line = line.trim_start();
+		// A heading, a quote or a list item: its mark, then a space.
+		if let Some((mark, rest)) = line.split_once(' ') {
+			let numbered = mark.strip_suffix('.').is_some_and(|n| n.parse::<u32>().is_ok());
+			if numbered
+				|| matches!(mark, ">" | "-" | "*" | "+")
+				|| mark.trim_matches('#').is_empty()
+			{
+				line = rest;
+			}
+		}
+		let plain = line.replace("**", "").replace('`', "");
+		words.extend(plain.split_whitespace().map(str::to_owned));
+	}
+	shorten(&words.join(" "))
+}
+
+/// Markdown without its HTML comments: a template's advice to whoever files the
+/// issue. One that never closes hides the rest, as it does when rendered.
+fn uncommented(markdown: &str) -> String {
+	let mut out = String::with_capacity(markdown.len());
+	let mut rest = markdown;
+	while let Some((before, comment)) = rest.split_once("<!--") {
+		out.push_str(before);
+		rest = comment.split_once("-->").map_or("", |(_, after)| after);
+	}
+	out.push_str(rest);
+	out
+}
+
+/// Markdown with each `[text](url)` as its text and each `![alt](url)` gone.
+fn unlinked(markdown: &str) -> String {
+	let mut out = String::with_capacity(markdown.len());
+	let mut rest = markdown;
+	while let Some(open) = rest.find('[') {
+		let (before, from) = rest.split_at(open);
+		let link = from.split_once("](").and_then(|(text, after)| {
+			let (_url, after) = after.split_once(')')?;
+			let text = &text[1..];
+			(!text.contains(['[', '\n'])).then_some((text, after))
+		});
+		match (link, before.strip_suffix('!')) {
+			(Some((_alt, after)), Some(before)) => {
+				out.push_str(before);
+				rest = after;
+			}
+			(Some((text, after)), None) => {
+				out.push_str(before);
+				out.push_str(text);
+				rest = after;
+			}
+			(None, _) => {
+				out.push_str(before);
+				out.push('[');
+				rest = &from[1..];
+			}
+		}
+	}
+	out.push_str(rest);
+	out
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -358,5 +425,18 @@ mod tests {
 		assert_eq!(long.chars().count(), EXCERPT_CHARS + 1);
 		assert!(long.ends_with('…'));
 		assert_eq!(shorten("short"), "short");
+	}
+
+	#[test]
+	fn an_excerpt_is_plain_text_on_one_line() {
+		let markdown = "## Steps\n\n1. Open **Billing**\n- see [the `total`](https://x.test)\n\n\
+			![shot](https://x.test/a.png) [ ] left [as is]\n> off by a cent";
+		assert_eq!(
+			excerpt(markdown),
+			"Steps Open Billing see the total [ ] left [as is] off by a cent"
+		);
+		assert_eq!(excerpt(""), "");
+		let template = "<!--- Please read\nthis --->\nIt <!-- a --> broke\n<!-- never closed";
+		assert_eq!(excerpt(template), "It broke");
 	}
 }

@@ -769,7 +769,7 @@ carries the workspace so that a second one is not a table rebuild.
 
 | col            | type    | notes                                                      |
 | -------------- | ------- | ---------------------------------------------------------- |
-| tracker        | TEXT    | `linear` or `github`. PK with `workspace_id` and `issue_id` |
+| tracker        | TEXT    | `linear`, `github` or `gitlab`. PK with `workspace_id` and `issue_id` |
 | workspace_id   | TEXT    | Linear's id for it; a forge's host, lower case             |
 | issue_id       | TEXT    | the tracker's own id; the key changes when an issue moves  |
 | key            | TEXT    | `BIL-142`, or `octo/billing#93`                            |
@@ -823,7 +823,7 @@ again does not ask again. It follows its session and goes with it, as a link doe
 | col        | type    | notes                                       |
 | ---------- | ------- | ------------------------------------------- |
 | project_id | TEXT PK | cascades from `projects`                    |
-| tracker    | TEXT    | `linear`, `github` or `none`                |
+| tracker    | TEXT    | `linear`, `github`, `gitlab` or `none`      |
 
 No row means the app's default: the `issues.default_tracker` setting, and while
 that is unset, Linear once it is connected.

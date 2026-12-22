@@ -1,4 +1,4 @@
-import type { Issue, IssueStateKind, LinkedIssue } from '@factorai/types';
+import type { Issue, IssueStateKind, LinkedIssue, Tracker } from '@factorai/types';
 import { describe, expect, it } from 'vitest';
 import { openFirst, opens, promptLine, shownKey } from './issues';
 
@@ -47,12 +47,18 @@ describe('shownKey', () => {
 });
 
 describe('opens', () => {
-	const on = (tracker: 'linear' | 'github', workspaceId: string, url: string) =>
+	const on = (tracker: Tracker, workspaceId: string, url: string) =>
 		opens({ tracker, workspaceId, url });
 
 	it('takes https on the tracker’s own host and nothing else', () => {
 		expect(on('linear', 'w-acme', 'https://linear.app/acme/issue/BIL-1')).toBe(true);
 		expect(on('github', 'github.com', 'https://github.com/o/r/issues/1')).toBe(true);
+		const item = 'https://gitlab.corp/team/sub/svc/-/work_items/1';
+		expect(on('gitlab', 'gitlab.corp', item)).toBe(true);
+		expect(on('gitlab', 'gitlab.com', item)).toBe(false);
+		expect(on('gitlab', 'gitlab.corp', item.replace('https', 'http'))).toBe(true);
+		expect(on('gitlab', 'gitlab.com', 'http://gitlab.com/o/r/-/issues/1')).toBe(false);
+		expect(on('gitlab', 'gitlab.corp', 'file://gitlab.corp/etc/passwd')).toBe(false);
 		expect(on('github', 'ghe.corp', 'https://ghe.corp:8443/o/r/issues/1')).toBe(true);
 		for (const url of [
 			'/etc/passwd',

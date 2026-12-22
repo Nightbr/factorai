@@ -961,8 +961,9 @@ interface TestFixture {
 	linearStatus?: LinearStatus;
 	/** What `linear_connect` answers. Absent → connected to a made-up Acme. */
 	linearConnect?: LinearStatus;
-	/** The GitHub repository of a project, per project id (F34). */
-	repositories?: Record<string, string>;
+	/** Which forge a project's repository is on, per project id (F34). None is on
+	 *  neither. */
+	repositories?: Record<string, { tracker: 'github' | 'gitlab'; path: string }>;
 	/** Every issue there is (F34): what a search finds and a refresh returns.
 	 *  Each is its own tracker's.
 	 *  The ones assigned to you are those with `assignedToMe`. */
@@ -1103,10 +1104,12 @@ function mockDefaultTracker(fx: TestFixture | undefined): TrackerChoice {
 function mockProjectTracker(fx: TestFixture | undefined, projectId: string): ProjectTracker {
 	const own = fx?.projects?.find((p) => p.id === projectId)?.tracker ?? null;
 	const choice = own ?? mockDefaultTracker(fx);
-	const repository = fx?.repositories?.[projectId] ?? null;
-	if (choice === 'none' || (choice === 'github' && !repository && !own))
-		return { tracker: null, repository: null };
-	return { tracker: choice, repository: choice === 'github' ? repository : null };
+	if (choice === 'linear') return { tracker: 'linear', repository: null };
+	const hosted = fx?.repositories?.[projectId];
+	if (hosted && (choice === hosted.tracker || choice === 'remote'))
+		return { tracker: hosted.tracker, repository: hosted.path };
+	const says = own === 'github' || own === 'gitlab';
+	return { tracker: says ? own : null, repository: null };
 }
 
 /** What `linear_status` answers with no connection (F34). */
@@ -1978,11 +1981,11 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				.toLowerCase();
 			const { tracker, repository } = mockProjectTracker(fx, String(args?.projectId));
 			// `BIL-1` or its URL; on a forge `93`, `#93` or its URL.
-			const url = text.match(/github\.com\/(.+)\/issues\/(\d+)/);
+			const url = text.match(/git(?:hub|lab)\.com\/(.+?)(?:\/-)?\/(?:issues|work_items)\/(\d+)/);
 			const number = text.match(/^#?(\d+)$/)?.[1];
 			const key = url
 				? `${url[1]}#${url[2]}`
-				: tracker === 'github' && number
+				: tracker !== 'linear' && number
 					? `${repository?.toLowerCase()}#${number}`
 					: (text.match(/issue\/([a-z0-9]+-\d+)/)?.[1] ?? text);
 			const open = (i: Issue) => !['completed', 'canceled', 'duplicate'].includes(i.stateKind);
@@ -1990,7 +1993,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				.filter((i) => i.tracker === tracker)
 				.filter((i) =>
 					text === ''
-						? (tracker === 'github' || i.assignedToMe) && open(i)
+						? (tracker !== 'linear' || i.assignedToMe) && open(i)
 						: i.key.toLowerCase() === key || i.title.toLowerCase().includes(text),
 				);
 			const failed = fx?.issueSearch;

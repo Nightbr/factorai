@@ -319,7 +319,7 @@ pub fn pending(
 		Tracker::Linear => {
 			("?5 = '' AND instr(k.key, '#') = 0 AND k.workspace_key IN ('', ?2)", "i.key = k.key")
 		}
-		Tracker::GitHub => (
+		Tracker::GitHub | Tracker::GitLab => (
 			"((k.workspace_key = '' AND k.key LIKE '#%')
 			  OR (k.workspace_key = ?2 AND substr(k.key, 1, instr(k.key, '#') - 1) = ?5))",
 			"lower(i.key) = ?5 || substr(k.key, instr(k.key, '#'))",

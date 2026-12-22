@@ -843,6 +843,7 @@ pub struct LinearStatus {
 pub enum Tracker {
 	Linear,
 	GitHub,
+	GitLab,
 }
 
 impl Tracker {
@@ -850,6 +851,7 @@ impl Tracker {
 		match self {
 			Tracker::Linear => "linear",
 			Tracker::GitHub => "github",
+			Tracker::GitLab => "gitlab",
 		}
 	}
 
@@ -857,6 +859,7 @@ impl Tracker {
 		match self {
 			Tracker::Linear => "Linear",
 			Tracker::GitHub => "GitHub",
+			Tracker::GitLab => "GitLab",
 		}
 	}
 }
@@ -869,6 +872,10 @@ impl Tracker {
 pub enum TrackerChoice {
 	Linear,
 	GitHub,
+	GitLab,
+	/// GitHub or GitLab, whichever hosts the project.
+	#[serde(rename = "remote")]
+	ByRemote,
 	None,
 }
 
@@ -877,6 +884,8 @@ impl TrackerChoice {
 		match self {
 			TrackerChoice::Linear => "linear",
 			TrackerChoice::GitHub => "github",
+			TrackerChoice::GitLab => "gitlab",
+			TrackerChoice::ByRemote => "remote",
 			TrackerChoice::None => "none",
 		}
 	}
@@ -886,6 +895,8 @@ impl TrackerChoice {
 		match value {
 			"linear" => Some(TrackerChoice::Linear),
 			"github" => Some(TrackerChoice::GitHub),
+			"gitlab" => Some(TrackerChoice::GitLab),
+			"remote" => Some(TrackerChoice::ByRemote),
 			"none" => Some(TrackerChoice::None),
 			_ => None,
 		}

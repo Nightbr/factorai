@@ -40,7 +40,7 @@ fn nothing() -> IssueAnswer {
 	IssueAnswer { state: TrackerState::Connected, message: None, issues: Vec::new() }
 }
 
-/// Ask the project's tracker for those issues again, in one request.
+/// Ask the project's tracker for those issues again.
 ///
 /// `by_hand` is the refresh button. The poll never makes a keychain that said no
 /// ask the human again.
@@ -54,7 +54,9 @@ pub async fn refresh_issues(
 	let (db, now) = (state.db.clone(), crate::epoch_ms());
 	match source_of(&db, project_id).await? {
 		Source::Nowhere => Ok(nothing()),
-		Source::NoRepository(tracker) => Ok(forge_issues::no_repository(tracker)),
+		Source::NoRepository { tracker, unknown } => {
+			Ok(forge_issues::no_repository(tracker, unknown.as_deref()))
+		}
 		Source::Linear => {
 			let secrets = state.secrets.clone();
 			linear::refresh(db, secrets, &state.linear, scope, by_hand, now).await
@@ -76,7 +78,9 @@ pub async fn search_issues(
 	let (db, now) = (state.db.clone(), crate::epoch_ms());
 	match source_of(&db, project_id).await? {
 		Source::Nowhere => Ok(nothing()),
-		Source::NoRepository(tracker) => Ok(forge_issues::no_repository(tracker)),
+		Source::NoRepository { tracker, unknown } => {
+			Ok(forge_issues::no_repository(tracker, unknown.as_deref()))
+		}
 		Source::Linear => {
 			linear::search(db, state.secrets.clone(), &state.linear, &text, now).await
 		}
@@ -109,8 +113,9 @@ pub async fn link_for_agent(
 		Source::Nowhere => {
 			AgentLink::Refused("This project has no issue tracker in factorai.".into())
 		}
-		Source::NoRepository(tracker) => {
-			AgentLink::Refused(forge_issues::no_repository(tracker).message.unwrap_or_default())
+		Source::NoRepository { tracker, unknown } => {
+			let answer = forge_issues::no_repository(tracker, unknown.as_deref());
+			AgentLink::Refused(answer.message.unwrap_or_default())
 		}
 		Source::Linear => {
 			let secrets = state.secrets.clone();

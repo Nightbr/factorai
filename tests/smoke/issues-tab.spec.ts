@@ -98,7 +98,7 @@ function onGitHub(extra: Partial<TestFixture> = {}): TestFixture {
 		...base,
 		projects: [...(base.projects ?? []), zuluProject()],
 		settings: { issuesDefaultTracker: 'github' },
-		repositories: { [FOO_ID]: 'octo/billing' },
+		repositories: { [FOO_ID]: { tracker: 'github', path: 'octo/billing' } },
 		issues: [GH_93, GH_OTHER, RETRIES],
 		...extra,
 	};
@@ -379,6 +379,63 @@ test.describe('issues tab', () => {
 		// Settings is no way out of that, and there is nothing to search.
 		await expect(page.getByRole('button', { name: /Open Settings/ })).toHaveCount(0);
 		await expect(page.getByTestId('issue-search')).toHaveCount(0);
+	});
+
+	test('@smoke on GitLab an issue links by number, and Settings can follow the remote', async ({
+		page,
+	}) => {
+		const onGitLab = issue('team/sub/billing#93', 'Retries are doubling invoices', {
+			tracker: 'gitlab',
+			workspaceId: 'gitlab.com',
+			url: 'https://gitlab.com/team/sub/billing/-/work_items/93',
+			stateName: 'Open',
+		});
+		await installMockBridge(
+			page,
+			onGitHub({
+				repositories: {
+					[FOO_ID]: { tracker: 'gitlab', path: 'team/sub/billing' },
+					[ZULU_ID]: { tracker: 'github', path: 'octo/billing' },
+				},
+				issues: [onGitLab, GH_93],
+			}),
+		);
+		await page.goto(SESSION);
+		await page.getByRole('button', { name: 'Toggle file tree' }).click();
+		// GitHub is the default, and this project is on GitLab.
+		await expect(page.getByRole('tab', { name: 'Issues' })).toHaveCount(0);
+
+		await page.getByTestId('open-settings').click();
+		await page.getByTestId('settings-nav-integrations').click();
+		await page.getByTestId('settings-default-tracker').click();
+		await expect(page.getByRole('option')).toHaveText([
+			'Linear',
+			'GitHub',
+			'GitLab',
+			'By remote (GitHub or GitLab)',
+			'None',
+		]);
+		await page.getByRole('option', { name: 'By remote' }).click();
+		await page.getByTestId('settings-save').click();
+
+		await page.getByRole('tab', { name: 'Issues' }).click();
+		const field = page.getByRole('combobox', { name: 'Link an issue' });
+		await field.fill('#93');
+		await expect(page.getByText('Results')).toBeVisible();
+		await field.press('Enter');
+		await expect(page.getByRole('option', { name: /^#93 .*linked/ })).toBeVisible();
+		await field.press('Escape');
+		const card = page.getByTestId('issue-list').locator('> li').first();
+		await expect(card.getByRole('button', { name: 'Unlink #93' })).toBeVisible();
+		await expect(card.getByRole('button', { name: 'Open', exact: true })).toBeEnabled();
+
+		// The other project's remote is on GitHub, so its issues are there.
+		await page.goto(`/#/projects/${ZULU_ID}`);
+		await expect(page.getByRole('tab', { name: 'Issues' })).toBeVisible();
+		await page.getByTestId(`project-row-${ZULU_ID}`).click({ button: 'right' });
+		await page.getByTestId(`project-tracker-${ZULU_ID}`).hover();
+		await expect(page.getByTestId(`project-tracker-default-${ZULU_ID}`)).toContainText('By remote');
+		await expect(page.getByTestId(`project-tracker-gitlab-${ZULU_ID}`)).toBeVisible();
 	});
 
 	test('@smoke a project can choose no tracker, and the app a default', async ({ page }) => {

@@ -1,128 +1,21 @@
 //! A project's GitHub issues (F34, ADR-0096), against a `gh` that answers from a
 //! script and a repository with real remotes.
 
+mod forge_world;
 mod issue_rows;
 
-use std::os::unix::fs::PermissionsExt as _;
-use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::path::Path;
 
-use factorai_lib::db::Db;
 use factorai_lib::models::{
-	IssueScope, IssueSource, IssueStateKind, LinkedIssue, SettingKey, Tracker, TrackerChoice,
-	TrackerState,
+	IssueScope, IssueSource, IssueStateKind, SettingKey, Tracker, TrackerChoice, TrackerState,
 };
 use factorai_lib::services::forge_issues::{self, Repository};
-use factorai_lib::services::issues::{self, AgentLink, SessionNow};
-use factorai_lib::services::trackers::{self, Hosts, Source};
-use factorai_lib::services::{issue_keys, settings};
+use factorai_lib::services::issue_keys;
+use factorai_lib::services::issues::{self, AgentLink};
+use factorai_lib::services::trackers::{Hosts, Source};
+use forge_world::World;
 use issue_rows::{index_session, named};
 use serde_json::{json, Value};
-use tempfile::TempDir;
-
-struct World {
-	tmp: TempDir,
-	db: Db,
-}
-
-impl World {
-	fn new() -> Self {
-		let tmp = TempDir::new().expect("tempdir");
-		let db = Db::open(&tmp.path().join("data")).expect("db");
-		let gh = tmp.path().join("gh");
-		// Each `gh api` prints the next answer and exits as it says.
-		let script = format!(
-			"#!/bin/sh\ncd '{}'\ncase \"$1\" in\n\
-			 auth) cat auth.json ;;\n\
-			 api) printf '%s\\n' \"$*\" >> asked; n=$(wc -l < asked | tr -d ' ')\n\
-			 cat \"answer.$n\"; cat \"stderr.$n\" >&2; exit \"$(cat \"code.$n\")\" ;;\n\
-			 esac\n",
-			tmp.path().display()
-		);
-		std::fs::write(&gh, script).expect("script");
-		std::fs::set_permissions(&gh, std::fs::Permissions::from_mode(0o755)).expect("chmod");
-		let world = Self { tmp, db };
-		world.set(SettingKey::GhBinaryPath, Some(&gh.to_string_lossy()));
-		world
-	}
-
-	fn set(&self, key: SettingKey, value: Option<&str>) {
-		self.db.with(|conn| settings::set(conn, key, value)).expect("set");
-	}
-
-	/// What the nth `gh api` answers, from 1.
-	fn answers(&self, n: usize, code: i32, stdout: &str, stderr: &str) {
-		let write = |name: &str, text: &str| {
-			std::fs::write(self.tmp.path().join(format!("{name}.{n}")), text).expect("write");
-		};
-		write("answer", stdout);
-		write("stderr", stderr);
-		write("code", &code.to_string());
-	}
-
-	fn data(&self, n: usize, data: &Value) {
-		self.answers(n, 0, &json!({ "data": data }).to_string(), "");
-	}
-
-	fn asked(&self) -> Vec<String> {
-		let asked = std::fs::read_to_string(self.tmp.path().join("asked")).unwrap_or_default();
-		asked.lines().map(str::to_owned).collect()
-	}
-
-	/// A folder with these remotes, indexed as project `p`.
-	fn project(&self, remotes: &[(&str, &str)]) -> PathBuf {
-		let folder = self.tmp.path().join("checkout");
-		let repo = git2::Repository::init(&folder).expect("init");
-		for (name, url) in remotes {
-			repo.remote(name, url).expect("remote");
-		}
-		self.db
-			.with(|conn| {
-				conn.execute(
-					"INSERT INTO projects (id, real_path, display_name, opened_at)
-					 VALUES ('p', ?1, 'p', 0)",
-					[folder.to_string_lossy()],
-				)?;
-				Ok(())
-			})
-			.expect("project");
-		folder
-	}
-
-	fn source(&self, hosts: Hosts) -> Source {
-		trackers::source(&self.db, "p", hosts).expect("source")
-	}
-
-	fn choose(&self, choice: Option<TrackerChoice>) {
-		self.db.with(|conn| trackers::set_choice(conn, "p", choice)).expect("choose");
-	}
-
-	fn linked(&self, scope: &IssueScope) -> Vec<LinkedIssue> {
-		self.db.read(|conn| issues::linked(conn, Tracker::GitHub, scope)).expect("linked")
-	}
-
-	fn keys(&self, id: &str) -> Vec<String> {
-		let linked = self.linked(&IssueScope::Session(id.into()));
-		linked.into_iter().map(|l| l.issue.key).collect()
-	}
-
-	fn refresh(&self, id: &str, by_hand: bool, now: i64) -> (TrackerState, Option<String>) {
-		let scope = IssueScope::Session(id.into());
-		let answer = forge_issues::refresh(&self.db, &billing(), &scope, by_hand, now);
-		let answer = answer.expect("refresh");
-		(answer.state, answer.message)
-	}
-
-	fn search(&self, text: &str) -> (TrackerState, Option<String>, Vec<String>) {
-		let answer = forge_issues::search(&self.db, &billing(), text, 100).expect("search");
-		(answer.state, answer.message, answer.issues.into_iter().map(|i| i.key).collect())
-	}
-
-	fn agent_links(&self, named: &str) -> AgentLink {
-		let session: SessionNow = Arc::new(|| Some("s1".into()));
-		forge_issues::link_for_agent(&self.db, &billing(), named, &session, 100).expect("link")
-	}
-}
 
 fn github(path: &str) -> Repository {
 	Repository { tracker: Tracker::GitHub, host: "github.com".into(), path: path.into() }
@@ -165,7 +58,7 @@ const NOT_FOUND: &str = r#"{"type":"NOT_FOUND","message":"Could not resolve to a
 
 #[test]
 fn a_projects_issues_are_where_its_remotes_say() {
-	let w = World::new();
+	let w = World::new(billing());
 	let folder = w.project(&[("origin", "git@github.com:ada/Billing.git")]);
 	assert_eq!(w.source(Hosts::Known), Source::Nowhere, "nobody chose a tracker");
 	w.set(SettingKey::IssuesDefaultTracker, Some("github"));
@@ -187,25 +80,28 @@ fn a_projects_issues_are_where_its_remotes_say() {
 
 #[test]
 fn a_default_that_does_not_fit_is_silent_and_a_choice_is_not() {
-	let w = World::new();
+	let w = World::new(billing());
 	w.project(&[("origin", "git@gitlab.com:octo/billing.git")]);
 	w.set(SettingKey::IssuesDefaultTracker, Some("github"));
 	assert_eq!(w.source(Hosts::Known), Source::Nowhere);
 	w.choose(Some(TrackerChoice::GitHub));
-	assert_eq!(w.source(Hosts::Known), Source::NoRepository(Tracker::GitHub));
-	let answer = forge_issues::no_repository(Tracker::GitHub);
+	let nowhere = Source::NoRepository { tracker: Tracker::GitHub, unknown: None };
+	assert_eq!(w.source(Hosts::Known), nowhere);
+	let answer = forge_issues::no_repository(Tracker::GitHub, None);
 	assert_eq!(answer.state, TrackerState::NoRepository);
 }
 
 /// The one test that asks: the hosts `gh` knows are kept for the whole process.
 #[test]
 fn an_enterprise_host_is_learned_from_gh_and_only_when_it_may_be_asked() {
-	let w = World::new();
+	let w = World::new(billing());
 	w.project(&[("origin", "ssh://git@ghe.corp:22/octo/billing.git")]);
 	w.choose(Some(TrackerChoice::GitHub));
 	let auth = json!({ "hosts": { "ghe.corp": [{ "host": "ghe.corp", "state": "success" }] } });
 	std::fs::write(w.tmp.path().join("auth.json"), auth.to_string()).expect("auth");
-	assert_eq!(w.source(Hosts::Known), Source::NoRepository(Tracker::GitHub));
+	let unknown = Some("ghe.corp".to_owned());
+	let unasked = Source::NoRepository { tracker: Tracker::GitHub, unknown };
+	assert_eq!(w.source(Hosts::Known), unasked);
 	let there = Repository { host: "ghe.corp".into(), ..billing() };
 	assert_eq!(w.source(Hosts::Ask), Source::Forge(there.clone()));
 	assert_eq!(w.source(Hosts::Known), Source::Forge(there));
@@ -213,7 +109,7 @@ fn an_enterprise_host_is_learned_from_gh_and_only_when_it_may_be_asked() {
 
 #[test]
 fn a_number_links_when_it_is_an_issue_and_is_asked_about_once() {
-	let w = World::new();
+	let w = World::new(billing());
 	index_session(&w.db, "p1", "s1", "One");
 	named(
 		&w.db,
@@ -270,7 +166,7 @@ fn a_number_links_when_it_is_an_issue_and_is_asked_about_once() {
 /// again about what was no issue.
 #[test]
 fn an_answer_is_one_repositorys_and_not_for_ever() {
-	let w = World::new();
+	let w = World::new(billing());
 	index_session(&w.db, "p1", "s1", "One");
 	named(&w.db, "s1", &[("#93", IssueSource::Branch, ""), ("#94", IssueSource::Branch, "")]);
 	w.data(1, &by_number(&[(93, issue("octo/billing", 93)), (94, Value::Null)]));
@@ -288,7 +184,7 @@ fn an_answer_is_one_repositorys_and_not_for_ever() {
 
 #[test]
 fn what_github_withholds_is_neither_gone_nor_answered() {
-	let w = World::new();
+	let w = World::new(billing());
 	index_session(&w.db, "p1", "s1", "One");
 	named(&w.db, "s1", &[("#93", IssueSource::Branch, "")]);
 	w.data(1, &by_number(&[(93, issue("octo/billing", 93))]));
@@ -314,7 +210,7 @@ fn what_github_withholds_is_neither_gone_nor_answered() {
 
 #[test]
 fn each_way_gh_can_fail_is_a_state_and_the_links_stay() {
-	let w = World::new();
+	let w = World::new(billing());
 	index_session(&w.db, "p1", "s1", "One");
 	named(&w.db, "s1", &[("#93", IssueSource::Branch, "")]);
 	w.data(1, &by_number(&[(93, issue("octo/billing", 93))]));
@@ -355,7 +251,7 @@ fn each_way_gh_can_fail_is_a_state_and_the_links_stay() {
 
 #[test]
 fn nothing_typed_is_yours_first_and_then_the_latest_open_ones() {
-	let w = World::new();
+	let w = World::new(billing());
 	let (one, two) = (issue("octo/billing", 1), issue("octo/billing", 2));
 	w.data(1, &found("octo/billing", std::slice::from_ref(&two), &[one, two.clone(), json!({})]));
 	let (state, _, keys) = w.search("  ");
@@ -373,7 +269,7 @@ fn nothing_typed_is_yours_first_and_then_the_latest_open_ones() {
 /// Names are kept for the whole process, so these repositories are of this test.
 #[test]
 fn a_renamed_repository_goes_by_its_new_name() {
-	let w = World::new();
+	let w = World::new(billing());
 	let old = github("octo/old-name");
 	w.data(1, &found("octo/new-name", &[], &[]));
 	w.data(2, &found("octo/new-name", &[], &[issue("octo/new-name", 5)]));
@@ -382,7 +278,7 @@ fn a_renamed_repository_goes_by_its_new_name() {
 	assert!(w.asked()[1].contains("repo:octo/new-name is:issue retries"));
 
 	// A remote still has the old name, and a prompt has the URL of today.
-	let w = World::new();
+	let w = World::new(billing());
 	w.project(&[("origin", "git@github.com:octo/before.git")]);
 	w.choose(Some(TrackerChoice::GitHub));
 	index_session(&w.db, "p1", "s1", "One");
@@ -405,7 +301,7 @@ fn a_renamed_repository_goes_by_its_new_name() {
 /// An account that cannot see the repository says nothing about its issues.
 #[test]
 fn an_issue_is_not_gone_because_its_repository_cannot_be_seen() {
-	let w = World::new();
+	let w = World::new(billing());
 	index_session(&w.db, "p1", "s1", "One");
 	named(&w.db, "s1", &[("#93", IssueSource::Branch, "")]);
 	w.data(1, &by_number(&[(93, issue("octo/billing", 93))]));
@@ -422,7 +318,7 @@ fn an_issue_is_not_gone_because_its_repository_cannot_be_seen() {
 
 #[test]
 fn a_repository_without_issues_says_so() {
-	let w = World::new();
+	let w = World::new(billing());
 	let mut data = found("octo/billing", &[], &[]);
 	data["repository"]["hasIssuesEnabled"] = json!(false);
 	w.data(1, &data);
@@ -433,7 +329,7 @@ fn a_repository_without_issues_says_so() {
 
 #[test]
 fn a_number_or_a_url_finds_that_issue() {
-	let w = World::new();
+	let w = World::new(billing());
 	w.data(1, &by_number(&[(93, issue("octo/billing", 93))]));
 	assert_eq!(w.search("93").2, ["octo/billing#93"]);
 
@@ -457,7 +353,7 @@ fn a_number_or_a_url_finds_that_issue() {
 
 #[test]
 fn an_agent_links_a_real_issue_and_cannot_undo_an_unlink() {
-	let w = World::new();
+	let w = World::new(billing());
 	for n in 1..=3 {
 		w.data(n, &by_number(&[(93, issue("octo/billing", 93))]));
 	}
@@ -482,7 +378,7 @@ fn an_agent_links_a_real_issue_and_cannot_undo_an_unlink() {
 /// Two trackers' links to one session: each is read with its own.
 #[test]
 fn a_project_that_changes_tracker_keeps_both_sets_of_links() {
-	let w = World::new();
+	let w = World::new(billing());
 	w.data(1, &by_number(&[(93, issue("octo/billing", 93))]));
 	w.agent_links("93");
 	let scope = IssueScope::Session("s1".into());
@@ -498,7 +394,7 @@ fn a_project_that_changes_tracker_keeps_both_sets_of_links() {
 #[test]
 #[ignore = "reaches GitHub through the real gh"]
 fn the_real_gh_answers_every_query_we_send() {
-	let w = World::new();
+	let w = World::new(billing());
 	w.set(SettingKey::GhBinaryPath, None);
 	let there = github("cli/cli");
 	let search = |repository: &Repository, text: &str| {

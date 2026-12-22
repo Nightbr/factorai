@@ -480,7 +480,7 @@ search_issues(project_id: String, text: String) -> IssueAnswer // '' = open ones
 link_issue(session_id: String, issue: Issue)                  // by hand, so it undoes an unlink
 unlink_issue(session_id: String, tracker: Tracker, workspace_id: String, issue_id: String)
 default_tracker() -> TrackerChoice                            // the setting, or what the connection implies
-project_tracker(project_id: String) -> ProjectTracker         // what the choice comes to; may run `gh auth status`
+project_tracker(project_id: String) -> ProjectTracker         // what the choice comes to; may run `gh` or `glab auth status`
 set_project_tracker(project_id: String, tracker: Option<TrackerChoice>) // null = the app's default
 
 // memory / plans — PLANNED. Neither is registered yet (roadmap item 2 (#14)).
@@ -1700,33 +1700,41 @@ about the network. A link carries its tracker, so every query names one.
 comes to, worked out from its remotes each time.
 
 - **`forge::issue_remotes`** gives the remotes in order, from the repository's
-  configuration alone. The first one on a host `gh` knows is the repository.
-- **`Hosts::Known` never spawns**: it reads the cache of `gh`'s hosts. Starting a
+  configuration alone. The first one on a host that `gh`, `glab` or, by
+  remote, either knows is the repository.
+- **`Hosts::Known` never spawns**: it reads the caches of `gh`'s and `glab`'s hosts. Starting a
   session uses it to decide on `linkIssue`. Everything else uses `Hosts::Ask`,
-  which runs `gh auth status` when no remote is on a known host, at most every ten
-  minutes, and so belongs on the blocking pool.
+  which runs `gh auth status`, `glab`'s or both while a remote on an unknown host
+  comes before the first known one, each at most every ten minutes, and so belongs on the blocking pool.
 
 ### `forge_issues`
 
 `services/forge_issues/`, F34 and ADR-0096. `refresh`, `search` and
-`link_for_agent`, as `linear` has them, over a repository. `github.rs` is what
-`gh` is asked and how it answers.
+`link_for_agent`, as `linear` has them, over a repository. `github.rs` and
+`gitlab.rs` are what `gh` and `glab` are asked and how they answer.
 
 - **`gh api graphql`, one query per question.** A refresh asks for the numbers the
   scope's sessions name and for the linked issues by id, 100 at most, together.
+- **`glab api graphql` takes several.** GitLab refuses a query over 250 points of
+  complexity. The numbers cost about 100 whatever their count, and each id about 13,
+  so five ids go beside the numbers and the rest by ten. When a later query fails,
+  what the earlier ones said is kept and nothing is marked `missing`.
+- **GitLab gives no error for what a login cannot see**, only a `null`, and it
+  answers nobody at all. So `currentUser` is in every query: without one the state
+  is `signedOut`, whatever came back.
 - **What it printed is read whatever it exited with.** `gh` exits 1 when a number
   is a pull request or an id is gone: a `null` in the data and a `NOT_FOUND`
   beside it. Another error beside the data means something was withheld (an
   organisation's SSO), so nothing absent from that answer is marked `missing`.
-- **A renamed repository.** `repository()` follows the old name, `search` does not,
+- **A renamed repository.** On GitHub, `repository()` follows the old name, `search` does not,
   and URLs and keys have the present one. The first refresh of a run asks for it,
   even with nothing else to ask; it is kept in memory, and `trackers::source` gives
   the repository under it.
 - **Every refresh asks for the repository too.** An id that is gone and one this
   login cannot see are the same `null`, so with no repository in the answer nothing
   is marked `missing`.
-- **Tests** (`tests/github_issues.rs`) run a stub `gh` in a real repository made
-  with `git2`.
+- **Tests** (`tests/github_issues.rs`, `tests/gitlab_issues.rs`) run a stub `gh` or
+  `glab` in a real repository made with `git2`.
 
 ### `issue_keys`
 
@@ -1777,7 +1785,7 @@ Keys, as of F11:
 | `claudeBinaryPath` | `claude.binary` | `find_claude_binary` | Absolute path. Unset → the three-tier probe |
 | `routinesCatchupHours` | `routines.catchup_hours` | `RoutineRunner` | App-wide catch-up default (F22); a routine may override it in its own row |
 | `routinesMaxConcurrent` | `routines.max_concurrent` | `RoutineRunner` | How many routine sessions may start at once; the rest queue |
-| `issuesDefaultTracker` | `issues.default_tracker` | `default_tracker` | `linear`, `github` or `none` (F34). Unset is Linear once it is connected |
+| `issuesDefaultTracker` | `issues.default_tracker` | `default_tracker` | `linear`, `github`, `gitlab`, `remote` or `none` (F34). Unset is Linear once it is connected |
 | `updateChannel` | `updates.channel` | `check_update` | `alpha`, or unset for stable (F14, ADR-0064). Anything else reads as stable |
 
 **The serde name and the row key differ on purpose.** The dotted namespace is

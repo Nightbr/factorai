@@ -134,65 +134,11 @@ impl ApiIssue {
 			labels: Vec::new(),
 			assigned_to_me: self.assignee.as_ref().is_some_and(|a| a.is_me),
 			assignee: self.assignee.map(|a| a.display_name),
-			excerpt: excerpt(self.description.as_deref().unwrap_or_default()),
+			excerpt: issues::excerpt(self.description.as_deref().unwrap_or_default()),
 			fetched_at: now,
 			missing: false,
 		}
 	}
-}
-
-/// The start of a Markdown description as one line of plain text: enough to
-/// recognise the issue by, not a rendering of it.
-fn excerpt(markdown: &str) -> String {
-	let mut words = Vec::new();
-	for line in unlinked(markdown).lines() {
-		let mut line = line.trim_start();
-		// A heading, a quote or a list item: its mark, then a space.
-		if let Some((mark, rest)) = line.split_once(' ') {
-			let numbered = mark.strip_suffix('.').is_some_and(|n| n.parse::<u32>().is_ok());
-			if numbered
-				|| matches!(mark, ">" | "-" | "*" | "+")
-				|| mark.trim_matches('#').is_empty()
-			{
-				line = rest;
-			}
-		}
-		let plain = line.replace("**", "").replace('`', "");
-		words.extend(plain.split_whitespace().map(str::to_owned));
-	}
-	issues::shorten(&words.join(" "))
-}
-
-/// Markdown with each `[text](url)` as its text and each `![alt](url)` gone.
-fn unlinked(markdown: &str) -> String {
-	let mut out = String::with_capacity(markdown.len());
-	let mut rest = markdown;
-	while let Some(open) = rest.find('[') {
-		let (before, from) = rest.split_at(open);
-		let link = from.split_once("](").and_then(|(text, after)| {
-			let (_url, after) = after.split_once(')')?;
-			let text = &text[1..];
-			(!text.contains(['[', '\n'])).then_some((text, after))
-		});
-		match (link, before.strip_suffix('!')) {
-			(Some((_alt, after)), Some(before)) => {
-				out.push_str(before);
-				rest = after;
-			}
-			(Some((text, after)), None) => {
-				out.push_str(before);
-				out.push_str(text);
-				rest = after;
-			}
-			(None, _) => {
-				out.push_str(before);
-				out.push('[');
-				rest = &from[1..];
-			}
-		}
-	}
-	out.push_str(rest);
-	out
 }
 
 /// What was typed in the search field, when it names one issue.
@@ -1041,17 +987,6 @@ mod tests {
 		] {
 			assert_eq!(named(text), None, "{text}");
 		}
-	}
-
-	#[test]
-	fn an_excerpt_is_plain_text_on_one_line() {
-		let markdown = "## Steps\n\n1. Open **Billing**\n- see [the `total`](https://x.test)\n\n\
-			![shot](https://x.test/a.png) [ ] left [as is]\n> off by a cent";
-		assert_eq!(
-			excerpt(markdown),
-			"Steps Open Billing see the total [ ] left [as is] off by a cent"
-		);
-		assert_eq!(excerpt(""), "");
 	}
 
 	#[test]

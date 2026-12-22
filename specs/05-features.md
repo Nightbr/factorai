@@ -2605,9 +2605,10 @@ Linear. There is no confirmation: nothing in Linear changes, and a new key
 connects again. Like the forge cards, the state is read each time the section
 opens, not on a poll.
 
-Under On sessions, after the switch, **Default issue tracker**: Linear, GitHub or
-None, for the projects that do not choose their own. GitHub leaves out the
-projects hosted elsewhere (F34). It is part of the draft and waits for Save. Stored as `issues.default_tracker`; until it is saved once it reads Linear
+Under On sessions, after the switch, **Default issue tracker**: Linear, GitHub,
+GitLab, By remote (GitHub or GitLab) or None, for the projects that do not choose
+their own. GitHub, GitLab and By remote leave out the projects hosted elsewhere
+(F34). It is part of the draft and waits for Save. Stored as `issues.default_tracker`; until it is saved once it reads Linear
 when Linear is connected and None when it is not.
 
 **Advanced.** Added 2026-09-23, directly above About, with one row: the **update
@@ -8268,36 +8269,41 @@ it is missed.
 
 ## F34 — Issues
 
-Issues #93 and #177. [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+Issues #93, #177 and #187. [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
-[ADR-0096](adr/0096-a-forges-issues-are-read-through-its-cli.md): GitHub's issues
-are read through `gh`, and what a bare number counts for.
+[ADR-0096](adr/0096-a-forges-issues-are-read-through-its-cli.md): a forge's
+issues are read through `gh` or `glab`, and what a bare number counts for.
 
 A session's work usually starts from an issue. The Issues tab shows the ones
 linked to the session in front, and lets you find and link more. The tracker is
-Linear or GitHub, one per project; GitLab follows (#187). factorai only reads:
+Linear, GitHub or GitLab, one per project. factorai only reads:
 nothing here writes to a tracker.
 
 ### Which tracker
 
 **A project uses the app's default, or its own choice** from its right-click menu,
-**Issue tracker**: Default, Linear, GitHub or None. The default is in Settings ›
-Integrations (F11). Until you pick one there it is Linear once Linear is
+**Issue tracker**: Default, Linear, GitHub, GitLab or None. The default is in
+Settings › Integrations (F11), which also offers **By remote (GitHub or GitLab)**:
+whichever hosts the project. Until you pick one there it is Linear once Linear is
 connected, and None before; one you picked is never overwritten by a connection.
 
-**On GitHub, the issues are those of the project's repository**, read from its
+**On a forge, the issues are those of the project's repository**, read from its
 remotes without asking anybody: the one `gh repo set-default` chose, else
-`upstream`, else `origin`, else another. A GitHub Enterprise host counts once `gh`
-knows it. A repository that was renamed goes by its present name, once GitHub has
-said it: a remote often keeps the old one.
+`upstream`, else `origin`, else another. By remote takes the first of them that is
+on either forge. A GitHub Enterprise host counts once `gh` knows it, and a
+self-managed GitLab once `glab` does. One whose SSH host has another name than its
+web host is not recognised by an SSH remote, only by an HTTPS one. A GitHub repository that was renamed goes by
+its present name, once GitHub has said it: a remote often keeps the old one. GitLab
+does not follow an old path, so there the tab says that `glab` can see no such
+project until the remote is changed.
 
 | | The tab |
 |---|---|
 | None | is not there, and a stored `issues` draws Files |
 | Linear | is there, connected or not |
-| GitHub, and the project has a remote there | is there |
-| GitHub **by default**, and it has none | is not there |
-| GitHub **chosen for this project**, and it has none | is there, and says so |
+| GitHub, GitLab or By remote, and the project has a remote there | is there |
+| one of them **by default**, and it has none | is not there |
+| GitHub or GitLab **chosen for this project**, and it has none | is there, and says so |
 
 **A link belongs to its tracker.** Changing a project's tracker hides the links of
 the one before, and changing back shows them again.
@@ -8339,14 +8345,14 @@ can be linked to several sessions, and a session to several issues.
   session again.
 - **It stores the tracker's own id beside the key**, so a Linear issue that moves to
   another team, and any issue of a repository that is renamed, keeps its links and
-  shows its new key. An issue transferred to another GitHub repository is a new
-  issue there, and the old one reads as gone.
+  shows its new key. An issue transferred to another repository is a new
+  issue there. The old one reads as gone on GitHub, and closed on GitLab.
 - **The last known fields are kept**, so the tab draws offline.
 
 **Two things link an issue without a click:**
 
 - **The branch the session works on names it.** For Linear, a key anywhere in it:
-  `feat/bil-142-retries`, `ada-bil-142`. For GitHub, a number that opens a part of
+  `feat/bil-142-retries`, `ada-bil-142`. For a forge, a number that opens a part of
   it: `93-retries`, `feat/93-retries`, `fix/93`, `issue-93`, `gh-93`. Not after
   `release/`, and not as a piece of a date (`2026-12-22-notes`, `2026/12/22`). The
   branch is every one Claude Code recorded in the transcript,
@@ -8369,7 +8375,7 @@ only when the repository has an issue by it: a pull request's does not.
 **The agent can link one too**, with the `linkIssue` tool of factorai's own MCP
 server ([ADR-0029](adr/0029-model-facing-tools-need-a-server-that-is-not-the-ide.md)),
 for the issue its work is about: one you named by its key, which links nothing by
-itself, or one it found or created. It takes a key or a URL, and on GitHub a
+itself, or one it found or created. It takes a key or a URL, and on a forge a
 number, `owner/name#93` or a URL, of any repository on the project's host.
 
 - **The session is not an argument.** It is bound when the session starts, as the
@@ -8384,8 +8390,8 @@ number, `owner/name#93` or a URL, of any repository on the project's host.
   ([ADR-0028](adr/0028-an-agent-schedules-work-but-does-not-unschedule-it.md)
   draws the same line for routines).
 - **It is offered only where the project has a tracker** when the session
-  starts, and its description is that tracker's. Which host is an Enterprise one is
-  not asked then, so that a session never waits for `gh`. The server's introduction then says when to use it. Where that has
+  starts, and its description is that tracker's. Which hosts are GitHub's or GitLab's is
+  not asked then, so that a session never waits for `gh` or `glab`. The server's introduction then says when to use it. Where that has
   changed since, a call links nothing.
 
 **Finding a key or a number is offline.** The indexer notes it in
@@ -8397,7 +8403,7 @@ that were not issues.
 ### The tab
 
 In the panel, just before PR (F12, Q18), and **Issues** beside its icon while
-active. The icon is Linear's mark for Linear. For GitHub it is an issue's, a circle
+active. The icon is Linear's mark for Linear. For a forge it is an issue's, a circle
 with a dot, because the PR tab beside it wears the forge's mark. It has no count
 and no dot: a link is not something to act on.
 
@@ -8406,15 +8412,15 @@ first and otherwise the latest link first. The first card is expanded.
 
 - **A card** reads state mark, key, title. An issue of the project's own repository
   reads `#93`, and another's `owner/name#93`. Expanded: the state in the team's own
-  words, or on GitHub Open, Closed, Not planned or Duplicate; the priority, or the
+  words, or on GitHub Open, Closed, Not planned or Duplicate, and on GitLab Open or Closed; the priority, or the
   labels; the assignee ("You" when it is you), up to four lines of
   the description, how it was linked and **Unlink**, then **Add to prompt** and
   **Open**, which opens it in the browser. State marks use the colours of
   DESIGN.md, and never amber.
 - **The field links an issue.** In it and empty, it offers open issues: on Linear
-  yours, on GitHub the repository's with yours first, because most have no
+  yours, on a forge the repository's with yours first, because most have no
   assignee. Typing searches the whole workspace, or the repository; a key, a number
-  or a pasted URL finds that issue, and on GitHub the URL can be of another
+  or a pasted URL finds that issue, and on a forge the URL can be of another
   repository on the same host. A bare number that is no issue is searched for. The results take the place of the cards while the field has the focus.
   The arrows move, Enter or a click links, and the field keeps the focus so that
   several can be linked in a row. Escape closes it.
@@ -8437,23 +8443,24 @@ session.
 | `unreachable` | what went wrong and how old the issues shown are |
 | `keyRejected`, `keyUnavailable` | the same, and the button |
 
-| GitHub | The tab says |
+| GitHub, GitLab | The tab says |
 |---|---|
-| `cliMissing`, `signedOut` | that `gh` is not installed, or not signed in to that host, and the button |
-| `noRepository` | that the project has no remote on GitHub |
+| `cliMissing`, `signedOut` | that `gh` or `glab` is not installed, or not signed in to that host, and the button |
+| `signedOut`, with a remote on a host no CLI knows | that `gh` or `glab` does not know that host, how to sign in to it, and the button |
+| `noRepository` | that the project has no remote on that forge |
 | `unreachable` | what went wrong and how old the issues shown are |
-| `failed` | what `gh` said: a repository it cannot see, issues turned off, a part of the answer withheld |
+| `failed` | what the CLI said: a repository it cannot see, issues turned off, a part of the answer withheld |
 
-With one of the first two rows of GitHub's and nothing linked, there is no field
+With one of the first two rows of a forge's and nothing linked, there is no field
 either: nothing can be found. **An issue the tracker no longer has** says so on its
 card, over its last known fields. That is concluded only from a full answer: when a
 part was withheld, or the repository cannot be seen, an issue that is absent is left as it was.
 
 **When it asks.** Every 60 seconds **only while the tab is in front and the window
-has focus**, and on the refresh button: one query for all the linked issues, and one more for keys nobody has asked about
-yet. With neither it asks nothing. A key found while the tab is in front and the
+has focus**, and on the refresh button: one query for all the linked issues and one more for keys nobody has asked about
+yet, or on GitLab, which limits a query, one for every ten issues. With neither it asks nothing. A key found while the tab is in front and the
 window has focus is asked about at once. A search asks after a 250 ms pause in typing.
 
-**Out of scope:** OAuth (#176), GitLab (#187), several workspaces, two trackers in
+**Out of scope:** OAuth (#176), several workspaces, two trackers in
 one project, searching across repositories, writing to a tracker, starting a session from an issue, and linking keys that are merely
 mentioned in a transcript.

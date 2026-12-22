@@ -97,9 +97,18 @@ export interface SettingsValues extends Prefs {
 	defaultTracker: TrackerChoice | null;
 }
 
+/** Every choice, in the order Settings lists them. */
+export const TRACKER_CHOICES: readonly TrackerChoice[] = [
+	'linear',
+	'github',
+	'gitlab',
+	'remote',
+	'none',
+];
+
 /** The stored choice, by the rule Rust's `TrackerChoice::parse` applies. */
 export function trackerOf(value: string | null | undefined): TrackerChoice | null {
-	return value === 'linear' || value === 'github' || value === 'none' ? value : null;
+	return TRACKER_CHOICES.find((choice) => choice === value) ?? null;
 }
 
 /** A stored channel as a channel: anything but `alpha` is stable, the rule

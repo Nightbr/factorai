@@ -44,7 +44,7 @@ test.describe('integrations', () => {
 		const connections = modal.getByTestId('settings-integrations-connections');
 		await expect(connections.getByRole('heading', { level: 4 })).toHaveText([
 			/^GitHub Pull requests, issues/,
-			/^GitLab Merge requests/,
+			/^GitLab Merge requests, issues/,
 			/^Linear Issues/,
 		]);
 		await expect(modal.getByTestId('settings-integration-github-toggle')).toHaveAttribute(
