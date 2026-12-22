@@ -49,11 +49,10 @@ test.describe('changes tab', () => {
 		await expect(binaryRow).toContainText('bin');
 	});
 
-	test('@smoke the tabs are icons, the active one is named, and Changes counts', async ({
-		page,
-	}) => {
-		// Q18 amended 2026-12-21: icons, with the active tab's name drawn beside
-		// its icon. Every tab keeps its name as its accessible name and tooltip.
+	test('@smoke the tabs are icons at the default width, and Changes counts', async ({ page }) => {
+		// Q18: at the default width the tabs are icons, the open one included. Every
+		// tab keeps its name as its accessible name and tooltip. When the names are
+		// drawn is `panel-tabs.spec.ts`.
 		await installMockBridge(page, fixtureWithChanges());
 		await page.goto(PROJECT);
 		await openPanel(page);
@@ -61,10 +60,10 @@ test.describe('changes tab', () => {
 		const files = page.getByRole('tab', { name: 'Files' });
 		const changes = page.getByRole('tab', { name: 'Changes' });
 		await expect(files).toHaveAttribute('aria-selected', 'true');
-		await expect(files).toContainText('Files');
+		await expect(files).toHaveAttribute('title', 'Files');
+		await expect(files.getByText('Files')).toBeHidden();
 		// The count rides on the tooltip as words, not on the name.
 		await expect(changes).toHaveAttribute('title', /^Changes · \d+ changes?$/);
-		await expect(changes).not.toContainText('Changes');
 
 		// The count is there whichever tab is open.
 		const count = page.getByTestId('changes-count');
@@ -73,8 +72,8 @@ test.describe('changes tab', () => {
 		expect(n).toBeGreaterThan(0);
 
 		await changes.click();
-		await expect(changes).toContainText('Changes');
-		await expect(files).not.toContainText('Files');
+		await expect(changes).toHaveAttribute('aria-selected', 'true');
+		await expect(count).toHaveText(String(n));
 	});
 
 	test('@smoke a row opens the diff for its own group', async ({ page }) => {

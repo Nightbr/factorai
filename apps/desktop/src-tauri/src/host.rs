@@ -1,4 +1,4 @@
-//! Native shell side of ADR-0096. One process per workspace lets all existing
+//! Native shell side of ADR-0098. One process per workspace lets all existing
 //! commands, events, PTYs and quit guards keep their single-host semantics.
 use std::collections::HashMap;
 use std::path::PathBuf;

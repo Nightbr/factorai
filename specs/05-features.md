@@ -40,7 +40,7 @@ scan a sidebar for.
 
 ### Windows and WSL workspaces
 
-On Windows the top bar names the host for the whole window (ADR-0096).
+On Windows the top bar names the host for the whole window (ADR-0098).
 **Windows** opens a menu of installed WSL distributions. Listing them is
 on demand and leaves stopped distributions stopped. Choosing one opens a
 separate window for it and can start the distribution. That window names
@@ -2087,8 +2087,9 @@ hidden or tabless session. Replaying a buffer cannot generate input.
 
 Keep the Claude root idle, done or error signal and Codex action-required
 title separately for F28. Include changes in the atomic status event and
-snapshot even when execution and the pending request stay the same. This
-additional evidence affects navigation only.
+snapshot even when execution and the pending request stay the same. It
+affects navigation, and F31 announces the Codex title as a request
+(ADR-0097). It never affects the work guards.
 
 ### Backend — legacy title fallback
 
@@ -2375,7 +2376,11 @@ were the only real arguments for a route.
 
 **Medium, not near-fullscreen.** `FileViewerModal` is that size because Monaco
 needs the room. Three short sections in a full-window sheet is settings floating
-in empty space.
+in empty space. **60 by 47rem (960 by 752px at 100% zoom)**, capped at 92% of the
+window's width and 88% of its height. It was 52 by 32rem until 2026-12-22, when
+Integrations had grown to three cards and opening one always scrolled: the height
+is what one open card needs once its CLI is signed in, or when it is not
+installed. A signed-out card, or two open, still scrolls.
 
 **Nav in a left column**, so Appearance and Advanced drop in later without
 reflowing a horizontal strip. Not `Tabs`: the panel's strip is three peers you
@@ -2538,19 +2543,22 @@ default** and stored as no row when off, the way `updates.channel` stores
 stable; a routine may override it.
 
 **Integrations.** Added 2026-12-21 for #92, between Routines and Advanced: the
-forge CLIs factorai reads pull and merge requests through (F33, ADR-0082), and
-the issue tracker it reads issues from (F34, ADR-0094).
+services factorai reads pull and merge requests (F33, ADR-0082) and issues (F34,
+ADR-0094, ADR-0096) from.
 
-**Grouped by kind of integration**, each group headed like Profiles' agent
-groups. **Forge platforms** and **Issue trackers** are the two groups today;
-other kinds join as groups of their own, and a group is drawn only once it has a
-card. One card per integration, **folded to its header the way an
-agent's card is** (F30): chevron, mark, name, version, badge. A card **opens by
+**Each service once.** Two groups, headed like Profiles' agent groups:
+**Connections** holds one card per service, whatever is read through it, and **On
+sessions** holds what sessions do with them. Amended 2026-12-22 for #177: the
+groups were kinds of integration, and GitHub would have been in two of them.
+
+A card is **folded to its header the way an
+agent's card is** (F30): chevron, mark, name, what it provides ("Pull requests,
+issues", "Merge requests", "Issues"), version, badge. A card **opens by
 itself when it needs you** (its CLI not connected, or an override set) and
 starts folded when all is well; once you fold or unfold it, your choice stands
 while the modal is open.
 
-Under Forge platforms, two cards drawn from one component: **GitHub**, through
+Two cards are drawn from one component: **GitHub**, through
 `gh`, and **GitLab**, through `glab` (#142). Each shows the CLI it found, its version, a badge for the
 state (`Connected`, `Not signed in`, `Unreachable`, `Not detected`) and one line
 per account the CLI's auth status lists, each marked signed in or not. Under
@@ -2571,11 +2579,11 @@ have, validated on blur and stored as `github.binary` or `gitlab.binary`. The
 state is read **each time the section opens**, not on a poll, because the auth
 status goes to the network.
 
-Below the cards, inside Forge platforms, one switch: **Show pull requests on sessions**, on by default,
+Under On sessions, first a switch: **Show pull requests on sessions**, on by default,
 in `prefsStore` because only the renderer reads it (ADR-0013). Off, the panel
-has no PR tab and nothing asks `gh` or `glab` anything.
+has no PR tab and nothing asks `gh` or `glab` about pull requests.
 
-Under Issue trackers, one card: **Linear** (#93, ADR-0094). There is no CLI to
+The third card is **Linear** (#93, ADR-0094). There is no CLI to
 lean on, so this is the one place factorai takes a credential: a **personal API
 key**, in a password field, with a link to the page of Linear's settings that
 creates one and a line saying the Read permission is enough. **Connect** checks
@@ -2584,7 +2592,7 @@ be corrected, and a connection that already existed is left as it was.
 
 The card names Windows Credential Manager in a native Windows workspace.
 In a WSL window it describes the Linux keychain in that distribution. Only
-Linux falls back to a private file when there is no keychain (ADR-0096).
+Linux falls back to a private file when there is no keychain (ADR-0098).
 
 **This card writes as you click, like Profiles**: it takes nothing from the
 draft, shows no dirty dot, and Cancel does not undo it.
@@ -2608,9 +2616,10 @@ Linear. There is no confirmation: nothing in Linear changes, and a new key
 connects again. Like the forge cards, the state is read each time the section
 opens, not on a poll.
 
-Below the card, **Default issue tracker**: Linear or None, "For projects that do
-not choose their own." Unlike the card it is part of the draft and waits for
-Save. Stored as `issues.default_tracker`; until it is saved once it reads Linear
+Under On sessions, after the switch, **Default issue tracker**: Linear, GitHub,
+GitLab, By remote (GitHub or GitLab) or None, for the projects that do not choose
+their own. GitHub, GitLab and By remote leave out the projects hosted elsewhere
+(F34). It is part of the draft and waits for Save. Stored as `issues.default_tracker`; until it is saved once it reads Linear
 when Linear is connected and None when it is not.
 
 **Advanced.** Added 2026-09-23, directly above About, with one row: the **update
@@ -2702,18 +2711,24 @@ project it shows follows the route (`/projects/$id` or
   the fact that a 288px panel is either there or it is not. The colour was
   restating the unmissable, and once F11's gear landed beside it the two
   neighbouring icons disagreed about what a header icon looks like.
-- **The tabs are icons, and the active one also shows its name.** Changed
-  2026-12-21 for #92 (Q18): lucide `Files`, `FileDiff` and `GitGraph`, each with
-  its name as `aria-label` and tooltip, so a hover and a screen reader say it
-  whether or not the word is drawn. The active tab sits on the `secondary`
-  ground with its name beside the icon. Changes carries the checkout's
-  count of changes beside its icon (`99+` past 99), whatever tab is open: the
-  rows the Changes groups count, so a partly-staged file counts once per group.
-  The tooltip and a screen reader get it as words (`Changes · 3 changes`, via
-  `aria-describedby`); the accessible name stays `Changes`. **With all five tabs
-  the active name gives way** below the width it needs: the strip is a container,
-  and at the panel's 256px minimum only the icons are left. It reads the status
-  the tree's decorations already poll, so it costs no query.
+- **The tabs are icons, and all of them show their names or none does.** Changed
+  2026-12-22 (Q18): drawing only the open tab's name moved the other tabs on
+  every click. lucide `Files`, `FileDiff` and `GitGraph`, each with its name as
+  `aria-label` and tooltip, so a hover and a screen reader say it whether or not
+  the word is drawn. The active tab sits on the `secondary` ground. **The names
+  appear when every one of them fits**, with the widest count (`99+`) and the
+  widest set of buttons (Files has three) counted in, so neither the open tab nor
+  the count decides it. **Measured, not a breakpoint**: the font is the system's,
+  and the names differ by tens of pixels between machines. An invisible copy of
+  the header at its widest is what the header's width is compared with. It comes
+  to a panel of roughly 340px for three tabs and 480px for five, so at the
+  default 288px the strip is icons.
+- **Changes carries the checkout's count of changes** beside its icon (`99+` past
+  99), whatever tab is open: the rows the Changes groups count, so a
+  partly-staged file counts once per group. The tooltip and a screen reader get
+  it as words (`Changes · 3 changes`, via `aria-describedby`); the accessible
+  name stays `Changes`. It reads the status the tree's decorations already poll,
+  so it costs no query.
 - Panel header: a `Files | Changes | Graph` tab strip (F13, F18), plus `Issues`
   for a project with an issue tracker (F34) and `PR` on a
   GitHub checkout (F33), then collapse-all,
@@ -2950,7 +2965,7 @@ signature in the background. On Linux and macOS it replaces the application
 on disk, then announces that a restart will use it. Nothing restarts itself
 (ADR-0010).
 
-**Windows** (ADR-0096). Alpha and stable both include the x64 NSIS installer
+**Windows** (ADR-0098). Alpha and stable both include the x64 NSIS installer
 and its updater signature. The manifest must name that installer under
 `windows-x86_64`. A PR test installer is a separate unsigned CI artifact.
 Windows installation exits the running process, so only download in the
@@ -4232,7 +4247,7 @@ When the user closes the window:
    Tauri's exit promises to run.
 4. **Nothing live** — the close proceeds untouched.
 5. **WSL session counts unavailable** — when the distribution does not
-   answer the quit check, Rust sends `null` for both counts (ADR-0096).
+   answer the quit check, Rust sends `null` for both counts (ADR-0098).
    Ask for confirmation and say that quitting terminates any sessions
    still running in this workspace. Cancel leaves the window open.
 
@@ -5358,7 +5373,7 @@ The rule this feature has to satisfy: **an agent is never running invisibly.**
   tab, and this needs one treatment in all three places.
 - **No notification when a routine fires.** A notification every weekday at 09:00
   is training to dismiss the ones that matter. What deserves one is a routine
-  session reaching `waiting_input` or exiting, and F31 sends it. Its trigger
+  session blocked on a decision or exiting, and F31 sends it. Its trigger
   reads the map of live sessions and never the tab strip, since these sessions
   have no tab.
 - **The sidebar does not list routines themselves.** It answers *what is
@@ -7207,6 +7222,8 @@ Then, as ordinary `SettingRow`-shaped rows:
 | Build | the short SHA and the build date |
 | Licence | `MIT licence` linking to `LICENSE`, `© 2026 Titouan BENOIT` |
 | Contributors | `N contributors`, expanding in place to the logins |
+| Documentation | `Open the guide`, at `factorai.build/docs/first-run` |
+| Changelog | `See what changed`, at `factorai.build/docs/changelog` |
 | Repository | `Open on GitHub` |
 | Updates | the same control the sidebar footer has (F14) |
 
@@ -7291,7 +7308,7 @@ worse than no control.
 - **The clipboard refuses the copy** → a toast with the reason, over the open
   modal, which is what the image and SHA copies do too.
 - **Offline** → nothing here needs the network. Every value is in the bundle,
-  and the two links are opened by the OS, which can say so itself.
+  and the links are opened by the OS, which can say so itself.
 - **`?settings=about` on a dev build** → opens normally. This section is never
   empty; it always has at least a name, a mark and a licence.
 
@@ -7525,7 +7542,7 @@ signals received on the PTY.
 | none of these, or no title yet | `unknown` |
 
 Both phases of the blinking `Action Required` title supply the same
-`action_required` signal for F28. `Ready` alone supplies no request.
+`action_required` signal for F28 and F31. `Ready` alone supplies no request.
 Neither phase identifies which decision the user faces.
 
 `Waiting` is Codex waiting on the model or a tool, not on the human — the
@@ -7793,7 +7810,9 @@ project runs"); `start_session` returns `{ id, provisional: bool }`;
 ## F31 — Desktop notifications
 
 **Issue #30, specified and shipped 2026-12-20.** The decisions are in
-[ADR-0079](adr/0079-desktop-notifications-go-through-one-queue-in-the-renderer.md).
+[ADR-0079](adr/0079-desktop-notifications-go-through-one-queue-in-the-renderer.md)
+and [ADR-0097](adr/0097-a-blocked-session-and-a-finished-turn-are-two-notifications.md),
+which split a blocked session from a finished turn on 2026-12-22.
 
 **What it solves.** F10's dot says which session wants you, inside the window.
 When you are in another window, nothing says it. This feature tells the OS, so
@@ -7801,23 +7820,29 @@ that an agent that stopped while you were elsewhere reaches you there.
 
 ### What sends one
 
-Three kinds today, all from sessions:
+Four kinds today, all from sessions:
 
 | Kind | Fires when | Default |
 | --- | --- | --- |
-| `session-needs-input` | a new explicit request, or a session reaches `waiting_input` from `working` or `awaiting_process` | on |
+| `session-blocked` | a new explicit request: Claude's question, permission, sign-in or input (ADR-0082), or Codex's `Action Required` | on |
+| `session-needs-input` | a session reaches `waiting_input` from `working` or `awaiting_process` with no request: its turn is over | off |
 | `session-exited` | a session's process ends by itself | on |
 | `session-awaiting-process` | a session reaches `awaiting_process` from `working` | off |
 
 - An explicit request bypasses boot suppression, even for folder trust.
-  Announce it once per change of reason, using the existing needs-input
-  switch and queue. Check that the same PTY still has that request when
-  the batch fires. Shell changes during the request and its dismissal
+  Announce it once per change of reason, as `session-blocked`. Check that the
+  same PTY still has that request when the batch fires. A session renamed
+  while its request is held (ADR-0062) is announced under its new id. Shell changes during the request and its dismissal
   alone send nothing. A subsequent turn ending or background command
   completing follows the normal rule. Never send text supplied by an OSC.
 - **"By itself" is Rust's `killed` flag on `terminal:exit`.** A close, a restart,
   a delete and the quit are all `killed: true` and are never announced: each is
   something you just did.
+- **`session-needs-input` is off by default** (ADR-0097). The unread ring says
+  it inside the window until you get there, and a finished turn is not a reason
+  to leave what you are doing. The id is older than the split and is a stored
+  key, so whoever had switched it off keeps it off. A question the agent asks in
+  plain prose is a finished turn: nothing reports it as a request.
 - **`session-awaiting-process` is off by default** because that state is the
   calm one on purpose (ADR-0077): nothing is asked of you and the agent wakes
   itself.
@@ -7829,10 +7854,13 @@ Three kinds today, all from sessions:
   states above does.
 - **A footer shell sends nothing.** It has no session.
 - **A Codex session is announced like any other.** Its status comes from its
-  own title (F30): `Ready` and `Action Required` are `waiting_input`, so a turn
-  ending and an approval prompt are both announced. It is `unknown` only between
-  spawn and its first title, and `unknown` is never an edge, so its boot is
-  silent without the duration rule below.
+  own title (F30): `Ready` after work is a finished turn, and `Action Required`
+  is a request, for an approval and a question alike. `Action Required` followed
+  by `Ready` is a finished turn: Codex keeps that title while it works on past a
+  question nobody has answered, and drops it with the turn. It is `unknown` only
+  between spawn and its first title, and `unknown` is never an edge, so its boot
+  is silent without the duration rule below. **Its startup prompts, such as
+  folder trust, set no title and are not announced** (ADR-0097).
 
 ### What does not count as an edge
 
@@ -7877,7 +7905,8 @@ Three kinds today, all from sessions:
   each, `project · session: what happened`, for the first four, then
   `and N more`. Explicit requests come first.
 - A request says `Permission needed`, `Question to answer`, `Sign-in needed` or
-  `Input needed`. The usual texts are `Waiting for input`, `Session ended` and
+  `Input needed`, and for Codex, whose title has no reason, `Decision needed`. The usual
+  texts are `Waiting for input`, `Session ended` and
   `Waiting on a background process`, the last being the status tooltip's own
   wording.
 
@@ -8228,7 +8257,7 @@ Added 2026-12-21 for #142. The same rules, one CLI over; what differs:
 ### The PR tab
 
 The last tab in the panel (F12, Q18), drawn with the forge's mark
-and named **PR** while active (its `aria-label` and tooltip say "Pull
+and named **PR** when names are drawn (its `aria-label` and tooltip say "Pull
 requests"); on GitLab, **MR** and "Merge requests", and a card's number reads
 `!42` rather than `#42`. **It exists only on a GitHub or GitLab checkout**: the
 answer is one of `ready`, `cliMissing`, `signedOut`, `unreachable`,
@@ -8287,19 +8316,50 @@ it is missed.
 
 ## F34 — Issues
 
-Issue #93. [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+Issues #93, #177 and #187. [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
+[ADR-0096](adr/0096-a-forges-issues-are-read-through-its-cli.md): a forge's
+issues are read through `gh` or `glab`, and what a bare number counts for.
 
 A session's work usually starts from an issue. The Issues tab shows the ones
-linked to the session in front, and lets you find and link more. Linear is the
-first tracker; GitHub Issues follows (#177). factorai only reads: nothing here
-writes to Linear.
+linked to the session in front, and lets you find and link more. The tracker is
+Linear, GitHub or GitLab, one per project. factorai only reads:
+nothing here writes to a tracker.
 
-### The connection
+### Which tracker
+
+**A project uses the app's default, or its own choice** from its right-click menu,
+**Issue tracker**: Default, Linear, GitHub, GitLab or None. The default is in
+Settings › Integrations (F11), which also offers **By remote (GitHub or GitLab)**:
+whichever hosts the project. Until you pick one there it is Linear once Linear is
+connected, and None before; one you picked is never overwritten by a connection.
+
+**On a forge, the issues are those of the project's repository**, read from its
+remotes without asking anybody: the one `gh repo set-default` chose, else
+`upstream`, else `origin`, else another. By remote takes the first of them that is
+on either forge. A GitHub Enterprise host counts once `gh` knows it, and a
+self-managed GitLab once `glab` does. One whose SSH host has another name than its
+web host is not recognised by an SSH remote, only by an HTTPS one. A GitHub repository that was renamed goes by
+its present name, once GitHub has said it: a remote often keeps the old one. GitLab
+does not follow an old path, so there the tab says that `glab` can see no such
+project until the remote is changed.
+
+| | The tab |
+|---|---|
+| None | is not there, and a stored `issues` draws Files |
+| Linear | is there, connected or not |
+| GitHub, GitLab or By remote, and the project has a remote there | is there |
+| one of them **by default**, and it has none | is not there |
+| GitHub or GitLab **chosen for this project**, and it has none | is there, and says so |
+
+**A link belongs to its tracker.** Changing a project's tracker hides the links of
+the one before, and changing back shows them again.
+
+### Linear's connection
 
 **One Linear workspace per host.** Connecting another replaces the first
 and deletes its key on that host. Windows and each WSL distribution connect
-independently (ADR-0096).
+independently (ADR-0098).
 The tables carry the workspace, so a second one later is not a migration.
 
 **Who you are is known without the key.** `tracker_connections`
@@ -8307,8 +8367,8 @@ The tables carry the workspace, so a second one later is not a migration.
 where the key went, so nothing opens the keychain to draw a name.
 
 **When Linear is asked.** For the connection: when Settings › Integrations opens,
-on Connect and on **Check again**. For issues: while the tab is in front, below,
-and when an agent calls `linkIssue`. Never at launch.
+on Connect and on **Check again**. For issues: as any tracker, below. Never at
+launch.
 
 **What each failure means**
 
@@ -8332,75 +8392,91 @@ can be linked to several sessions, and a session to several issues.
   the agent. The card says so.
 - **An unlink by hand holds.** Nothing but your hand links that issue to that
   session again.
-- **It stores Linear's own id beside the key**, so an issue that moves to another
-  team keeps its links and shows its new key.
+- **It stores the tracker's own id beside the key**, so a Linear issue that moves to
+  another team, and any issue of a repository that is renamed, keeps its links and
+  shows its new key. An issue transferred to another repository is a new
+  issue there. The old one reads as gone on GitHub, and closed on GitLab.
 - **The last known fields are kept**, so the tab draws offline.
 
 **Two things link an issue without a click:**
 
-- **The branch the session works on names it**: `feat/bil-142-retries`,
-  `ada-bil-142`. The branch is every one Claude Code recorded in the transcript,
+- **The branch the session works on names it.** For Linear, a key anywhere in it:
+  `feat/bil-142-retries`, `ada-bil-142`. For a forge, a number that opens a part of
+  it: `93-retries`, `feat/93-retries`, `fix/93`, `issue-93`, `gh-93`. Not after
+  `release/`, and not as a piece of a date (`2026-12-22-notes`, `2026/12/22`). The
+  branch is every one Claude Code recorded in the transcript,
   the one a Codex thread started on, and, with the session in front, that of the
   linked worktree it works in (F21). The same Windows checkout can have
   different case or slashes in Git and in an agent's transcript. Match it
   as the worktree panel does, keeping Linux paths case-sensitive in WSL.
-- **Its Linear URL is in one of your prompts**, one you typed while the agent was
+- **Its URL is in one of your prompts**: a Linear issue's, or one of the project's
+  own repository. The prompt is one you typed while the agent was
   working included. Yours only: not a command's or a tool's output, a skill's text,
   AGENTS.md, a summary, a notification, nor what a sub-agent was told.
 
-A bare key in a prompt links nothing, and neither does anything the agent writes:
+A bare key or number in a prompt links nothing, and neither does anything the agent writes:
 people and agents mention issues they are not working on.
 
-**Linear decides what is an issue.** `utf-8` in a branch looks like a key. A key
-links only when the workspace has a team by that name and an issue by that number;
-a URL, only when it is of the connected workspace. A branch that carries the key
-an issue had before it moved to another team does not link.
+**The tracker decides what is an issue.** `utf-8` in a branch looks like a key. A
+key links only when the workspace has a team by that name and an issue by that
+number; a URL, only when it is of the connected workspace. A branch that carries
+the key an issue had before it moved to another team does not link. A number links
+only when the repository has an issue by it: a pull request's does not.
 
 **The agent can link one too**, with the `linkIssue` tool of factorai's own MCP
 server ([ADR-0029](adr/0029-model-facing-tools-need-a-server-that-is-not-the-ide.md)),
 for the issue its work is about: one you named by its key, which links nothing by
-itself, or one it found or created. It takes a key or a URL.
+itself, or one it found or created. It takes a key or a URL, and on a forge a
+number, `owner/name#93` or a URL, of any repository on the project's host.
 
 - **The session is not an argument.** It is bound when the session starts, as the
   project of the routine tools is, so an agent links to its own session only.
-- **It answers with what happened.** Linear is asked first: a key it does not know,
-  another workspace's URL or a Linear that does not answer links nothing, and the
+- **It answers with what happened.** The tracker is asked first: an issue it does
+  not know, another workspace's or host's URL, or no answer links nothing, and the
   agent is told which. It is not told the title, which is somebody else's text.
-- **What counts is what is there when Linear answers**: the session's id by then,
-  and the same connection. A session that has ended links nothing.
+- **What counts is what is there when the tracker answers**: the session's id by
+  then, and for Linear the same connection. A session that has ended links nothing.
 - **There is no tool to unlink**, and an issue you unlinked stays unlinked: the
   agent is told that only you can link it again
   ([ADR-0028](adr/0028-an-agent-schedules-work-but-does-not-unschedule-it.md)
   draws the same line for routines).
-- **It is offered only where the project's tracker is Linear** when the session
-  starts. The server's introduction then says when to use it. Where that has
+- **It is offered only where the project has a tracker** when the session
+  starts, and its description is that tracker's. Which hosts are GitHub's or GitLab's is
+  not asked then, so that a session never waits for `gh` or `glab`. The server's introduction then says when to use it. Where that has
   changed since, a call links nothing.
 
-**Finding a key is offline.** The indexer notes it in `session_issue_keys`
-([`02-data-model.md`](./02-data-model.md)). Linear is asked about it with the rest,
+**Finding a key or a number is offline.** The indexer notes it in
+`session_issue_keys` ([`02-data-model.md`](./02-data-model.md)), whatever the
+project's tracker is. The tracker is asked about it with the rest,
 while the tab is in front, and once: the refresh button asks again about the ones
 that were not issues.
 
 ### The tab
 
-In the panel, just before PR (F12, Q18), with Linear's mark, and **Issues** beside
-it while active. It has no count and no dot: a link is not something to act on.
-It exists when the project's tracker is Linear, connected or not.
+In the panel, just before PR (F12, Q18), and **Issues** beside its icon when
+names are drawn. The icon is Linear's mark for Linear. For a forge it is an issue's, a circle
+with a dot, because the PR tab beside it wears the forge's mark. It has no count
+and no dot: a link is not something to act on.
 
 **With a session in front:** a field, then the linked issues as cards, open ones
 first and otherwise the latest link first. The first card is expanded.
 
-- **A card** reads state mark, key, title. Expanded: the state in the team's own
-  words, the priority, the assignee ("You" when it is you), up to four lines of
+- **A card** reads state mark, key, title. An issue of the project's own repository
+  reads `#93`, and another's `owner/name#93`. Expanded: the state in the team's own
+  words, or on GitHub Open, Closed, Not planned or Duplicate, and on GitLab Open or Closed; the priority, or the
+  labels; the assignee ("You" when it is you), up to four lines of
   the description, how it was linked and **Unlink**, then **Add to prompt** and
   **Open**, which opens it in the browser. State marks use the colours of
   DESIGN.md, and never amber.
-- **The field links an issue.** In it and empty, it offers your own open issues.
-  Typing searches the whole workspace; a pasted key or Linear URL finds that
-  issue. The results take the place of the cards while the field has the focus.
+- **The field links an issue.** In it and empty, it offers open issues: on Linear
+  yours, on a forge the repository's with yours first, because most have no
+  assignee. Typing searches the whole workspace, or the repository; a key, a number
+  or a pasted URL finds that issue, and on a forge the URL can be of another
+  repository on the same host. A bare number that is no issue is searched for. The results take the place of the cards while the field has the focus.
   The arrows move, Enter or a click links, and the field keeps the focus so that
   several can be linked in a row. Escape closes it.
-- **Add to prompt** types `BIL-142 <title> <url> ` into the session, as a paste,
+- **Add to prompt** types `BIL-142 <title> <url> `, or `#93 …` as the card reads,
+  into the session, as a paste,
   and never sends it. A title is text somebody else wrote: line breaks, control
   characters and invisible formatting marks are taken out first. It is disabled
   with no running session, and **while the agent is waiting for an answer**,
@@ -8410,26 +8486,32 @@ first and otherwise the latest link first. The first card is expanded.
 project, each with links to those sessions. There is no field: a link needs a
 session.
 
+**What it says when the tracker cannot answer**
+
 | Linear | The tab says |
 |---|---|
 | `notConnected` | "Connect Linear to see and link the issues this session works on." and **Open Settings › Integrations** |
 | `unreachable` | what went wrong and how old the issues shown are |
 | `keyRejected`, `keyUnavailable` | the same, and the button |
-| an issue it no longer has | on that issue's card, over its last known fields |
+
+| GitHub, GitLab | The tab says |
+|---|---|
+| `cliMissing`, `signedOut` | that `gh` or `glab` is not installed, or not signed in to that host, and the button |
+| `signedOut`, with a remote on a host no CLI knows | that `gh` or `glab` does not know that host, how to sign in to it, and the button |
+| `noRepository` | that the project has no remote on that forge |
+| `unreachable` | what went wrong and how old the issues shown are |
+| `failed` | what the CLI said: a repository it cannot see, issues turned off, a part of the answer withheld |
+
+With one of the first two rows of a forge's and nothing linked, there is no field
+either: nothing can be found. **An issue the tracker no longer has** says so on its
+card, over its last known fields. That is concluded only from a full answer: when a
+part was withheld, or the repository cannot be seen, an issue that is absent is left as it was.
 
 **When it asks.** Every 60 seconds **only while the tab is in front and the window
-has focus**, and on the refresh button: one query for all the linked issues, and one more for keys nobody has asked about
-yet. With neither it asks nothing. A key found while the tab is in front and the
+has focus**, and on the refresh button: one query for all the linked issues and one more for keys nobody has asked about
+yet, or on GitLab, which limits a query, one for every ten issues. With neither it asks nothing. A key found while the tab is in front and the
 window has focus is asked about at once. A search asks after a 250 ms pause in typing.
 
-### Which tracker
-
-**Connecting Linear makes it the app's default.** A project overrides that from
-its right-click menu, **Issue tracker**: Default, Linear or None. None takes the
-tab away, and a stored `issues` then draws Files. The app's own default is in
-Settings › Integrations (F11), and one you chose there is never overwritten by a
-connection.
-
-**Out of scope:** OAuth (#176), other trackers (#177), several workspaces, writing
-to Linear, starting a session from an issue, and linking keys that are merely
+**Out of scope:** OAuth (#176), several workspaces, two trackers in
+one project, searching across repositories, writing to a tracker, starting a session from an issue, and linking keys that are merely
 mentioned in a transcript.

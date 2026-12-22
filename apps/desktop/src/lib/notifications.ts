@@ -34,11 +34,22 @@
  */
 export const NOTIFICATION_KINDS = [
 	{
-		id: 'session-needs-input',
+		id: 'session-blocked',
 		source: 'session',
 		defaultOn: true,
-		label: 'When a session needs your input',
-		description: 'The agent stopped and it is your turn.',
+		label: 'When a session is blocked on a decision',
+		description: 'The agent asked you a question, or needs a permission or a sign-in.',
+	},
+	{
+		// The id predates `session-blocked` and is a stored key: whoever switched
+		// it off keeps it off (ADR-0097).
+		id: 'session-needs-input',
+		source: 'session',
+		// The unread ring already says so in the window, and a turn ending is not
+		// a reason to leave what you are doing (ADR-0097).
+		defaultOn: false,
+		label: 'When a session finishes its turn',
+		description: 'The agent stopped and waits for your next message.',
 	},
 	{
 		id: 'session-exited',

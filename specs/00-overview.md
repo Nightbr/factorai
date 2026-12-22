@@ -93,7 +93,7 @@ stub in `07-open-questions.md` for a possible follow-up.
 | ~~Auto-updates~~ **shipped**     | Was deferred; landed 2026-08-14 on `tauri-plugin-updater` (F14, ADR-0010). |
 | Claude OAuth helper              | Use the user's existing `claude` login. We don't reimplement `claude-auth.js`. |
 | Launch-in-external-terminal      | Embedded xterm is the only path for MVP. External terminal action is a deferred feature. |
-| ~~Windows support~~ **shipped**  | The initial WSLg bootstrapper (ADR-0044) is superseded by a native Windows x64 installer with optional WSL 2 workspaces (ADR-0096). |
+| ~~Windows support~~ **shipped**  | The initial WSLg bootstrapper (ADR-0044) is superseded by a native Windows x64 installer with optional WSL 2 workspaces (ADR-0098). |
 
 ## Non-goals
 

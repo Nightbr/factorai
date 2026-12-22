@@ -32,7 +32,7 @@ factorai from the dock. This is the single most important pattern here.
 
 **In factorai.** Wired into `03-backend-rust.md`
 § `find_claude_binary()`. Windows looks up native executables on its own
-PATH (ADR-0096).
+PATH (ADR-0098).
 
 ---
 

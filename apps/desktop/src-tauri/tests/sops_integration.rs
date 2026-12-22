@@ -4,11 +4,13 @@
 //! machine's `sops` produced come back as the plaintext it was made from, and
 //! do its failures classify into sentences a reader can act on.
 //!
-//! **Skipped, loudly, where there is no `sops`.** CI has none — see
+//! **Skipped, loudly, where there is no `sops` that runs.** CI has none — see
 //! `.github/workflows/quality.yml`, which runs `cargo test` on a runner with no
 //! secrets tooling — so these print why they did nothing rather than failing on
 //! a machine that was never going to pass them. The unit tests in
-//! `services::sops` cover everything that does not need the binary.
+//! `services::sops` cover everything that does not need the binary. A version
+//! manager's shim counts as none when it cannot answer: one with no version
+//! active, or one that needs the real `HOME` these tests take away.
 //!
 //! **The environment is shared, so the tests that set it take a lock.** Each
 //! case points `SOPS_AGE_KEY_FILE` and `HOME` at a temporary directory, the
@@ -18,7 +20,7 @@
 //! for the same reason, which is why the first is one function and not five.
 
 use std::os::unix::fs::PermissionsExt;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
 
@@ -50,21 +52,17 @@ const PLAINTEXT: &str = "api_key: sk-live-abc123\nnested:\n    token: hunter2\n"
 #[test]
 fn sops_decrypts_what_sops_encrypted_and_says_why_when_it_cannot() {
 	let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-	let Some(binary) = sops::find_binary() else {
-		eprintln!("skipping: no `sops` on the child PATH — the unit tests cover the rest");
-		return;
-	};
-
 	let tmp = tempfile::TempDir::new().unwrap();
-	let key_file = tmp.path().join("key.txt");
-	std::fs::write(&key_file, format!("{TEST_AGE_KEY}\n")).unwrap();
-	let other_key_file = tmp.path().join("other.txt");
-	std::fs::write(&other_key_file, format!("{OTHER_AGE_KEY}\n")).unwrap();
-
 	// A `HOME` with nothing in it, so the "no key material" case cannot find
 	// the developer's own `~/.config/sops/age/keys.txt` and pass by accident.
 	let empty_home = tmp.path().join("home");
 	std::fs::create_dir(&empty_home).unwrap();
+	let Some(binary) = working_sops(&empty_home) else { return };
+
+	let key_file = tmp.path().join("key.txt");
+	std::fs::write(&key_file, format!("{TEST_AGE_KEY}\n")).unwrap();
+	let other_key_file = tmp.path().join("other.txt");
+	std::fs::write(&other_key_file, format!("{OTHER_AGE_KEY}\n")).unwrap();
 
 	let encrypted = tmp.path().join("secrets.yaml");
 	encrypt_fixture(&binary, &encrypted);
@@ -149,6 +147,36 @@ fn encrypt_fixture(binary: &Path, path: &Path) {
 	std::fs::remove_file(&plain).unwrap();
 }
 
+/// The `sops` these tests can drive, or `None` with the reason printed.
+///
+/// Being on the `PATH` is not enough: a version manager's shim is an executable
+/// file whether or not it has a `sops` to run. So the binary is asked, under
+/// the empty `HOME` every case uses. Only its exit status is read here. A
+/// version our own parser cannot read must still fail the tests, not skip them.
+///
+/// The lookup comes before the `HOME` change because it runs a login shell.
+fn working_sops(home: &Path) -> Option<PathBuf> {
+	let Some(binary) = sops::find_binary() else {
+		eprintln!("skipping: no `sops` on the child PATH — the unit tests cover the rest");
+		return None;
+	};
+	set_env(home, None);
+	let out = Command::new(&binary)
+		.args(["--version", "--disable-version-check"])
+		.stdin(Stdio::null())
+		.output()
+		.expect("run sops --version");
+	if !out.status.success() {
+		eprintln!(
+			"skipping: {} is on the child PATH but does not run under an empty HOME: {}",
+			binary.display(),
+			String::from_utf8_lossy(&out.stderr).trim()
+		);
+		return None;
+	}
+	Some(binary)
+}
+
 /// Point `sops` at one identity file, or at none.
 ///
 /// The child inherits this process's environment through `child_env`, so
@@ -175,16 +203,12 @@ fn set_env(home: &Path, key_file: Option<&Path>) {
 #[test]
 fn saving_keeps_the_recipients_the_file_had_not_the_ones_config_would_pick() {
 	let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
-	let Some(binary) = sops::find_binary() else {
-		eprintln!("skipping: no `sops` on the child PATH");
-		return;
-	};
-
 	let tmp = tempfile::TempDir::new().unwrap();
-	let key_file = tmp.path().join("key.txt");
-	std::fs::write(&key_file, format!("{TEST_AGE_KEY}\n")).unwrap();
 	let home = tmp.path().join("home");
 	std::fs::create_dir(&home).unwrap();
+	let Some(binary) = working_sops(&home) else { return };
+	let key_file = tmp.path().join("key.txt");
+	std::fs::write(&key_file, format!("{TEST_AGE_KEY}\n")).unwrap();
 	set_env(&home, Some(&key_file));
 
 	// A config that knows about one of the two holders, which is the ordinary
@@ -237,11 +261,13 @@ fn saving_keeps_the_recipients_the_file_had_not_the_ones_config_would_pick() {
 /// save is refused rather than silently rewriting the key policy.
 #[test]
 fn a_file_with_key_groups_is_refused_rather_than_flattened() {
-	if sops::find_binary().is_none() {
-		eprintln!("skipping: no `sops` on the child PATH");
+	let _env = ENV.lock().unwrap_or_else(|e| e.into_inner());
+	let tmp = tempfile::TempDir::new().unwrap();
+	let home = tmp.path().join("home");
+	std::fs::create_dir(&home).unwrap();
+	if working_sops(&home).is_none() {
 		return;
 	}
-	let tmp = tempfile::TempDir::new().unwrap();
 	let path = tmp.path().join("grouped.yaml");
 	// The metadata shape `sops` writes for `--shamir-secret-sharing-threshold`,
 	// trimmed to what detection and the refusal read.

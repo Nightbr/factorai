@@ -39,11 +39,14 @@ test.describe('integrations', () => {
 		const modal = page.getByTestId('settings-modal');
 		await expect(modal.getByTestId('settings-gh-state')).toHaveText(/not signed in/i);
 		await expect(modal.getByTestId('settings-gh-hosts')).toContainText('octo-user');
-		// Grouped by kind, each card folded to its header like an agent's. GitHub
-		// opens by itself because it needs you; a connected glab stays folded.
-		await expect(modal.getByTestId('settings-integrations-forges')).toContainText(
-			/forge platforms/i,
-		);
+		// Each service once, folded to its header like an agent's card. GitHub opens
+		// by itself because it needs you; a connected glab stays folded.
+		const connections = modal.getByTestId('settings-integrations-connections');
+		await expect(connections.getByRole('heading', { level: 4 })).toHaveText([
+			/^GitHub Pull requests, issues/,
+			/^GitLab Merge requests, issues/,
+			/^Linear Issues/,
+		]);
 		await expect(modal.getByTestId('settings-integration-github-toggle')).toHaveAttribute(
 			'aria-expanded',
 			'true',
@@ -97,9 +100,6 @@ test.describe('integrations', () => {
 		await page.getByTestId('open-settings').click();
 		await page.getByTestId('settings-nav-integrations').click();
 		const modal = page.getByTestId('settings-modal');
-		await expect(modal.getByTestId('settings-integrations-trackers')).toContainText(
-			/issue trackers/i,
-		);
 		await expect(modal.getByTestId('settings-linear-state')).toHaveText(/not connected/i);
 		await expect(modal.getByTestId('settings-linear-connect')).toBeDisabled();
 
@@ -181,5 +181,51 @@ test.describe('integrations', () => {
 		await expect(modal.getByTestId('settings-linear-state')).toHaveText(/^connected$/i);
 		await expect(modal.getByTestId('settings-linear-error')).toHaveCount(0);
 		await expect(modal.getByTestId('settings-linear-problem')).toHaveCount(0);
+	});
+
+	test('@smoke one open connected card fits without scrolling in the default window', async ({
+		page,
+	}) => {
+		await page.setViewportSize({ width: 1400, height: 900 });
+		const cli = (bin: string, host: string) => ({
+			state: 'connected' as const,
+			binaryPath: `/usr/bin/${bin}`,
+			version: '2.63.0',
+			// Two accounts: work and personal is an ordinary setup.
+			hosts: ['octo-user', 'octo-work'].map((login, i) => ({
+				host,
+				login,
+				active: i === 0,
+				ok: true,
+			})),
+		});
+		await installMockBridge(page, {
+			...fixtureOneProjectOneSession(),
+			ghStatus: cli('gh', 'github.com'),
+			glabStatus: cli('glab', 'gitlab.com'),
+			linearStatus: {
+				state: 'connected',
+				workspaceName: 'Acme',
+				workspaceKey: 'acme',
+				userName: 'Ada Lovelace',
+				storage: 'keychain',
+				message: null,
+			},
+		});
+		await page.goto('/?settings=integrations');
+		const modal = page.getByTestId('settings-modal');
+		await expect(modal.getByTestId('settings-gh-state')).toHaveText(/connected/i);
+
+		for (const service of ['github', 'gitlab', 'linear']) {
+			const toggle = modal.getByTestId(`settings-integration-${service}-toggle`);
+			await toggle.click();
+			await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+			const hidden = await modal.getByTestId('settings-integrations-connections').evaluate((el) => {
+				const pane = el.closest('.overflow-y-auto');
+				return pane ? pane.scrollHeight - pane.clientHeight : Number.NaN;
+			});
+			expect(hidden, `${service} open`).toBe(0);
+			await toggle.click();
+		}
 	});
 });

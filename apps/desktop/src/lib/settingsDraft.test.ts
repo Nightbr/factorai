@@ -110,7 +110,7 @@ describe('dirtySections', () => {
 	});
 
 	it('does not count a notification kind spelled out at its default', () => {
-		const draft: SettingsValues = { ...SAVED, notifyKinds: { 'session-needs-input': true } };
+		const draft: SettingsValues = { ...SAVED, notifyKinds: { 'session-blocked': true } };
 		expect(dirtySections(SAVED, draft)).toEqual([]);
 	});
 

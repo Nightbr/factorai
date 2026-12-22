@@ -636,7 +636,7 @@ export const Sidebar = memo(function Sidebar() {
 					    opens a dialog, a picker, or an editor that focuses itself. */}
 					<DropdownMenuContent
 						align="end"
-						className="w-52"
+						className="min-w-52"
 						onCloseAutoFocus={(e) => e.preventDefault()}
 					>
 						<DropdownMenuItem data-testid="add-project" onSelect={() => void addProject()}>

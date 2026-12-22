@@ -1,4 +1,4 @@
-//! Linux side of ADR-0096. Stdin EOF is the lifetime of the workspace.
+//! Linux side of ADR-0098. Stdin EOF is the lifetime of the workspace.
 //! Never write logs to stdout, including during startup.
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
@@ -50,7 +50,7 @@ pub fn run() {
 	}
 	// A kernel write can remain blocked even after the slave PTY is gone.
 	// All children have been reaped. Bound the wait for blocking workers on
-	// the way out of the server process (ADR-0096).
+	// the way out of the server process (ADR-0098).
 	runtime.shutdown_timeout(std::time::Duration::from_secs(1));
 }
 
@@ -143,7 +143,7 @@ async fn serve() -> anyhow::Result<()> {
 }
 
 /// Only on final EOF, after the normal PTY grace period. A shell can
-/// ignore hangup, and its children can become ours as it exits (ADR-0096).
+/// ignore hangup, and its children can become ours as it exits (ADR-0098).
 #[cfg(target_os = "linux")]
 fn reap_remaining_children() {
 	use crate::services::proc_tree::{ProcFs, ProcSource};
@@ -226,19 +226,23 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		"linear_status" => to_value(linear::linear_status(s).await?)?,
 		"linear_connect" => to_value(linear::linear_connect(s, arg!("key")).await?)?,
 		"linear_disconnect" => to_value(linear::linear_disconnect(s).await?)?,
-		"linked_issues" => to_value(issues::linked_issues(s, arg!("scope"))?)?,
-		"refresh_issues" => {
-			to_value(issues::refresh_issues(s, arg!("scope"), arg!("byHand")).await?)?
+		"linked_issues" => to_value(issues::linked_issues(s, arg!("tracker"), arg!("scope"))?)?,
+		"refresh_issues" => to_value(
+			issues::refresh_issues(s, arg!("projectId"), arg!("scope"), arg!("byHand")).await?,
+		)?,
+		"search_issues" => {
+			to_value(issues::search_issues(s, arg!("projectId"), arg!("text")).await?)?
 		}
-		"search_issues" => to_value(issues::search_issues(s, arg!("text")).await?)?,
 		"link_issue" => to_value(issues::link_issue(s, arg!("sessionId"), arg!("issue"))?)?,
 		"unlink_issue" => to_value(issues::unlink_issue(
 			s,
 			arg!("sessionId"),
+			arg!("tracker"),
 			arg!("workspaceId"),
 			arg!("issueId"),
 		)?)?,
 		"default_tracker" => to_value(issues::default_tracker(s)?)?,
+		"project_tracker" => to_value(issues::project_tracker(s, arg!("projectId")).await?)?,
 		"set_project_tracker" => {
 			to_value(issues::set_project_tracker(s, arg!("projectId"), arg!("tracker"))?)?
 		}

@@ -38,7 +38,8 @@ use crate::services::jsonl::{
 /// 6 — A row indexed before the first user message was written, and so titled
 ///     by its id, takes that message's title from a later tail.
 /// 7 — The issue keys a session names, into `session_issue_keys` (F34).
-const PARSE_VERSION: i64 = 7;
+/// 8 — The numbers and URLs of a forge's issues, into the same table.
+const PARSE_VERSION: i64 = 8;
 
 /// How many recent paths a session keeps. See migration 0010 for why a list at
 /// all, and why the number is not doing any selecting.

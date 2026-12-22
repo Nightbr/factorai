@@ -40,7 +40,7 @@ export function createTerminalDelivery(bridge: Bridge) {
 	let onUnbound: (() => void) | undefined;
 	let disconnected = false;
 
-	/** A definitive host loss ends this renderer's delivery epoch (ADR-0096).
+	/** A definitive host loss ends this renderer's delivery epoch (ADR-0098).
 	 * Keep the visible terminals intact. Reconnect reloads the window. */
 	function disconnect() {
 		disconnected = true;

@@ -37,13 +37,14 @@ use uuid::Uuid;
 
 use crate::agents::{self, claude, codex, AgentDescriptor, IdSource};
 use crate::error::{AppError, AppResult};
+use crate::models::Tracker;
 use crate::services::agent_cli::find_agent_binary;
 use crate::services::agent_tools::{self, AgentTools, AgentToolsServer};
 use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
 use crate::services::ide::ui_state::UiState;
-use crate::services::linear::{AgentLink, SessionNow};
+use crate::services::issues::{AgentLink, SessionNow};
 use crate::services::osc_status::{Activity, Attention, ClaudeStatus, Signal, Source, State};
 use crate::services::osc_title::TitleScanner;
 use crate::services::proc_tree::{self, Background};
@@ -420,16 +421,17 @@ pub struct RoutineStore {
 	pub update: RoutineUpdate,
 }
 
-/// What a session's `linkIssue` tool needs (F34). Wired to Linear and the
+/// What a session's `linkIssue` tool needs (F34). Wired to the trackers and the
 /// `session_issues` table in `lib.rs`.
 #[derive(Clone)]
 pub struct IssueLinker {
-	/// Whether a project uses Linear. Asked per spawn, because elsewhere the
-	/// session is not offered the tool, and per call, because that can change.
-	pub offered: Arc<dyn Fn(&str) -> bool + Send + Sync>,
-	/// The project, the key or URL the agent gave, and the session's id now.
+	/// The tracker a project uses. Asked per spawn, because with none the session
+	/// is not offered the tool, and per call, because that can change.
+	pub offered: IssueTracker,
+	/// The project, what the agent named, and the session's id now.
 	pub link: IssueLink,
 }
+pub type IssueTracker = Arc<dyn Fn(&str) -> Option<Tracker> + Send + Sync>;
 pub type IssueLink = Arc<
 	dyn Fn(String, String, SessionNow) -> BoxFuture<'static, AppResult<AgentLink>> + Send + Sync,
 >;
@@ -1165,16 +1167,20 @@ impl TerminalManager {
 			}),
 		};
 		let mut tools = AgentTools::new(routines);
-		if let Some(linker) = self.issue_linker.as_ref().filter(|l| (l.offered)(project_id)) {
+		let offered = self.issue_linker.as_ref().and_then(|l| Some((l, (l.offered)(project_id)?)));
+		if let Some((linker, tracker)) = offered {
 			let (linker, project) = (linker.clone(), project_id.to_string());
 			let session = self.session_now(session_id);
-			tools = tools.with_link_issue(Arc::new(move |named| {
-				if (linker.offered)(&project) {
+			let link = move |named| {
+				if (linker.offered)(&project).is_some() {
 					return (linker.link)(project.clone(), named, session.clone());
 				}
-				let why = "This project no longer uses Linear in factorai.".to_string();
-				Box::pin(async { Ok(AgentLink::Refused(why)) })
-			}));
+				let why = "This project no longer has an issue tracker in factorai.".to_string();
+				let refused: BoxFuture<'static, _> =
+					Box::pin(async { Ok(AgentLink::Refused(why)) });
+				refused
+			};
+			tools = tools.with_link_issue(tracker, Arc::new(link));
 		}
 		tools
 	}
@@ -1840,7 +1846,7 @@ impl TerminalManager {
 
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
 		// A blocked PTY must not hold a shard lock while quit or the
-		// waiter removes it (ADR-0005, ADR-0096).
+		// waiter removes it (ADR-0005, ADR-0098).
 		let handle = self
 			.terminals
 			.get(id)
@@ -2391,7 +2397,7 @@ fn spawn_waiter(
 			set_status(&id, &handle, TerminalStatus::Stopped, &on_status);
 			// ConPTY needs its master closed for EOF. Closing can itself wait
 			// for a reader blocked on output credit, so announce Stopped first
-			// and release both locks before closing (ADR-0086, ADR-0096).
+			// and release both locks before closing (ADR-0086, ADR-0098).
 			#[cfg(windows)]
 			{
 				let _ = handle.killer.lock().kill();
@@ -2492,6 +2498,47 @@ mod tests {
 	/// a probe against a *different* directory would answer `--session-id` for
 	/// the wrong reason and the assertion would still pass (F25).
 	const NO_STORE: &str = "/nonexistent-claude-dir";
+
+	/// Variables a test needs in *our* environment for a child to inherit, put
+	/// back as they were on drop.
+	///
+	/// The environment is process-wide and the tests run on sibling threads, so
+	/// the lock is held for as long as the values are, and a caller drops this as
+	/// soon as its child is spawned. Restoring rather than removing matters too:
+	/// a suite run from inside a session has a real `CLAUDE_CONFIG_DIR`.
+	#[cfg(unix)]
+	struct EnvGuard {
+		saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+		_lock: std::sync::MutexGuard<'static, ()>,
+	}
+
+	#[cfg(unix)]
+	impl EnvGuard {
+		fn set(vars: &[(&'static str, Option<&str>)]) -> Self {
+			static ENV: StdMutex<()> = StdMutex::new(());
+			let lock = ENV.lock().unwrap_or_else(|e| e.into_inner());
+			let saved = vars.iter().map(|(key, _)| (*key, std::env::var_os(key))).collect();
+			for (key, value) in vars {
+				match value {
+					Some(value) => std::env::set_var(key, value),
+					None => std::env::remove_var(key),
+				}
+			}
+			Self { saved, _lock: lock }
+		}
+	}
+
+	#[cfg(unix)]
+	impl Drop for EnvGuard {
+		fn drop(&mut self) {
+			for (key, value) in self.saved.drain(..) {
+				match value {
+					Some(value) => std::env::set_var(key, value),
+					None => std::env::remove_var(key),
+				}
+			}
+		}
+	}
 
 	fn make_manager() -> (TerminalManager, DataLog, ExitLog) {
 		make_manager_in(PathBuf::from(NO_STORE))
@@ -2988,11 +3035,7 @@ mod tests {
 	#[test]
 	#[cfg(unix)]
 	fn the_ambient_profile_leaves_the_config_variable_unset() {
-		// SAFETY: single-threaded section of this test, and the value is removed
-		// before anything else can read it. `set_var` is unsafe from Rust 2024
-		// because another thread reading the environment concurrently is UB;
-		// nothing else here touches it.
-		unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", "/leaked-from-our-parent") };
+		let env = EnvGuard::set(&[("CLAUDE_CONFIG_DIR", Some("/leaked-from-our-parent"))]);
 
 		let ambient = tempfile::TempDir::new().unwrap();
 		let (mgr, data, exit) = make_manager_in(ambient.path().to_path_buf());
@@ -3013,11 +3056,11 @@ mod tests {
 				]),
 			)
 			.expect("spawn");
-		// Removed the moment the child has been forked, which is the whole window
+		// Put back the moment the child has been forked, which is the whole window
 		// the value needs to exist for. The other tests in this file run in
 		// sibling threads, so a variable left set for the length of a poll loop is
 		// a variable they could inherit.
-		unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
+		drop(env);
 
 		for _ in 0..100 {
 			std::thread::sleep(Duration::from_millis(50));
@@ -3426,13 +3469,15 @@ mod tests {
 	}
 
 	#[test]
-	fn an_agent_is_offered_linkissue_where_its_project_uses_linear() {
+	fn an_agent_is_offered_linkissue_where_its_project_has_a_tracker() {
 		let offered = Arc::new(AtomicBool::new(false));
 		let seen = Arc::new(StdMutex::new(Vec::new()));
 		let (o, s) = (offered.clone(), seen.clone());
 		let (mgr, _d, _e) = make_manager();
 		let mgr = mgr.with_issue_linker(IssueLinker {
-			offered: Arc::new(move |project| project == "p1" && o.load(Ordering::SeqCst)),
+			offered: Arc::new(move |project| {
+				(project == "p1" && o.load(Ordering::SeqCst)).then_some(Tracker::GitHub)
+			}),
 			link: Arc::new(move |project, named, _session| {
 				s.lock().unwrap().push((project, named));
 				Box::pin(async { Ok(AgentLink::Refused("asked".into())) })
@@ -3461,9 +3506,9 @@ mod tests {
 			ask(&tools, "tools/call", args)
 		};
 		assert!(call().contains("asked"));
-		// The human turned it off since: nobody asks Linear.
+		// The human turned it off since: nobody is asked.
 		offered.store(false, Ordering::SeqCst);
-		assert!(call().contains("no longer uses Linear"));
+		assert!(call().contains("no longer has an issue tracker"));
 		assert_eq!(*seen.lock().unwrap(), [("p1".to_string(), "BIL-1".to_string())]);
 	}
 
@@ -4236,15 +4281,23 @@ mod tests {
 			"printf 'CODEX[%s] CLAUDE[%s] SSE[%s]' \"${{CODEX_HOME:-}}\" \"${{CLAUDE_CONFIG_DIR:-}}\" \"${{CLAUDE_CODE_SSE_PORT:-}}\" > {}",
 			out.display()
 		);
-		std::env::set_var("CODEX_HOME", mgr.codex_dir.to_string_lossy().to_string());
+		// Claude's directory is cleared first: factorai does not add one to a
+		// Codex child, but a suite run from inside a session already has one to
+		// inherit. The port is set, because that one is stripped.
+		let codex_home = mgr.codex_dir.to_string_lossy().to_string();
+		let env = EnvGuard::set(&[
+			("CODEX_HOME", Some(&codex_home)),
+			("CLAUDE_CONFIG_DIR", None),
+			("CLAUDE_CODE_SSE_PORT", Some("1")),
+		]);
 		let _id = mgr
 			.spawn_with_argv(o, Some(vec!["/bin/sh".into(), "-c".into(), script]))
 			.expect("spawn");
+		drop(env);
 		let started = std::time::Instant::now();
 		while exit.lock().unwrap().is_empty() && started.elapsed() < Duration::from_secs(5) {
 			std::thread::sleep(Duration::from_millis(20));
 		}
-		std::env::remove_var("CODEX_HOME");
 		let seen = std::fs::read_to_string(&out).expect("the child wrote its environment");
 		assert_eq!(seen, "CODEX[] CLAUDE[] SSE[]");
 	}

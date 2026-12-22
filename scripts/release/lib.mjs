@@ -161,7 +161,7 @@ export function alphasToPrune(tags, promoted) {
 	return candidates.filter((tag) => !kept.has(baseOf(tag)));
 }
 
-/** ADR-0096. The updater can choose either key, so a valid generic key
+/** ADR-0098. The updater can choose either key, so a valid generic key
  * cannot compensate for a broken installer-specific one. */
 export function assertWindowsUpdate({ manifest, names, version, signature }) {
 	const installer = `factorai_${version}_x64-setup.exe`;

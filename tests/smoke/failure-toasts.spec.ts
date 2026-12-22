@@ -143,7 +143,8 @@ test.describe('failures you asked for', () => {
 		await page.getByRole('button', { name: 'Close toast' }).click();
 
 		await row.click({ button: 'right' });
-		await page.getByRole('menuitem', { name: 'Reveal in file manager' }).click();
+		const reveal = process.platform === 'darwin' ? 'Reveal in Finder' : 'Reveal in file manager';
+		await page.getByRole('menuitem', { name: reveal, exact: true }).click();
 		await expectFailure(page, 'Could not reveal it in the file manager');
 	});
 

@@ -10,7 +10,7 @@ export interface ForgeTerms {
 	items: string;
 	/** "pull request" / "merge request", for a sentence. */
 	item: string;
-	/** "PR" / "MR": the tab's active name, where four tabs share 288px. */
+	/** "PR" / "MR": the name drawn on the tab when names fit (Q18). */
 	short: string;
 	/** `#42` on GitHub, `!42` on GitLab: how each forge writes a reference. */
 	ref: (n: number) => string;

@@ -49,7 +49,7 @@ mod wire;
 #[cfg(not(feature = "desktop"))]
 pub use server::run;
 
-/// A host owns its own database, watchers, scheduler and agent processes (ADR-0096).
+/// A host owns its own database, watchers, scheduler and agent processes (ADR-0098).
 fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> AppState {
 	let db = Db::open(&data_dir).expect("failed to open db");
 
@@ -220,8 +220,9 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 			offered: {
 				let db = db.clone();
 				Arc::new(move |project_id| {
-					let tracker = db.read(|c| services::issues::tracker_of(c, project_id));
-					matches!(tracker, Ok(models::TrackerChoice::Linear))
+					// Called as a session starts, so it does not wait for a CLI.
+					let known = services::trackers::Hosts::Known;
+					services::trackers::source(&db, project_id, known).ok()?.tracker()
 				})
 			},
 			link: {
@@ -390,6 +391,7 @@ pub fn run() {
 		commands::issues::link_issue,
 		commands::issues::unlink_issue,
 		commands::issues::default_tracker,
+		commands::issues::project_tracker,
 		commands::issues::set_project_tracker,
 		commands::sessions::clear_session_worktree,
 		commands::sessions::set_session_worktree,

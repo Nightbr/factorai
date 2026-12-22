@@ -250,7 +250,7 @@ actions never write the second.
 per query from the sessions of every discovered directory linked to the folder:
 they change whenever the indexer runs, and a stale count is worse than a join.
 
-**The host owns the database** (ADR-0096). One database per distribution,
+**The host owns the database** (ADR-0098). One database per distribution,
 one on Windows. The window selects the host, so identical project paths or
 agent session IDs in two distributions cannot alias. A project on the Windows
 drive belongs in the Windows window. The old WSLg drive badge is retired.
@@ -768,14 +768,15 @@ carries the workspace so that a second one is not a table rebuild.
 
 | col            | type    | notes                                                      |
 | -------------- | ------- | ---------------------------------------------------------- |
-| tracker        | TEXT    | `linear`. PK with `workspace_id` and `issue_id`            |
-| workspace_id   | TEXT    |                                                            |
-| issue_id       | TEXT    | Linear's own id; the key changes when an issue moves team  |
-| key            | TEXT    | `BIL-142`                                                  |
+| tracker        | TEXT    | `linear`, `github` or `gitlab`. PK with `workspace_id` and `issue_id` |
+| workspace_id   | TEXT    | Linear's id for it; a forge's host, lower case             |
+| issue_id       | TEXT    | the tracker's own id; the key changes when an issue moves  |
+| key            | TEXT    | `BIL-142`, or `octo/billing#93`                            |
 | title, url     | TEXT    |                                                            |
-| state_name     | TEXT    | the team's own word                                        |
-| state_kind     | TEXT    | Linear's `type`: `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled`, `duplicate` |
-| priority       | TEXT?   | null when it has none                                      |
+| state_name     | TEXT    | the team's own word, or on GitHub Open, Closed, Not planned, Duplicate |
+| state_kind     | TEXT    | Linear's `type`, which GitHub's states map onto: `triage`, `backlog`, `unstarted`, `started`, `completed`, `canceled`, `duplicate` |
+| priority       | TEXT?   | null when it has none, and always on GitHub                |
+| labels         | TEXT    | JSON array of a forge's label names (migration 0028). `[]` for Linear |
 | assignee       | TEXT?   |                                                            |
 | assigned_to_me | INTEGER |                                                            |
 | excerpt        | TEXT    | the start of the description, one line of plain text       |
@@ -806,11 +807,11 @@ row that nothing reads.
 | col           | type    | notes                                                |
 | ------------- | ------- | ---------------------------------------------------- |
 | session_id    | TEXT    | PK with the three below. No foreign key, as above    |
-| key           | TEXT    | upper case. Shaped like a key, and no more than that: `UTF-8` is one |
+| key           | TEXT    | shaped like one, and no more than that. Linear: upper case, and `UTF-8` is one. A forge: `#93` from a branch, `octo/billing#93` in lower case from a URL |
 | source        | TEXT    | `branch` or `prompt`                                 |
-| workspace_key | TEXT    | the workspace a URL names, lower case; `''` for a branch |
+| workspace_key | TEXT    | the workspace, or the forge's host, that a URL names, lower case; `''` for a branch |
 | seen_at       | INTEGER | epoch ms, when it was first named. The link's `linked_at` |
-| asked_in      | TEXT?   | the workspace that has answered for it. NULL: nobody was asked |
+| asked_in      | TEXT?   | who has answered for it: a workspace, or `host/owner/name`. NULL: nobody was asked |
 
 Written by the indexer, which asks nobody, and turned into `session_issues` rows
 by the tab's refresh. **A row stays once answered**, so that a transcript read
@@ -821,7 +822,7 @@ again does not ask again. It follows its session and goes with it, as a link doe
 | col        | type    | notes                                       |
 | ---------- | ------- | ------------------------------------------- |
 | project_id | TEXT PK | cascades from `projects`                    |
-| tracker    | TEXT    | `linear` or `none`                          |
+| tracker    | TEXT    | `linear`, `github`, `gitlab` or `none`      |
 
 No row means the app's default: the `issues.default_tracker` setting, and while
 that is unset, Linear once it is connected.

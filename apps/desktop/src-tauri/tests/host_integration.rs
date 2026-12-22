@@ -1,4 +1,4 @@
-//! Exercise the real distribution binary with neither a display nor Tauri (ADR-0096).
+//! Exercise the real distribution binary with neither a display nor Tauri (ADR-0098).
 #![cfg(all(target_os = "linux", not(feature = "desktop")))]
 
 use std::io::{BufRead, BufReader, Write};
@@ -323,7 +323,7 @@ fn linear_and_issue_commands_work_offline_in_the_host() {
 	let mut host = Host::start(home.path());
 	let project = host.call("add_project", json!({"path":repo}));
 	assert_eq!(host.call("default_tracker", Value::Null), "none");
-	for tracker in [json!("linear"), Value::Null] {
+	for tracker in [Value::Null, json!("linear")] {
 		host.call("set_project_tracker", json!({"projectId":project["id"], "tracker":tracker}));
 		assert_eq!(host.call("list_projects", Value::Null)[0]["tracker"], tracker);
 	}
@@ -333,18 +333,68 @@ fn linear_and_issue_commands_work_offline_in_the_host() {
 	assert_eq!(status["state"], "keyRejected");
 	assert!(!status.to_string().contains("dummy-secret"));
 	assert_eq!(host.call("linear_status", Value::Null)["state"], "notConnected");
-	assert_eq!(host.call("search_issues", json!({"text":"BIL-1"}))["state"], "notConnected");
+	let search = host.call("search_issues", json!({"projectId":project["id"], "text":"BIL-1"}));
+	assert_eq!(search["state"], "notConnected");
 	let scope = json!({"kind":"session","id":"s1"});
-	let refresh = host.call("refresh_issues", json!({"scope":scope, "byHand":true}));
+	let refresh = host
+		.call("refresh_issues", json!({"projectId":project["id"], "scope":scope, "byHand":true}));
 	assert_eq!(refresh["state"], "notConnected");
-	assert_eq!(host.call("linked_issues", json!({"scope":scope})), json!([]));
-	let issue = json!({
-		"workspaceId":"w", "id":"i", "key":"BIL-1", "title":"Test", "url":"https://linear.app/w/issue/BIL-1",
-		"stateName":"Open", "stateKind":"started", "assignedToMe":false, "excerpt":"",
-		"fetchedAt":1, "missing":false
-	});
-	host.call("link_issue", json!({"sessionId":"s1", "issue":issue}));
-	host.call("unlink_issue", json!({"sessionId":"s1","workspaceId":"w","issueId":"i"}));
+	assert_eq!(host.call("linked_issues", json!({"tracker":"linear", "scope":scope})), json!([]));
 	assert_eq!(host.call("linear_disconnect", Value::Null)["state"], "notConnected");
+	host.quit();
+}
+
+#[test]
+fn forge_issues_follow_the_host_remote_and_keep_links_per_tracker() {
+	let home = tempfile::tempdir().expect("home");
+	let path = home.path().join("repo");
+	let repo = git2::Repository::init(&path).expect("repo");
+	let mut host = Host::start(home.path());
+	let project = host.call("add_project", json!({"path":path}));
+	let id = &project["id"];
+	let scope = json!({"kind":"session","id":"s1"});
+	host.call("set_setting", json!({"key":"issuesDefaultTracker","value":"remote"}));
+	assert_eq!(host.call("project_tracker", json!({"projectId":id}))["tracker"], Value::Null);
+	for (tracker, cli) in [("github", "gh"), ("gitlab", "glab")] {
+		let domain = format!("{tracker}.com");
+		repo.remote("origin", &format!("https://{domain}/acme/test.git")).expect("origin");
+		assert_eq!(
+			host.call("project_tracker", json!({"projectId":id})),
+			json!({"tracker":tracker,"repository":"acme/test"})
+		);
+		// Missing overrides keep both the search and refresh offline (F34).
+		host.call(
+			"set_setting",
+			json!({"key":format!("{cli}BinaryPath"),"value":home.path().join(cli)}),
+		);
+		let search = host.call("search_issues", json!({"projectId":id,"text":"#1"}));
+		assert_eq!(search["state"], "cliMissing");
+		let refresh =
+			host.call("refresh_issues", json!({"projectId":id,"scope":scope,"byHand":true}));
+		assert_eq!(refresh["state"], "cliMissing");
+
+		let args = json!({"tracker":tracker,"scope":scope});
+		assert_eq!(host.call("linked_issues", args.clone()), json!([]));
+		let issue = json!({
+			"tracker":tracker, "workspaceId":domain, "id":"i", "key":"acme/test#1", "title":"Test",
+			"url":format!("https://{domain}/acme/test/issues/1"),
+			"stateName":"Open", "stateKind":"started", "labels":["bug"], "assignedToMe":false,
+			"excerpt":"", "fetchedAt":1, "missing":false
+		});
+		host.call("link_issue", json!({"sessionId":"s1","issue":issue}));
+		let links = host.call("linked_issues", args);
+		assert_eq!(links[0]["issue"]["tracker"], tracker);
+		assert_eq!(links[0]["issue"]["labels"], json!(["bug"]));
+		repo.remote_delete("origin").expect("remove origin");
+	}
+	for tracker in ["github", "gitlab"] {
+		let args = json!({"tracker":tracker,"scope":scope});
+		assert_eq!(host.call("linked_issues", args.clone())[0]["issue"]["tracker"], tracker);
+		host.call(
+			"unlink_issue",
+			json!({"sessionId":"s1","tracker":tracker,"workspaceId":format!("{tracker}.com"),"issueId":"i"}),
+		);
+		assert_eq!(host.call("linked_issues", args), json!([]));
+	}
 	host.quit();
 }

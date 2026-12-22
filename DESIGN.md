@@ -343,7 +343,9 @@ There is no responsive breakpoint system. This is a desktop application with a
 minimum window size, and the two side panels are user-resized rather than
 media-queried. Density is constant across widths; what changes is how much a
 truncating string shows, which is capped in proportion to its own column rather
-than by a constant.
+than by a constant. The one exception is the file panel's tab strip: its names
+appear when all of them fit (Q18), and below a panel of about 280px its tabs give
+up 2px of padding a side, so five icons and a count fit the narrowest panel.
 
 **Chrome heights are explicit, never derived.** Top bar 42px (`h-10.5`); file
 panel header, sidebar footer and the session's shell footer 36px (`h-9`);
@@ -635,7 +637,12 @@ too loud for a mark repeated once per expanded project.
 ### Menus (Dropdown and Context)
 
 - **Row:** 28px, 4px vertical padding, a 28px indicator gutter on the left, 4px
-  radius, highlighted on a `secondary` ground.
+  radius, highlighted on a `secondary` ground with `foreground` text. Never on
+  the accent: a pointer passing over a row is not the human's turn (the One Amber
+  Rule). A row whose submenu is open holds the same ground, and a select's
+  options highlight the same way.
+- **One line per row.** A menu grows to fit its longest label rather than
+  wrapping it.
 - **Section label:** 12px uppercase in the same voice as `PROJECTS` — a menu's
   section label is a section header, not a bolded title.
 - These metrics live on the primitives so every menu inherits them, rather than

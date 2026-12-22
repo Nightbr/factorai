@@ -12,7 +12,7 @@ The initial MVP deferred Windows. ADR-0044 added a WSLg installer on
 2026-09-12. Its Linux PTYs worked for projects in that distribution but
 left Windows developers dependent on a Linux setup.
 
-**Amended 2026-12-20 by ADR-0096.** Build a native Windows x64 shell.
+**Amended 2026-12-20 by ADR-0098.** Build a native Windows x64 shell.
 Use ConPTY with a kill-on-close Job Object for Windows sessions. For WSL 2
 projects, run the Linux backend in the selected distribution. The PTYs,
 watchers, git operations and both loopback servers stay beside the agent.
@@ -278,7 +278,7 @@ still goes stale until you focus the window or press refresh.
 
 ---
 
-## Q18 — Who owns the panel's tab strip? → **hardcoded; `Files | Changes | Graph`, icons since 2026-12-21**
+## Q18 — Who owns the panel's tab strip? → **hardcoded; `Files | Changes | Graph`, icons since 2026-12-21, names when all fit since 2026-12-22**
 
 **Decision.** The strip is **hardcoded** — a fixed list in `panelStore`, not a
 registry and not a plugin point. It carries Files (F12), Changes (F13) and Graph
@@ -324,11 +324,22 @@ had to pass this question's test, and it does: a PR's state and checks belong
 beside the terminal that produced the branch, and they have no cheaper home.
 
 **Amended 2026-12-21, for #93.** A fifth tab, Issues (F34), just before PR and
-shown only for a project with an issue tracker. It passes the same test: what the
+shown only for a project with an issue tracker. Its icon is Linear's mark for
+Linear and an issue sign for a forge, whose mark is the PR tab's (#177). It passes the same test: what the
 session is for belongs beside the terminal, and the prompt it feeds is there.
 Five tabs and one name fit the default 288px. They do not fit the 256px minimum,
 where the active tab drops its name. A sixth would not fit the default, so it
 would reopen this question.
+
+**Amended 2026-12-22.** The strip draws **every tab's name or none**. The active
+tab's name alone pushed the other tabs sideways on each click, so the thing you
+were about to press moved. The names appear when the panel is wide enough for
+all of them and never depend on which tab is open; below that the strip is icons
+with tooltips. **At the default 288px that is icons**, which the owner chose over
+a wider default that would take the difference from the session. This reverses the
+#92 objection that an icon-only strip never says where you are: the active tab's
+ground and the panel's own content say it. A sixth tab still does not fit the
+default beside a three-character count, so it still reopens this question.
 
 ---
 

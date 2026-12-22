@@ -156,6 +156,7 @@ jobs:
           services::jsonl:: services::updates:: services::forge:: services::glab::
           services::osc_status:: services::terminal:: services::terminal_output::
           services::secrets:: services::linear:: services::issues:: services::issue_keys::
+          services::forge_issues:: services::trackers::
       - name: Test Windows Credential Manager with a disposable credential
         run: cargo test --locked --lib system_keychain_round_trip -- --ignored
       - name: Check Linear connection and issue linking offline

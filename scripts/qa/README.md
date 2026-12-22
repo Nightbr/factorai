@@ -263,7 +263,10 @@ window balance. These counters measure decoded bytes and exclude allocator
 and WebKit overhead. RSS samples cover the app PID every 500 ms,
 excluding WebKit helpers and child processes. Delay beyond a 16 ms interval
 is a stall proxy and includes scheduling effects. Use a profiler to attribute
-long delays. The proposed targets are informational.
+long delays. Compare timings with the [P3 budgets](../../specs/10-performance.md#p3--budgets).
+The JSON field `overProposedTarget` retains its original name for comparison
+with earlier captures. Timing overruns are informational. Output integrity
+and delivery limits are checked independently.
 
 ## Window automation targets the dev build
 

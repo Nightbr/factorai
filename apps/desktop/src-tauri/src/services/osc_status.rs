@@ -32,7 +32,8 @@ pub enum State {
 	Error,
 }
 
-/// Additional evidence for F28. It does not change guards or F31 delivery.
+/// Additional evidence for F28. `ActionRequired` is also what F31 announces as
+/// a Codex request (ADR-0097). None of it changes guards.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Signal {

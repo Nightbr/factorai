@@ -413,7 +413,7 @@ export type SettingKey =
 	| 'ghBinaryPath'
 	| 'glabBinaryPath'
 	/** The issue tracker of a project that does not choose its own (F34):
-	 *  `linear` or `none`. Unset → Linear once it is connected. */
+	 *  a `TrackerChoice`. Unset → Linear once it is connected. */
 	| 'issuesDefaultTracker';
 
 /**
@@ -447,7 +447,7 @@ export interface UpdateCheck {
 }
 
 /** A working session requires confirmation (ADR-0020). If a WSL host
- *  cannot report its counts, both are null and the guard still asks (ADR-0096). */
+ *  cannot report its counts, both are null and the guard still asks (ADR-0098). */
 export interface QuitRequestedEvent {
 	/** Every live PTY in this workspace. */
 	liveCount: number | null;
@@ -1002,11 +1002,24 @@ export interface LinearStatus {
 	message: string | null;
 }
 
-/** Which issue tracker a project uses (F34). `none` is a choice like any other:
- *  no Issues tab. */
-export type TrackerChoice = 'linear' | 'none';
+/** Which issue tracker a project uses (F34). `remote` is GitHub or GitLab, whichever
+ *  hosts the project. `none` is a choice like any other: no Issues tab. */
+export type TrackerChoice = Tracker | 'remote' | 'none';
 
-/** The kinds Linear groups every workflow's own states into. The state's name is
+/** An issue tracker factorai reads (F34, ADR-0096). */
+export type Tracker = 'linear' | 'github' | 'gitlab';
+
+/** What a project's choice, or the app's default, comes to (F34). */
+export interface ProjectTracker {
+	/** Null is no Issues tab. */
+	tracker: Tracker | null;
+	/** The repository its issues are in: `octo/billing`. Null for Linear, and for
+	 *  a project with no remote on the forge that was chosen for it. */
+	repository: string | null;
+}
+
+/** The kinds Linear groups every workflow's own states into, and another
+ *  tracker's states map onto. The state's name is
  *  what is shown; this picks its mark and whether the issue is open. */
 export type IssueStateKind =
 	| 'triage'
@@ -1017,25 +1030,30 @@ export type IssueStateKind =
 	| 'canceled'
 	| 'duplicate';
 
-/** One issue, as Linear described it at `fetchedAt` (F34). */
+/** One issue, as its tracker described it at `fetchedAt` (F34). */
 export interface Issue {
+	tracker: Tracker;
+	/** Linear's id for the workspace, or the forge's host. */
 	workspaceId: string;
-	/** Linear's own id. The key changes when an issue moves to another team. */
+	/** The tracker's own id. The key changes when an issue moves to another team
+	 *  or its repository is renamed. */
 	id: string;
-	/** What a human calls it: `BIL-142`. */
+	/** What a human calls it: `BIL-142`, or `octo/billing#93`. */
 	key: string;
 	title: string;
 	url: string;
 	stateName: string;
 	stateKind: IssueStateKind;
-	/** Linear's word for it. Null when the issue has no priority. */
+	/** Linear's word for it. Null when the issue has no priority, and on a forge. */
 	priority: string | null;
+	/** A forge's labels. Empty for Linear. */
+	labels: string[];
 	assignee: string | null;
 	assignedToMe: boolean;
 	/** The start of the description, as plain text on one line. */
 	excerpt: string;
 	fetchedAt: number;
-	/** Linear answered and no longer has it, so the rest is the last it said. */
+	/** The tracker answered and no longer has it, so the rest is the last it said. */
 	missing: boolean;
 }
 
@@ -1062,9 +1080,9 @@ export interface IssueScope {
 	id: string;
 }
 
-/** What came of asking Linear. Like `LinearStatus`, a failure is a state. */
+/** What came of asking a tracker. Like `LinearStatus`, a failure is a state. */
 export interface IssueAnswer {
-	state: LinearState;
+	state: TrackerState;
 	message: string | null;
 	/** What was found, for a search. Empty for a refresh, whose issues are read
 	 *  back with `linked_issues`. */
@@ -1080,6 +1098,11 @@ export type LinearState =
 	| 'keyRejected'
 	| 'unreachable'
 	| 'keyUnavailable';
+
+/** Linear's own states, and those of a forge read through its CLI.
+ *  `noRepository`: the project has no remote on the forge chosen for it.
+ *  `failed`: it answered with something else than issues. */
+export type TrackerState = LinearState | 'cliMissing' | 'signedOut' | 'noRepository' | 'failed';
 
 /** Where a credential was stored (ADR-0094). `file`: unencrypted, on a Linux
  *  system with no keychain. */

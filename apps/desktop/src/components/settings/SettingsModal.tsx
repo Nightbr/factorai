@@ -156,7 +156,7 @@ export function SettingsModal({ section, onSection, onClose }: SettingsModalProp
 			<DialogContent
 				data-testid="settings-modal"
 				hideClose
-				className="flex h-[32rem] max-h-[88vh] w-[52rem] max-w-[92vw] flex-col gap-0 overflow-hidden p-0"
+				className="flex h-[47rem] max-h-[88vh] w-[60rem] max-w-[92vw] flex-col gap-0 overflow-hidden p-0"
 				// **Click-outside does nothing while dirty.** It is the one dismissal
 				// you trigger by accident, reaching for the terminal behind the modal —
 				// unlike Esc and Cancel, which are deliberate and discard in silence.
@@ -368,6 +368,9 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				if (path === binaryOverride(saved[key])) continue;
 				await cmd.setSetting(setting, path);
 				await queryClient.invalidateQueries({ queryKey });
+				// The same CLI reads the project's issues (F34).
+				void queryClient.invalidateQueries({ queryKey: queryKeys.projectTrackers() });
+				void queryClient.invalidateQueries({ queryKey: queryKeys.issues() });
 			}
 			if (draft.defaultTracker !== saved.defaultTracker) {
 				await cmd.setSetting('issuesDefaultTracker', draft.defaultTracker);

@@ -15,7 +15,7 @@ import { windowsHost } from '@lib/wsl';
 /** Where a member creates a personal API key. */
 const LINEAR_KEYS_URL = 'https://linear.app/settings/account/security';
 
-// The selected host holds the key. A WSL window uses Linux storage (ADR-0096, ADR-0094).
+// The selected host holds the key. A WSL window uses Linux storage (ADR-0098, ADR-0094).
 const KEY_STORAGE = windowsHost
 	? 'factorai keeps it in Windows Credential Manager.'
 	: isMacOS()
@@ -137,6 +137,7 @@ export function LinearCard() {
 			id="linear"
 			icon={IconLinear}
 			name="Linear"
+			provides="Issues"
 			open={chosen ?? needsYou}
 			onOpen={setChosen}
 			badge={
