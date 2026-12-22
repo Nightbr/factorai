@@ -5,12 +5,13 @@ import { installMockBridge, type TestFixture } from '../smoke/fixtures';
 // no dependency on it (see `fixtures.ts`).
 type PullRequests = Required<TestFixture>['pullRequests'][string];
 type PullRequest = PullRequests['pullRequests'][number];
-import { around, shot } from './capture';
+import { around, panelDownTo, shot } from './capture';
 import { HOME, IDS, world } from './world';
 
 /**
- * The PR tab and Settings › Integrations (guide: files/pull-requests.md), in
- * billing-api, on the branch the Graph page's session is fixing.
+ * The PR tab and Settings › Integrations (guide: integrations/pull-requests.md,
+ * and the Forge platform part of github.md and gitlab.md), in billing-api, on
+ * the branch the Graph page's session is fixing.
  */
 
 const ROOT = `${HOME}/billing-api`;
@@ -99,6 +100,35 @@ function fixture(): TestFixture {
 	};
 }
 
+/** The same pull request after a review and a failed check. */
+function reviewedFixture(): TestFixture {
+	return {
+		...fixture(),
+		pullRequests: {
+			[ROOT]: {
+				status: 'ready',
+				branch: BRANCH,
+				message: null,
+				pullRequests: [
+					pr({
+						number: 214,
+						title: 'fix: key invoices on the webhook event id',
+						reviewDecision: 'changesRequested',
+						rollup: 'failure',
+						checks: [
+							run('lint', 'success'),
+							run('typecheck', 'success'),
+							run('integration (postgres)', 'failure'),
+							run('unit', 'success'),
+							run('preview deploy', 'neutral'),
+						],
+					}),
+				],
+			},
+		},
+	};
+}
+
 /** The same checkout, its remote on GitLab: one open MR waiting on approval,
  *  its pipeline's jobs as checks. */
 function gitLabFixture(): TestFixture {
@@ -143,7 +173,17 @@ test('pull requests: the tab, one open and one closed', async ({ page }) => {
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Pull requests' }).click();
 	await expect(page.getByTestId('pr-214')).toContainText('integration (postgres)');
-	await shot(page, 'pull-requests-tab', await around([page.getByTestId('file-tree-panel')], 0));
+	await shot(page, 'pull-requests-tab', await panelDownTo(page, page.getByTestId('pr-list')));
+});
+
+test('pull requests: a GitHub checkout, changes requested', async ({ page }) => {
+	await installMockBridge(page, reviewedFixture());
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await page.getByRole('tab', { name: 'Pull requests' }).click();
+	await expect(page.getByTestId('pr-214-review')).toContainText('Changes requested');
+	await shot(page, 'github-pull-requests', await panelDownTo(page, page.getByTestId('pr-list')));
 });
 
 test('pull requests: Settings › Integrations, signed in', async ({ page }) => {
@@ -155,6 +195,9 @@ test('pull requests: Settings › Integrations, signed in', async ({ page }) => 
 	const modal = page.getByTestId('settings-modal');
 	await expect(modal.getByTestId('settings-gh-state')).toHaveText(/connected/i);
 	await expect(modal.getByTestId('settings-glab-state')).toHaveText(/connected/i);
+	// Not connected, so it opened by itself. Its own page shows it.
+	await modal.getByTestId('settings-linear-state').click();
+	await expect(modal.getByTestId('settings-linear-key')).toBeHidden();
 	await shot(page, 'pull-requests-integrations', await around([modal], 0));
 });
 
@@ -165,5 +208,5 @@ test('pull requests: a GitLab checkout, its merge request', async ({ page }) => 
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Merge requests' }).click();
 	await expect(page.getByTestId('pr-42-merge')).toBeVisible();
-	await shot(page, 'pull-requests-gitlab', await around([page.getByTestId('file-tree-panel')], 0));
+	await shot(page, 'gitlab-merge-requests', await panelDownTo(page, page.getByTestId('pr-list')));
 });

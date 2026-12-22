@@ -30,6 +30,12 @@ export default defineConfig({
 			name: 'chromium',
 			use: {
 				...devices['Desktop Chrome'],
+				// Playwright's Desktop Chrome says it is on Windows, and the app words
+				// some settings by platform. The world these pictures show is a Linux one.
+				userAgent: devices['Desktop Chrome'].userAgent.replace(
+					/\(Windows[^)]*\)/,
+					'(X11; Linux x86_64)',
+				),
 				viewport: { width: 1440, height: 900 },
 				deviceScaleFactor: 2,
 			},
