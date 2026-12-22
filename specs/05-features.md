@@ -2374,7 +2374,11 @@ were the only real arguments for a route.
 
 **Medium, not near-fullscreen.** `FileViewerModal` is that size because Monaco
 needs the room. Three short sections in a full-window sheet is settings floating
-in empty space.
+in empty space. **60 by 47rem (960 by 752px at 100% zoom)**, capped at 92% of the
+window's width and 88% of its height. It was 52 by 32rem until 2026-12-22, when
+Integrations had grown to three cards and opening one always scrolled: the height
+is what one open card needs once its CLI is signed in, or when it is not
+installed. A signed-out card, or two open, still scrolls.
 
 **Nav in a left column**, so Appearance and Advanced drop in later without
 reflowing a horizontal strip. Not `Tabs`: the panel's strip is three peers you
@@ -7192,6 +7196,8 @@ Then, as ordinary `SettingRow`-shaped rows:
 | Build | the short SHA and the build date |
 | Licence | `MIT licence` linking to `LICENSE`, `© 2026 Titouan BENOIT` |
 | Contributors | `N contributors`, expanding in place to the logins |
+| Documentation | `Open the guide`, at `factorai.build/docs/first-run` |
+| Changelog | `See what changed`, at `factorai.build/docs/changelog` |
 | Repository | `Open on GitHub` |
 | Updates | the same control the sidebar footer has (F14) |
 
@@ -7276,7 +7282,7 @@ worse than no control.
 - **The clipboard refuses the copy** → a toast with the reason, over the open
   modal, which is what the image and SHA copies do too.
 - **Offline** → nothing here needs the network. Every value is in the bundle,
-  and the two links are opened by the OS, which can say so itself.
+  and the links are opened by the OS, which can say so itself.
 - **`?settings=about` on a dev build** → opens normally. This section is never
   empty; it always has at least a name, a mark and a licence.
 

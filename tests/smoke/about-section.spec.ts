@@ -4,8 +4,8 @@ import { fixtureOneProjectOneSession, installMockBridge } from './fixtures';
 /**
  * The About section (specs/05-features.md F29).
  *
- * **Two tests, and they are the two states of one file.** Everything in this
- * pane is a render of `build-info.json` or of its absence, and the absence is
+ * **The first two tests are the two states of one file.** Everything they read
+ * in this pane is a render of `build-info.json` or of its absence, and the absence is
  * the branch every local build takes — so the release branch is the one nothing
  * else exercises. The parser itself is vitest, in `lib/buildInfo.test.ts`.
  *
@@ -69,5 +69,22 @@ test.describe('about section', () => {
 		// No contributor row at all: "0 contributors" about a repository with a
 		// git history reads as a bug in the pane (F29).
 		await expect(page.getByTestId('settings-about-contributors')).toHaveCount(0);
+	});
+
+	test('@smoke the guide and the changelog open on the site', async ({ page }) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/?settings=about');
+
+		await page.getByTestId('settings-about-docs').click();
+		await page.getByTestId('settings-about-changelog').click();
+
+		// Both are real pages: `/docs` alone is a 404, since the guide has no index.
+		const opened = await page.evaluate(() =>
+			(window.__FACTORAI_TEST_CALLS__ ?? []).filter((c) => c.name === 'open').map((c) => c.args),
+		);
+		expect(opened).toEqual([
+			{ path: 'https://factorai.build/docs/first-run' },
+			{ path: 'https://factorai.build/docs/changelog' },
+		]);
 	});
 });
