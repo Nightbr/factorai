@@ -44,7 +44,8 @@ On Windows, factorai looks for `gh.exe`, and does not use a login shell. In a WS
 ### GitHub Enterprise
 
 Sign in to your host with `gh auth login --hostname github.example.com`, then open
-**Settings › Integrations** once, so that factorai learns the host. There is nothing else to set.
+**Settings › Integrations** once, so that factorai learns the host. If the
+**PR** tab does not show, close the panel and open it again a minute later.
 
 ### Several remotes
 

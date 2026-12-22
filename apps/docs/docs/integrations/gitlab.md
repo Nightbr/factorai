@@ -45,7 +45,8 @@ install `glab` in the distribution.
 ### Self-managed GitLab
 
 Sign in to your host with `glab auth login --hostname gitlab.example.com`, then open
-**Settings › Integrations** once, so that factorai learns the host. There is nothing else to set.
+**Settings › Integrations** once, so that factorai learns the host. If the
+**MR** tab does not show, close the panel and open it again a minute later.
 
 If the instance has a separate host name for SSH, give the project an HTTPS remote: factorai
 recognises a host by the name `glab` is signed in to.
