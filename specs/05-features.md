@@ -2315,8 +2315,16 @@ The read-only view holds the version opened even if another reply arrives.
 Only a visible, focused window can acknowledge a reply. Either the read-only
 view has painted that reply or the selected terminal is visible at the live
 end and shows its ending. A covered, detached, offscreen or scrolled-back
-terminal cannot acknowledge it. When terminal formatting prevents a match,
-leave the read-only action available. Acknowledge only that exact version.
+terminal cannot acknowledge it.
+
+The terminal shows what the agent made of the reply's markdown, so compare the
+letters and digits of both and ignore link targets: Claude paints a link as
+`text` or `text (url)` depending on the terminal, and Codex as `text (url)`.
+Match the last 80. If they are not there, because a table cell wrapped for
+example, accept the last block or table cell of at least 12 letters or digits.
+A reply shorter than 12 must be all there is on its rows, so that "No" never
+matches a word in the CLI's own text. Without a match the ring stays and the
+read-only action clears it. Acknowledge only that exact version.
 Reading never sends input, clears an outstanding request, changes execution
 or relaxes a close or quit guard. F31 settings and banner delivery have no
 effect. F30 adoption uses the indexed thread id, never a provisional id.

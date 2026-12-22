@@ -350,6 +350,37 @@ test('@smoke a short reply is not a substring of the terminal welcome screen', a
 	await expect(marks).toHaveCount(1);
 });
 
+test('@smoke a reply that ends in a link is read once its ending is on screen', async ({
+	page,
+}) => {
+	const fx = fixture();
+	fx.unread[0].reply =
+		'The fix is in review.\n\n[Official Codex documentation](https://example.com/codex/app-server)';
+	await installMockBridge(page, fx);
+	await page.goto('/');
+	await page.locator('aside').getByText('foo').click();
+	await page.getByText('Refactor the auth middleware').click();
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	const mark = page.locator('main header [data-unread="true"]');
+	await output(page, 'The fix is in review.');
+	await expect(mark).toHaveCount(1);
+	// Painted, but then scrolled out of view: history is not on screen.
+	await emit(page, 'tauri://blur', {});
+	await output(page, 'Official Codex documentation (https://example.com/codex/app-server)');
+	await emit(page, 'terminal:data', { id: terminal, bytesB64: btoa('later\r\n'.repeat(200)) });
+	await expect(page.locator('.xterm-rows').getByText('Official Codex')).toHaveCount(0);
+	await page.locator('.xterm:visible').hover();
+	await page.mouse.wheel(0, -100_000);
+	await expect(page.locator('.xterm-rows').getByText('Official Codex')).toBeAttached();
+	await emit(page, 'tauri://focus', {});
+	await expect(mark).toHaveCount(1);
+	expect(await calls(page, 'mark_session_viewed')).toHaveLength(0);
+	await page.mouse.wheel(0, 100_000);
+	await expect(page.locator('.xterm-rows').getByText('Official Codex')).toHaveCount(0);
+	await output(page, 'Official Codex documentation (https://example.com/codex/app-server)');
+	await expect(mark).toHaveCount(0);
+});
+
 test('@smoke alternating replies keep both open session lists in tab order', async ({ page }) => {
 	await installMockBridge(page, fixture());
 	await page.goto('/');
