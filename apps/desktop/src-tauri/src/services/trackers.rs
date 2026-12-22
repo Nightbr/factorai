@@ -4,15 +4,13 @@
 //! out each time, because a forge's repository is the project's remote and a
 //! remote can change.
 
-use std::path::PathBuf;
-
 use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::db::Db;
 use crate::error::AppResult;
 use crate::models::{ProjectTracker, SettingKey, Tracker, TrackerChoice};
 use crate::services::forge_issues::{self, Repository};
-use crate::services::{forge, linear, settings};
+use crate::services::{forge, glab, linear, settings};
 
 /// The tracker of a project that chose none: the setting, or Linear once it is
 /// connected. Derived rather than written on connecting, so that disconnecting
@@ -89,11 +87,11 @@ impl From<Source> for ProjectTracker {
 /// Whether [`source`] may run a CLI to learn whose host an unknown one is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Hosts {
-	/// It spawns `gh auth status`, at most every ten minutes, so this is for the
+	/// It spawns `gh auth status` or `glab`'s, each at most every ten minutes, so this is for the
 	/// blocking pool.
 	Ask,
-	/// What was learned before. Never waits, so an Enterprise host nobody has
-	/// asked about yet is on no forge.
+	/// What was learned before. Never waits, so an Enterprise or self-managed
+	/// host nobody has asked about yet is on no forge.
 	Known,
 }
 
@@ -109,34 +107,47 @@ pub fn source(db: &Db, project_id: &str, hosts: Hosts) -> AppResult<Source> {
 			conn.query_row(sql, [project_id], |row| row.get(0)).optional()?;
 		Ok((own, choice, folder))
 	})?;
-	let tracker = match choice {
+	let on: &[Tracker] = match choice {
 		TrackerChoice::None => return Ok(Source::Nowhere),
 		TrackerChoice::Linear => return Ok(Source::Linear),
-		TrackerChoice::GitHub => Tracker::GitHub,
+		TrackerChoice::GitHub => &[Tracker::GitHub],
+		TrackerChoice::GitLab => &[Tracker::GitLab],
+		TrackerChoice::ByRemote => &[Tracker::GitHub, Tracker::GitLab],
 	};
-	let gh = || settings::gh_binary_override(db);
-	Ok(match folder.and_then(|folder| repository_on_github(&folder, hosts, gh)) {
-		Some(repository) => Source::Forge(forge_issues::present(repository)),
-		None if own.is_some() => Source::NoRepository(tracker),
-		None => Source::Nowhere,
+	Ok(match (folder.and_then(|folder| repository(db, &folder, on, hosts)), on) {
+		(Some(repository), _) => Source::Forge(forge_issues::present(repository)),
+		(None, [tracker]) if own.is_some() => Source::NoRepository(*tracker),
+		(None, _) => Source::Nowhere,
 	})
 }
 
-fn repository_on_github(
-	folder: &str,
-	hosts: Hosts,
-	gh: impl Fn() -> Option<PathBuf>,
-) -> Option<Repository> {
+/// The likeliest of the folder's remotes that is on one of these forges.
+fn repository(db: &Db, folder: &str, on: &[Tracker], hosts: Hosts) -> Option<Repository> {
 	let remotes = forge::issue_remotes(folder);
 	let known = || {
-		let remote = remotes.iter().find(|remote| forge::is_github_host(&remote.host))?;
-		// `ssh.github.com` is SSH over 443, and its issues are on `github.com`.
-		let host = if remote.host.ends_with(".github.com") { "github.com" } else { &remote.host };
-		let path = remote.path.clone();
-		Some(Repository { tracker: Tracker::GitHub, host: host.to_owned(), path })
+		remotes.iter().find_map(|remote| {
+			let is_on = |tracker: &&Tracker| match tracker {
+				Tracker::GitHub => forge::is_github_host(&remote.host),
+				Tracker::GitLab => glab::is_gitlab_host(&remote.host),
+				Tracker::Linear => false,
+			};
+			let tracker = *on.iter().find(is_on)?;
+			// `ssh.github.com` and `altssh.gitlab.com` are SSH over 443, and their
+			// issues are on the forge's own host.
+			let own = ["github.com", "gitlab.com"]
+				.into_iter()
+				.find(|own| remote.host.strip_suffix(own).is_some_and(|sub| sub.ends_with('.')));
+			let host = own.unwrap_or(&remote.host).to_owned();
+			Some(Repository { tracker, host, path: remote.path.clone() })
+		})
+	};
+	let asked = |tracker: &Tracker| match tracker {
+		Tracker::GitHub => forge::refresh_hosts(settings::gh_binary_override(db).as_deref()),
+		Tracker::GitLab => glab::refresh_hosts(settings::glab_binary_override(db).as_deref()),
+		Tracker::Linear => false,
 	};
 	known().or_else(|| {
 		let may_ask = hosts == Hosts::Ask && !remotes.is_empty();
-		(may_ask && forge::refresh_hosts(gh().as_deref())).then(known).flatten()
+		may_ask.then(|| on.iter().find_map(|tracker| asked(tracker).then(known).flatten()))?
 	})
 }

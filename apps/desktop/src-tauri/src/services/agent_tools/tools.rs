@@ -658,6 +658,7 @@ fn names_an_issue(tracker: Tracker) -> &'static str {
 	match tracker {
 		Tracker::Linear => "a key like BIL-142, or its Linear URL",
 		Tracker::GitHub => "a number like 93, or its GitHub URL",
+		Tracker::GitLab => "a number like 93, or its GitLab URL",
 	}
 }
 

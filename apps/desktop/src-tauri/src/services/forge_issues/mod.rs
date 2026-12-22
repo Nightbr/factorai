@@ -1,17 +1,18 @@
 //! The issues of a forge's repository, read through its own CLI (F34, ADR-0096).
 //!
 //! What is the same for any forge is here: what a number or a URL names, and what
-//! a refresh, a search and an agent's link do with the answer. What `gh` is asked
-//! and what it says is [`github`]'s.
+//! a refresh, a search and an agent's link do with the answer. What the CLI is
+//! asked and what it says is [`github`]'s and [`gitlab`]'s.
 //!
 //! **Failure is a state, never an error**, as for pull requests ([`super::forge`]).
 //! Every call here spawns a process and waits on the network, so the commands run
 //! them on the blocking pool (ADR-0035).
 
 mod github;
+mod gitlab;
 
 use std::collections::{BTreeMap, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use parking_lot::RwLock;
 
@@ -150,12 +151,40 @@ fn reference(text: &str) -> Option<Reference> {
 fn binary(db: &Db, repository: &Repository) -> Result<PathBuf, Trouble> {
 	let (bin, name, over) = match repository.tracker {
 		Tracker::GitHub => ("gh", "GitHub CLI", settings::gh_binary_override(db)),
+		Tracker::GitLab => ("glab", "GitLab CLI", settings::glab_binary_override(db)),
 		Tracker::Linear => return Err(Trouble::new(TrackerState::Failed, "Linear has no CLI")),
 	};
 	agent_cli::find_binary(bin, over.as_deref()).map_err(|_| {
 		let message = format!("Issues are read through the {name}, and {bin} is not installed.");
 		Trouble::new(TrackerState::CliMissing, message)
 	})
+}
+
+/// Issues by number, in the repository at `path`, and by id, in any.
+fn describe(
+	bin: &Path,
+	repository: &Repository,
+	path: &str,
+	numbers: &[u32],
+	ids: &[String],
+	now: i64,
+) -> Result<Described, Trouble> {
+	match repository.tracker {
+		Tracker::GitLab => gitlab::describe(bin, repository, path, numbers, ids, now),
+		_ => github::describe(bin, repository, path, numbers, ids, now),
+	}
+}
+
+fn find(
+	bin: &Path,
+	repository: &Repository,
+	text: &str,
+	now: i64,
+) -> Result<Vec<Issue>, Trouble> {
+	match repository.tracker {
+		Tracker::GitLab => gitlab::find(bin, repository, text, now),
+		_ => github::find(bin, repository, text, now),
+	}
 }
 
 fn connected(issues: Vec<Issue>) -> IssueAnswer {
@@ -201,7 +230,7 @@ pub fn refresh(
 	numbers.dedup();
 
 	let Described { name, numbers: by_number, ids: by_id, trouble } =
-		match github::describe(&bin, repository, &repository.path, &numbers, &ids, now) {
+		match describe(&bin, repository, &repository.path, &numbers, &ids, now) {
 			Ok(described) => described,
 			Err(trouble) => return Ok(trouble.answer()),
 		};
@@ -251,7 +280,7 @@ fn look_up(
 	}
 	let bin = binary(db, repository)?;
 	let path = named.path.as_ref().unwrap_or(&repository.path);
-	let described = github::describe(&bin, repository, path, &[named.number], &[], now)?;
+	let described = describe(&bin, repository, path, &[named.number], &[], now)?;
 	match (described.numbers.and_then(|mut found| found.remove(&named.number)), described.trouble) {
 		(Some(issue), _) => Ok(Lookup::Issue(Box::new(issue))),
 		(None, Some(trouble)) => Err(trouble),
@@ -276,7 +305,7 @@ pub fn search(db: &Db, repository: &Repository, text: &str, now: i64) -> AppResu
 			Ok(Vec::new())
 		}
 		Some((Ok(Lookup::Nothing), _)) | None => {
-			binary(db, repository).and_then(|bin| github::find(&bin, repository, text, now))
+			binary(db, repository).and_then(|bin| find(&bin, repository, text, now))
 		}
 	};
 	Ok(found.map_or_else(Trouble::answer, connected))
@@ -303,7 +332,12 @@ pub fn link_for_agent(
 		}
 		Ok(Lookup::Nothing) => {
 			let path = named.path.as_ref().unwrap_or(&repository.path);
-			format!("{path} has no issue #{}. It may be a pull request.", named.number)
+			match repository.tracker {
+				Tracker::GitHub => {
+					format!("{path} has no issue #{}. It may be a pull request.", named.number)
+				}
+				_ => format!("{path} has no issue #{} that glab can see.", named.number),
+			}
 		}
 		Ok(Lookup::Elsewhere(message)) => message,
 		Err(trouble) => trouble.message,

@@ -79,7 +79,7 @@ fn bare(host: &str) -> &str {
 /// The host `glab api --hostname` is given for a remote on `host`. Every
 /// subdomain of `gitlab.com` (`altssh.gitlab.com` is SSH over 443) has its API
 /// on `gitlab.com`; a self-managed host keeps the port it was signed in with.
-fn api_host(host: &str) -> String {
+pub(crate) fn api_host(host: &str) -> String {
 	let host = host.to_ascii_lowercase();
 	if host.ends_with(".gitlab.com") {
 		return "gitlab.com".to_string();
@@ -423,7 +423,7 @@ fn failed(branch: Option<String>, message: String) -> PullRequests {
 
 /// What a failed `glab api` means, from its words: it has no exit codes of its
 /// own for these.
-fn classify_failure(text: &str) -> PullRequestsStatus {
+pub(crate) fn classify_failure(text: &str) -> PullRequestsStatus {
 	let t = text.to_ascii_lowercase();
 	if ["401", "unauthorized", "no token", "not logged in", "invalid token", "token is expired"]
 		.iter()
