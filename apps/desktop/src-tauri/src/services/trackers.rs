@@ -1,4 +1,4 @@
-//! Which issue tracker a project uses, and where its issues are (F34, ADR-0095).
+//! Which issue tracker a project uses, and where its issues are (F34, ADR-0096).
 //!
 //! A choice is stored, for a project or for the app; what it comes to is worked
 //! out each time, because a forge's repository is the project's remote and a

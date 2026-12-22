@@ -1,4 +1,4 @@
-//! A project's GitHub issues (F34, ADR-0095), against a `gh` that answers from a
+//! A project's GitHub issues (F34, ADR-0096), against a `gh` that answers from a
 //! script and a repository with real remotes.
 
 mod issue_rows;

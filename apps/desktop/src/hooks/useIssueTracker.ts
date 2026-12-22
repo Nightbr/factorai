@@ -23,7 +23,7 @@ const NO_TRACKER: ProjectTracker = { tracker: null, repository: null };
 const REMOTE_POLL_MS = 60_000;
 
 /**
- * The tracker of the project on screen, and its repository on a forge (ADR-0095).
+ * The tracker of the project on screen, and its repository on a forge (ADR-0096).
  * `undefined` until it is known.
  *
  * Rust resolves it, because a forge's is read from the project's remotes: with

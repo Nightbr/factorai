@@ -55,7 +55,7 @@ fn keys_in(branch: &str) -> Vec<String> {
 
 /// The issue numbers in a branch name: one that **opens a part** of it, so
 /// `feat/93-retries`, `93-retries` and `fix/93`, or that follows `issue-` or `gh-`
-/// there (ADR-0095). A number is a weak signal, so what reads as a version or a
+/// there (ADR-0096). A number is a weak signal, so what reads as a version or a
 /// date is not one: anything under `release/`, `2.0`, `2026-12-22`, `2026/12/22`.
 fn numbers_in(branch: &str) -> Vec<u32> {
 	let branch = branch.to_ascii_lowercase();

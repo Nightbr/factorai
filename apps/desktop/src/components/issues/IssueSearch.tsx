@@ -17,7 +17,7 @@ const optionId = (issue: Issue) => `issue-option-${issue.id}`;
 /**
  * The field that links an issue (F34), and what it finds in place of the cards.
  *
- * Empty, it offers open issues, yours first or yours alone (ADR-0095); a key, a
+ * Empty, it offers open issues, yours first or yours alone (ADR-0096); a key, a
  * number or a URL finds that issue; anything else searches. A combobox: the arrows move and Enter
  * links, and the focus never leaves the field, so several can be linked in a row.
  */

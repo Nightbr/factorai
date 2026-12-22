@@ -101,7 +101,7 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	// which tracker a project uses (F34).
 	("0026_session_issues", include_str!("migrations/0026_session_issues.sql")),
 	("0027_session_issue_keys", include_str!("migrations/0027_session_issue_keys.sql")),
-	// The labels of a forge's issue (F34, ADR-0095). One `ADD COLUMN`, so not
+	// The labels of a forge's issue (F34, ADR-0096). One `ADD COLUMN`, so not
 	// standalone.
 	("0028_issue_labels", include_str!("migrations/0028_issue_labels.sql")),
 ];

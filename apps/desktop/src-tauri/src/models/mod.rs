@@ -836,7 +836,7 @@ pub struct LinearStatus {
 	pub message: Option<String>,
 }
 
-/// An issue tracker factorai reads (F34, ADR-0095). Mirrors `@factorai/types`
+/// An issue tracker factorai reads (F34, ADR-0096). Mirrors `@factorai/types`
 /// `Tracker`, and is the `tracker` column of every table that has one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]

@@ -2537,7 +2537,7 @@ stable; a routine may override it.
 
 **Integrations.** Added 2026-12-21 for #92, between Routines and Advanced: the
 services factorai reads pull and merge requests (F33, ADR-0082) and issues (F34,
-ADR-0094, ADR-0095) from.
+ADR-0094, ADR-0096) from.
 
 **Each service once.** Two groups, headed like Profiles' agent groups:
 **Connections** holds one card per service, whatever is read through it, and **On
@@ -8270,7 +8270,7 @@ it is missed.
 
 Issues #93 and #177. [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
-[ADR-0095](adr/0095-a-forges-issues-are-read-through-its-cli.md): GitHub's issues
+[ADR-0096](adr/0096-a-forges-issues-are-read-through-its-cli.md): GitHub's issues
 are read through `gh`, and what a bare number counts for.
 
 A session's work usually starts from an issue. The Issues tab shows the ones

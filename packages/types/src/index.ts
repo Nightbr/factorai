@@ -1017,7 +1017,7 @@ export interface LinearStatus {
  *  no Issues tab. */
 export type TrackerChoice = Tracker | 'none';
 
-/** An issue tracker factorai reads (F34, ADR-0095). */
+/** An issue tracker factorai reads (F34, ADR-0096). */
 export type Tracker = 'linear' | 'github';
 
 /** What a project's choice, or the app's default, comes to (F34). */

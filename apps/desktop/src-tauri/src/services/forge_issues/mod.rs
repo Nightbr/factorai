@@ -1,4 +1,4 @@
-//! The issues of a forge's repository, read through its own CLI (F34, ADR-0095).
+//! The issues of a forge's repository, read through its own CLI (F34, ADR-0096).
 //!
 //! What is the same for any forge is here: what a number or a URL names, and what
 //! a refresh, a search and an agent's link do with the answer. What `gh` is asked

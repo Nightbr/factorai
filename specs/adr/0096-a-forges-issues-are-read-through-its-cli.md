@@ -1,4 +1,4 @@
-# ADR-0095 — A forge's issues are read through its CLI, and a bare number counts only where it opens a part of the branch
+# ADR-0096 — A forge's issues are read through its CLI, and a bare number counts only where it opens a part of the branch
 
 **Date.** 2026-12-22
 **Status.** Accepted. For issue #177 (GitHub) and #187 (GitLab). Spec:

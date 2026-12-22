@@ -1,4 +1,4 @@
-//! GitHub's issues, through `gh api graphql` (F34, ADR-0095).
+//! GitHub's issues, through `gh api graphql` (F34, ADR-0096).
 //!
 //! **One query per question**, whatever it is about: a refresh asks for numbers of
 //! the repository and for issues by id, from any repository, together.

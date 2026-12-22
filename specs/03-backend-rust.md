@@ -1695,7 +1695,7 @@ about the network. A link carries its tracker, so every query names one.
 ### `trackers`
 
 `services/trackers.rs`, F34 and
-[ADR-0095](adr/0095-a-forges-issues-are-read-through-its-cli.md). The
+[ADR-0096](adr/0096-a-forges-issues-are-read-through-its-cli.md). The
 `project_trackers` table, the default, and **`source`**: what a project's choice
 comes to, worked out from its remotes each time.
 
@@ -1708,7 +1708,7 @@ comes to, worked out from its remotes each time.
 
 ### `forge_issues`
 
-`services/forge_issues/`, F34 and ADR-0095. `refresh`, `search` and
+`services/forge_issues/`, F34 and ADR-0096. `refresh`, `search` and
 `link_for_agent`, as `linear` has them, over a repository. `github.rs` is what
 `gh` is asked and how it answers.
 
