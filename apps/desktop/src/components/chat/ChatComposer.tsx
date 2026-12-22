@@ -66,10 +66,6 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 			edit(sessionId, { error: 'Safe paste is unavailable. Check Terminal before sending.' });
 			return;
 		}
-		if (entry.promptEdited) {
-			edit(sessionId, { error: 'Finish or clear the draft in Terminal first.' });
-			return;
-		}
 		void useChatStore.getState().send(sessionId, live.terminalId);
 		field.current?.focus();
 	}

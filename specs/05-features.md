@@ -762,6 +762,9 @@ metadata.
 Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
 A stopped or busy agent can still have a draft. If the CLI needs a decision,
 show the reason and a direct way to reach Terminal. Keep the draft on errors.
+Terminal typing, a paste or history recall can leave unsent input. Refuse to
+append a Chat prompt to it until submission or cancellation in Terminal.
+Keep this guard on the PTY across renderer reloads, without saving any text.
 A successful write hands input to the CLI and returns the reader to the
 latest page. Only the transcript confirms a turn.
 

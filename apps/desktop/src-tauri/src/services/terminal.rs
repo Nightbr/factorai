@@ -485,6 +485,42 @@ impl TerminalHandle {
 	}
 }
 
+// The guard belongs to the PTY, so a renderer reload cannot forget a
+// half-written prompt. Only user input changes it, never a device reply.
+// Keep the flag under the same lock as the bytes it describes (F3).
+struct TerminalInput {
+	stream: Box<dyn Write + Send>,
+	edited: bool,
+}
+
+impl TerminalInput {
+	fn write_keys(&mut self, data: &[u8]) -> std::io::Result<()> {
+		// History recall, search, paste, completion and printable keys can
+		// all leave a draft. A deletion alone cannot prove it is empty.
+		if matches!(
+			data,
+			b"\x1b[A"
+				| b"\x1b[B"
+				| b"\x1bOA"
+				| b"\x1bOB"
+				| b"\x10"
+				| b"\x0e"
+				| b"\x12"
+				| b"\x16"
+				| b"\t"
+		) || data.starts_with(b"\x1b[200~")
+			|| matches!(data.first(), Some(0x20..=0x7e | 0x80..=0xff))
+		{
+			self.edited = true;
+		}
+		self.stream.write_all(data)?;
+		if matches!(data, b"\r" | b"\x03") {
+			self.edited = false;
+		}
+		Ok(())
+	}
+}
+
 struct TerminalHandle {
 	output: Arc<OutputWindow>,
 	/// **`None` for a shell** (ADR-0032). Every pass that means "the session" is
@@ -514,7 +550,7 @@ struct TerminalHandle {
 	/// times a second and a directory walk per rewrite would be silly.
 	last_probe: Mutex<Option<Instant>>,
 	master: Mutex<Option<PtyMaster>>,
-	writer: Mutex<Box<dyn Write + Send>>,
+	writer: Mutex<TerminalInput>,
 	/// A killer cloned from the child at spawn time. We deliberately do NOT
 	/// store the `Child` itself here: the waiter thread owns it and blocks on
 	/// `wait()` for the process's entire lifetime. If we held the `Child`
@@ -1804,7 +1840,7 @@ impl TerminalManager {
 			store_dir: claude_dir.clone(),
 			last_probe: Mutex::new(None),
 			master: Mutex::new(Some(master)),
-			writer: Mutex::new(writer),
+			writer: Mutex::new(TerminalInput { stream: writer, edited: false }),
 			killer: Mutex::new(killer),
 			// `Working` until the first title says otherwise, which takes about
 			// 300ms. A spawning session genuinely is doing something — resolving
@@ -1901,13 +1937,24 @@ impl TerminalManager {
 		let mut writer = handle.writer.lock();
 		// Recheck after the filesystem walk and any earlier input. Do not
 		// hold the status lock while a full PTY can block.
+		if handle.killed.load(Ordering::Relaxed)
+			|| handle.effective_id().as_deref() != Some(session_id)
+		{
+			return Err(AppError::NotFound("The session changed. Check Terminal.".into()));
+		}
+		if writer.edited {
+			return Err(AppError::InvalidInput(
+				"Finish or cancel the draft in Terminal first.".into(),
+			));
+		}
 		if !handle.status.lock().chat_ready() {
 			return Err(AppError::InvalidInput("The agent is not ready. Check Terminal.".into()));
 		}
 		handle.activity.lock().input(Instant::now());
-		writer
-			.write_all(data.as_bytes())
-			.map_err(|e| AppError::Io(format!("Check Terminal before retrying: {e}")))?;
+		if let Err(e) = writer.stream.write_all(data.as_bytes()) {
+			writer.edited = true;
+			return Err(AppError::Io(format!("Check Terminal before retrying: {e}")));
+		}
 		handle.last_activity.store(now_ms(), Ordering::Relaxed);
 		Ok(())
 	}
@@ -1923,7 +1970,7 @@ impl TerminalManager {
 		// Before the write, so an echo read straight back is known as one.
 		handle.activity.lock().input(Instant::now());
 		let mut w = handle.writer.lock();
-		w.write_all(data).map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
+		w.write_keys(data).map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
 		handle.last_activity.store(now_ms(), Ordering::Relaxed);
 		Ok(())
 	}
@@ -2154,7 +2201,7 @@ fn spawn_reader(
 									started.elapsed() < Duration::from_secs(10)
 										&& !handle_r.killed.load(Ordering::Relaxed)
 										&& handle_r.status.lock().status != TerminalStatus::Stopped
-										&& writer.write_all(reply).is_ok()
+										&& writer.stream.write_all(reply).is_ok()
 								});
 								if let Some(source) = observed {
 									observe_claude(&id_r, &handle_r, source, &on_status);
@@ -4390,6 +4437,60 @@ mod tests {
 			.expect_err("refused");
 		assert!(err.to_string().contains("not named this session yet"), "{err}");
 		mgr.kill(&id).unwrap();
+	}
+
+	#[test]
+	fn chat_preserves_an_unsubmitted_terminal_prompt() -> std::io::Result<()> {
+		let mut input = TerminalInput { stream: Box::new(std::io::sink()), edited: false };
+		for edit in ["a", "界", "\x1b[200~pasted\x1b[201~", "\x1b[A", "\x10", "\t"] {
+			input.write_keys(edit.as_bytes())?;
+			input.write_keys(b"\x1b[O")?;
+			input.write_keys(b"\x1b[?1;2c")?;
+			assert!(input.edited, "{edit:?}");
+			input.write_keys(b"\x03")?;
+			input.write_keys(b"\x1b[I")?;
+			assert!(!input.edited);
+		}
+		input.write_keys(b"text")?;
+		input.write_keys(b"\r")?;
+		assert!(!input.edited);
+		Ok(())
+	}
+
+	#[test]
+	fn chat_checks_the_current_pty_and_its_live_prompt() -> AppResult<()> {
+		let (mgr, _data, _exit) = make_manager();
+		let session = "11111111-2222-3333-4444-555555555555";
+		#[cfg(unix)]
+		let argv = vec!["/bin/sh".into(), "-c".into(), "sleep 15".into()];
+		#[cfg(windows)]
+		let argv = powershell("Start-Sleep -Seconds 15");
+		let id = mgr
+			.spawn_inner(agent_req(session, "11111111-aaaa-4bbb-8ccc-dddddddddddd"), Some(argv))?;
+		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
+		let send = |name| mgr.send_chat(&id, name, "hello", &[]);
+		assert!(send(session).is_err());
+		let report = |state| {
+			handle.status.lock().update(
+				Source::Reports { root: Some(state), children: Default::default() },
+				Evidence::NONE,
+				None,
+			);
+		};
+		report(State::Idle);
+		assert!(send("another").is_err());
+		mgr.write(&id, b"draft")?;
+		assert!(send(session).is_err());
+		mgr.write(&id, b"\r")?;
+		report(State::Blocked(Attention::Permission));
+		assert!(send(session).is_err());
+		report(State::Done);
+		send(session)?;
+		*handle.adopted.lock() = Some("adopted".into());
+		assert!(send(session).is_err());
+		mgr.kill_all();
+		assert!(send("adopted").is_err());
+		Ok(())
 	}
 
 	#[test]

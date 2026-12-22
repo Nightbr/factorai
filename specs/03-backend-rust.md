@@ -362,7 +362,9 @@ start_session(project_id: String) -> SessionId          // see "Session ids" bel
 terminal_spawn(opts: SpawnOpts) -> Spawned              // terminal_id, session_id, project_id, cwd?, cols, rows, initial_prompt?, agent? → { id, agent } (F30)
 terminal_write(id: TerminalId, data: String) -> ()
 // F3. Only a ready agent PTY matching both ids. Validate every mention
-// before writing a single bracketed paste and submit. No automatic retry.
+// before writing a single bracketed paste and submit. Recheck identity,
+// shutdown, prompt status and unsubmitted terminal input at the writer.
+// No automatic retry.
 send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mention>) -> ()
 terminal_output_ack(acks: Vec<TerminalOutputAck>) -> ()
 terminal_output_resume(ids: Vec<TerminalId>, epoch: String) -> ()
