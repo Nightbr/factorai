@@ -14,9 +14,13 @@ import { openOutside } from '@lib/openOutside';
 import { cmd, copyText } from '@lib/tauri';
 import { useTerminalStore } from '@store/terminalStore';
 
-/** The repository, which is where every link in this section goes. One
- *  constant, because three of them are the same URL with a suffix. */
+/** The repository. One constant, because the licence link is the same URL with a
+ *  suffix. */
 const REPO = 'https://github.com/Nightbr/factorai';
+
+/** The guide on the site (ADR-0055). It has no page at `/docs` itself, so each
+ *  link names one. */
+const DOCS = 'https://factorai.build/docs';
 
 /**
  * About: the mark, the name, the build, the licence and the people in it
@@ -204,6 +208,30 @@ export function AboutSection() {
 						)}
 					</div>
 				)}
+
+				{/* First run rather than Installation, which is where the site's own Docs
+				    link goes: whoever reads this has installed it. */}
+				<SettingRow label="Documentation" description="The guide, on factorai.build.">
+					<button
+						type="button"
+						data-testid="settings-about-docs"
+						className="text-sm transition-colors hover:text-primary"
+						onClick={() => openOutside(`${DOCS}/first-run`)}
+					>
+						Open the guide
+					</button>
+				</SettingRow>
+
+				<SettingRow label="Changelog" description="What changed in each release.">
+					<button
+						type="button"
+						data-testid="settings-about-changelog"
+						className="text-sm transition-colors hover:text-primary"
+						onClick={() => openOutside(`${DOCS}/changelog`)}
+					>
+						See what changed
+					</button>
+				</SettingRow>
 
 				<SettingRow label="Repository" description="github.com/Nightbr/factorai">
 					<button

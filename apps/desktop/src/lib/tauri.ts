@@ -486,6 +486,7 @@ export async function openExternally(path: string): Promise<void> {
 	if (!isTauri()) {
 		const failure = testFixture()?.commandFails?.open;
 		if (failure) throw failure;
+		recordMockCall('open', { path });
 		return;
 	}
 	// plugin-shell 2.3.x calls this `open`; the capability grant is

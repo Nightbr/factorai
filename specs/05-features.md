@@ -7191,6 +7191,8 @@ Then, as ordinary `SettingRow`-shaped rows:
 | Build | the short SHA and the build date |
 | Licence | `MIT licence` linking to `LICENSE`, `© 2026 Titouan BENOIT` |
 | Contributors | `N contributors`, expanding in place to the logins |
+| Documentation | `Open the guide`, at `factorai.build/docs/first-run` |
+| Changelog | `See what changed`, at `factorai.build/docs/changelog` |
 | Repository | `Open on GitHub` |
 | Updates | the same control the sidebar footer has (F14) |
 
@@ -7275,7 +7277,7 @@ worse than no control.
 - **The clipboard refuses the copy** → a toast with the reason, over the open
   modal, which is what the image and SHA copies do too.
 - **Offline** → nothing here needs the network. Every value is in the bundle,
-  and the two links are opened by the OS, which can say so itself.
+  and the links are opened by the OS, which can say so itself.
 - **`?settings=about` on a dev build** → opens normally. This section is never
   empty; it always has at least a name, a mark and a licence.
 
