@@ -14,19 +14,23 @@ const sidebars: SidebarsConfig = {
 		{
 			type: 'category',
 			label: 'Files',
-			items: [
-				'files/browse',
-				'files/encrypted',
-				'files/changes',
-				'files/graph',
-				'files/issues',
-				'files/pull-requests',
-			],
+			items: ['files/browse', 'files/encrypted', 'files/changes', 'files/graph'],
 		},
 		{
 			type: 'category',
 			label: 'Advanced',
 			items: ['advanced/profiles', 'advanced/worktrees', 'advanced/keyboard-shortcuts'],
+		},
+		{
+			type: 'category',
+			label: 'Integrations',
+			items: [
+				'integrations/pull-requests',
+				'integrations/issues',
+				'integrations/github',
+				'integrations/gitlab',
+				'integrations/linear',
+			],
 		},
 		'troubleshooting',
 		'changelog',

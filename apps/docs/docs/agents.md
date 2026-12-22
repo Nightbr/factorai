@@ -58,7 +58,7 @@ Nothing found? See [Troubleshooting](troubleshooting#claude-not-found).
 
 Both agents get factorai's MCP tools at launch: they can list, create and update the project's
 [routines](routines), and switch one off or on, but not delete one. Where the project uses Linear,
-they can also link an [issue](files/issues) to their session, but not unlink one.
+they can also link an [issue](integrations/issues) to their session, but not unlink one.
 
 Codex hides MCP tools behind its tool search, so name them: "use the factorai MCP server to list
 the routines".
