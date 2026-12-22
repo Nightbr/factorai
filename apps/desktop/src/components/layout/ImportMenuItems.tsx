@@ -30,8 +30,10 @@ export function ImportMenuItems({ label }: { label: (name: string) => string }) 
 				onSelect={() => openImport(id)}
 			>
 				<AgentMark agent={id} aria-hidden />
-				<span className="flex-1">{label(name)}</span>
-				{!present && <span className="text-muted-foreground text-xs">not installed</span>}
+				<span className="flex-1 whitespace-nowrap">{label(name)}</span>
+				{!present && (
+					<span className="whitespace-nowrap text-muted-foreground text-xs">not installed</span>
+				)}
 			</DropdownMenuItem>
 		);
 	});

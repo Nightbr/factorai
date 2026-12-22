@@ -629,7 +629,12 @@ too loud for a mark repeated once per expanded project.
 ### Menus (Dropdown and Context)
 
 - **Row:** 28px, 4px vertical padding, a 28px indicator gutter on the left, 4px
-  radius, highlighted on a `secondary` ground.
+  radius, highlighted on a `secondary` ground with `foreground` text. Never on
+  the accent: a pointer passing over a row is not the human's turn (the One Amber
+  Rule). A row whose submenu is open holds the same ground, and a select's
+  options highlight the same way.
+- **One line per row.** A menu grows to fit its longest label rather than
+  wrapping it.
 - **Section label:** 12px uppercase in the same voice as `PROJECTS` — a menu's
   section label is a section header, not a bolded title.
 - These metrics live on the primitives so every menu inherits them, rather than
