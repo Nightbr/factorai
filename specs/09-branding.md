@@ -351,7 +351,7 @@ to `themeConfig.image`, and writes a `headTags` href out verbatim.
 
 `tauri icon` produces the whole `src-tauri/icons/` tree — the PNGs listed in
 `tauri.conf.json`, plus `icon.icns` (macOS, multi-resolution) and `icon.ico`
-(Windows, which we do not ship but the bundler still wants):
+(Windows). Run this from the repository root.
 
 ```bash
 cd apps/desktop && pnpm tauri icon ../../assets/brand/factorai-icon.svg

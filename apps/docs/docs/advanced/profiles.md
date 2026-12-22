@@ -26,8 +26,31 @@ A profile is a name, an agent, and a configuration directory, set as `CLAUDE_CON
   one default is **starred** — **Use for new projects** — for projects with no profile.
 - **Rename** and **Delete** are in the row's menu. The default cannot be deleted. Deleting leaves
   the directory, login and transcripts on disk.
-- Log each directory in once: `CLAUDE_CONFIG_DIR=<dir> claude login` or
-  `CODEX_HOME=<dir> codex login`.
+
+### Sign in to a profile
+
+Sign in once per directory on the host that runs the agent. Use the profile
+directory shown in Settings in place of the example path.
+
+On **Windows**, open a fresh PowerShell window. Run the two lines for your
+agent, then close the window so the next command uses your usual profile.
+
+```powershell
+# Claude Code
+$env:CLAUDE_CONFIG_DIR = "$HOME\.claude-work"
+claude.exe auth login
+
+# Codex
+$env:CODEX_HOME = "$HOME\.codex-work"
+codex.exe login
+```
+
+On **macOS, Linux or WSL**, run the command for your agent in that environment.
+
+```bash
+CLAUDE_CONFIG_DIR="$HOME/.claude-work" claude auth login
+CODEX_HOME="$HOME/.codex-work" codex login
+```
 
 ## Which profile a session gets
 
