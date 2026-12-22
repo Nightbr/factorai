@@ -9,6 +9,7 @@
 
 import type {
 	ChatPage,
+	ChatRow,
 	ClaudeCliStatus,
 	DirEntry,
 	DirListing,
@@ -185,6 +186,7 @@ export interface TestFixture {
 	 *  picker behave as if it were cancelled — a native dialog can't be driven
 	 *  from a test, so this is the only way through that flow. */
 	folderPick?: string;
+	filePick?: string[];
 	/** The `settings` table (F11). `set_setting` writes back into it, so a spec
 	 *  can Save and then assert on what the next read returns. */
 	settings?: Partial<Record<SettingKey, string>>;
@@ -365,6 +367,19 @@ function watchForRendererTrouble(page: Page): void {
 export const FOO_ID = 'p0000001-0000-4000-8000-000000000001';
 export const ZULU_ID = 'p0000002-0000-4000-8000-000000000002';
 export const ALPHA_ID = 'p0000003-0000-4000-8000-000000000003';
+
+export function chatRow(key: string, kind: ChatRow['kind'], text: string): ChatRow {
+	return {
+		key,
+		kind,
+		text,
+		timestamp: '2026-12-22T12:15:00Z',
+		name: null,
+		callId: null,
+		failed: false,
+		truncated: false,
+	};
+}
 
 /** One routine in `FOO`, with the fields a spec cares about overridable (F22).
  *

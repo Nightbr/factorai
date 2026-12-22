@@ -1,14 +1,17 @@
 import type { AgentId } from '@factorai/types';
 import { Button, Textarea } from '@factorai/ui';
-import { ArrowUp, SquareTerminal } from 'lucide-react';
+import { ArrowUp, Paperclip, SquareTerminal } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import { pooledTerminal } from '@components/terminal/Terminal';
+import { AttachedFiles, stagePickedFiles } from './AttachedFiles';
+import { pickChatFiles } from '@lib/tauri';
+import { reasonOf } from '@lib/errors';
 import { agentName } from '@lib/agents';
 import { requestText } from '@lib/sessionIndicator';
 import { emptyDraft, useChatStore } from '@store/chatStore';
 import { type LiveTerminal, useTerminalStore } from '@store/terminalStore';
 
-export function blockedReason(live?: LiveTerminal) {
+function blockedReason(live?: LiveTerminal) {
 	if (!live || live.status === 'stopped') return 'Session stopped';
 	if (live.attention) return requestText[live.attention];
 	if (live.signal === 'action_required') return 'Action required';
@@ -21,11 +24,12 @@ export function blockedReason(live?: LiveTerminal) {
 
 interface Props {
 	sessionId: string;
+	root: string | null;
 	agent: AgentId | null;
 	onTerminal: () => void;
 }
 
-export function ChatComposer({ sessionId, agent, onTerminal }: Props) {
+export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 	const field = useRef<HTMLTextAreaElement>(null);
 	const draft = useChatStore((s) => s.drafts[sessionId] ?? emptyDraft);
 	const edit = useChatStore((s) => s.edit);
@@ -41,6 +45,16 @@ export function ChatComposer({ sessionId, agent, onTerminal }: Props) {
 		el.style.height = 'auto';
 		el.style.height = `${el.scrollHeight}px`;
 	}, [draft.text]);
+	async function pick() {
+		if (!root) return;
+		try {
+			const paths = await pickChatFiles(root);
+			if (paths.length) stagePickedFiles(sessionId, root, paths);
+			field.current?.focus();
+		} catch (error) {
+			edit(sessionId, { error: reasonOf(error) });
+		}
+	}
 	function submit() {
 		if (!canSend || !live) return;
 		const entry = pooledTerminal(sessionId);
@@ -83,6 +97,9 @@ export function ChatComposer({ sessionId, agent, onTerminal }: Props) {
 				</div>
 			)}
 			<div className="rounded-lg border border-border bg-card p-2 focus-within:ring-1 focus-within:ring-ring">
+				{draft.mentions.length > 0 && (
+					<AttachedFiles sessionId={sessionId} root={root} draft={draft} />
+				)}
 				<Textarea
 					aria-label="Message"
 					ref={field}
@@ -108,6 +125,17 @@ export function ChatComposer({ sessionId, agent, onTerminal }: Props) {
 					}}
 				/>
 				<div className="mt-1 flex h-7 items-center gap-2">
+					<Button
+						variant="quiet"
+						size="sm"
+						className="gap-1.5 px-1.5 text-xs"
+						disabled={!root || draft.pending}
+						onClick={() => void pick()}
+						title="Attach project files as references"
+					>
+						<Paperclip />
+						Attach
+					</Button>
 					<span className="ml-auto truncate text-xs text-muted-foreground @max-[22rem]:hidden">
 						Shift+Enter for a new line
 					</span>

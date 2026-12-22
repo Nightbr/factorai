@@ -9,18 +9,20 @@ import { queryKeys } from '@lib/queryKeys';
 import { toastFailure } from '@lib/errorToast';
 import { openOutside, revealFile } from '@lib/openOutside';
 import { cmd, copyImageFile, copyText } from '@lib/tauri';
+import { useChatStore } from '@store/chatStore';
 import { usePanelStore } from '@store/panelStore';
 
 /** What the add-to-Claude row says, which depends on how much it would send.
  *  Naming the count is the difference between a menu item you trust and one you
  *  try once to find out what it does. */
-function addLabel(entry: DirEntry, enabled: boolean): string {
+function addLabel(entry: DirEntry, enabled: boolean, inChat: boolean): string {
 	if (!enabled) return 'Add to agent context — no session open';
+	const target = inChat ? 'chat draft' : 'agent context';
 	const selected = usePanelStore.getState().selectedPaths;
 	if (selected.has(entry.path) && selected.size > 1) {
-		return `Add ${selected.size} items to agent context`;
+		return `Add ${selected.size} items to ${target}`;
 	}
-	return entry.isDir ? 'Add folder to agent context' : 'Add to agent context';
+	return entry.isDir ? `Add folder to ${target}` : `Add to ${target}`;
 }
 
 interface FileRowMenuProps {
@@ -64,6 +66,7 @@ export function FileRowMenu({
 	menuOpen,
 	activeSessionId,
 }: FileRowMenuProps) {
+	const inChat = useChatStore((s) => Boolean(activeSessionId && s.open[activeSessionId]));
 	const isImage = !entry.isDir && iconKeyFor(entry.name) === 'image';
 	const readable = menuOpen && !entry.isDir && !isImage;
 
@@ -112,6 +115,15 @@ export function FileRowMenu({
 					if (!activeSessionId) return;
 					const selected = usePanelStore.getState().selectedPaths;
 					const paths = selected.has(entry.path) ? [...selected] : [entry.path];
+					if (inChat) {
+						void run('Could not attach to chat', async () =>
+							useChatStore.getState().attach(
+								activeSessionId,
+								paths.map((path) => ({ path })),
+							),
+						);
+						return;
+					}
 					void run('Could not add it to the agent context', () =>
 						cmd.ideMention(
 							activeSessionId,
@@ -121,7 +133,7 @@ export function FileRowMenu({
 				}}
 			>
 				<Sparkles />
-				{addLabel(entry, Boolean(activeSessionId))}
+				{addLabel(entry, Boolean(activeSessionId), inChat)}
 			</ContextMenuItem>
 			<ContextMenuSeparator />
 			<ContextMenuItem disabled={!onOpen} onSelect={() => onOpen?.()}>

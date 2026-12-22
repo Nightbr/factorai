@@ -561,6 +561,7 @@ function SessionView() {
 									indexed={Boolean(session)}
 								/>
 								<ChatComposer
+									root={root}
 									sessionId={sessionId}
 									agent={agent}
 									onTerminal={() => switchView(false)}

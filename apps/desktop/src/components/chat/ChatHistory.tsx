@@ -63,7 +63,7 @@ interface Entry {
 	result?: ChatRow;
 }
 
-export function pairTools(rows: ChatRow[]): Entry[] {
+function pairTools(rows: ChatRow[]): Entry[] {
 	const entries: Entry[] = [];
 	const calls = new Map<string, Entry>();
 	for (const row of rows) {

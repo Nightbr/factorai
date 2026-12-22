@@ -1,26 +1,21 @@
 import { expect, test, type Page } from '@playwright/test';
-import type { ChatRow } from '@factorai/types';
-import { FOO_ID, fixtureTwoSessionsOneProject, installMockBridge } from './fixtures';
+import {
+	FOO_ID,
+	chatRow as row,
+	fixtureWithFileTree,
+	fixtureTwoSessionsOneProject,
+	installMockBridge,
+} from './fixtures';
 
 const session = 'session-uuid-001';
+const root = '/home/alice/code/foo';
 const terminal = 'mock-terminal-id';
-
-function row(key: string, kind: ChatRow['kind'], text: string): ChatRow {
-	return {
-		key,
-		kind,
-		text,
-		timestamp: '2026-12-22T12:15:00Z',
-		name: null,
-		callId: null,
-		failed: false,
-		truncated: false,
-	};
-}
 
 function fixture() {
 	return {
+		...fixtureWithFileTree(),
 		...fixtureTwoSessionsOneProject(),
+		filePick: [root + '/Cargo.toml', root + '/README.md'],
 		chatPages: {
 			[session]: {
 				before: 20,
@@ -120,4 +115,63 @@ test('@smoke Chat holds a draft during approval and sends once when the CLI is r
 	expect(await calls(page, 'send_chat')).toEqual([
 		{ id: terminal, sessionId: session, text: 'Read this\nand explain', mentions: [] },
 	]);
+});
+
+test('@smoke Chat previews, deduplicates and removes references before sending only paths', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	const panel = page.getByTestId('file-tree-panel');
+	await panel.getByRole('button', { name: 'README.md' }).click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Add to chat draft' }).click();
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await expect(files.getByRole('listitem')).toHaveCount(1);
+	await page.getByRole('button', { name: 'Attach', exact: true }).click();
+	await expect(files.getByRole('listitem')).toHaveCount(2);
+	await files.getByRole('button', { name: 'Cargo.toml', exact: true }).click();
+	const viewer = page.getByTestId('file-viewer');
+	await expect(viewer).toBeVisible();
+	await files.getByRole('button', { name: 'Remove Cargo.toml' }).click();
+	await viewer.getByTestId('viewer-add-to-claude').click();
+	await expect(files.getByRole('listitem')).toHaveCount(2);
+	expect(await calls(page, 'ide_mention')).toHaveLength(0);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await page.getByRole('button', { name: 'Send', exact: true }).click();
+	await expect(files).toHaveCount(0);
+	expect(await calls(page, 'send_chat')).toEqual([
+		{
+			id: terminal,
+			sessionId: session,
+			text: '',
+			mentions: [{ path: root + '/README.md' }, { path: root + '/Cargo.toml' }],
+		},
+	]);
+});
+
+test('@smoke out-of-project picks and rejected sends preserve the draft without retry', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Check these two files');
+	const attach = page.getByRole('button', { name: 'Attach', exact: true });
+	await attach.click();
+	await page.evaluate(() => {
+		if (window.__FACTORAI_TEST__) {
+			window.__FACTORAI_TEST__.filePick = ['/home/alice/private.txt'];
+			window.__FACTORAI_TEST__.chatFailure = 'The terminal changed.';
+		}
+	});
+	await attach.click();
+	await expect(page.getByText('Choose files inside the current checkout.')).toBeVisible();
+	await field.press('Enter');
+	await expect(page.getByText('The terminal changed.')).toBeVisible();
+	await expect(field).toHaveValue('Check these two files');
+	await expect(
+		page.getByRole('list', { name: 'Attached references' }).getByRole('listitem'),
+	).toHaveCount(2);
+	expect(await calls(page, 'send_chat')).toHaveLength(1);
 });

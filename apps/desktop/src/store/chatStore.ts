@@ -1,6 +1,7 @@
 import type { Mention } from '@factorai/types';
 import { create } from 'zustand';
 import { reasonOf } from '@lib/errors';
+import { samePath } from '@lib/paths';
 import { cmd } from '@lib/tauri';
 
 export interface Draft {
@@ -17,6 +18,7 @@ interface ChatState {
 	drafts: Record<string, Draft>;
 	show: (id: string, value: boolean) => void;
 	edit: (id: string, patch: Partial<Draft>) => void;
+	attach: (id: string, additions: Mention[]) => void;
 	send: (id: string, terminal: string) => Promise<void>;
 	rebind: (from: string, to: string) => void;
 }
@@ -31,6 +33,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
 			if (current.pending) return s;
 			return { drafts: { ...s.drafts, [id]: { ...current, error: undefined, ...patch } } };
 		}),
+	attach: (id, additions) => {
+		const draft = get().drafts[id] ?? emptyDraft;
+		if (draft.pending) throw new Error('Wait for the current message to finish sending.');
+		const mentions = [...draft.mentions];
+		for (const item of additions) {
+			if (
+				!mentions.some(
+					(m) =>
+						samePath(m.path, item.path) &&
+						m.lineStart === item.lineStart &&
+						m.lineEnd === item.lineEnd,
+				)
+			)
+				mentions.push(item);
+		}
+		if (mentions.length > 32) throw new Error('Attach at most 32 items.');
+		get().edit(id, { mentions });
+	},
 	send: async (id, terminal) => {
 		const draft = get().drafts[id];
 		if (!draft || draft.pending || (!draft.text.trim() && !draft.mentions.length)) return;

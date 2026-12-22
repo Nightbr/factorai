@@ -664,6 +664,20 @@ export async function copyImageFile(path: string): Promise<void> {
 	await copyImageElement(img);
 }
 
+export async function pickChatFiles(root: string): Promise<string[]> {
+	if (!isTauri()) {
+		recordMockCall('dialog.open', { multiple: true, defaultPath: root });
+		return testFixture()?.filePick ?? [];
+	}
+	const { open } = await import('@tauri-apps/plugin-dialog');
+	const paths = await open({
+		multiple: true,
+		defaultPath: desktopPath(root),
+		title: 'Attach project files',
+	});
+	return paths ?? [];
+}
+
 /**
  * Ask the OS for a folder. Resolves null when the picker is cancelled — which
  * is a normal outcome, not an error.
@@ -1054,6 +1068,7 @@ interface TestFixture {
 	/** Path the folder picker returns for "Add project" (F1). Absent means the
 	 *  picker was cancelled — a native dialog can't be driven from a test. */
 	folderPick?: string;
+	filePick?: string[];
 	/** Routines per project id (F22). Mutated by the create/update/delete mocks,
 	 *  so a test can add one and see the list it lands in. */
 	routinesByProject?: Record<string, Routine[]>;
@@ -2258,12 +2273,12 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_name':
 			return 'zsh' as unknown as T;
-		case 'terminal_output_ack':
-		case 'terminal_output_resume':
-		case 'terminal_output_focus':
 		case 'send_chat':
 			if (fx?.chatFailure) throw fx.chatFailure;
 			return undefined as unknown as T;
+		case 'terminal_output_ack':
+		case 'terminal_output_resume':
+		case 'terminal_output_focus':
 		case 'terminal_write':
 		case 'terminal_resize':
 		case 'terminal_kill':
