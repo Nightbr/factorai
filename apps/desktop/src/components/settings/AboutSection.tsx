@@ -222,7 +222,7 @@ export function AboutSection() {
 					</button>
 				</SettingRow>
 
-				<SettingRow label="Changelog" description="What changed in each release.">
+				<SettingRow label="Changelog" description="What changed in each stable release.">
 					<button
 						type="button"
 						data-testid="settings-about-changelog"

@@ -479,8 +479,8 @@ export const cmd = {
 
 /**
  * Open a path with the OS default application. The plugin is imported lazily so
- * browser-only dev (and Playwright) never load it — there it's a no-op rather
- * than a rejected invoke.
+ * browser-only dev (and Playwright) never load it — there the call is only
+ * recorded, for a test to read.
  */
 export async function openExternally(path: string): Promise<void> {
 	if (!isTauri()) {
