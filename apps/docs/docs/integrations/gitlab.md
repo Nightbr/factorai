@@ -60,7 +60,7 @@ The tab is **MR**, and a merge request reads `!42`. Two things differ from GitHu
   drawn as skipped too.
 - **The merge status takes the place of a review decision**: ready to merge, needs approval, changes
   requested, has conflicts, needs a rebase, pipeline running, pipeline must pass, unresolved threads,
-  or blocked by another rule. Only an open merge request has one.
+  still being checked, or blocked by another rule. Only an open merge request has one.
 
 <Shot
   src={require('../../../../assets/images/guide/gitlab-merge-requests@2x.png').default}
