@@ -33,7 +33,12 @@ const sidebars: SidebarsConfig = {
 			],
 		},
 		'troubleshooting',
-		'changelog',
+		{
+			type: 'category',
+			label: 'Changelog',
+			link: { type: 'doc', id: 'changelog' },
+			items: ['releases/v0-58'],
+		},
 	],
 };
 

@@ -1,0 +1,76 @@
+---
+id: v0-58
+title: What's new in 0.58
+sidebar_label: '0.58'
+description: factorai 0.58 runs natively on Windows, says why a session needs you, and shows its pull requests and issues.
+---
+
+import Shot from '@site/src/components/Shot';
+
+# What's new in 0.58
+
+*22 December 2026.* factorai runs natively on Windows, each session says why it needs you, and its
+pull requests and issues sit beside it. [Download it](/?modal=download), or click **Update ready** in
+the sidebar footer. The [changelog](../changelog.mdx) lists every change.
+
+## See what each session needs
+
+<Shot
+  src={require('../../../../assets/images/guide/release-0-58-statuses@2x.png').default}
+  alt="Five sessions in billing-api. Two have an amber diamond, labelled Permission and Question in the tabs and sidebar. One has an amber waveform, one an amber dot inside a ring with an Unread button, and one a green dot."
+/>
+
+- **Amber diamond**: the agent is blocked on a decision. The label says which: a permission, a
+  question or a sign-in. It shows even while a command is still running.
+- **Amber waveform**: Claude Code is waiting on a background command, such as a test run.
+- **Ring around a mark**: there is a reply you have not read. Select **Unread** to read it without
+  starting a terminal.
+
+`Mod+Shift+A` jumps to the next session that needs you, in any project. Codex sessions now say why
+they are blocked too, from the folder trust prompt onwards. See [Status](../sessions.md#status).
+
+**A default changed.** Desktop notifications now tell you when a session is blocked on a decision, and
+no longer when it finishes a turn. To get those back, turn on **When a session finishes its turn** in
+[**Settings → Notifications**](../notifications.md#settings).
+
+## Native on Windows
+
+<Shot
+  src={require('../../../../assets/images/guide/release-0-58-windows@2x.png').default}
+  alt="factorai on Windows with a project under C:\Users\ada\code. The Windows menu in the top bar is open and offers a new WSL window for Debian or Ubuntu-24.04."
+/>
+
+factorai runs on Windows x64 without WSL. For a Linux project, open a WSL 2 distribution from the
+**Windows** menu: it gets its own window, and its agents run inside the distribution. If you used the
+older WSLg installer, [keep your workspace when you
+switch](../installation.md#migrate-from-the-wslg-installer).
+
+## Pull requests beside the session
+
+<Shot
+  src={require('../../../../assets/images/guide/pull-requests-tab@2x.png').default}
+  alt="The pull request tab: an open pull request with its review state, five checks with one still running, and the sessions in the checkout"
+/>
+
+The panel lists the [pull requests](../integrations/pull-requests.md) of the branch you are on, with
+their review state and checks. It reads [GitHub](../integrations/github.md) through `gh` and
+[GitLab](../integrations/gitlab.md) through `glab`, so factorai stores no credential for either.
+
+## The issues a session is about
+
+<Shot
+  src={require('../../../../assets/images/guide/issues-tab@2x.png').default}
+  alt="The Issues tab: a search field, then BIL-142 with its state, priority, assignee and description, linked from the branch name"
+/>
+
+The [Issues tab](../integrations/issues.md) shows issues from [Linear](../integrations/linear.md),
+GitHub or GitLab. factorai links one when your branch is named after it or you paste its URL in a
+prompt, and an agent can link the one it works on. **Add to prompt** types an issue into the session.
+
+## Also in 0.58
+
+- **`Mod+K` runs actions**: open settings, start a session in any project, switch theme. Each shows its
+  shortcut. See [Search](../sessions.md#search).
+- **Failures say why.** A toast names what failed and the reason.
+- **A crash stays local.** If one part of the window crashes, the rest keeps running, terminals
+  included.
