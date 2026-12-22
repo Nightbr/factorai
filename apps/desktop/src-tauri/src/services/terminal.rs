@@ -4556,8 +4556,9 @@ mod tests {
 		Ok(())
 	}
 
-	#[test]
-	fn chat_checks_the_current_pty_and_its_live_prompt() -> AppResult<()> {
+	// Agent PTYs start tool listeners on the host's Tokio runtime (ADR-0098).
+	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+	async fn chat_checks_the_current_pty_and_its_live_prompt() -> AppResult<()> {
 		let (mgr, _data, _exit) = make_manager();
 		let session = "11111111-2222-3333-4444-555555555555";
 		#[cfg(unix)]
@@ -4592,8 +4593,8 @@ mod tests {
 		Ok(())
 	}
 
-	#[test]
-	fn chat_image_steps_stop_on_a_stale_screen_a_block_or_a_terminal_edit() -> AppResult<()> {
+	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+	async fn chat_image_steps_stop_on_a_stale_screen_a_block_or_a_terminal_edit() -> AppResult<()> {
 		let file = tempfile::Builder::new().suffix(".png").tempfile()?;
 		std::fs::write(file.path(), b"\x89PNG\r\n\x1a\n")?;
 		let mut batch: ChatImageBatch = serde_json::from_value(serde_json::json!({
@@ -4635,8 +4636,9 @@ mod tests {
 		Ok(())
 	}
 
-	#[test]
-	fn chat_question_requires_a_root_block_and_only_accepts_each_screen_once() -> AppResult<()> {
+	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+	async fn chat_question_requires_a_root_block_and_only_accepts_each_screen_once() -> AppResult<()>
+	{
 		use crate::services::chat::QuestionInput;
 		let (mgr, data, _exit) = make_manager();
 		let session = "11111111-2222-3333-4444-555555555555";
