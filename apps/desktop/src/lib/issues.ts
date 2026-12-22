@@ -3,6 +3,8 @@ import type { Issue, IssueStateKind, LinkedIssue, Tracker, TrackerChoice } from 
 export const TRACKER_NAME: Record<TrackerChoice, string> = {
 	linear: 'Linear',
 	github: 'GitHub',
+	gitlab: 'GitLab',
+	remote: 'By remote',
 	none: 'None',
 };
 
@@ -20,6 +22,11 @@ export const TRACKER_TERMS: Record<
 		placeholder: 'Link an issue: search, number or URL',
 		suggested: 'Open issues',
 		gone: 'GitHub no longer has this issue, or your account cannot see it.',
+	},
+	gitlab: {
+		placeholder: 'Link an issue: search, number or URL',
+		suggested: 'Open issues',
+		gone: 'GitLab no longer has this issue, or your account cannot see it.',
 	},
 };
 

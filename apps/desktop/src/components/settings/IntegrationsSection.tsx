@@ -22,7 +22,7 @@ import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useDefaultTracker } from '@hooks/useIssueTracker';
 import { queryKeys } from '@lib/queryKeys';
 import { TRACKER_NAME } from '@lib/issues';
-import { binaryOverride, trackerOf } from '@lib/settingsDraft';
+import { TRACKER_CHOICES, binaryOverride, trackerOf } from '@lib/settingsDraft';
 import { openOutside } from '@lib/openOutside';
 import { cmd } from '@lib/tauri';
 import type { BinaryProbe } from '@components/settings/AgentsSection';
@@ -70,7 +70,7 @@ const FORGES: ForgeCli[] = [
 		name: 'GitLab',
 		icon: IconGitLab,
 		cliName: 'GitLab CLI',
-		items: 'Merge requests',
+		items: 'Merge requests, issues',
 		signIn: 'glab auth login',
 		installUrl: 'https://gitlab.com/gitlab-org/cli#installation',
 		installLabel: 'Open the glab install guide',
@@ -157,7 +157,7 @@ export function IntegrationsSection({
 					<SettingRow
 						label="Default issue tracker"
 						htmlFor="settings-default-tracker"
-						description="For projects that do not choose their own. GitHub leaves out the ones hosted elsewhere."
+						description="For projects that do not choose their own. GitHub, GitLab and By remote leave out the ones hosted elsewhere."
 					>
 						<Select
 							value={defaultTracker ?? inForce.data ?? 'none'}
@@ -166,14 +166,15 @@ export function IntegrationsSection({
 							<SelectTrigger
 								id="settings-default-tracker"
 								data-testid="settings-default-tracker"
-								className="w-32"
+								className="w-60"
 							>
 								<SelectValue />
 							</SelectTrigger>
 							<SelectContent>
-								{(['linear', 'github', 'none'] as const).map((choice) => (
+								{TRACKER_CHOICES.map((choice) => (
 									<SelectItem key={choice} value={choice}>
 										{TRACKER_NAME[choice]}
+										{choice === 'remote' && ' (GitHub or GitLab)'}
 									</SelectItem>
 								))}
 							</SelectContent>

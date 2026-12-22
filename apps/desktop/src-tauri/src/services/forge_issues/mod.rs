@@ -175,12 +175,7 @@ fn describe(
 	}
 }
 
-fn find(
-	bin: &Path,
-	repository: &Repository,
-	text: &str,
-	now: i64,
-) -> Result<Vec<Issue>, Trouble> {
+fn find(bin: &Path, repository: &Repository, text: &str, now: i64) -> Result<Vec<Issue>, Trouble> {
 	match repository.tracker {
 		Tracker::GitLab => gitlab::find(bin, repository, text, now),
 		_ => github::find(bin, repository, text, now),

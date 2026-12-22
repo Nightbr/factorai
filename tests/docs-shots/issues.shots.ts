@@ -90,7 +90,7 @@ test('issues: the tab on GitHub', async ({ page }) => {
 	await installMockBridge(page, {
 		...world(),
 		settings: { issuesDefaultTracker: 'github' },
-		repositories: { [IDS.billing]: 'octo/billing-api' },
+		repositories: { [IDS.billing]: { tracker: 'github', path: 'octo/billing-api' } },
 		issues: [
 			onGitHub(142, 'Retried webhooks write a second invoice', {
 				labels: ['bug', 'webhooks'],

@@ -132,32 +132,32 @@ pub(super) fn describe(
 	ids: &[String],
 	now: i64,
 ) -> Result<Described, Trouble> {
-	let mut found = Described { numbers: None, ids: Vec::new(), trouble: None };
-	let beside = if numbers.is_empty() { 0 } else { ids.len().min(IDS_BESIDE_NUMBERS) };
-	let (beside, others) = ids.split_at(beside);
-	if !numbers.is_empty() {
+	let (beside, others) = ids.split_at(ids.len().min(IDS_BESIDE_NUMBERS));
+	// The project even with no number to ask about: an id that is gone and a
+	// project this login cannot see look the same from the id alone.
+	let asked = if numbers.is_empty() {
+		String::new()
+	} else {
 		let iids: Vec<String> = numbers.iter().map(u32::to_string).collect();
-		let project = format!(
-			" project(fullPath: {}) {{ issues(iids: {}, first: 100) {{ nodes {{ iid {FIELDS} }} }} }}",
-			json!(path),
-			json!(iids)
-		);
-		let data = ask(bin, repository, &(project + &by_id(beside)))?;
-		let reader = Reader::new(repository, &data, now);
-		found.numbers = data["project"].is_object().then(|| {
-			let nodes = data["project"]["issues"]["nodes"].as_array().into_iter().flatten();
-			let numbered =
-				|node: &Value| Some((super::number(node["iid"].as_str()?)?, node.clone()));
-			nodes
-				.filter_map(numbered)
-				.filter_map(|(number, node)| Some((number, reader.issue(&node)?)))
-				.collect::<HashMap<_, _>>()
-		});
-		found.ids.extend(read_ids(&reader, &data, beside));
-		found.trouble = reader
-			.signed_out()
-			.or_else(|| found.numbers.is_none().then(|| no_such(path, &repository.host)));
-	}
+		format!(" issues(iids: {}, first: 100) {{ nodes {{ iid {FIELDS} }} }}", json!(iids))
+	};
+	let project = format!(" project(fullPath: {}) {{ fullPath{asked} }}", json!(path));
+	let data = ask(bin, repository, &(project + &by_id(beside)))?;
+	let reader = Reader::new(repository, &data, now);
+	let project = &data["project"];
+	let numbered =
+		|node: &Value| Some((super::number(node["iid"].as_str()?)?, reader.issue(node)?));
+	let by_number = project.is_object().then(|| {
+		let nodes = project["issues"]["nodes"].as_array().into_iter().flatten();
+		nodes.filter_map(numbered).collect::<HashMap<_, _>>()
+	});
+	let unread = by_number.is_none();
+	let mut found = Described {
+		name: project["fullPath"].as_str().map(str::to_owned),
+		numbers: by_number,
+		ids: read_ids(&reader, &data, beside),
+		trouble: reader.signed_out().or_else(|| unread.then(|| no_such(path, &repository.host))),
+	};
 	for ids in others.chunks(IDS_A_QUERY) {
 		let data = match ask(bin, repository, &by_id(ids)) {
 			Ok(data) => data,

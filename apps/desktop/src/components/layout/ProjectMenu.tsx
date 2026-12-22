@@ -184,7 +184,7 @@ export function ProjectMenu({ project, arrange }: { project: Project; arrange?: 
 	);
 }
 
-const TRACKERS: readonly TrackerChoice[] = ['linear', 'github', 'none'];
+const TRACKERS: readonly TrackerChoice[] = ['linear', 'github', 'gitlab', 'none'];
 
 /** Which issue tracker this project's sessions are linked in (F34). None takes
  *  the Issues tab away. */

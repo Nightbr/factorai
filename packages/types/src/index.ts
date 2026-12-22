@@ -1013,12 +1013,12 @@ export interface LinearStatus {
 	message: string | null;
 }
 
-/** Which issue tracker a project uses (F34). `none` is a choice like any other:
- *  no Issues tab. */
-export type TrackerChoice = Tracker | 'none';
+/** Which issue tracker a project uses (F34). `remote` is GitHub or GitLab, whichever
+ *  hosts the project. `none` is a choice like any other: no Issues tab. */
+export type TrackerChoice = Tracker | 'remote' | 'none';
 
 /** An issue tracker factorai reads (F34, ADR-0096). */
-export type Tracker = 'linear' | 'github';
+export type Tracker = 'linear' | 'github' | 'gitlab';
 
 /** What a project's choice, or the app's default, comes to (F34). */
 export interface ProjectTracker {

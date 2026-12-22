@@ -32,7 +32,8 @@ the forge that hosts them, and there three things differ:
    change, and a stored copy of it would go stale in silence.
 3. **A default that does not fit is silent, and a choice that does not fit says
    so.** With GitHub as the default, a project hosted elsewhere has no Issues tab:
-   nobody asked for one. With GitHub chosen in that project's own menu, the tab is
+   nobody asked for one. A third default, by remote, takes GitHub or GitLab,
+   whichever hosts the project. With GitHub chosen in that project's own menu, the tab is
    there and says that the project has no remote on GitHub.
 4. **A number in a branch counts only where it opens a part of the name**:
    `93-retries`, `feat/93-retries`, `fix/93`, and `issue-93` or `gh-93`. Not after
@@ -68,5 +69,7 @@ the forge that hosts them, and there three things differ:
 - When a project's repository changes, because an `upstream` was added or `gh repo
   set-default` run, the numbers in its branches are asked about again in the new
   one. What they linked before stays until it is unlinked.
+- GitLab does not answer to a project's former path. After a rename there, the
+  remote has to be changed before the tab works again.
 - A new tracker is a name in the list, a way to say where a project's issues are,
   and the two questions the tab asks: "these ones" and "ones like this".
