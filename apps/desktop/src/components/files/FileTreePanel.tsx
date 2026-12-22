@@ -24,6 +24,7 @@ import {
 	useRef,
 	useState,
 } from 'react';
+import { flushSync } from 'react-dom';
 import IconGitHub from '~icons/simple-icons/github';
 import IconGitLab from '~icons/simple-icons/gitlab';
 import IconLinear from '~icons/simple-icons/linear';
@@ -461,7 +462,9 @@ function useNamesFit() {
 		if (!header || !ruler) return;
 		const measure = () => setNamed(ruler.offsetWidth <= header.clientWidth);
 		measure();
-		const observer = new ResizeObserver(measure);
+		// Flushed, because React would otherwise draw the answer a frame after the
+		// width that changed it, with the names over the buttons in between.
+		const observer = new ResizeObserver(() => flushSync(measure));
 		observer.observe(header);
 		observer.observe(ruler);
 		return () => observer.disconnect();

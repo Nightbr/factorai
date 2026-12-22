@@ -49,9 +49,7 @@ test.describe('changes tab', () => {
 		await expect(binaryRow).toContainText('bin');
 	});
 
-	test('@smoke the tabs are icons, the active one is named, and Changes counts', async ({
-		page,
-	}) => {
+	test('@smoke the tabs are icons at the default width, and Changes counts', async ({ page }) => {
 		// Q18: at the default width the tabs are icons, the open one included. Every
 		// tab keeps its name as its accessible name and tooltip. When the names are
 		// drawn is `panel-tabs.spec.ts`.

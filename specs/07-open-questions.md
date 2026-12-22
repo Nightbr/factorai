@@ -364,7 +364,8 @@ all of them and never depend on which tab is open; below that the strip is icons
 with tooltips. **At the default 288px that is icons**, which the owner chose over
 a wider default that would take the difference from the session. This reverses the
 #92 objection that an icon-only strip never says where you are: the active tab's
-ground and the panel's own content say it. A sixth tab now fits the default.
+ground and the panel's own content say it. A sixth tab still does not fit the
+default beside a three-character count, so it still reopens this question.
 
 ---
 

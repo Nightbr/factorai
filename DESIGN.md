@@ -343,7 +343,9 @@ There is no responsive breakpoint system. This is a desktop application with a
 minimum window size, and the two side panels are user-resized rather than
 media-queried. Density is constant across widths; what changes is how much a
 truncating string shows, which is capped in proportion to its own column rather
-than by a constant.
+than by a constant. The one exception is the file panel's tab strip: its names
+appear when all of them fit (Q18), and below a panel of about 280px its tabs give
+up 2px of padding a side, so five icons and a count fit the narrowest panel.
 
 **Chrome heights are explicit, never derived.** Top bar 42px (`h-10.5`); file
 panel header, sidebar footer and the session's shell footer 36px (`h-9`);

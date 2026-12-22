@@ -87,6 +87,7 @@ function look(page: Page) {
 			),
 			tabs: tabs.map((tab) => Math.round(tab.getBoundingClientRect().x)),
 			fits: el.scrollWidth <= el.clientWidth,
+			spare: el.getBoundingClientRect().right - (tabs.at(-1)?.getBoundingClientRect().right ?? 0),
 		};
 	});
 }
@@ -134,7 +135,11 @@ test.describe('panel tabs', () => {
 				}
 				const [first] = seen;
 				expect(first, `${width}px`).toMatchObject({ fits: true, names: drawn });
-				for (const other of seen) expect(other, `${width}px, another tab open`).toEqual(first);
+				// The names wait for no more room than they need. Files is the tab with
+				// the widest set of buttons, so it is the one with none to spare.
+				if (width === needed + 3) expect(first?.spare, `${width}px`).toBeLessThan(6);
+				for (const { spare: _, ...other } of seen)
+					expect(first, `${width}px, another tab open`).toMatchObject(other);
 			}
 		});
 	}
