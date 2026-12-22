@@ -223,9 +223,12 @@ Keep drafts out of localStorage and PTY output out of React.
 Seed the view from `defaultSessionView` on first visit and discard the
 tab's view on close. A saved preference change leaves open views alone.
 For interactive questions, match structured options to the currently
-displayed xterm buffer. Read the buffer only for a blocking question.
+displayed xterm buffer. Inspect it only for a blocking question or the
+image markers on the prompt during an explicit image send (ADR-0103).
 Keep the CLI output in xterm. Retain the last parsed delivery position
-for the lifetime of each route and check it on every answer step (ADR-0102).
+for the lifetime of each route and check it on every input step (ADR-0102).
+Read image previews locally via `read_image` with an 8 MiB cap. Keep the
+preview out of the stored draft. Only the path goes to the CLI.
 
 ### `sessionStore`
 

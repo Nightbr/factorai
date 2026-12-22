@@ -373,6 +373,11 @@ send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mentio
 // the same output position, live agent, blocking question and last call.
 // Input kinds are choice (1–9), down, text (single line) and confirm.
 chat_question_input(session_id: String, observed: TerminalOutputAck, call_id: String, input: QuestionInput) -> ()
+// F3, ADR-0103. An image turn carries images [{path, external}], text,
+// mentions and the number staged. Validate the entire batch before each
+// step. Paste one quoted path without Enter. Submit only after the last
+// image, on a fresh output position with the same PTY and ready prompt.
+chat_image_input(session_id: String, observed: TerminalOutputAck, batch: ChatImageBatch) -> ()
 terminal_output_ack(acks: Vec<TerminalOutputAck>) -> ()
 terminal_output_resume(ids: Vec<TerminalId>, epoch: String) -> ()
 terminal_output_focus(id: TerminalId) -> ()

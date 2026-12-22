@@ -784,8 +784,9 @@ Stage file and folder references from the tree and line ranges from the
 viewer while in Chat. Drag one or more tree rows onto the composer (ADR-0016),
 or use Alt+Enter on the focused row. Both gestures use the same selection as
 the context menu. Native file drops on the composer and the picker accept
-references inside the active checkout. A drop elsewhere does nothing. Keep
-the whole batch out if a path is outside or exceeds the 32 item limit.
+references inside the active checkout and local images (ADR-0103). A drop
+elsewhere does nothing. Keep the whole batch out if a path is unsupported
+or exceeds the 32 item limit.
 Type `@` at a word boundary to look up files. Use the same bounded directory
 listings as the tree. Arrows select, Tab enters a directory, Enter attaches
 the highlighted item, and Escape leaves a literal mention. Choosing an item
@@ -794,6 +795,15 @@ Offer removable references and a way to inspect a file before sending. Send path
 alongside the text, once, on explicit submission. Recheck existence and F20
 scope, including linked worktrees and symlinks, in the backend. No file
 contents are copied into a prompt by the renderer.
+
+Attach up to four PNG, JPEG or WebP images, up to 8 MiB each, as part of
+the 32 items. Only the native picker and a native drop can stage an image
+outside the project. Label those images clearly. Show a thumbnail, a
+larger preview on demand and a remove button. On Send, let the CLI load
+each image via its own paste handler. Wait for the image markers in the
+live prompt before continuing. Submit the prompt once, even for an
+image-only turn. If the CLI can't confirm a paste, stop and offer
+Terminal to inspect or clear any partial draft. Never resend on timeout.
 
 ### Session controls
 
@@ -852,8 +862,8 @@ v1 event viewer:
 > search results (F4), which show short `snippet()` excerpts, and the
 > sub-agent transcript view — both cheap to render and bounded.
 
-**Backend.** Chat uses `read_chat`, `send_chat` and `chat_question_input`
-(ADR-0101, ADR-0102).
+**Backend.** Chat uses `read_chat`, `send_chat`, `chat_question_input` and
+`chat_image_input` (ADR-0101, ADR-0102, ADR-0103).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed

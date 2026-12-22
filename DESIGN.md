@@ -760,7 +760,9 @@ Truncate branch, profile and checkout names before session controls.
 Keep the composer on the same measure below
 the scroll region, with a single focus ring around the field and its
 actions. File references use the chip shape and expose their full path
-on hover.
+on hover. An attached image shows a small, uncropped thumbnail next to
+its name. Use the same removal control as a reference and identify images
+from outside the checkout in a second line.
 
 ### Status Dot (signature)
 
