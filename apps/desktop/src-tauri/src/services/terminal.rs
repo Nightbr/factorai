@@ -2447,6 +2447,44 @@ mod tests {
 	/// the wrong reason and the assertion would still pass (F25).
 	const NO_STORE: &str = "/nonexistent-claude-dir";
 
+	/// Variables a test needs in *our* environment for a child to inherit, put
+	/// back as they were on drop.
+	///
+	/// The environment is process-wide and the tests run on sibling threads, so
+	/// the lock is held for as long as the values are, and a caller drops this as
+	/// soon as its child is spawned. Restoring rather than removing matters too:
+	/// a suite run from inside a session has a real `CLAUDE_CONFIG_DIR`.
+	struct EnvGuard {
+		saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
+		_lock: std::sync::MutexGuard<'static, ()>,
+	}
+
+	impl EnvGuard {
+		fn set(vars: &[(&'static str, Option<&str>)]) -> Self {
+			static ENV: StdMutex<()> = StdMutex::new(());
+			let lock = ENV.lock().unwrap_or_else(|e| e.into_inner());
+			let saved = vars.iter().map(|(key, _)| (*key, std::env::var_os(key))).collect();
+			for (key, value) in vars {
+				match value {
+					Some(value) => std::env::set_var(key, value),
+					None => std::env::remove_var(key),
+				}
+			}
+			Self { saved, _lock: lock }
+		}
+	}
+
+	impl Drop for EnvGuard {
+		fn drop(&mut self) {
+			for (key, value) in self.saved.drain(..) {
+				match value {
+					Some(value) => std::env::set_var(key, value),
+					None => std::env::remove_var(key),
+				}
+			}
+		}
+	}
+
 	fn make_manager() -> (TerminalManager, DataLog, ExitLog) {
 		make_manager_in(PathBuf::from(NO_STORE))
 	}
@@ -2800,11 +2838,7 @@ mod tests {
 	/// environment with a value the child must not see.
 	#[test]
 	fn the_ambient_profile_leaves_the_config_variable_unset() {
-		// SAFETY: single-threaded section of this test, and the value is removed
-		// before anything else can read it. `set_var` is unsafe from Rust 2024
-		// because another thread reading the environment concurrently is UB;
-		// nothing else here touches it.
-		unsafe { std::env::set_var("CLAUDE_CONFIG_DIR", "/leaked-from-our-parent") };
+		let env = EnvGuard::set(&[("CLAUDE_CONFIG_DIR", Some("/leaked-from-our-parent"))]);
 
 		let ambient = tempfile::TempDir::new().unwrap();
 		let (mgr, data, exit) = make_manager_in(ambient.path().to_path_buf());
@@ -2825,11 +2859,11 @@ mod tests {
 				]),
 			)
 			.expect("spawn");
-		// Removed the moment the child has been forked, which is the whole window
+		// Put back the moment the child has been forked, which is the whole window
 		// the value needs to exist for. The other tests in this file run in
 		// sibling threads, so a variable left set for the length of a poll loop is
 		// a variable they could inherit.
-		unsafe { std::env::remove_var("CLAUDE_CONFIG_DIR") };
+		drop(env);
 
 		for _ in 0..100 {
 			std::thread::sleep(Duration::from_millis(50));
@@ -4025,15 +4059,23 @@ mod tests {
 			"printf 'CODEX[%s] CLAUDE[%s] SSE[%s]' \"${{CODEX_HOME:-}}\" \"${{CLAUDE_CONFIG_DIR:-}}\" \"${{CLAUDE_CODE_SSE_PORT:-}}\" > {}",
 			out.display()
 		);
-		std::env::set_var("CODEX_HOME", mgr.codex_dir.to_string_lossy().to_string());
+		// Claude's directory is cleared first: factorai does not add one to a
+		// Codex child, but a suite run from inside a session already has one to
+		// inherit. The port is set, because that one is stripped.
+		let codex_home = mgr.codex_dir.to_string_lossy().to_string();
+		let env = EnvGuard::set(&[
+			("CODEX_HOME", Some(&codex_home)),
+			("CLAUDE_CONFIG_DIR", None),
+			("CLAUDE_CODE_SSE_PORT", Some("1")),
+		]);
 		let _id = mgr
 			.spawn_with_argv(o, Some(vec!["/bin/sh".into(), "-c".into(), script]))
 			.expect("spawn");
+		drop(env);
 		let started = std::time::Instant::now();
 		while exit.lock().unwrap().is_empty() && started.elapsed() < Duration::from_secs(5) {
 			std::thread::sleep(Duration::from_millis(20));
 		}
-		std::env::remove_var("CODEX_HOME");
 		let seen = std::fs::read_to_string(&out).expect("the child wrote its environment");
 		assert_eq!(seen, "CODEX[] CLAUDE[] SSE[]");
 	}
