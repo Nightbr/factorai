@@ -388,3 +388,47 @@ test('@smoke Chat and Terminal remain reachable beside a long branch, checkout a
 	await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 });
+
+test('@smoke Chat holds the reading position on updates and follows the latest reply through a resize', async ({
+	page,
+}) => {
+	const data = fixture();
+	const paragraph =
+		'A restart clears the in-memory set. **Keep one ledger row per key.** Read the result before deciding whether a retry is needed.\n\n';
+	data.chatPages[session].rows = [
+		row('long', 'assistant', paragraph.repeat(50)),
+		row('end', 'assistant', 'Last reply.'),
+	];
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByText('Last reply.')).toBeInViewport();
+	await chat.evaluate((el) => {
+		el.scrollTop = 500;
+	});
+	const latest = page.getByRole('button', { name: 'Latest', exact: true });
+	await expect(latest).toBeVisible();
+	await page.evaluate(
+		({ projectId, session, next }) => {
+			const current = window.__FACTORAI_TEST__?.chatPages?.[session];
+			if (current) current.rows.push(next);
+			window.__FACTORAI_EMIT__?.('sessions:changed', { projectId });
+		},
+		{ projectId: FOO_ID, session, next: row('new', 'assistant', 'New reply.') },
+	);
+	await expect(chat).toHaveJSProperty('scrollTop', 500);
+	await latest.click();
+	await expect(chat.getByText('New reply.')).toBeInViewport();
+	await page.getByRole('button', { name: 'Attach', exact: true }).click();
+	await page
+		.getByRole('list', { name: 'Attached references' })
+		.getByRole('button', { name: 'Cargo.toml', exact: true })
+		.click();
+	await expect(page.getByTestId('file-viewer')).toBeVisible();
+	await page.setViewportSize({ width: 1100, height: 700 });
+	await expect(chat.getByText('New reply.')).toBeInViewport();
+	await expect(latest).toHaveCount(0);
+});

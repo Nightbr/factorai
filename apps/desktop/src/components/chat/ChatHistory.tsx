@@ -309,7 +309,12 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 				ref={pane}
 				role="region"
 				aria-label="Conversation"
-				className="h-full overflow-y-auto overscroll-contain px-3 focus-visible:outline-none"
+				// Browser scroll anchoring during line reflow can look like a manual
+				// scroll before ResizeObserver pins the latest reply (F3).
+				className={cn(
+					'h-full overflow-y-auto overscroll-contain px-3 focus-visible:outline-none',
+					following && '[overflow-anchor:none]',
+				)}
 				onScroll={(e) => {
 					const el = e.currentTarget;
 					setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
