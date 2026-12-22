@@ -107,7 +107,7 @@ route content, and the right-hand panel.
 
 ## Host identity on Windows
 
-The Windows webview uses one host for all workspace commands (ADR-0095).
+The Windows webview uses one host for all workspace commands (ADR-0096).
 The host menu in `TopBar` lists WSL distributions only when opened. A WSL
 window gets `window.__FACTORAI_DISTRO__` and an optional Linux project path
 in `window.__FACTORAI_PROJECT__` before script evaluation. This lets

@@ -205,7 +205,7 @@ pub fn changes_for_current_env() -> EnvChanges {
 
 #[cfg(windows)]
 fn windows_changes(read: impl Fn(&str) -> Option<OsString>) -> EnvChanges {
-	// The CLI's own probes must also stay on this host (ADR-0095).
+	// The CLI's own probes must also stay on this host (ADR-0096).
 	let mut remove: Vec<_> = AGENT_MARKERS.iter().map(OsString::from).collect();
 	for key in ["CLAUDE_CONFIG_DIR", "CLAUDE_HOME", "CODEX_HOME"] {
 		if read(key).is_some_and(|p| super::windows_files::is_wsl_share(std::path::Path::new(&p))) {

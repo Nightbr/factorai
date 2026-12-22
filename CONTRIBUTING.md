@@ -40,7 +40,7 @@ Some things are out of scope on purpose. Read
 starting on anything large. In short:
 
 - **No ARM64 Windows yet.** The first native Windows target is x64
-  ([ADR-0095](specs/adr/0095-native-windows-and-wsl-hosts.md)).
+  ([ADR-0096](specs/adr/0096-native-windows-and-wsl-hosts.md)).
 - **No telemetry, analytics or crash reporting** in the app.
 - **No localization**, and no code generation for the Tauri bindings.
 

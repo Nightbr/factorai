@@ -49,7 +49,7 @@ mod wire;
 #[cfg(not(feature = "desktop"))]
 pub use server::run;
 
-/// A host owns its own database, watchers, scheduler and agent processes (ADR-0095).
+/// A host owns its own database, watchers, scheduler and agent processes (ADR-0096).
 fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> AppState {
 	let db = Db::open(&data_dir).expect("failed to open db");
 

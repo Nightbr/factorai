@@ -1,4 +1,4 @@
-# ADR-0095 — Native Windows with a backend in each WSL workspace
+# ADR-0096 — Native Windows with a backend in each WSL workspace
 
 **Date.** 2026-12-20
 

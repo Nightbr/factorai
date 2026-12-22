@@ -1,4 +1,4 @@
-//! ConPTY with one kill-on-close Job Object per session (ADR-0095).
+//! ConPTY with one kill-on-close Job Object per session (ADR-0096).
 //!
 //! portable-pty exposes a process handle only after the child has started.
 //! At that point a launcher can already have started an untracked grandchild.
@@ -195,7 +195,7 @@ fn launch(cmd: &CommandBuilder, console: &Console, job: &OwnedHandle) -> io::Res
 		let mut startup = STARTUPINFOEXW::default();
 		startup.StartupInfo.cb = size_of::<STARTUPINFOEXW>() as u32;
 		// Without explicit invalid handles a redirected parent (CLI, log
-		// file, CI) can capture the child's I/O instead of ConPTY (ADR-0095).
+		// file, CI) can capture the child's I/O instead of ConPTY (ADR-0096).
 		startup.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
 		startup.StartupInfo.hStdInput = INVALID_HANDLE_VALUE;
 		startup.StartupInfo.hStdOutput = INVALID_HANDLE_VALUE;

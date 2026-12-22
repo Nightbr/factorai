@@ -1,7 +1,7 @@
 import { isWindows } from '@lib/platform';
 
 /** The shell sets these before imports so persisted tabs hydrate from the
- *  selected distribution, even on the first frame (ADR-0095). */
+ *  selected distribution, even on the first frame (ADR-0096). */
 declare global {
 	interface Window {
 		__FACTORAI_DISTRO__?: string;
@@ -11,7 +11,7 @@ declare global {
 
 export const distro = typeof window === 'undefined' ? null : (window.__FACTORAI_DISTRO__ ?? null);
 
-/** A WSL window uses Windows shortcuts but runs Linux executables (ADR-0095). */
+/** A WSL window uses Windows shortcuts but runs Linux executables (ADR-0096). */
 export const windowsHost = isWindows() && !distro;
 
 export function binaryPathExample(binary: string): string {

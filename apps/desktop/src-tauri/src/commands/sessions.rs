@@ -291,7 +291,7 @@ fn touched(stored: Option<String>) -> Vec<String> {
 /// the case a session-heavy workspace has most of.
 fn resolve(memo: &mut HashMap<String, String>, path: String) -> String {
 	// A transcript can mention another host. Polling the sidebar must
-	// never start its distribution (ADR-0095).
+	// never start its distribution (ADR-0096).
 	#[cfg(windows)]
 	if crate::services::windows_files::is_wsl_share(std::path::Path::new(&path)) {
 		return path;

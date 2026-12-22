@@ -126,7 +126,7 @@ fn ambient_override(
 	vars.iter().find_map(|var| {
 		let path = PathBuf::from(read(var).filter(|v| !v.is_empty())?);
 		// Seeding the default profile immediately arms a watcher. Never let a
-		// Windows environment variable start a stopped distribution (ADR-0095).
+		// Windows environment variable start a stopped distribution (ADR-0096).
 		#[cfg(windows)]
 		if crate::services::windows_files::is_wsl_share(&path) {
 			return None;
@@ -150,7 +150,7 @@ pub struct Discovered {
 }
 
 /// Match a transcript's drive path to the folder returned by the picker
-/// (ADR-0095). Windows tools can record forward slashes, different case or
+/// (ADR-0096). Windows tools can record forward slashes, different case or
 /// a verbatim prefix. Only resolve drive paths, since probing a UNC share
 /// could start a WSL distribution. Keep the agent's store key unchanged.
 pub(crate) fn workspace_path(cwd: String) -> String {

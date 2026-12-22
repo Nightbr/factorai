@@ -1840,7 +1840,7 @@ impl TerminalManager {
 
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
 		// A blocked PTY must not hold a shard lock while quit or the
-		// waiter removes it (ADR-0005, ADR-0095).
+		// waiter removes it (ADR-0005, ADR-0096).
 		let handle = self
 			.terminals
 			.get(id)
@@ -2391,7 +2391,7 @@ fn spawn_waiter(
 			set_status(&id, &handle, TerminalStatus::Stopped, &on_status);
 			// ConPTY needs its master closed for EOF. Closing can itself wait
 			// for a reader blocked on output credit, so announce Stopped first
-			// and release both locks before closing (ADR-0086, ADR-0095).
+			// and release both locks before closing (ADR-0086, ADR-0096).
 			#[cfg(windows)]
 			{
 				let _ = handle.killer.lock().kill();

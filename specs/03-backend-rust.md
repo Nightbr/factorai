@@ -111,7 +111,7 @@ and two migrations, and it split `models/` into five files that have never
 existed. It is the map somebody reads to decide where a new command goes, so a
 stale one sends the work to the wrong file.
 
-## Windows and WSL 2 (ADR-0095)
+## Windows and WSL 2 (ADR-0096)
 
 When a folder picker yields a WSL share, connect to its distribution before
 adding the project. Reject `\\wsl.localhost` and `\\wsl$` as native project
@@ -547,7 +547,7 @@ validate_claude_binary(path: String) -> ClaudeCliStatus
 // stay the plugin's commands. `update` is None when nothing is newer.
 // installOnRestart is true on Windows, where installing exits the process.
 check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<UpdateMetadata>, installOnRestart: bool }
-// Run before launching NSIS (ADR-0095). Reject if another factorai process
+// Run before launching NSIS (ADR-0096). Reject if another factorai process
 // could lose its sessions, including a separate WSL workspace.
 ensure_single_instance_for_update() -> ()
 ```
@@ -665,7 +665,7 @@ launcher that immediately starts another process stays inside the job.
 Stopping the session, the launcher exiting or the application terminating
 closes the job. Folder watching uses the native notify backend.
 Windows reveal uses Explorer. WSL projects use the Linux implementations
-inside their selected host (ADR-0095).
+inside their selected host (ADR-0096).
 
 Owns the `DashMap<TerminalId, Terminal>`. On `terminal_spawn`:
 
@@ -1680,7 +1680,7 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
 
 - **`Keychain` is a trait** with a `set`, a `get` and a `delete`, implemented by
   the Secret Service on Linux (including WSL), the login keychain on macOS
-  and Credential Manager on Windows (ADR-0095). The Windows host uses a
+  and Credential Manager on Windows (ADR-0096). The Windows host uses a
   generic credential local to the current user and machine. Only a missing
   item counts as absent. A storage error never writes the key to disk as a
   fallback. Tests exercise the fallback rules with an in-memory keychain.

@@ -128,7 +128,7 @@ pub fn pull_requests(
 	glab_override: Option<&Path>,
 ) -> PullRequests {
 	// The panel refreshes in the background. Discovering a repository
-	// across a WSL share would start its distribution (ADR-0095).
+	// across a WSL share would start its distribution (ADR-0096).
 	#[cfg(windows)]
 	if super::windows_files::is_wsl_share(Path::new(checkout)) {
 		return status_only(PullRequestsStatus::NoRepository, None);

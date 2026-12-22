@@ -131,7 +131,7 @@ CLI's merge replaces arrays wholesale, so nothing else belongs in it (ADR-0024).
 
 Windows 10 21H2 or Windows 11 x64 with WebView2. WSL 2 is optional. A
 Windows release bundles the headless x86_64-unknown-linux-gnu server and
-carries a `windows-x86_64` updater entry (ADR-0095). A separate window per
+carries a `windows-x86_64` updater entry (ADR-0096). A separate window per
 distribution sends backend commands over stdio. Only an explicit open or
 reconnect may launch a distribution. There is no WSLg dependency.
 
