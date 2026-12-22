@@ -37,6 +37,10 @@ ADR-0077's rule that every doubt answers `waiting_input` decides it.
   then the waveform returns. Tests that bind the same fixed port one after
   another, too fast for a 1.5 s sample to see it closed, can still add up to a
   server.
+- While such a test holds its port the session is `waiting_input`, with all that
+  follows from it. Closing it then does not ask first. With the finished-turn
+  notification on (off by default, ADR-0097), each test that does this can send
+  a banner, where a run used to send one.
 - A server put on an ephemeral port on purpose reads as work, up to the age cap.
 - A long-lived server on a fixed port started by a test run, such as
   Playwright's `webServer`, still makes the run a server.

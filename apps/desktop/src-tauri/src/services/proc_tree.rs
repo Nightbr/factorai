@@ -45,7 +45,9 @@ pub const CONFIRM: Duration = Duration::from_secs(10);
 
 /// Two sightings further apart than this are not one listener lasting: nothing
 /// is sampled during a turn, and another test may hold the port by the end of
-/// it. Several idle samples long, so a slow `lsof` does not restart the count.
+/// it. Several idle samples long, to leave room for `lsof`. If the checks take
+/// over about 3.5 s, the count restarts each time and the server stays
+/// unconfirmed: still amber, but checked on every sample.
 const SAMPLE_GAP: Duration = Duration::from_secs(5);
 
 /// No port below this is ephemeral, whatever the kernel says. Some machines
