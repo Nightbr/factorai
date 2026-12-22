@@ -357,6 +357,7 @@ pub fn run() {
 		commands::sessions::list_sessions,
 		commands::sessions::list_routine_runs,
 		commands::sessions::get_session_tail,
+		commands::sessions::read_chat,
 		commands::sessions::session_transcript_path,
 		commands::sessions::search_sessions,
 		commands::sessions::set_session_pinned,

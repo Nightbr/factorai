@@ -268,6 +268,7 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		}
 		"list_sessions" => to_value(sessions::list_sessions(s, arg!("projectId"))?)?,
 		"list_routine_runs" => to_value(sessions::list_routine_runs(s, arg!("filter"))?)?,
+		"read_chat" => to_value(sessions::read_chat(s, arg!("sessionId"), arg!("before")).await?)?,
 		"get_session_tail" => {
 			to_value(sessions::get_session_tail(s, arg!("sessionId"), arg!("limit")).await?)?
 		}

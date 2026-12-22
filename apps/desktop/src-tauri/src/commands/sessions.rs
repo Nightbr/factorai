@@ -304,6 +304,21 @@ pub async fn get_session_tail(
 	.await
 }
 
+/// F3 reads the same indexed file as the sub-agent viewer, off the UI thread.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn read_chat(
+	state: State<'_, AppState>,
+	session_id: String,
+	before: Option<u64>,
+) -> AppResult<crate::services::chat::ChatPage> {
+	let db = state.db.clone();
+	off_main(move || {
+		let transcript = db.read(|conn| indexed_transcript(conn, &session_id))?;
+		crate::services::chat::read(&transcript.path, transcript.codex, before)
+	})
+	.await
+}
+
 /// Where a session's transcript file is, as an absolute path.
 ///
 /// For the sidebar row's `Copy transcript path` (F2): the file is what you feed

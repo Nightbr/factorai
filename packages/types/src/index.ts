@@ -187,6 +187,24 @@ export interface SessionSummary {
 	agent: AgentId;
 }
 
+/** Bounded conversation window (F3, ADR-0101). */
+export interface ChatPage {
+	rows: ChatRow[];
+	before: number | null;
+	skipped: boolean;
+}
+
+export interface ChatRow {
+	key: string;
+	kind: 'user' | 'assistant' | 'call' | 'result';
+	timestamp: string | null;
+	text: string;
+	name: string | null;
+	callId: string | null;
+	failed: boolean;
+	truncated: boolean;
+}
+
 export interface SessionPage {
 	id: string;
 	events: SessionEvent[];

@@ -2,6 +2,7 @@ pub mod activity;
 pub mod agent_cli;
 pub mod agent_tools;
 pub mod aws_config;
+pub mod chat;
 pub mod child_env;
 pub mod file_watch;
 pub mod files;

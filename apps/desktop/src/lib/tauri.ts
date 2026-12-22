@@ -1,4 +1,5 @@
 import type {
+	ChatPage,
 	ClaudeCliStatus,
 	DirListing,
 	FileChangedEvent,
@@ -154,6 +155,8 @@ export const cmd = {
 	markSessionViewed: (activity: UnreadSession) =>
 		invoke<boolean>('mark_session_viewed', { activity }),
 	listSessions: (projectId: string) => invoke<SessionSummary[]>('list_sessions', { projectId }),
+	readChat: (sessionId: string, before: number | null) =>
+		invoke<ChatPage>('read_chat', { sessionId, before }),
 	getSessionTail: (sessionId: string, limit?: number) =>
 		invoke<SessionPage>('get_session_tail', { sessionId, limit }),
 	searchSessions: (query: string, projectId?: string, limit?: number) =>
@@ -943,6 +946,7 @@ interface TestFixture {
 	unread?: (UnreadSession & { reply: string })[];
 	sessionsByProject?: Record<string, SessionSummary[]>;
 	sessionPages?: Record<string, SessionPage>;
+	chatPages?: Record<string, ChatPage>;
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };
@@ -1460,6 +1464,11 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				)
 				.sort((a, b) => (b.routineStartedAt ?? 0) - (a.routineStartedAt ?? 0));
 			return runs.slice(filter.offset, filter.offset + filter.limit) as unknown as T;
+		}
+		case 'read_chat': {
+			const key =
+				args?.before == null ? String(args?.sessionId) : `${args.sessionId}:${args.before}`;
+			return (fx?.chatPages?.[key] ?? { rows: [], before: null, skipped: false }) as unknown as T;
 		}
 		case 'get_session_tail': {
 			const sessionId = String(args?.sessionId ?? '');

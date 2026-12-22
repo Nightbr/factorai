@@ -8,6 +8,7 @@
  */
 
 import type {
+	ChatPage,
 	ClaudeCliStatus,
 	DirEntry,
 	DirListing,
@@ -82,6 +83,7 @@ export interface TestFixture {
 	 *  from Rust's `setup()` has no listener yet. */
 	pendingRoutineFires?: RoutineFireEvent[];
 	sessionPages?: Record<string, SessionPage>;
+	chatPages?: Record<string, ChatPage>;
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };
