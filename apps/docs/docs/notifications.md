@@ -15,16 +15,20 @@ another window or while a [routine](routines) runs without a tab.
 
 | Notification | When | Default |
 | --- | --- | --- |
-| **When a session needs your input** | The agent is ready for input or asks for a decision, even while a command is running. | On |
+| **When a session is blocked on a decision** | The agent asked a question, or needs a permission or a sign-in, and cannot go on without you, even while a command is running. | On |
+| **When a session finishes its turn** | The agent stopped and waits for your next message. | Off |
 | **When a session ends by itself** | Its process exited and you did not close it. | On |
 | **When a session waits on a background process** | Claude Code starts waiting on a background command, shown by the [amber waveform](sessions#when-a-command-runs-in-the-background). | Off |
 
 - A session with no tab, such as a routine's, notifies like any other.
-- A routine firing sends nothing. Its session stopping to wait for you does.
+- A finished turn sends nothing by default: the ring around the session's mark already says there is
+  a reply you have not read. A question asked in plain text ends the turn, so it counts as one.
+- A routine firing sends nothing. Its session asking for a decision does.
 - What you did yourself is never announced: closing, restarting or deleting a session, or quitting.
 - The brief idle period at startup is quiet. An explicit request, such as a
   folder trust prompt, can still trigger a notification during startup.
-- Claude Code and Codex can both notify you when they need input or exit.
+- Claude Code and Codex can both notify you when they are blocked, finish a turn or exit. Codex does
+  not say what it is waiting for, so its notification reads *Decision needed*.
   The background command notification applies to Claude Code only.
 
 ## When you get one
@@ -35,11 +39,11 @@ another window or while a [routine](routines) runs without a tab.
 - **Changes that arrive together share one banner.** Each banner waits 1.5 seconds; everything in
   that window leaves as one. Four sessions finishing at once are one banner titled
   *4 sessions want you*, with one line per session.
-- **Only if it is still true.** A session that asked for input and went back to work within those
-  1.5 seconds is not announced.
+- **Only if it is still true.** A session whose question you answered within those 1.5 seconds is not
+  announced.
 
 A banner about one session is titled with the session and reads, for example,
-*Waiting for input · billing-api*.
+*Question to answer · billing-api*.
 
 ## Clicking a banner
 
@@ -52,7 +56,7 @@ A banner about one session is titled with the session and reads, for example,
 
 <Shot
   src={require('../../../assets/images/guide/notifications-settings@2x.png').default}
-  alt="Settings → Notifications: the Desktop notifications master switch on, When a session needs your input and When a session ends by itself on, When a session waits on a background process off, and a Send test button"
+  alt="Settings → Notifications: the Desktop notifications master switch on, When a session is blocked on a decision and When a session ends by itself on, When a session finishes its turn and When a session waits on a background process off, and a Send test button"
 />
 
 **Settings → Notifications**:

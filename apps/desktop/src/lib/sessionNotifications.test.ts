@@ -68,7 +68,7 @@ describe('createStatusTracker', () => {
 		tracker.observe({ s1: live('working') }, 0);
 		expect(tracker.observe({ s1: blocked }, 100)).toEqual([
 			{
-				kind: 'session-needs-input',
+				kind: 'session-blocked',
 				sessionId: 's1',
 				projectId: 'p1',
 				request: { terminalId: 't1', reason: 'permission' },
@@ -83,6 +83,31 @@ describe('createStatusTracker', () => {
 		expect(tracker.observe({ s1: live('waiting_input') }, 600)).toEqual([
 			{ kind: 'session-needs-input', sessionId: 's1', projectId: 'p1' },
 		]);
+	});
+
+	it('announces a Codex request from its signal, and the turn that ends after it', () => {
+		const tracker = createStatusTracker();
+		const asking = { ...live('waiting_input'), signal: 'action_required' as const };
+		tracker.observe({ s1: live('unknown') }, 0);
+		tracker.observe({ s1: live('working') }, 800);
+		const request = { kind: 'session-blocked', request: { terminalId: 't1', reason: 'action' } };
+		expect(tracker.observe({ s1: asking }, 3000)).toMatchObject([request]);
+		// The title blinks and the idle watch may find a shell: the same request.
+		expect(tracker.observe({ s1: { ...asking } }, 3500)).toEqual([]);
+		expect(tracker.observe({ s1: { ...asking, status: 'awaiting_process' } }, 4000)).toEqual([]);
+		expect(tracker.observe({ s1: live('working') }, 5000)).toEqual([]);
+		expect(tracker.observe({ s1: live('waiting_input') }, 6000)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 's1', projectId: 'p1' },
+		]);
+	});
+
+	it('does not take Claude’s done and idle signals for a request', () => {
+		const tracker = createStatusTracker();
+		tracker.observe({ s1: { ...live('working'), adopted: true } }, 0);
+		expect(tracker.observe({ s1: { ...live('waiting_input'), signal: 'done' } }, 10)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 's1', projectId: 'p1' },
+		]);
+		expect(tracker.observe({ s1: { ...live('waiting_input'), signal: 'idle' } }, 20)).toEqual([]);
 	});
 
 	it('keeps an adopted question quiet while its shell exits', () => {
@@ -207,6 +232,7 @@ describe('sessionNotice', () => {
 	it('checks the request and its PTY again when the batch closes', () => {
 		const event: SessionEvent = {
 			...needsInput,
+			kind: 'session-blocked',
 			request: { terminalId: 't1', reason: 'permission' },
 		};
 		const check = (terminalId: string, attention: 'permission' | 'question' | null) =>
@@ -219,6 +245,19 @@ describe('sessionNotice', () => {
 		expect(check('t1', null).stillRelevant()).toBe(false);
 		expect(check('t1', 'question').stillRelevant()).toBe(false);
 		expect(check('t2', 'permission').stillRelevant()).toBe(false);
+	});
+
+	it('says a decision is needed when Codex gives no reason', () => {
+		const event: SessionEvent = {
+			...needsInput,
+			kind: 'session-blocked',
+			request: { terminalId: 't1', reason: 'action' },
+		};
+		const asking = { ...live('waiting_input'), signal: 'action_required' as const };
+		const notice = sessionNotice(event, ctx({ live: () => asking }));
+		expect(notice).toMatchObject({ body: 'Decision needed · project p1', needsDecision: true });
+		expect(notice.stillRelevant()).toBe(true);
+		expect(sessionNotice(event, ctx()).stillRelevant()).toBe(false);
 	});
 
 	it('names the session, and says what happened and where', () => {
