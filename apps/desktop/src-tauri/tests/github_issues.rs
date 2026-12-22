@@ -85,8 +85,9 @@ fn a_default_that_does_not_fit_is_silent_and_a_choice_is_not() {
 	w.set(SettingKey::IssuesDefaultTracker, Some("github"));
 	assert_eq!(w.source(Hosts::Known), Source::Nowhere);
 	w.choose(Some(TrackerChoice::GitHub));
-	assert_eq!(w.source(Hosts::Known), Source::NoRepository(Tracker::GitHub));
-	let answer = forge_issues::no_repository(Tracker::GitHub);
+	let nowhere = Source::NoRepository { tracker: Tracker::GitHub, unknown: None };
+	assert_eq!(w.source(Hosts::Known), nowhere);
+	let answer = forge_issues::no_repository(Tracker::GitHub, None);
 	assert_eq!(answer.state, TrackerState::NoRepository);
 }
 
@@ -98,7 +99,9 @@ fn an_enterprise_host_is_learned_from_gh_and_only_when_it_may_be_asked() {
 	w.choose(Some(TrackerChoice::GitHub));
 	let auth = json!({ "hosts": { "ghe.corp": [{ "host": "ghe.corp", "state": "success" }] } });
 	std::fs::write(w.tmp.path().join("auth.json"), auth.to_string()).expect("auth");
-	assert_eq!(w.source(Hosts::Known), Source::NoRepository(Tracker::GitHub));
+	let unknown = Some("ghe.corp".to_owned());
+	let unasked = Source::NoRepository { tracker: Tracker::GitHub, unknown };
+	assert_eq!(w.source(Hosts::Known), unasked);
 	let there = Repository { host: "ghe.corp".into(), ..billing() };
 	assert_eq!(w.source(Hosts::Ask), Source::Forge(there.clone()));
 	assert_eq!(w.source(Hosts::Known), Source::Forge(there));

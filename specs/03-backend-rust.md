@@ -1704,8 +1704,8 @@ comes to, worked out from its remotes each time.
   remote, either knows is the repository.
 - **`Hosts::Known` never spawns**: it reads the caches of `gh`'s and `glab`'s hosts. Starting a
   session uses it to decide on `linkIssue`. Everything else uses `Hosts::Ask`,
-  which runs `gh auth status`, `glab`'s or both when no remote is on a known host,
-  each at most every ten minutes, and so belongs on the blocking pool.
+  which runs `gh auth status`, `glab`'s or both while a remote on an unknown host
+  comes before the first known one, each at most every ten minutes, and so belongs on the blocking pool.
 
 ### `forge_issues`
 

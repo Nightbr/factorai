@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
 import IconGitHub from '~icons/simple-icons/github';
+import IconGitLab from '~icons/simple-icons/gitlab';
 import IconLinear from '~icons/simple-icons/linear';
 
 /**
@@ -228,6 +229,8 @@ function TrackerSubmenu({ project }: { project: Project }) {
 							<IconLinear aria-hidden />
 						) : value === 'github' ? (
 							<IconGitHub aria-hidden />
+						) : value === 'gitlab' ? (
+							<IconGitLab aria-hidden />
 						) : (
 							<span className="size-4" />
 						)}

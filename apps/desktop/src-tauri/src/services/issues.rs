@@ -352,7 +352,7 @@ pub fn forget_session(tx: &Transaction<'_>, session_id: &str) -> rusqlite::Resul
 /// recognise the issue by, not a rendering of it.
 pub fn excerpt(markdown: &str) -> String {
 	let mut words = Vec::new();
-	for line in unlinked(markdown).lines() {
+	for line in unlinked(&uncommented(markdown)).lines() {
 		let mut line = line.trim_start();
 		// A heading, a quote or a list item: its mark, then a space.
 		if let Some((mark, rest)) = line.split_once(' ') {
@@ -368,6 +368,19 @@ pub fn excerpt(markdown: &str) -> String {
 		words.extend(plain.split_whitespace().map(str::to_owned));
 	}
 	shorten(&words.join(" "))
+}
+
+/// Markdown without its HTML comments: a template's advice to whoever files the
+/// issue. One that never closes hides the rest, as it does when rendered.
+fn uncommented(markdown: &str) -> String {
+	let mut out = String::with_capacity(markdown.len());
+	let mut rest = markdown;
+	while let Some((before, comment)) = rest.split_once("<!--") {
+		out.push_str(before);
+		rest = comment.split_once("-->").map_or("", |(_, after)| after);
+	}
+	out.push_str(rest);
+	out
 }
 
 /// Markdown with each `[text](url)` as its text and each `![alt](url)` gone.
@@ -423,5 +436,7 @@ mod tests {
 			"Steps Open Billing see the total [ ] left [as is] off by a cent"
 		);
 		assert_eq!(excerpt(""), "");
+		let template = "<!--- Please read\nthis --->\nIt <!-- a --> broke\n<!-- never closed";
+		assert_eq!(excerpt(template), "It broke");
 	}
 }

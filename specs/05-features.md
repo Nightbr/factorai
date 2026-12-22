@@ -8291,7 +8291,8 @@ connected, and None before; one you picked is never overwritten by a connection.
 remotes without asking anybody: the one `gh repo set-default` chose, else
 `upstream`, else `origin`, else another. By remote takes the first of them that is
 on either forge. A GitHub Enterprise host counts once `gh` knows it, and a
-self-managed GitLab once `glab` does. A GitHub repository that was renamed goes by
+self-managed GitLab once `glab` does. One whose SSH host has another name than its
+web host is not recognised by an SSH remote, only by an HTTPS one. A GitHub repository that was renamed goes by
 its present name, once GitHub has said it: a remote often keeps the old one. GitLab
 does not follow an old path, so there the tab says that `glab` can see no such
 project until the remote is changed.
@@ -8445,6 +8446,7 @@ session.
 | GitHub, GitLab | The tab says |
 |---|---|
 | `cliMissing`, `signedOut` | that `gh` or `glab` is not installed, or not signed in to that host, and the button |
+| `signedOut`, with a remote on a host no CLI knows | that `gh` or `glab` does not know that host, how to sign in to it, and the button |
 | `noRepository` | that the project has no remote on that forge |
 | `unreachable` | what went wrong and how old the issues shown are |
 | `failed` | what the CLI said: a repository it cannot see, issues turned off, a part of the answer withheld |
@@ -8455,8 +8457,8 @@ card, over its last known fields. That is concluded only from a full answer: whe
 part was withheld, or the repository cannot be seen, an issue that is absent is left as it was.
 
 **When it asks.** Every 60 seconds **only while the tab is in front and the window
-has focus**, and on the refresh button: one query for all the linked issues, and one more for keys nobody has asked about
-yet. With neither it asks nothing. A key found while the tab is in front and the
+has focus**, and on the refresh button: one query for all the linked issues and one more for keys nobody has asked about
+yet, or on GitLab, which limits a query, one for every ten issues. With neither it asks nothing. A key found while the tab is in front and the
 window has focus is asked about at once. A search asks after a 250 ms pause in typing.
 
 **Out of scope:** OAuth (#176), several workspaces, two trackers in

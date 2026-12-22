@@ -119,6 +119,10 @@ pub fn from_url(url: &str) -> Option<(String, String, u32)> {
 	let at = parts.iter().rposition(|part| matches!(*part, "issues" | "work_items"))?;
 	let number = number(parts.get(at + 1)?)?;
 	let path = parts[..at].strip_suffix(&["-"]).unwrap_or(&parts[..at]);
+	// GitLab's `groups/team/-/work_items/5` is of no project.
+	if path.len() < at && path[0] == "groups" {
+		return None;
+	}
 	let is_repository = path.len() >= 2 && path.iter().all(|part| !part.is_empty());
 	(host.contains('.') && is_repository).then(|| (host, path.join("/"), number))
 }
@@ -187,14 +191,22 @@ fn connected(issues: Vec<Issue>) -> IssueAnswer {
 }
 
 /// What a project that has no remote on the forge chosen for it is told.
-pub fn no_repository(tracker: Tracker) -> IssueAnswer {
+pub fn no_repository(tracker: Tracker, unknown: Option<&str>) -> IssueAnswer {
 	let name = tracker.name();
+	if let Some(host) = unknown {
+		let cli = if tracker == Tracker::GitLab { "glab" } else { "gh" };
+		let message = format!(
+			"{cli} does not know {host}. If that is a {name}, sign in with \
+			 `{cli} auth login --hostname {host}`."
+		);
+		return Trouble::new(TrackerState::SignedOut, message).answer();
+	}
 	let message = format!("This project has no remote on {name}, so it has no {name} issues.");
 	Trouble::new(TrackerState::NoRepository, message).answer()
 }
 
 /// Link what the sessions in a scope name, then ask again about every issue linked
-/// there, in one query, and keep the answer. With nothing to ask it asks nothing,
+/// there, and keep the answer. With nothing to ask it asks nothing,
 /// but for the repository's present name, once a run: the URLs in a prompt have it.
 pub fn refresh(
 	db: &Db,
@@ -346,6 +358,7 @@ mod tests {
 
 	#[test]
 	fn a_repository_can_be_named_issues() {
+		assert_eq!(from_url("gitlab.com/groups/team/-/work_items/5"), None);
 		let there = ("github.com".to_owned(), "octo/issues".to_owned(), 5);
 		assert_eq!(from_url("github.com/octo/issues/issues/5"), Some(there));
 	}

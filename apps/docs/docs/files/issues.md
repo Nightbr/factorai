@@ -53,7 +53,8 @@ Issues are read through the [GitHub CLI](https://cli.github.com) or the
 [GitLab CLI](https://gitlab.com/gitlab-org/cli), the same way as
 [pull requests and merge requests](./pull-requests.md). Install `gh` or `glab` and sign in with
 `gh auth login` or `glab auth login`. There is nothing else to connect, and factorai stores no token.
-GitHub Enterprise and self-managed GitLab work once the CLI is signed in to them.
+GitHub Enterprise and self-managed GitLab work once the CLI is signed in to them. If a
+self-managed GitLab has a separate host name for SSH, give the project an HTTPS remote.
 
 <Shot
   src={require('../../../../assets/images/guide/issues-github@2x.png').default}

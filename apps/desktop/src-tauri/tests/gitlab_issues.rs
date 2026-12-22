@@ -78,7 +78,39 @@ fn by_remote_is_whichever_forge_hosts_the_project() {
 	repo.remote("origin", "ssh://git@altssh.gitlab.com:443/Team/sub/billing.git").expect("remote");
 	assert_eq!(w.source(Hosts::Known), ours);
 	repo.remote_delete("origin").expect("delete");
-	assert_eq!(w.source(Hosts::Known), Source::NoRepository(Tracker::GitLab));
+	let nowhere = Source::NoRepository { tracker: Tracker::GitLab, unknown: None };
+	assert_eq!(w.source(Hosts::Known), nowhere);
+}
+
+/// The one test that asks: the hosts `glab` knows are kept for the whole process.
+#[test]
+fn a_self_managed_host_is_learned_from_glab_and_a_likelier_remote_waits_for_it() {
+	let w = World::new(billing());
+	w.project(&[
+		("upstream", "ssh://git@gitlab.corp:2222/team/billing.git"),
+		("origin", "git@github.com:ada/billing.git"),
+	]);
+	w.choose(Some(TrackerChoice::GitLab));
+	let unknown = Some("gitlab.corp".to_owned());
+	let unasked = Source::NoRepository { tracker: Tracker::GitLab, unknown };
+	assert_eq!(w.source(Hosts::Known), unasked);
+	let answer = forge_issues::no_repository(Tracker::GitLab, Some("gitlab.corp"));
+	assert_eq!(answer.state, TrackerState::SignedOut);
+	assert!(answer.message.is_some_and(|m| m.contains("glab auth login --hostname gitlab.corp")));
+
+	// By remote, `origin` on github.com is no answer while `upstream` is unknown.
+	w.choose(None);
+	w.set(SettingKey::IssuesDefaultTracker, Some("remote"));
+	let auth = json!({ "hosts": [{ "host": "gitlab.corp:8443", "state": "success" }] });
+	std::fs::write(w.tmp.path().join("auth.json"), auth.to_string()).expect("auth");
+	let there = gitlab("gitlab.corp", "team/billing");
+	assert_eq!(w.source(Hosts::Ask), Source::Forge(there.clone()));
+	assert_eq!(w.source(Hosts::Known), Source::Forge(there.clone()));
+
+	// The API is where `glab` was signed in, port included.
+	w.data(1, &data(&[], &[]));
+	forge_issues::search(&w.db, &there, "x", 1).expect("search");
+	assert!(w.asked()[0].contains("--hostname gitlab.corp:8443"), "{:?}", w.asked());
 }
 
 #[test]
@@ -180,8 +212,10 @@ fn nobody_and_the_wrong_account_never_lose_an_issue() {
 fn each_way_glab_can_fail_is_a_state() {
 	let w = World::new(billing());
 	let refused = r#"{"errors":[{"message":"Query has complexity of 251, which exceeds max"}]}"#;
+	let expired = r#"{"errors":[{"message":"Invalid token"}]}"#;
 	for (n, (stdout, stderr, state)) in [
 		("", "glab: 401 Unauthorized (HTTP 401)", TrackerState::SignedOut),
+		(expired, "glab: Invalid token", TrackerState::SignedOut),
 		("", "dial tcp: lookup gitlab.com: no such host", TrackerState::Unreachable),
 		(refused, "glab: Query has complexity of 251", TrackerState::Failed),
 		("", "glab: something new", TrackerState::Failed),
@@ -196,7 +230,7 @@ fn each_way_glab_can_fail_is_a_state() {
 	}
 	let mut off = data(&[], &[]);
 	off["project"]["issuesEnabled"] = json!(false);
-	w.data(5, &off);
+	w.data(6, &off);
 	assert_eq!(w.search("").1.as_deref(), Some("team/sub/billing has its issues turned off."));
 	w.set(SettingKey::GlabBinaryPath, Some("/nonexistent/glab"));
 	assert_eq!(w.search("").0, TrackerState::CliMissing);

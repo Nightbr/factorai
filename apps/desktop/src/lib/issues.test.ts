@@ -56,6 +56,9 @@ describe('opens', () => {
 		const item = 'https://gitlab.corp/team/sub/svc/-/work_items/1';
 		expect(on('gitlab', 'gitlab.corp', item)).toBe(true);
 		expect(on('gitlab', 'gitlab.com', item)).toBe(false);
+		expect(on('gitlab', 'gitlab.corp', item.replace('https', 'http'))).toBe(true);
+		expect(on('gitlab', 'gitlab.com', 'http://gitlab.com/o/r/-/issues/1')).toBe(false);
+		expect(on('gitlab', 'gitlab.corp', 'file://gitlab.corp/etc/passwd')).toBe(false);
 		expect(on('github', 'ghe.corp', 'https://ghe.corp:8443/o/r/issues/1')).toBe(true);
 		for (const url of [
 			'/etc/passwd',

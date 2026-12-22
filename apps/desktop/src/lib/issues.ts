@@ -38,13 +38,14 @@ export function shownKey(issue: Pick<Issue, 'key'>, repository: string | null): 
 	return own ? `#${number}` : issue.key;
 }
 
-/** Whether **Open** may hand this URL to the system: https, and on the tracker's
- *  own host. The shell scope that opens a link also accepts absolute paths. */
+/** Whether **Open** may hand this URL to the system: on the tracker's own host, and
+ *  https, or http for a self-managed GitLab that has nothing else. The shell scope that opens a link also accepts absolute paths. */
 export function opens(issue: Pick<Issue, 'tracker' | 'workspaceId' | 'url'>): boolean {
 	const host = issue.tracker === 'linear' ? 'linear.app' : issue.workspaceId;
 	try {
 		const url = new URL(issue.url);
-		return url.protocol === 'https:' && url.hostname === host;
+		const web = url.protocol === 'https:' || (url.protocol === 'http:' && host !== 'gitlab.com');
+		return url.hostname === host && (issue.tracker === 'gitlab' ? web : url.protocol === 'https:');
 	} catch {
 		return false;
 	}

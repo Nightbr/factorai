@@ -1,4 +1,4 @@
-//! GitLab's issues, through `glab api graphql` (F34, ADR-0095).
+//! GitLab's issues, through `glab api graphql` (F34, ADR-0096).
 //!
 //! **A query has a price here.** GitLab refuses one over 200 points without a
 //! login and 250 with one, and an issue asked for by id costs about 13, so ids
@@ -223,8 +223,10 @@ pub(super) fn find(
 		return Ok(found);
 	};
 	// GitLab has no word for "me" here, so it is asked once it has said who that is.
-	let mine = search(&format!("state: opened, assigneeUsernames: {}", json!([login])))?;
-	let mut issues = reader.issues(&mine["project"]["issues"]["nodes"]);
+	let mine = search(&format!("state: opened, assigneeUsernames: {}", json!([login])));
+	// Without that answer the others are still open issues.
+	let mut issues =
+		mine.map_or_else(|_| Vec::new(), |m| reader.issues(&m["project"]["issues"]["nodes"]));
 	for issue in found {
 		if !issues.iter().any(|i| i.id == issue.id) {
 			issues.push(issue);
@@ -258,6 +260,10 @@ fn ask(bin: &Path, repository: &Repository, query: &str) -> Result<Value, Troubl
 	let answer: Option<Answer> = serde_json::from_str(out.stdout.trim()).ok();
 	let (data, errors) = answer.map_or((None, Vec::new()), |a| (a.data, a.errors));
 	if let Some(e) = errors.first() {
+		// A token that expired or was revoked: `Invalid token`.
+		if glab::classify_failure(&e.message) == PullRequestsStatus::SignedOut {
+			return Err(signed_out(&repository.host));
+		}
 		let message = format!("GitLab answered: {}", e.message);
 		return Err(Trouble::new(TrackerState::Failed, message));
 	}
