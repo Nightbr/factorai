@@ -365,6 +365,48 @@ test('@smoke dropped and picked images preview locally and wait for each live pa
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 });
 
+test('@smoke a damaged image blocks Send until removed and keeps the text', async ({ page }) => {
+	await start(page);
+	await status(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Keep this draft');
+	const send = page.getByRole('button', { name: 'Send', exact: true });
+	await expect(send).toBeEnabled();
+	const path = `${root}/broken.png`;
+	await page.evaluate((path) => {
+		const fx = window.__FACTORAI_TEST__;
+		if (!fx?.images) throw new Error('Missing fixture');
+		fx.images[path] = { path, base64: 'iVBORw0KGgo=', mime: 'image/png', size: 8 };
+	}, path);
+	await dropFiles(page, [path]);
+	await expect(page.getByText('Remove unreadable images.', { exact: false })).toBeVisible();
+	await expect(send).toBeDisabled();
+	await field.press('Enter');
+	expect(await calls(page, 'chat_image_input')).toHaveLength(0);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await page.getByRole('button', { name: 'Remove broken.png' }).click();
+	await expect(field).toHaveValue('Keep this draft');
+	await expect(send).toBeEnabled();
+});
+
+test('@smoke history counts attached images without reading files or changing literal labels', async ({
+	page,
+}) => {
+	const data = fixture();
+	data.chatPages[session].rows = [
+		{ ...row('1', 'user', '[Image #1] [Image #2] Compare the two.'), imageCount: 2 },
+		row('2', 'user', '[Image #1] is an example.'),
+	];
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByText('2 images', { exact: true })).toBeVisible();
+	await expect(chat.getByText('Compare the two.', { exact: true })).toBeVisible();
+	await expect(chat.getByText('[Image #1] is an example.', { exact: true })).toBeVisible();
+	expect(await calls(page, 'read_image')).toHaveLength(0);
+});
+
 test('@smoke a changed image prompt keeps the draft and never submits a literal path', async ({
 	page,
 }) => {

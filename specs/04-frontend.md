@@ -227,8 +227,9 @@ displayed xterm buffer. Inspect it only for a blocking question or the
 image markers on the prompt during an explicit image send (ADR-0103).
 Keep the CLI output in xterm. Retain the last parsed delivery position
 for the lifetime of each route and check it on every input step (ADR-0102).
-Read image previews locally via `read_image` with an 8 MiB cap. Keep the
-preview out of the stored draft. Only the path goes to the CLI.
+Read image previews locally via `read_image` with an 8 MiB cap. Check
+that the webview can decode each image. Keep the preview out of the
+stored draft. Only the path goes to the CLI.
 
 ### `sessionStore`
 

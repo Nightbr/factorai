@@ -7,7 +7,7 @@ import { toastFailure } from '@lib/errorToast';
 import { CHIP_SHAPE } from '@lib/gitGraph';
 import { basename, isWindowsPath, isWithin, relativeToRoot, resolvePath } from '@lib/paths';
 import { isChatImage } from '@lib/chatImages';
-import { AttachedImage } from './AttachedImage';
+import { AttachedImage, type useImagePreviews } from './AttachedImage';
 import { cmd } from '@lib/tauri';
 import { hostFolder } from '@lib/wsl';
 import { type Draft, useChatStore } from '@store/chatStore';
@@ -35,10 +35,12 @@ export function AttachedFiles({
 	sessionId,
 	root,
 	draft,
+	previews,
 }: {
 	sessionId: string;
 	root: string | null;
 	draft: Draft;
+	previews: ReturnType<typeof useImagePreviews>;
 }) {
 	const viewer = useFileViewer();
 	const reveal = useRevealInTree(root);
@@ -74,7 +76,7 @@ export function AttachedFiles({
 						)}
 					>
 						{isChatImage(item) ? (
-							<AttachedImage item={item} />
+							<AttachedImage item={item} preview={previews.get(path) ?? 'loading'} />
 						) : (
 							<Button
 								variant="quiet"

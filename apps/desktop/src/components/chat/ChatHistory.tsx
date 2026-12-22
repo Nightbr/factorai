@@ -261,7 +261,7 @@ const Message = memo(function Message({
 				</IconButton>
 			</div>
 			{user ? (
-				<UserMessage text={row.text} />
+				<UserMessage text={row.text} imageCount={row.imageCount} />
 			) : (
 				<div
 					className={cn(

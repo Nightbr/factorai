@@ -171,6 +171,8 @@ enum Kind {
 struct ChatRow {
 	key: String,
 	kind: Kind,
+	#[serde(skip_serializing_if = "Option::is_none")]
+	image_count: Option<usize>,
 	timestamp: Option<String>,
 	text: String,
 	name: Option<String>,
@@ -230,11 +232,26 @@ fn visible_text(content: &Value) -> String {
 
 fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 	let Ok(record) = serde_json::from_slice::<Value>(line) else { return vec![] };
+	let msg = &record[if rollout { "payload" } else { "message" }];
 	let mut rows = Vec::new();
 	let mut add = |kind, text: String, name: &Value, id: &Value, failed| {
+		let image_count = if kind == Kind::User {
+			msg["content"]
+				.as_array()
+				.map(|blocks| {
+					blocks
+						.iter()
+						.filter(|b| matches!(b["type"].as_str(), Some("image" | "input_image")))
+						.count()
+				})
+				.filter(|n| *n > 0)
+		} else {
+			None
+		};
 		let row = ChatRow {
 			key: format!("{offset}:{}", rows.len()),
 			kind,
+			image_count,
 			timestamp: record["timestamp"].as_str().map(|s| clipped(s.into(), 64)),
 			truncated: text.len() > TEXT,
 			text: clipped(text, TEXT),
@@ -245,13 +262,13 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 		rows.push(row);
 	};
 
-	let msg = if rollout {
+	if rollout {
 		if record["type"] != "response_item" {
 			return rows;
 		}
-		let item = &record["payload"];
+		let item = msg;
 		match item["type"].as_str() {
-			Some("message") => item,
+			Some("message") => (),
 			Some("function_call" | "custom_tool_call") => {
 				let input = item.get("arguments").unwrap_or(&item["input"]);
 				add(Kind::Call, detail(input), &item["name"], &item["call_id"], false);
@@ -265,15 +282,12 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			}
 			_ => return rows,
 		}
-	} else {
-		if record["isMeta"] == true
-			|| record["isCompactSummary"] == true
-			|| !matches!(record["type"].as_str(), Some("assistant" | "user"))
-		{
-			return rows;
-		}
-		&record["message"]
-	};
+	} else if record["isMeta"] == true
+		|| record["isCompactSummary"] == true
+		|| !matches!(record["type"].as_str(), Some("assistant" | "user"))
+	{
+		return rows;
+	}
 	let kind = match msg["role"].as_str() {
 		Some("user") => Kind::User,
 		Some("assistant") => Kind::Assistant,
@@ -636,6 +650,9 @@ mod tests {
 			{"type":"input_text","text":"[Image #1] Describe this"}
 		]));
 		assert_eq!(labelled[0].text, "[Image #1] Describe this");
+		assert_eq!(labelled[0].image_count, Some(1));
+		let plain = message(json!("[Image #1] in plain text"));
+		assert_eq!(plain[0].image_count, None);
 		let paired = message(json!([
 			{"type":"text","text":"[Image #2] Which setting?"},
 			{"type":"image","source":{"data":"private"}}

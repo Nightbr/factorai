@@ -6,6 +6,7 @@ import { pooledTerminal } from '@components/terminal/Terminal';
 import { useFileSuggestions } from './useFileSuggestions';
 import { useFileDrop } from './ChatFileDrag';
 import { AttachedFiles, stagePickedFiles } from './AttachedFiles';
+import { useImagePreviews } from './AttachedImage';
 import { pickChatFiles } from '@lib/tauri';
 import { reasonOf } from '@lib/errors';
 import { agentName } from '@lib/agents';
@@ -40,7 +41,15 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 	const reason = blockedReason(live);
 	const suggestions = useFileSuggestions(sessionId, root, field, draft.text);
 	const { setNodeRef, highlighted } = useFileDrop(sessionId, root, draft.pending);
-	const canSend = !reason && !draft.pending && Boolean(draft.text.trim() || draft.mentions.length);
+	const previews = useImagePreviews(draft.mentions);
+	const previewStates = Array.from(previews.values());
+	const invalidImage = previewStates.includes('invalid');
+	const canSend =
+		!reason &&
+		!draft.pending &&
+		!invalidImage &&
+		!previewStates.includes('loading') &&
+		Boolean(draft.text.trim() || draft.mentions.length);
 	useLayoutEffect(() => {
 		field.current?.focus();
 		return () => sending.current?.abort();
@@ -128,7 +137,12 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 					</div>
 				)}
 				{draft.mentions.length > 0 && (
-					<AttachedFiles sessionId={sessionId} root={root} draft={draft} />
+					<AttachedFiles sessionId={sessionId} root={root} draft={draft} previews={previews} />
+				)}
+				{invalidImage && (
+					<p className="px-1 text-xs text-destructive" role="alert">
+						Remove unreadable images. Choose a PNG, JPEG or WebP up to 8 MiB.
+					</p>
 				)}
 				{suggestions.menu}
 				<Textarea

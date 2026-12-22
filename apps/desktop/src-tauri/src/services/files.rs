@@ -246,6 +246,9 @@ fn read_whole_capped(path: &str, cap: usize, kind: &str) -> AppResult<(Vec<u8>, 
 	if meta.is_dir() {
 		return Err(AppError::InvalidInput(format!("is a directory: {path}")));
 	}
+	if !meta.is_file() {
+		return Err(AppError::InvalidInput(format!("not a regular file: {path}")));
+	}
 	let size = meta.len();
 	if size as usize > cap {
 		return Err(AppError::InvalidInput(format!(

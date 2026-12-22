@@ -758,8 +758,9 @@ links in replies and standalone `@path` lines in a message can open the
 viewer at a line on click. Resolve them inside the active checkout through
 the file tree. Never fetch images or inspect linked files on render. Allow
 copying a message or code block. Skip internal instructions, reasoning and
-metadata. Mark transcript interruptions as notices. Show a text placeholder
-for images in past turns, without decoding or fetching their contents.
+metadata. Mark transcript interruptions as notices. Show a count for
+attached images in past prompts, without decoding or fetching their
+contents. Leave literal image labels in plain text alone.
 
 Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
 A stopped or busy agent can still have a draft. If the CLI needs a decision,
@@ -799,7 +800,9 @@ contents are copied into a prompt by the renderer.
 Attach up to four PNG, JPEG or WebP images, up to 8 MiB each, as part of
 the 32 items. Only the native picker and a native drop can stage an image
 outside the project. Label those images clearly. Show a thumbnail, a
-larger preview on demand and a remove button. On Send, let the CLI load
+larger preview on demand and a remove button. Wait until local previews
+load before enabling Send. Let the user remove an unreadable image without
+losing the draft. On Send, let the CLI load
 each image via its own paste handler. Wait for the image markers in the
 live prompt before continuing. Submit the prompt once, even for an
 image-only turn. If the CLI can't confirm a paste, stop and offer

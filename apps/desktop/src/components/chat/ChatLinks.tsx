@@ -1,5 +1,6 @@
 import { Button } from '@factorai/ui';
 import { useQueryClient } from '@tanstack/react-query';
+import { Image as ImageIcon } from 'lucide-react';
 import { createContext, useContext, type ReactNode } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
 import { ReplyLink } from '@components/session/UnreadReply';
@@ -93,9 +94,13 @@ export function ChatLink({ href, children }: { href?: string; children?: ReactNo
 	);
 }
 
-export function UserMessage({ text }: { text: string }) {
+export function UserMessage({ text, imageCount = 0 }: { text: string; imageCount?: number }) {
 	const links = useContext(Links);
-	const lines = text.split('\n');
+	// Only replace the leading CLI markers when the transcript confirms
+	// the same number of attached images. Literal examples stay intact.
+	const prefix = imageCount ? /^(?:\[Image #\d+\][ \t]*)+/.exec(text)?.[0] : null;
+	const images = prefix && prefix.split('[Image #').length === imageCount + 1 ? imageCount : 0;
+	const lines = (images && prefix ? text.slice(prefix.length) : text).split('\n');
 	const files: { label: string; target: Target }[] = [];
 	while (links && lines.length && files.length < 32) {
 		const label = lines[lines.length - 1];
@@ -107,7 +112,13 @@ export function UserMessage({ text }: { text: string }) {
 	}
 	return (
 		<>
-			{lines.length > 0 && (
+			{images > 0 && (
+				<span className="inline-flex items-center gap-1.5 rounded border border-border bg-card px-1.5 py-0.5 text-xs text-secondary-foreground">
+					<ImageIcon className="size-3.5" aria-hidden />
+					{images === 1 ? '1 image' : `${images} images`}
+				</span>
+			)}
+			{lines.some(Boolean) && (
 				<p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{lines.join('\n')}</p>
 			)}
 			{links && files.length > 0 && (

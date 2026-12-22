@@ -7,28 +7,51 @@ import {
 	DialogTitle,
 	DialogTrigger,
 } from '@factorai/ui';
-import { useQuery } from '@tanstack/react-query';
+import { useQueries } from '@tanstack/react-query';
 import { Image as ImageIcon } from 'lucide-react';
-import { useState } from 'react';
-import { type ChatAttachment } from '@lib/chatImages';
+import { type ChatAttachment, isChatImage } from '@lib/chatImages';
 import { formatBytes } from '@lib/format';
 import { basename } from '@lib/paths';
 import { cmd } from '@lib/tauri';
 
-export function AttachedImage({ item }: { item: ChatAttachment }) {
+type Preview = { url: string; size: number } | 'loading' | 'invalid';
+
+export function useImagePreviews(attachments: ChatAttachment[]) {
+	const paths = attachments.filter(isChatImage).map((item) => item.path);
+	const queries = useQueries({
+		queries: paths.map((path) => ({
+			queryKey: ['chatImage', path],
+			queryFn: async () => {
+				const data = await cmd.readImage(path, 8 * 1024 * 1024);
+				const image = new Image();
+				image.src = `data:${data.mime};base64,${data.base64}`;
+				await image.decode();
+				return { url: image.src, size: data.size };
+			},
+			gcTime: 0,
+			staleTime: Infinity,
+			retry: false,
+		})),
+	});
+	return new Map<string, Preview>(
+		paths.map((path, i) => {
+			const query = queries[i];
+			return [path, query.data ?? (query.isError ? 'invalid' : 'loading')];
+		}),
+	);
+}
+
+export function AttachedImage({ item, preview }: { item: ChatAttachment; preview: Preview }) {
 	const { path, externalImage } = item;
 	const name = basename(path);
-	const [broken, setBroken] = useState(false);
-	const { data, isError } = useQuery({
-		queryKey: ['chatImage', path],
-		queryFn: () => cmd.readImage(path, 8 * 1024 * 1024),
-		gcTime: 0,
-		retry: false,
-	});
-	const url = data && !broken ? `data:${data.mime};base64,${data.base64}` : undefined;
+	const url = typeof preview === 'object' ? preview.url : undefined;
 	const description = externalImage ? 'Outside project' : 'Image';
 	const detail =
-		isError || broken ? 'Preview unavailable' : data ? formatBytes(data.size) : 'Loading…';
+		preview === 'invalid'
+			? 'Cannot load image'
+			: preview === 'loading'
+				? 'Loading…'
+				: formatBytes(preview.size);
 	return (
 		<Dialog>
 			<DialogTrigger asChild>
@@ -45,14 +68,19 @@ export function AttachedImage({ item }: { item: ChatAttachment }) {
 							className="h-10 w-14 shrink-0 rounded-sm bg-background object-contain"
 							src={url}
 							alt=""
-							onError={() => setBroken(true)}
 						/>
 					) : (
 						<ImageIcon className="size-4 shrink-0" />
 					)}
 					<span className="min-w-0">
 						<span className="block truncate font-medium">{name}</span>
-						<span className="block truncate text-muted-foreground">
+						<span
+							className={
+								preview === 'invalid'
+									? 'block truncate text-destructive'
+									: 'block truncate text-muted-foreground'
+							}
+						>
 							{description} · {detail}
 						</span>
 					</span>
