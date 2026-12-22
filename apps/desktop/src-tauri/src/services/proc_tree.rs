@@ -29,6 +29,7 @@
 //! are the two readers behind it.
 
 use std::collections::{HashSet, VecDeque};
+#[cfg(any(unix, test))]
 use std::path::Path;
 use std::time::Duration;
 
@@ -83,6 +84,7 @@ impl ShellTask {
 
 /// Match only the observed suffix, since the temporary root varies by
 /// platform. Never open the target or record its path.
+#[cfg(any(unix, test))]
 fn task_from_path(path: &Path) -> Option<ShellTask> {
 	let mut parts = path.iter().rev().map(|p| p.to_str().unwrap_or_default());
 	let task = ShellTask::parse(parts.next()?.strip_suffix(".output")?)?;
@@ -819,6 +821,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn only_the_reported_task_outlives_the_cap_and_a_server_never_does() {
 		use crate::services::osc_status::{ClaudeStatus, Source, State};
 		use crate::services::terminal::TerminalStatus;
@@ -868,6 +871,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn only_direct_replacements_count_and_listeners_still_win() {
 		let fx = FixtureProc::new(1000.0);
 		fx.proc(CLAUDE, &[200], &["claude"], 10);

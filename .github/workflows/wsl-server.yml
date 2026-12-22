@@ -1,7 +1,7 @@
 name: WSL server
 
 # Build from the same commit and with the same version as the Windows shell
-# (ADR-0089). Use an older userspace on a supported runner to keep glibc 2.35
+# (ADR-0095). Use an older userspace on a supported runner to keep glibc 2.35
 # as the floor. No GTK, WebView, distro install script or Node on the target.
 on:
   workflow_call:

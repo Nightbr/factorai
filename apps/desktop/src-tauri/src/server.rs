@@ -1,4 +1,4 @@
-//! Linux side of ADR-0089. Stdin EOF is the lifetime of the workspace.
+//! Linux side of ADR-0095. Stdin EOF is the lifetime of the workspace.
 //! Never write logs to stdout, including during startup.
 use std::collections::HashMap;
 use std::io::{self, BufRead, Read, Write};
@@ -50,7 +50,7 @@ pub fn run() {
 	}
 	// A kernel write can remain blocked even after the slave PTY is gone.
 	// All children have been reaped. Bound the wait for blocking workers on
-	// the way out of the server process (ADR-0089).
+	// the way out of the server process (ADR-0095).
 	runtime.shutdown_timeout(std::time::Duration::from_secs(1));
 }
 
@@ -143,7 +143,7 @@ async fn serve() -> anyhow::Result<()> {
 }
 
 /// Only on final EOF, after the normal PTY grace period. A shell can
-/// ignore hangup, and its children can become ours as it exits (ADR-0089).
+/// ignore hangup, and its children can become ours as it exits (ADR-0095).
 #[cfg(target_os = "linux")]
 fn reap_remaining_children() {
 	use crate::services::proc_tree::{ProcFs, ProcSource};

@@ -69,7 +69,7 @@ pub struct Lockfile {
 	pub pid: u32,
 	pub ide_name: String,
 	pub transport: String,
-	/// The host running the agent and its loopback servers (ADR-0089).
+	/// The host running the agent and its loopback servers (ADR-0095).
 	pub running_in_windows: bool,
 	pub auth_token: String,
 }

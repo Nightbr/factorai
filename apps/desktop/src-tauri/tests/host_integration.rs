@@ -1,4 +1,4 @@
-//! Exercise the real distribution binary with neither a display nor Tauri (ADR-0089).
+//! Exercise the real distribution binary with neither a display nor Tauri (ADR-0095).
 #![cfg(all(target_os = "linux", not(feature = "desktop")))]
 
 use std::io::{BufRead, BufReader, Write};
@@ -312,5 +312,39 @@ fn forge_queries_use_the_host_checkout_and_cli_settings() {
 	}
 	let result = host.call("forge_pull_requests", json!({"checkoutPath":home.path()}));
 	assert_eq!(result["status"], "noRepository");
+	host.quit();
+}
+
+#[test]
+fn linear_and_issue_commands_work_offline_in_the_host() {
+	let home = tempfile::tempdir().expect("home");
+	let repo = home.path().join("repo");
+	std::fs::create_dir(&repo).expect("repo");
+	let mut host = Host::start(home.path());
+	let project = host.call("add_project", json!({"path":repo}));
+	assert_eq!(host.call("default_tracker", Value::Null), "none");
+	for tracker in [json!("linear"), Value::Null] {
+		host.call("set_project_tracker", json!({"projectId":project["id"], "tracker":tracker}));
+		assert_eq!(host.call("list_projects", Value::Null)[0]["tracker"], tracker);
+	}
+
+	// An embedded newline fails header validation before any request or keychain access.
+	let status = host.call("linear_connect", json!({"key":"dummy-secret\ninvalid"}));
+	assert_eq!(status["state"], "keyRejected");
+	assert!(!status.to_string().contains("dummy-secret"));
+	assert_eq!(host.call("linear_status", Value::Null)["state"], "notConnected");
+	assert_eq!(host.call("search_issues", json!({"text":"BIL-1"}))["state"], "notConnected");
+	let scope = json!({"kind":"session","id":"s1"});
+	let refresh = host.call("refresh_issues", json!({"scope":scope, "byHand":true}));
+	assert_eq!(refresh["state"], "notConnected");
+	assert_eq!(host.call("linked_issues", json!({"scope":scope})), json!([]));
+	let issue = json!({
+		"workspaceId":"w", "id":"i", "key":"BIL-1", "title":"Test", "url":"https://linear.app/w/issue/BIL-1",
+		"stateName":"Open", "stateKind":"started", "assignedToMe":false, "excerpt":"",
+		"fetchedAt":1, "missing":false
+	});
+	host.call("link_issue", json!({"sessionId":"s1", "issue":issue}));
+	host.call("unlink_issue", json!({"sessionId":"s1","workspaceId":"w","issueId":"i"}));
+	assert_eq!(host.call("linear_disconnect", Value::Null)["state"], "notConnected");
 	host.quit();
 }

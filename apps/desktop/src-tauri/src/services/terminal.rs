@@ -621,7 +621,12 @@ pub struct TerminalManager {
 }
 
 impl TerminalManager {
-	pub fn for_app(app: AppHandle, claude_dir: PathBuf, ui: Arc<UiState>, db: crate::db::Db) -> Self {
+	pub fn for_app(
+		app: AppHandle,
+		claude_dir: PathBuf,
+		ui: Arc<UiState>,
+		db: crate::db::Db,
+	) -> Self {
 		let output = Arc::new(OutputWindow::default());
 		let delivery = output.clone();
 		let app_data = app.clone();
@@ -646,12 +651,11 @@ impl TerminalManager {
 			on_adopted: Arc::new(move |e| {
 				// Before the event, which is what makes the renderer read them
 				// under the new id.
-				let moved = db.with(|conn| {
-						crate::services::issues::adopt(conn, &e.provisional, &e.adopted)
-					});
-					if let Err(error) = moved {
-						warn!(%error, "could not move a session's linked issues to its new id");
-					}
+				let moved = db
+					.with(|conn| crate::services::issues::adopt(conn, &e.provisional, &e.adopted));
+				if let Err(error) = moved {
+					warn!(%error, "could not move a session's linked issues to its new id");
+				}
 				let _ = app_adopted.emit("session:adopted", e);
 			}),
 			on_data: Arc::new(move |e| {
@@ -1836,7 +1840,7 @@ impl TerminalManager {
 
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
 		// A blocked PTY must not hold a shard lock while quit or the
-		// waiter removes it (ADR-0005, ADR-0089).
+		// waiter removes it (ADR-0005, ADR-0095).
 		let handle = self
 			.terminals
 			.get(id)
@@ -2387,7 +2391,7 @@ fn spawn_waiter(
 			set_status(&id, &handle, TerminalStatus::Stopped, &on_status);
 			// ConPTY needs its master closed for EOF. Closing can itself wait
 			// for a reader blocked on output credit, so announce Stopped first
-			// and release both locks before closing (ADR-0086, ADR-0089).
+			// and release both locks before closing (ADR-0086, ADR-0095).
 			#[cfg(windows)]
 			{
 				let _ = handle.killer.lock().kill();
@@ -3404,11 +3408,12 @@ mod tests {
 		let (mgr, _d, _e) = make_manager();
 		let spawned_as = "11111111-2222-3333-4444-555555555555";
 		let asked = mgr.session_now(spawned_as);
+		#[cfg(unix)]
+		let argv = vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()];
+		#[cfg(windows)]
+		let argv = powershell("Start-Sleep -Seconds 30");
 		let id = mgr
-			.spawn_inner(
-				agent_req(spawned_as, "11111111-aaaa-4bbb-8ccc-dddddddddddd"),
-				Some(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]),
-			)
+			.spawn_inner(agent_req(spawned_as, "11111111-aaaa-4bbb-8ccc-dddddddddddd"), Some(argv))
 			.expect("spawn");
 		assert_eq!(asked().as_deref(), Some(spawned_as));
 		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
@@ -3435,7 +3440,11 @@ mod tests {
 		});
 		let ask = |tools: &agent_tools::Handler, method: &str, params: serde_json::Value| {
 			let body = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-			tokio::runtime::Builder::new_current_thread().build().expect("test runtime").block_on(tools(body.to_string())).expect("a reply")
+			tokio::runtime::Builder::new_current_thread()
+				.build()
+				.expect("test runtime")
+				.block_on(tools(body.to_string()))
+				.expect("a reply")
 		};
 		let list = |project: &str| {
 			let tools = mgr.agent_tools("s1", project, Path::new("/")).into_handler();
@@ -3581,7 +3590,6 @@ mod tests {
 	}
 
 	/// An agent's, for the tests that need one beside a shell.
-	#[cfg(unix)]
 	fn agent_req(session_id: &str, project_id: &str) -> PtyRequest {
 		PtyRequest {
 			terminal_id: Uuid::new_v4().to_string(),

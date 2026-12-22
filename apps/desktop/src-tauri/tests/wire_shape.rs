@@ -71,7 +71,7 @@ fn a_project_row_matches_the_typescript_type() {
 	assert_eq!(json["project"]["profileName"], "Work");
 	assert!(json["project"].get("profile_id").is_none());
 	assert_eq!(json["project"]["tracker"], "linear");
-	// Each host now watches its own filesystem (ADR-0089).
+	// Each host now watches its own filesystem (ADR-0095).
 	assert!(json["project"].get("windowsFilesystem").is_none());
 }
 

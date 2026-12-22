@@ -1,4 +1,5 @@
 import { toastFailure } from '@lib/errorToast';
+import { isWindowsPath } from '@lib/paths';
 import { cmd, openExternally } from '@lib/tauri';
 
 /**
@@ -11,10 +12,11 @@ import { cmd, openExternally } from '@lib/tauri';
  * `failure` is for a control that calls it something else than opening.
  */
 export function openOutside(target: string, failure?: string): void {
-	// A path is absolute on both platforms, and nothing with a scheme is.
 	const title =
 		failure ??
-		(target.startsWith('/') ? 'Could not open it in another app' : 'Could not open the link');
+		(target.startsWith('/') || isWindowsPath(target)
+			? 'Could not open it in another app'
+			: 'Could not open the link');
 	openExternally(target).catch((err: unknown) => toastFailure(title, err));
 }
 

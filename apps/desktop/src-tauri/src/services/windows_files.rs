@@ -1,4 +1,4 @@
-//! Native filesystem operations specific to Windows (ADR-0089).
+//! Native filesystem operations specific to Windows (ADR-0095).
 use std::path::{Component, Path, Prefix};
 use std::{fs, io};
 

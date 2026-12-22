@@ -80,6 +80,7 @@ async fn a_revoked_key_and_an_offline_network_are_different_states() {
 	assert!(away.message.is_some());
 }
 
+#[cfg(unix)]
 #[tokio::test]
 async fn with_no_keychain_the_key_is_in_a_file_and_the_status_says_so() {
 	let (_tmp, w) = world();

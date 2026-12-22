@@ -78,7 +78,7 @@ pub async fn check_update(webview: Webview, state: State<'_, AppState>) -> AppRe
 	Ok(UpdateCheck { channel: channel.as_str(), update, install_on_restart: cfg!(windows) })
 }
 
-/// A WSL workspace has its own process and quit confirmation (ADR-0089).
+/// A WSL workspace has its own process and quit confirmation (ADR-0095).
 /// Starting NSIS while another window is open risks bypassing that guard.
 #[tauri::command]
 pub async fn ensure_single_instance_for_update() -> AppResult<()> {

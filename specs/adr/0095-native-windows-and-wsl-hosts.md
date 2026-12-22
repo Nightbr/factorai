@@ -1,4 +1,4 @@
-# ADR-0089 — Native Windows with a backend in each WSL workspace
+# ADR-0095 — Native Windows with a backend in each WSL workspace
 
 **Date.** 2026-12-20
 
@@ -26,6 +26,11 @@ watchers, git operations, PTYs and loopback bridges. A project belongs to the
 host whose database contains it. A Linux path remains a Linux path across the
 wire. The Windows shell handles platform UI, including picking folders and
 opening Explorer. Reading the sidebar never starts a distribution.
+
+For Linear (ADR-0094), use a generic credential in Windows Credential Manager
+for the current user on this machine. A failed operation never falls back to
+a file. A WSL window uses the Linux credential store in that distribution,
+including its private file fallback when there is no Secret Service.
 
 Use one multiplexed, versioned stream over `wsl.exe --exec`. Install the bundled
 server into the user's home on demand. Check compatibility before accepting

@@ -27,7 +27,7 @@ pub fn encode_path(p: &Path) -> String {
 	let raw = p.to_string_lossy();
 	let path = raw.strip_prefix(r"\\?\").unwrap_or(&raw);
 	// Windows drive paths are recognizable even off Windows, so Linux CI can
-	// pin the exact key independently of Windows path parsing (ADR-0089).
+	// pin the exact key independently of Windows path parsing (ADR-0095).
 	if matches!(path.as_bytes(), [drive, b':', b'\\' | b'/', ..] if drive.is_ascii_alphabetic()) {
 		return path
 			.trim_end_matches(['/', '\\'])

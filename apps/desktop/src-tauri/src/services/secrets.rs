@@ -1,21 +1,20 @@
 //! Where factorai keeps a credential it has to hold itself (ADR-0094).
 //!
-//! **The system keychain first**: the login keychain on macOS, the Secret
-//! Service (GNOME Keyring, KWallet) on Linux. A Linux system can have neither,
-//! WSL 2 and a bare window manager being the usual two. There the secret goes to
-//! a file only the user can read, and the caller is told so it can say so.
+//! The login keychain on macOS, Credential Manager on Windows and the Secret
+//! Service (GNOME Keyring, KWallet) on Linux. Linux can lack a keychain, as in
+//! WSL 2 or a bare window manager. There the secret goes to a file only the user
+//! can read, and the caller is told so it can say so.
 //!
 //! **Only an absent keychain falls back.** One that is there and says no (it is
 //! locked, or the human dismissed its prompt) is an error: writing the secret in
 //! the clear right after someone declined to unlock would be a downgrade nobody
-//! asked for. macOS always has a keychain, so it has no fallback at all.
+//! asked for. Windows and macOS have no fallback.
 
-use std::io::Write as _;
-use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use parking_lot::{Mutex, MutexGuard};
+#[cfg(unix)]
 use tracing::warn;
 
 use crate::models::SecretHome;
@@ -88,9 +87,10 @@ impl SecretStore {
 	) -> Result<SecretHome, SecretError> {
 		match (self.keychain.set(account, label, secret), &self.files) {
 			(Ok(()), _) => Ok(SecretHome::Keychain),
+			#[cfg(unix)]
 			(Err(SecretError::NoKeychain(why)), Some(dir)) => {
 				warn!(%why, account, "no keychain, storing the key in a private file");
-				write_file(dir, account, secret)?;
+				files::write_file(dir, account, secret)?;
 				Ok(SecretHome::File)
 			}
 			(Err(e), _) => Err(e),
@@ -102,31 +102,45 @@ impl SecretStore {
 	pub fn read(&self, account: &str, home: SecretHome) -> Result<Option<String>, SecretError> {
 		match home {
 			SecretHome::Keychain => self.keychain.get(account),
-			SecretHome::File => read_file(self.dir()?, account),
+			#[cfg(unix)]
+			SecretHome::File => files::read_file(self.dir()?, account),
+			#[cfg(windows)]
+			SecretHome::File => Err(SecretError::File("there is none on this system".into())),
 		}
 	}
 
 	/// Remove the plaintext copy of a secret that is now in the keychain.
+	#[cfg(unix)]
 	pub fn tidy(&self, account: &str, home: SecretHome) {
 		if let (SecretHome::Keychain, Some(dir)) = (home, &self.files) {
-			if let Err(e) = remove_file(dir, account) {
+			if let Err(e) = files::remove_file(dir, account) {
 				warn!(error = %e, account, "an old private key file is still there");
 			}
 		}
 	}
 
+	#[cfg(windows)]
+	pub fn tidy(&self, _account: &str, _home: SecretHome) {}
+
+	#[cfg(windows)]
+	pub fn delete(&self, account: &str, _home: SecretHome) -> Result<(), SecretError> {
+		self.keychain.delete(account)
+	}
+
 	/// Remove a secret from both homes. A keychain that was away when the key was
 	/// replaced still has the older one, and forgetting means that one too.
+	#[cfg(unix)]
 	pub fn delete(&self, account: &str, home: SecretHome) -> Result<(), SecretError> {
 		let keychain = match (self.keychain.delete(account), home) {
 			// No keychain now, and none was used: there is nothing in one.
 			(Err(SecretError::NoKeychain(_)), SecretHome::File) => Ok(()),
 			(result, _) => result,
 		};
-		let file = self.files.as_deref().map_or(Ok(()), |dir| remove_file(dir, account));
+		let file = self.files.as_deref().map_or(Ok(()), |dir| files::remove_file(dir, account));
 		keychain.and(file)
 	}
 
+	#[cfg(unix)]
 	fn dir(&self) -> Result<&Path, SecretError> {
 		self.files
 			.as_deref()
@@ -134,66 +148,75 @@ impl SecretStore {
 	}
 }
 
-fn file_error(e: impl std::fmt::Display) -> SecretError {
-	SecretError::File(e.to_string())
-}
+#[cfg(unix)]
+mod files {
+	use std::io::Write as _;
+	use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _};
+	use std::path::{Path, PathBuf};
 
-/// The file for one account. Part of an account comes from a tracker's answer,
-/// so anything that could leave the directory is refused.
-fn file_path(dir: &Path, account: &str) -> Result<PathBuf, SecretError> {
-	let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
-	if account.is_empty() || !account.chars().all(plain) {
-		return Err(SecretError::File("unexpected account name".into()));
+	use super::{warn, SecretError};
+
+	fn file_error(e: impl std::fmt::Display) -> SecretError {
+		SecretError::File(e.to_string())
 	}
-	Ok(dir.join(account))
-}
 
-/// Write through a temp file and a rename, so a crash leaves the old key or the
-/// new one. Owner-only from the moment it exists, not fixed up afterwards.
-fn write_file(dir: &Path, account: &str, secret: &str) -> Result<(), SecretError> {
-	let path = file_path(dir, account)?;
-	std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(file_error)?;
-	sweep(dir);
-	let mut temp = tempfile::Builder::new()
-		.prefix(PENDING)
-		.permissions(std::fs::Permissions::from_mode(0o600))
-		.tempfile_in(dir)
-		.map_err(file_error)?;
-	temp.write_all(secret.as_bytes()).map_err(file_error)?;
-	temp.as_file().sync_all().map_err(file_error)?;
-	temp.persist(&path).map_err(|e| file_error(e.error))?;
-	Ok(())
-}
-
-fn read_file(dir: &Path, account: &str) -> Result<Option<String>, SecretError> {
-	match std::fs::read_to_string(file_path(dir, account)?) {
-		Ok(secret) => Ok(Some(secret)),
-		Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-		Err(e) => Err(file_error(e)),
+	/// The file for one account. Part of an account comes from a tracker's answer,
+	/// so anything that could leave the directory is refused.
+	fn file_path(dir: &Path, account: &str) -> Result<PathBuf, SecretError> {
+		let plain = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_';
+		if account.is_empty() || !account.chars().all(plain) {
+			return Err(SecretError::File("unexpected account name".into()));
+		}
+		Ok(dir.join(account))
 	}
-}
 
-/// How the name of a file still being written starts.
-const PENDING: &str = ".pending-";
+	/// Write through a temp file and a rename, so a crash leaves the old key or the
+	/// new one. Owner-only from the moment it exists, not fixed up afterwards.
+	pub(super) fn write_file(dir: &Path, account: &str, secret: &str) -> Result<(), SecretError> {
+		let path = file_path(dir, account)?;
+		std::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).map_err(file_error)?;
+		sweep(dir);
+		let mut temp = tempfile::Builder::new()
+			.prefix(PENDING)
+			.permissions(std::fs::Permissions::from_mode(0o600))
+			.tempfile_in(dir)
+			.map_err(file_error)?;
+		temp.write_all(secret.as_bytes()).map_err(file_error)?;
+		temp.as_file().sync_all().map_err(file_error)?;
+		temp.persist(&path).map_err(|e| file_error(e.error))?;
+		Ok(())
+	}
 
-/// Remove what a crash between a write and its rename left behind: a file with a
-/// key in it that no account names.
-fn sweep(dir: &Path) {
-	let Ok(entries) = std::fs::read_dir(dir) else { return };
-	for entry in entries.flatten() {
-		if entry.file_name().to_string_lossy().starts_with(PENDING) {
-			if let Err(e) = std::fs::remove_file(entry.path()) {
-				warn!(error = %e, "an unfinished private key file is still there");
+	pub(super) fn read_file(dir: &Path, account: &str) -> Result<Option<String>, SecretError> {
+		match std::fs::read_to_string(file_path(dir, account)?) {
+			Ok(secret) => Ok(Some(secret)),
+			Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+			Err(e) => Err(file_error(e)),
+		}
+	}
+
+	/// How the name of a file still being written starts.
+	const PENDING: &str = ".pending-";
+
+	/// Remove what a crash between a write and its rename left behind: a file with a
+	/// key in it that no account names.
+	fn sweep(dir: &Path) {
+		let Ok(entries) = std::fs::read_dir(dir) else { return };
+		for entry in entries.flatten() {
+			if entry.file_name().to_string_lossy().starts_with(PENDING) {
+				if let Err(e) = std::fs::remove_file(entry.path()) {
+					warn!(error = %e, "an unfinished private key file is still there");
+				}
 			}
 		}
 	}
-}
 
-fn remove_file(dir: &Path, account: &str) -> Result<(), SecretError> {
-	sweep(dir);
-	match std::fs::remove_file(file_path(dir, account)?) {
-		Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(file_error(e)),
-		_ => Ok(()),
+	pub(super) fn remove_file(dir: &Path, account: &str) -> Result<(), SecretError> {
+		sweep(dir);
+		match std::fs::remove_file(file_path(dir, account)?) {
+			Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(file_error(e)),
+			_ => Ok(()),
+		}
 	}
 }
 
@@ -234,7 +257,8 @@ mod platform {
 	/// unlocked, since the last call is found without restarting factorai.
 	fn open() -> Result<SecretService<'static>, SecretError> {
 		let bus = zbus::connection::Builder::session().method_timeout(CALL_TIMEOUT).build();
-		let bus = tauri::async_runtime::block_on(bus).map_err(|e| unopened(Error::Zbus(e)))?;
+		let bus =
+			crate::runtime::async_runtime::block_on(bus).map_err(|e| unopened(Error::Zbus(e)))?;
 		SecretService::connect_with_existing(EncryptionType::Dh, bus).map_err(unopened)
 	}
 
@@ -374,10 +398,140 @@ mod platform {
 	}
 }
 
+#[cfg(windows)]
+mod platform {
+	//! Credential Manager, in the current user's store on this machine.
+
+	use std::fmt::Write as _;
+	use std::io;
+
+	use windows_sys::Win32::Foundation::ERROR_NOT_FOUND;
+	use windows_sys::Win32::Security::Credentials::{
+		CredDeleteW, CredFree, CredReadW, CredWriteW, CREDENTIALW, CRED_MAX_CREDENTIAL_BLOB_SIZE,
+		CRED_MAX_GENERIC_TARGET_NAME_LENGTH, CRED_PERSIST_LOCAL_MACHINE, CRED_TYPE_GENERIC,
+	};
+
+	use super::{Keychain, SecretError};
+
+	pub struct System {
+		service: String,
+	}
+
+	impl System {
+		pub fn new(service: &str) -> Self {
+			Self { service: service.to_owned() }
+		}
+
+		/// Windows compares targets without regard to case. Encode the account
+		/// bytes as hex so distinct workspace IDs stay distinct. The prefix is
+		/// the app's bundle identifier (ADR-0024).
+		fn target(&self, account: &str) -> Result<Vec<u16>, SecretError> {
+			if self.service.is_empty()
+				|| self.service.contains('\0')
+				|| account.is_empty()
+				|| account.contains('\0')
+			{
+				return Err(SecretError::Refused("invalid credential name".into()));
+			}
+			let mut name = format!("{}/", self.service);
+			for byte in account.bytes() {
+				write!(name, "{byte:02x}").expect("writing to a String");
+			}
+			let mut target: Vec<_> = name.encode_utf16().collect();
+			if target.len() > CRED_MAX_GENERIC_TARGET_NAME_LENGTH as usize {
+				return Err(SecretError::Refused("the credential name is too long".into()));
+			}
+			target.push(0);
+			Ok(target)
+		}
+	}
+
+	/// Only a missing item is harmless. In particular a logon without a
+	/// credential store is a refusal, with no plaintext fallback (ADR-0094).
+	fn missing_or_refused() -> Result<(), SecretError> {
+		let error = io::Error::last_os_error();
+		if error.raw_os_error() == Some(ERROR_NOT_FOUND as i32) {
+			Ok(())
+		} else {
+			Err(SecretError::Refused(error.to_string()))
+		}
+	}
+
+	struct Credential(*mut CREDENTIALW);
+
+	impl Drop for Credential {
+		fn drop(&mut self) {
+			// SAFETY: CredReadW returned this single allocation, including the blob.
+			unsafe { CredFree(self.0.cast()) }
+		}
+	}
+
+	impl Keychain for System {
+		fn set(&self, account: &str, _label: &str, secret: &str) -> Result<(), SecretError> {
+			if secret.len() > CRED_MAX_CREDENTIAL_BLOB_SIZE as usize {
+				return Err(SecretError::Refused(
+					"the key is too long for Credential Manager".into(),
+				));
+			}
+			let mut target = self.target(account)?;
+			let mut user: Vec<_> = account.encode_utf16().chain([0]).collect();
+			let credential = CREDENTIALW {
+				Type: CRED_TYPE_GENERIC,
+				TargetName: target.as_mut_ptr(),
+				UserName: user.as_mut_ptr(),
+				Persist: CRED_PERSIST_LOCAL_MACHINE,
+				CredentialBlobSize: secret.len() as u32,
+				CredentialBlob: secret.as_ptr().cast_mut(),
+				..Default::default()
+			};
+			// SAFETY: CredWriteW only reads these buffers during the call. Both
+			// names are terminated and the generic blob is exactly secret.len() bytes.
+			if unsafe { CredWriteW(&credential, 0) } == 0 {
+				return Err(SecretError::Refused(io::Error::last_os_error().to_string()));
+			}
+			Ok(())
+		}
+
+		fn get(&self, account: &str) -> Result<Option<String>, SecretError> {
+			let target = self.target(account)?;
+			let mut raw = std::ptr::null_mut();
+			// SAFETY: target is terminated and raw is the out pointer for this call.
+			if unsafe { CredReadW(target.as_ptr(), CRED_TYPE_GENERIC, 0, &mut raw) } == 0 {
+				return missing_or_refused().map(|()| None);
+			}
+			let credential = Credential(raw);
+			// SAFETY: a successful read owns a CREDENTIALW until CredFree.
+			let item = unsafe { &*credential.0 };
+			if item.CredentialBlobSize == 0 {
+				return Ok(Some(String::new()));
+			}
+			// SAFETY: the nonempty blob is part of the same allocation and has
+			// exactly CredentialBlobSize bytes. Copy before the guard drops.
+			let bytes = unsafe {
+				std::slice::from_raw_parts(item.CredentialBlob, item.CredentialBlobSize as usize)
+			};
+			std::str::from_utf8(bytes)
+				.map(|text| Some(text.to_owned()))
+				.map_err(|_| SecretError::Refused("the stored key is not text".into()))
+		}
+
+		fn delete(&self, account: &str) -> Result<(), SecretError> {
+			let target = self.target(account)?;
+			// SAFETY: target remains a terminated UTF-16 string through the call.
+			if unsafe { CredDeleteW(target.as_ptr(), CRED_TYPE_GENERIC, 0) } == 0 {
+				return missing_or_refused();
+			}
+			Ok(())
+		}
+	}
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
 	use std::collections::HashMap;
+	#[cfg(unix)]
+	use std::os::unix::fs::PermissionsExt as _;
 	use tempfile::TempDir;
 
 	/// A keychain in memory that can be missing or refusing.
@@ -429,6 +583,7 @@ mod tests {
 		assert!(!tmp.path().join("credentials").exists());
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn no_keychain_means_a_file_only_the_user_can_read() {
 		let (tmp, keychain, store) = store();
@@ -461,6 +616,7 @@ mod tests {
 		assert_eq!(store.save("linear-w1", "Linear", "s3cret"), Err(missing().expect("error")));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_keychain_that_arrives_later_takes_the_secret_out_of_the_file() {
 		let (tmp, keychain, store) = store();
@@ -473,6 +629,7 @@ mod tests {
 	}
 
 	/// The keychain was away when the key was replaced, and came back.
+	#[cfg(unix)]
 	#[test]
 	fn deleting_from_the_file_also_deletes_the_older_key_in_the_keychain() {
 		let (_tmp, keychain, store) = store();
@@ -484,6 +641,7 @@ mod tests {
 		assert!(keychain.items.lock().is_empty());
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn a_key_a_crash_left_half_written_is_swept() {
 		let (tmp, keychain, store) = store();
@@ -527,6 +685,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn deleting_forgets_and_deleting_twice_is_fine() {
 		let (_tmp, keychain, store) = store();
@@ -537,6 +696,7 @@ mod tests {
 		assert_eq!(store.read("linear-w1", SecretHome::File), Ok(None));
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn an_account_cannot_name_a_path() {
 		let (_tmp, keychain, store) = store();
@@ -546,17 +706,69 @@ mod tests {
 		}
 	}
 
-	/// Against the keychain of the desktop session running it, so not part of
-	/// the gate: `cargo test --lib system_keychain -- --ignored`.
+	#[cfg(windows)]
+	#[test]
+	fn windows_never_uses_a_private_file_even_if_a_directory_was_supplied() {
+		let (tmp, keychain, store) = store();
+		*keychain.fails.lock() = missing();
+		assert_eq!(store.save("linear-w1", "Linear", "one"), Err(missing().expect("error")));
+		assert!(!tmp.path().join("credentials").exists());
+		*keychain.fails.lock() = None;
+		let dir = tmp.path().join("credentials");
+		std::fs::create_dir(&dir).expect("mkdir");
+		let path = dir.join("linear-w1");
+		std::fs::write(&path, "other").expect("write");
+		assert!(matches!(store.read("linear-w1", SecretHome::File), Err(SecretError::File(_))));
+		store.tidy("linear-w1", SecretHome::Keychain);
+		store.delete("linear-w1", SecretHome::Keychain).expect("delete");
+		assert!(path.exists());
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_rejects_truncated_names_and_oversized_keys() {
+		use windows_sys::Win32::Security::Credentials::CRED_MAX_CREDENTIAL_BLOB_SIZE;
+
+		let service = format!("dev.factorai-test-{}", uuid::Uuid::new_v4());
+		let keychain = platform::System::new(&service);
+		assert!(matches!(keychain.get("name\0suffix"), Err(SecretError::Refused(_))));
+		let secret = "x".repeat(CRED_MAX_CREDENTIAL_BLOB_SIZE as usize + 1);
+		assert!(matches!(keychain.set("test", "test", &secret), Err(SecretError::Refused(_))));
+	}
+
+	/// Against the desktop session running it: `cargo test --lib system_keychain -- --ignored`.
 	#[test]
 	#[ignore = "writes to the real keychain of this desktop session"]
 	fn system_keychain_round_trip() {
-		let keychain = platform::System::new("dev.factorai-test");
+		struct Cleanup<'a>(&'a dyn Keychain, &'a str);
+		impl Drop for Cleanup<'_> {
+			fn drop(&mut self) {
+				let _ = self.0.delete(self.1);
+			}
+		}
+
+		// In the headless host the blocking worker inherits the server runtime.
+		#[cfg(all(target_os = "linux", not(feature = "desktop")))]
+		let runtime = tokio::runtime::Runtime::new().expect("test runtime");
+		#[cfg(all(target_os = "linux", not(feature = "desktop")))]
+		let _entered = runtime.enter();
+		let service = format!("dev.factorai-test-{}", uuid::Uuid::new_v4());
+		let keychain = platform::System::new(&service);
 		let account = "round-trip";
+		assert!(keychain.get(account).expect("before set").is_none());
+		let _cleanup = Cleanup(&keychain, account);
 		keychain.set(account, "factorai test", "one").expect("set");
-		keychain.set(account, "factorai test", "two").expect("replace");
-		assert_eq!(keychain.get(account), Ok(Some("two".into())));
+		assert!(keychain.get(account).expect("get").as_deref() == Some("one"));
+		let other = platform::System::new(&format!("{service}.dev"));
+		assert!(other.get(account).expect("different service").is_none());
+		assert!(keychain.get("other").expect("different account").is_none());
+		#[cfg(windows)]
+		assert!(keychain.get("ROUND-TRIP").expect("different case").is_none());
+		let replacement = "deux\0clé";
+		keychain.set(account, "factorai test", replacement).expect("replace");
+		assert!(keychain.get(account).expect("get replacement").as_deref() == Some(replacement));
 		keychain.delete(account).expect("delete");
-		assert_eq!(keychain.get(account), Ok(None));
+		assert!(keychain.get(account).expect("after delete").is_none());
+		keychain.delete(account).expect("delete twice");
 	}
 }

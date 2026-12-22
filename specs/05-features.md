@@ -40,7 +40,7 @@ scan a sidebar for.
 
 ### Windows and WSL workspaces
 
-On Windows the top bar names the host for the whole window (ADR-0089).
+On Windows the top bar names the host for the whole window (ADR-0095).
 **Windows** opens a menu of installed WSL distributions. Listing them is
 on demand and leaves stopped distributions stopped. Choosing one opens a
 separate window for it and can start the distribution. That window names
@@ -2582,6 +2582,10 @@ creates one and a line saying the Read permission is enough. **Connect** checks
 the key with Linear and only then keeps it. A refused key stays in the field to
 be corrected, and a connection that already existed is left as it was.
 
+The card names Windows Credential Manager in a native Windows workspace.
+In a WSL window it describes the Linux keychain in that distribution. Only
+Linux falls back to a private file when there is no keychain (ADR-0095).
+
 **This card writes as you click, like Profiles**: it takes nothing from the
 draft, shows no dirty dot, and Cancel does not undo it.
 
@@ -2946,7 +2950,7 @@ signature in the background. On Linux and macOS it replaces the application
 on disk, then announces that a restart will use it. Nothing restarts itself
 (ADR-0010).
 
-**Windows** (ADR-0089). Alpha and stable both include the x64 NSIS installer
+**Windows** (ADR-0095). Alpha and stable both include the x64 NSIS installer
 and its updater signature. The manifest must name that installer under
 `windows-x86_64`. A PR test installer is a separate unsigned CI artifact.
 Windows installation exits the running process, so only download in the
@@ -4228,7 +4232,7 @@ When the user closes the window:
    Tauri's exit promises to run.
 4. **Nothing live** — the close proceeds untouched.
 5. **WSL session counts unavailable** — when the distribution does not
-   answer the quit check, Rust sends `null` for both counts (ADR-0089).
+   answer the quit check, Rust sends `null` for both counts (ADR-0095).
    Ask for confirmation and say that quitting terminates any sessions
    still running in this workspace. Cancel leaves the window open.
 
@@ -8293,7 +8297,9 @@ writes to Linear.
 
 ### The connection
 
-**One workspace.** Connecting another replaces the first and deletes its key.
+**One Linear workspace per host.** Connecting another replaces the first
+and deletes its key on that host. Windows and each WSL distribution connect
+independently (ADR-0095).
 The tables carry the workspace, so a second one later is not a migration.
 
 **Who you are is known without the key.** `tracker_connections`

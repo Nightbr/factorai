@@ -250,7 +250,7 @@ actions never write the second.
 per query from the sessions of every discovered directory linked to the folder:
 they change whenever the indexer runs, and a stale count is worse than a join.
 
-**The host owns the database** (ADR-0089). One database per distribution,
+**The host owns the database** (ADR-0095). One database per distribution,
 one on Windows. The window selects the host, so identical project paths or
 agent session IDs in two distributions cannot alias. A project on the Windows
 drive belongs in the Windows window. The old WSLg drive badge is retired.
@@ -757,7 +757,9 @@ why a session list is the opposite shape and does not want one. See F2.
 
 **The key is not here**, and `secret_home` is why it need not be: the row answers
 "connected as whom" without opening the keychain. The keychain item, or the file
-under `credentials/` in the data directory, is named `linear-<workspace_id>`.
+under `credentials/` in the data directory, uses account `linear-<workspace_id>`.
+Windows Credential Manager compares target names case-insensitively, so the
+target is the bundle identifier, a slash and the account's hex-encoded bytes.
 
 **One row per tracker today**, enforced by `services/linear.rs`. The primary key
 carries the workspace so that a second one is not a table rebuild.

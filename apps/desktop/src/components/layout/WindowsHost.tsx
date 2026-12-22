@@ -23,7 +23,7 @@ import { ChevronDown, ExternalLink } from 'lucide-react';
 import { useEffect, useState } from 'react';
 
 /** Opening a distribution creates its own workspace window. The original
- *  window keeps its sessions, drafts and Windows project list (ADR-0089). */
+ *  window keeps its sessions, drafts and Windows project list (ADR-0095). */
 export function WindowsHost() {
 	if (distro) {
 		return (

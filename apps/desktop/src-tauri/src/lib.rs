@@ -49,7 +49,7 @@ mod wire;
 #[cfg(not(feature = "desktop"))]
 pub use server::run;
 
-/// A host owns its own database, watchers, scheduler and agent processes (ADR-0089).
+/// A host owns its own database, watchers, scheduler and agent processes (ADR-0095).
 fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> AppState {
 	let db = Db::open(&data_dir).expect("failed to open db");
 
@@ -113,8 +113,8 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 	// conversation. See `TerminalManager::resume_cwd`.
 	let session_db = db.clone();
 	let secrets = Arc::new(services::secrets::SecretStore::for_system(identifier, &data_dir));
- let linear = Arc::new(services::linear::Client::for_app());
- let terminals = TerminalManager::for_app(app.clone(), cd.clone(), ui.clone(), db.clone())
+	let linear = Arc::new(services::linear::Client::for_app());
+	let terminals = TerminalManager::for_app(app.clone(), cd.clone(), ui.clone(), db.clone())
 		.with_user_binary(Arc::new(move |agent| {
 			services::settings::binary_override(&settings_db, agent)
 		}))
@@ -215,27 +215,33 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 				})
 			},
 		})
-// Resolve the project tracker on the host for each linkIssue call (F34).
-.with_issue_linker(services::terminal::IssueLinker {
-					offered: {
-						let db = db.clone();
-						Arc::new(move |project_id| {
-							let tracker = db.read(|c| services::issues::tracker_of(c, project_id));
-							matches!(tracker, Ok(models::TrackerChoice::Linear))
-						})
-					},
-					link: {
-						let app = app.clone();
- let db = db.clone();
- let secrets = secrets.clone();
- let linear = linear.clone();
-						Arc::new(move |project_id, named, session| {
-							Box::pin(commands::issues::link_for_agent(
-								app.clone(), db.clone(), secrets.clone(), linear.clone(), project_id, named, session,
-							))
-						})
-					},
-				});
+		// Resolve the project tracker on the host for each linkIssue call (F34).
+		.with_issue_linker(services::terminal::IssueLinker {
+			offered: {
+				let db = db.clone();
+				Arc::new(move |project_id| {
+					let tracker = db.read(|c| services::issues::tracker_of(c, project_id));
+					matches!(tracker, Ok(models::TrackerChoice::Linear))
+				})
+			},
+			link: {
+				let app = app.clone();
+				let db = db.clone();
+				let secrets = secrets.clone();
+				let linear = linear.clone();
+				Arc::new(move |project_id, named, session| {
+					Box::pin(commands::issues::link_for_agent(
+						app.clone(),
+						db.clone(),
+						secrets.clone(),
+						linear.clone(),
+						project_id,
+						named,
+						session,
+					))
+				})
+			},
+		});
 	let live = terminals.clone();
 	let reap = terminals.clone();
 	let indexer = Arc::new(
@@ -281,8 +287,8 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 		watch: watch.clone(),
 		file_watch: Arc::new(services::file_watch::FileWatch::new()),
 		media: Arc::new(std::sync::OnceLock::new()),
-secrets,
-linear,
+		secrets,
+		linear,
 		#[cfg(not(feature = "desktop"))]
 		published_media: Default::default(),
 		webview_health,
@@ -376,16 +382,16 @@ pub fn run() {
 		commands::forge::validate_glab_binary,
 		commands::forge::forge_pull_requests,
 		commands::linear::linear_status,
-			commands::linear::linear_connect,
-			commands::linear::linear_disconnect,
-			commands::issues::linked_issues,
-			commands::issues::refresh_issues,
-			commands::issues::search_issues,
-			commands::issues::link_issue,
-			commands::issues::unlink_issue,
-			commands::issues::default_tracker,
-			commands::issues::set_project_tracker,
-			commands::sessions::clear_session_worktree,
+		commands::linear::linear_connect,
+		commands::linear::linear_disconnect,
+		commands::issues::linked_issues,
+		commands::issues::refresh_issues,
+		commands::issues::search_issues,
+		commands::issues::link_issue,
+		commands::issues::unlink_issue,
+		commands::issues::default_tracker,
+		commands::issues::set_project_tracker,
+		commands::sessions::clear_session_worktree,
 		commands::sessions::set_session_worktree,
 		commands::settings::get_setting,
 		commands::updates::check_update,

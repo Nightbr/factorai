@@ -35,6 +35,9 @@ for (const host of ['Windows', 'WSL']) {
 			windows ? 'C:\\Tools\\claude.exe' : '/path/to/claude',
 		);
 		await page.getByTestId('settings-nav-integrations').click();
+		await expect(page.getByTestId('settings-integration-linear')).toContainText(
+			windows ? 'Windows Credential Manager' : 'Linux keyring',
+		);
 		const field = page.getByTestId('settings-gh-binary');
 		await expect(field).toHaveAttribute(
 			'placeholder',
@@ -55,6 +58,23 @@ for (const host of ['Windows', 'WSL']) {
 			});
 	});
 }
+
+test('@smoke Windows connects and disconnects Linear without a private file', async ({ page }) => {
+	await installMockBridge(page, { projects: [] });
+	await page.goto('/');
+	await page.getByTestId('open-settings').click();
+	await page.getByTestId('settings-nav-integrations').click();
+	const card = page.getByTestId('settings-integration-linear');
+	await expect(card).toContainText('Windows Credential Manager');
+	await expect(card).not.toContainText('private file');
+	const key = card.getByTestId('settings-linear-key');
+	await key.fill('lin_api_made_up');
+	await key.press('Enter');
+	await expect(card.getByTestId('settings-linear-state')).toHaveText(/^connected$/i);
+	await expect(card.getByTestId('settings-linear-unencrypted')).toHaveCount(0);
+	await card.getByTestId('settings-linear-disconnect').click();
+	await expect(key).toHaveValue('');
+});
 
 test('@smoke Windows Ctrl+K offers Ctrl+Q and routes Add a project through WSL confirmation', async ({
 	page,

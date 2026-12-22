@@ -156,7 +156,7 @@ not gate it.
 - GitHub Action: `tauri build` on tag push, attach artifacts to release.
 - Manual smoke test pass on macOS arm64, Ubuntu 24 and Windows x64.
   Exercise WebView2 with a native project and a WSL 2 project in separate
-  windows (ADR-0089).
+  windows (ADR-0095).
 
 **Exit criteria.**
 - A teammate can install the .dmg, .AppImage or Windows .exe and use factorai for an
@@ -254,7 +254,7 @@ cost of shipping without them was stated in the M6 block of `roadmap/TODO.md`
    stop there. The crash screen (F17) builds a report the user files
    themselves.
 9. ~~**Windows support.**~~ The first installer used WSLg (ADR-0044).
-   ADR-0089 replaces it with a native x64 installer and optional WSL 2
+   ADR-0095 replaces it with a native x64 installer and optional WSL 2
    workspaces. ARM64 and Authenticode signing remain separate work.
 10. **Mobile / iPad.** Tauri 2 supports mobile. Probably never useful
     for this product, but it's on the table.

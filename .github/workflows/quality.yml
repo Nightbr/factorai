@@ -155,6 +155,11 @@ jobs:
           services::ide:: services::profiles:: services::watcher:: agents::claude:: agents::codex::
           services::jsonl:: services::updates:: services::forge:: services::glab::
           services::osc_status:: services::terminal:: services::terminal_output::
+          services::secrets:: services::linear:: services::issues:: services::issue_keys::
+      - name: Test Windows Credential Manager with a disposable credential
+        run: cargo test --locked --lib system_keychain_round_trip -- --ignored
+      - name: Check Linear connection and issue linking offline
+        run: cargo test --locked --test linear_connection --test linked_issues
       - name: Check that Codex child rollouts stay read-only on Windows
         run: cargo test --locked --test indexer_integration -- codex_children_stay_read_only
 
