@@ -18,7 +18,7 @@ import {
 	specsFor,
 	withPhysicalDigit,
 } from '@lib/keymap';
-import { isMacOS } from '@lib/platform';
+import { platform as currentPlatform } from '@lib/platform';
 import { useRecordingStore } from '@store/recordingStore';
 
 const PRESS_A_DIGIT = {
@@ -58,7 +58,7 @@ interface KeyboardSectionProps {
  * `Cmd+Q` and the webview never sees the key.
  */
 export function KeyboardSection({ value, onChange }: KeyboardSectionProps) {
-	const platform = isMacOS() ? 'mac' : 'linux';
+	const platform = currentPlatform();
 	const keymap = mergeKeymap(value);
 	const [recordingFor, setRecordingFor] = useState<ShortcutAction | null>(null);
 	// Why the last recording on a row was refused. Cleared by the next attempt.
@@ -115,7 +115,10 @@ export function KeyboardSection({ value, onChange }: KeyboardSectionProps) {
 		if (spec?.digits === true) {
 			const binding = digitsBinding(recorded, lastCode.current, platform);
 			if (isDigitsRefusal(binding)) {
-				setRefusal({ action, reason: DIGITS_REFUSALS[binding][platform] });
+				setRefusal({
+					action,
+					reason: DIGITS_REFUSALS[binding][platform === 'mac' ? 'mac' : 'linux'],
+				});
 				return;
 			}
 			hotkey = binding;

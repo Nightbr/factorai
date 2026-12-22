@@ -1,6 +1,6 @@
 import type { GitWorktree } from '@factorai/types';
 import { useQuery } from '@tanstack/react-query';
-import { isWithin } from '@lib/paths';
+import { basename, isWithin } from '@lib/paths';
 import { cmd } from '@lib/tauri';
 import { queryKeys } from '@lib/queryKeys';
 
@@ -76,11 +76,4 @@ export function checkoutContaining(
  */
 export function checkoutLabel(worktree: GitWorktree): string {
 	return worktree.name ?? basename(worktree.path);
-}
-
-/** Last path segment. Trailing separators are trimmed first, since git reports
- *  paths both ways. */
-function basename(path: string): string {
-	const parts = path.replace(/\/+$/, '').split('/');
-	return parts[parts.length - 1] || path;
 }

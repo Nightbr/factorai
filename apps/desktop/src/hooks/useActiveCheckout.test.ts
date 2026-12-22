@@ -55,6 +55,16 @@ function session(over: Partial<SessionSummary> = {}): SessionSummary {
 /** The precedence between four signals, which is the whole of F21's resolution
  *  and the part that keeps being got wrong by one step. */
 describe('resolveCheckout', () => {
+	it('matches git and agent spellings of a Windows checkout, preserving git’s path', () => {
+		const checkout = { ...linked, path: 'C:\\Dev\\Feature' };
+		const roots = [main, checkout];
+		expect(resolveCheckout(roots, 'c:/dev/feature', session())).toBe(checkout);
+		expect(resolveCheckout(roots, undefined, session({ worktree: 'C:/Dev/Feature' }))).toBe(
+			checkout,
+		);
+		expect(resolveCheckout(WORKTREES, WORKTREE.toUpperCase(), session())).toBe(main);
+	});
+
 	it('prefers this run’s signal over the persisted row', () => {
 		const resolved = resolveCheckout(WORKTREES, WORKTREE, session({ worktree: PROJECT }));
 		expect(resolved?.path).toBe(WORKTREE);

@@ -1,3 +1,5 @@
+import { WslConnection } from '@components/layout/WindowsHost';
+import { distro } from '@lib/wsl';
 import { Toaster } from '@factorai/ui';
 import { CommandPalette } from '@components/palette/CommandPalette';
 import { useMatches } from '@tanstack/react-router';
@@ -238,6 +240,7 @@ export function AppShell({ children }: AppShellProps) {
 			}`}
 		>
 			<TopBar />
+			{distro && <WslConnection />}
 			<div ref={row} className="flex min-h-0 flex-1">
 				<aside
 					data-testid="sidebar"

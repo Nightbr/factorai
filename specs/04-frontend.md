@@ -105,6 +105,26 @@ route content, and the right-hand panel.
    w-64                                              200–600px, draggable
 ```
 
+## Host identity on Windows
+
+The Windows webview uses one host for all workspace commands (ADR-0098).
+The host menu in `TopBar` lists WSL distributions only when opened. A WSL
+window gets `window.__FACTORAI_DISTRO__` and an optional Linux project path
+in `window.__FACTORAI_PROJECT__` before script evaluation. This lets
+Zustand scope persisted keys by distribution before hydration. Local keys
+stay unchanged. The project to open is consumed once per window so a reload
+cannot silently restore a removed project.
+
+Use the path's syntax for filesystem operations in the renderer. A WSL
+window gets POSIX paths even though its webview runs on Windows. The
+folder picker and external application launcher run on Windows in both
+kinds of window. At that boundary translate between the distribution's
+UNC share and POSIX paths. A disconnected window checks `host_error` at
+startup and listens for `host:disconnected` while open. A confirmed
+disconnect stops the old window's terminal list, resume and receipt retries.
+The visible output remains until the user chooses to reconnect and reload.
+The fresh renderer uses its own delivery epoch (ADR-0086).
+
 ## Starting a session
 
 `useStartSession()` is the single entry point behind both new-session buttons

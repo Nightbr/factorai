@@ -9,15 +9,15 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
+use crate::runtime::State;
 use rusqlite::{params, Connection, OptionalExtension};
-use tauri::State;
 
 use crate::agents::{self, claude, codex};
 use crate::commands::off_main;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
 use crate::models::{ImportCandidate, Project, TrackerChoice};
-use crate::services::{git, wsl};
+use crate::services::git;
 use crate::state::AppState;
 
 /// Columns and aggregates for one workspace row, shared by every query that
@@ -42,14 +42,9 @@ const PROJECT_SELECT: &str = "SELECT p.id, p.real_path, p.display_name, p.missin
 	LEFT JOIN profiles pr ON pr.id = pp.profile_id";
 
 fn map_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
-	let real_path: String = row.get(1)?;
 	Ok(Project {
 		id: row.get(0)?,
-		// Computed here rather than stored, so it covers every project that was
-		// ever added — including the ones added before this existed, and the
-		// ones added on a machine that was not WSL (ADR-0044).
-		windows_filesystem: wsl::is_windows_filesystem(Path::new(&real_path)),
-		real_path,
+		real_path: row.get(1)?,
 		display_name: row.get(2)?,
 		missing: row.get::<_, i64>(3)? != 0,
 		session_count: row.get(4)?,
@@ -60,7 +55,7 @@ fn map_project(row: &rusqlite::Row<'_>) -> rusqlite::Result<Project> {
 	})
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn list_projects(state: State<'_, AppState>) -> AppResult<Vec<Project>> {
 	state.db.read(list_projects_in)
 }
@@ -92,7 +87,7 @@ pub fn list_projects_in(conn: &Connection) -> AppResult<Vec<Project>> {
 /// `display_name` is left alone on conflict, and the project keeps the sidebar
 /// row it already has — re-adding a folder must not silently rename it or move
 /// it back to the top.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn add_project(state: State<'_, AppState>, path: String) -> AppResult<Project> {
 	let project = add_project_in(&state.db, &path)?;
 	// Indexing is gated on the workspace, so a folder with history is unsearchable
@@ -116,6 +111,10 @@ pub fn add_project(state: State<'_, AppState>, path: String) -> AppResult<Projec
 /// rules can be tested without a Tauri app.
 pub fn add_project_in(db: &Db, path: &str) -> AppResult<Project> {
 	let raw = PathBuf::from(path);
+	#[cfg(windows)]
+	if crate::services::windows_files::is_wsl_share(&raw) {
+		return Err(AppError::InvalidInput("Open this folder in its WSL workspace.".into()));
+	}
 	if !raw.is_absolute() {
 		return Err(AppError::InvalidInput(format!("not an absolute path: {path}")));
 	}
@@ -134,7 +133,7 @@ pub fn add_project_in(db: &Db, path: &str) -> AppResult<Project> {
 	// folder is admissible **only if an agent already has history for it**.
 	// That is exactly the set the import list can offer, and it excludes a
 	// mistyped path, which no store has ever heard of.
-	let (dir, missing) = match raw.canonicalize() {
+	let (dir, missing) = match dunce::canonicalize(&raw) {
 		Ok(d) => {
 			if !d.is_dir() {
 				return Err(AppError::InvalidInput(format!("not a directory: {path}")));
@@ -194,7 +193,7 @@ pub fn add_project_in(db: &Db, path: &str) -> AppResult<Project> {
 /// in the index: search is scoped to the workspace, so keeping the rows would
 /// mean carrying an index no query can read. Adding the folder back re-parses
 /// it, with progress, from the transcripts that never moved.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn remove_project(state: State<'_, AppState>, id: String) -> AppResult<()> {
 	remove_project_in(&state.db, &id)
 }
@@ -231,7 +230,7 @@ pub fn remove_project_in(db: &Db, id: &str) -> AppResult<()> {
 /// Off the main thread (PERF-07): this reads every directory in the agent's
 /// store twice — once to discover each one's folder, which parses transcripts
 /// until one yields a `cwd`, and again for the per-directory counts.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_import_candidates(
 	state: State<'_, AppState>,
 	agent: Option<String>,
@@ -259,6 +258,18 @@ pub async fn list_import_candidates(
 	off_main(move || import_candidates(agent, &dir, &open_paths)).await
 }
 
+fn local_project(path: &str) -> bool {
+	#[cfg(windows)]
+	{
+		!crate::services::windows_files::is_wsl_share(Path::new(path))
+	}
+	#[cfg(unix)]
+	{
+		let _ = path;
+		true
+	}
+}
+
 /// The walk itself, so the command above is only the part that needs `State`.
 fn import_candidates(
 	agent: &str,
@@ -280,7 +291,8 @@ fn import_candidates(
 		// Codex keys by the folder itself, so every folder is known.
 		codex::folder_stats(store)
 			.into_iter()
-			.map(|(cwd, stats)| candidate(cwd.clone(), cwd, stats))
+			.filter(|(cwd, _)| local_project(cwd))
+			.map(|(cwd, stats)| candidate(cwd.clone(), agents::workspace_path(cwd), stats))
 			.collect()
 	} else {
 		claude::discover(store)
@@ -290,7 +302,7 @@ fn import_candidates(
 				// import: the workspace is keyed by folder, and we don't know
 				// which one this is. Listing it would offer an action that
 				// cannot work.
-				let real_path = d.real_path?;
+				let real_path = d.real_path.filter(|p| local_project(p))?;
 				let stats = claude::dir_stats(&store.join("projects").join(&d.key));
 				Some(candidate(d.key, real_path, stats))
 			})
@@ -307,7 +319,7 @@ fn import_candidates(
 	Ok(out)
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn resolve_project_path(state: State<'_, AppState>, id: String) -> AppResult<Option<String>> {
 	state.db.with(|conn| {
 		Ok(conn
@@ -434,8 +446,11 @@ fn link_worktrees(conn: &Connection, owner: &CheckoutOwners) -> AppResult<()> {
 
 	let mut stmt = conn.prepare("UPDATE discovered_projects SET project_id = ?2 WHERE id = ?1")?;
 	for (id, real_path) in unlinked {
+		if !local_project(&real_path) {
+			continue;
+		}
 		let canonical =
-			std::fs::canonicalize(&real_path).unwrap_or_else(|_| PathBuf::from(&real_path));
+			dunce::canonicalize(&real_path).unwrap_or_else(|_| PathBuf::from(&real_path));
 		if let Some(project_id) = owner.get(&canonical) {
 			stmt.execute(params![id, project_id])?;
 		}
@@ -477,6 +492,66 @@ mod tests {
 
 	const CODEX_FIXTURE: &str =
 		concat!(env!("CARGO_MANIFEST_DIR"), "/../../../tests/fixtures/codex");
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_add_never_uses_a_wsl_share_as_a_native_checkout() {
+		let dir = tempfile::tempdir().expect("scratch");
+		let db = Db::open(&dir.path().join("data")).expect("database");
+		for unc in [
+			r"\\wsl.localhost\Ubuntu\home\user",
+			r"\\WSL$\Debian\src",
+			r"\\?\UNC\wsl.localhost\Ubuntu\src",
+			"//wsl.localhost/Ubuntu/home",
+		] {
+			assert!(!local_project(unc), "{unc}");
+			assert!(matches!(add_project_in(&db, unc), Err(AppError::InvalidInput(_))));
+		}
+		assert!(local_project(r"C:\work\repo"));
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_index_finds_a_local_project_with_spaces() {
+		use crate::services::{indexer::Indexer, profiles};
+		use std::sync::Arc;
+		let dir = tempfile::tempdir().expect("scratch");
+		let db = Db::open(&dir.path().join("data")).expect("database");
+		let store = dir.path().join(".claude");
+		let root = dir.path().join("my project");
+		std::fs::create_dir_all(&root).expect("create project");
+		profiles::ensure_default(&db, &store).expect("profile");
+		let project = add_project_in(&db, root.to_str().expect("path")).expect("add");
+		assert_eq!(project.display_name, "my project");
+		assert!(!project.real_path.starts_with(r"\\?\"));
+		let sid = uuid::Uuid::new_v4().to_string();
+		let file = claude::transcript_path(&store, &root, &sid);
+		std::fs::create_dir_all(file.parent().expect("transcript dir")).expect("make store");
+		let line = serde_json::json!({
+			"type": "user", "uuid": uuid::Uuid::new_v4(), "sessionId": sid,
+			"cwd": root.to_string_lossy().replace('\\', "/"),
+			"message": { "role":"user", "content":"Hello" }
+		});
+		std::fs::write(file, format!("{line}\n")).expect("message");
+		let open = [project.real_path.clone()];
+		assert!(import_candidates(agents::CLAUDE, &store, &open).expect("import")[0].already_open);
+		let codex_store = dir.path().join(".codex");
+		let day = codex_store.join(r"sessions\2026\12\21");
+		std::fs::create_dir_all(&day).expect("codex store");
+		let rollout = day.join(format!("rollout-now-{sid}.jsonl"));
+		let verbatim = format!(r"\\?\{}", project.real_path);
+		let meta = serde_json::json!({"type":"session_meta","payload":{"id":sid,"cwd":verbatim}});
+		std::fs::write(&rollout, format!("{meta}\n")).expect("codex rollout");
+		let imports = import_candidates(agents::CODEX, &codex_store, &open).expect("import");
+		assert!(imports[0].already_open);
+		assert_eq!(imports[0].key, verbatim);
+		assert_eq!(codex::discover(&codex_store)[0].real_path, Some(project.real_path));
+		assert_eq!(codex::find_by_prefix(&codex_store, &sid[..8], &root), Some((sid, rollout)));
+		let indexer = Indexer::with_callbacks(db.clone(), Arc::new(|_| {}), Arc::new(|_| {}));
+		indexer.full_scan().expect("scan");
+		let projects = db.with(list_projects_in).expect("projects");
+		assert_eq!(projects[0].session_count, 1);
+	}
 
 	#[test]
 	fn codex_candidates_are_keyed_by_folder_and_marked_when_open() {

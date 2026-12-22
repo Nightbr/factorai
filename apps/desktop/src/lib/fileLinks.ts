@@ -7,19 +7,18 @@
  * `components/terminal/fileLinkProvider.ts`. This half is the part a second
  * consumer — a rendered transcript — would reuse unchanged, and the split
  * exists so that it can be, not because it is being.
- *
- * POSIX separators throughout, like `lib/paths.ts`: macOS and Linux only.
  */
 
 import type { PathKind } from '@factorai/types';
+import { isWindowsPath, isWithin, resolvePath } from '@lib/paths';
 import { cmd } from '@lib/tauri';
 
-/** Characters a path can be made of. Deliberately excludes `:` — a colon is
+/** Characters a path can be made of. Except for a drive letter, a colon is
  *  handled as the `:line:col` suffix, which is also what keeps `see:src/foo.ts`
  *  and a `12:34:56` timestamp from being read as paths. Also excludes the space,
  *  which is F19's one stated limit: nothing in the output quotes a path, so
  *  there is no way to know where one with a space in it ends. */
-const TOKEN = /[A-Za-z0-9_@+~./-]+/g;
+const TOKEN = /(?:[a-z]:(?=[\\/]))?[a-z0-9_@+~.\\/-]+/gi;
 
 /** A `:42` or `:42:7` immediately after a token. */
 const POSITION = /^:(\d+)(?::(\d+))?/;
@@ -65,7 +64,7 @@ interface PathCandidate {
  */
 export function looksLikePath(token: string): boolean {
 	if (!token) return false;
-	if (token.includes('/')) return token.replace(/\//g, '') !== '';
+	if (/[\\/]/.test(token)) return token.replace(/[\\/]/g, '') !== '';
 	return DOTFILE.test(token) || DOTTED.test(token);
 }
 
@@ -120,26 +119,6 @@ export function findCandidates(text: string): PathCandidate[] {
 	return out;
 }
 
-/** Collapse `.` and `..` segments and duplicate separators. Purely textual —
- *  symlinks are the filesystem's business, and `path_kinds` asks it. */
-export function normalizePosix(path: string): string {
-	const absolute = path.startsWith('/');
-	const out: string[] = [];
-	for (const segment of path.split('/')) {
-		if (!segment || segment === '.') continue;
-		if (segment === '..') {
-			// A `..` that would climb past the root is dropped, not kept: `/..`
-			// is `/` on every filesystem we target.
-			if (out.length && out[out.length - 1] !== '..') out.pop();
-			else if (!absolute) out.push('..');
-			continue;
-		}
-		out.push(segment);
-	}
-	const joined = out.join('/');
-	return absolute ? `/${joined}` : joined;
-}
-
 /** Where a relative path might be rooted. */
 export interface ResolveContext {
 	/** Absolute directories to try, in order. F19's chain is the session's cwd
@@ -158,17 +137,21 @@ export interface ResolveContext {
  * that exists. That is what makes the cwd → project-root fallback safe.
  */
 export function candidatePaths(raw: string, ctx: ResolveContext): string[] {
-	if (raw.startsWith('/')) return [normalizePosix(raw)];
+	// Link discovery runs on hover (F19). Text printed by a process must
+	// never initiate a connection to a UNC server or start a WSL host.
+	if (/^[\\/]{2}/.test(raw)) return [];
+	if (isWindowsPath(raw) && ctx.bases.length && !ctx.bases.some(isWindowsPath)) return [];
+	if (isWindowsPath(raw) || raw.startsWith('/')) return [resolvePath(ctx.bases[0] ?? '', raw)];
 
-	if (raw === '~' || raw.startsWith('~/')) {
+	if (raw === '~' || raw.startsWith('~/') || raw.startsWith('~\\')) {
 		if (!ctx.home) return [];
-		return [normalizePosix(`${ctx.home}/${raw.slice(1)}`)];
+		return [resolvePath(ctx.home, raw.slice(2))];
 	}
 
 	const seen = new Set<string>();
 	for (const base of ctx.bases) {
 		if (!base) continue;
-		seen.add(normalizePosix(`${base}/${raw}`));
+		seen.add(resolvePath(base, raw));
 	}
 	return [...seen];
 }
@@ -246,13 +229,6 @@ export async function classify(paths: string[], now = Date.now()): Promise<Map<s
 	return known;
 }
 
-/** Is `path` inside `base`, or `base` itself? Prefix matching on a separator
- *  boundary, so `/project2` is not inside `/project`. */
-function isUnder(path: string, base: string): boolean {
-	const root = base.endsWith('/') ? base.slice(0, -1) : base;
-	return path === root || path.startsWith(`${root}/`);
-}
-
 /** A candidate that turned out to be real, and therefore is a link. */
 export interface ResolvedLink extends PathCandidate {
 	/** Absolute, normalised. */
@@ -287,7 +263,7 @@ export async function resolveLinks(text: string, ctx: ResolveContext): Promise<R
 			// shows this project. `~/.claude/projects/` exists and is interesting,
 			// and clicking it would do nothing at all — a link that underlines and
 			// then ignores you is worse than plain text.
-			if (kind === 'directory' && ctx.bases.some((base) => isUnder(path, base))) {
+			if (kind === 'directory' && ctx.bases.some((base) => isWithin(path, base))) {
 				links.push({ ...candidate, path, kind });
 				return;
 			}

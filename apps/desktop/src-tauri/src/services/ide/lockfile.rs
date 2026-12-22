@@ -20,6 +20,7 @@
 
 use std::fs;
 use std::io;
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
@@ -68,7 +69,7 @@ pub struct Lockfile {
 	pub pid: u32,
 	pub ide_name: String,
 	pub transport: String,
-	/// Always false here: v1 is macOS and Linux only.
+	/// The host running the agent and its loopback servers (ADR-0098).
 	pub running_in_windows: bool,
 	pub auth_token: String,
 }
@@ -81,7 +82,7 @@ impl Lockfile {
 			pid: std::process::id(),
 			ide_name: IDE_NAME.to_string(),
 			transport: TRANSPORT.to_string(),
-			running_in_windows: false,
+			running_in_windows: cfg!(windows),
 			auth_token: new_token(),
 		}
 	}
@@ -135,6 +136,19 @@ fn write_private(path: &Path, body: &[u8]) -> io::Result<()> {
 	file.set_permissions(fs::Permissions::from_mode(0o600))?;
 	file.write_all(body)?;
 	file.sync_all()
+}
+
+/// Create a new file under a protected, owner-only DACL before writing
+/// the token. Publishing by rename also replaces any stale permissive ACL.
+#[cfg(windows)]
+fn write_private(path: &Path, body: &[u8]) -> io::Result<()> {
+	use std::io::Write;
+	let parent = path.parent().ok_or_else(|| io::Error::other("missing lock directory"))?;
+	let mut file = crate::services::windows_files::private_tempfile(parent)?;
+	file.write_all(body)?;
+	file.as_file().sync_all()?;
+	file.into_temp_path().persist(path).map_err(|e| e.error)?;
+	Ok(())
 }
 
 /// Delete the handle for `port`. Missing is success: the caller is a teardown
@@ -194,11 +208,32 @@ pub fn sweep(claude_dir: &Path, is_alive: impl Fn(u32) -> bool) -> usize {
 	removed
 }
 
+#[cfg(windows)]
+pub fn pid_is_alive(pid: u32) -> bool {
+	use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INVALID_PARAMETER, WAIT_OBJECT_0};
+	use windows_sys::Win32::System::Threading::{
+		OpenProcess, WaitForSingleObject, PROCESS_SYNCHRONIZE,
+	};
+	// SAFETY: only query process lifetime. Access denied is inconclusive,
+	// so only remove a lock on definite absence or a signalled process.
+	unsafe {
+		let process = OpenProcess(PROCESS_SYNCHRONIZE, 0, pid);
+		if process.is_null() {
+			return io::Error::last_os_error().raw_os_error()
+				!= Some(ERROR_INVALID_PARAMETER as i32);
+		}
+		let stopped = WaitForSingleObject(process, 0) == WAIT_OBJECT_0;
+		CloseHandle(process);
+		!stopped
+	}
+}
+
 /// Is a pid live? Signal 0 checks for existence without delivering anything.
 ///
 /// It cannot distinguish "gone" from "alive but owned by someone else", and
 /// that asymmetry is the safe way round: a pid we cannot signal reads as alive,
 /// so the sweep leaves the file rather than deleting a stranger's.
+#[cfg(unix)]
 pub fn pid_is_alive(pid: u32) -> bool {
 	// SAFETY: `kill` with signal 0 performs error checking only — it delivers no
 	// signal and touches no memory of ours. The cast is to the platform's own
@@ -235,7 +270,7 @@ mod tests {
 		}
 		assert_eq!(json["transport"], "ws");
 		assert_eq!(json["ideName"], IDE_NAME);
-		assert_eq!(json["runningInWindows"], false);
+		assert_eq!(json["runningInWindows"], cfg!(windows));
 		assert_eq!(json["workspaceFolders"], serde_json::json!(["/home/u/proj"]));
 	}
 
@@ -251,12 +286,13 @@ mod tests {
 		write(dir.path(), 51234, &lock).unwrap();
 
 		let path = path_for(dir.path(), 51234);
-		let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
-		assert_eq!(mode, 0o600, "the file holds a token; nobody else may read it");
+		#[cfg(unix)]
+		assert_eq!(fs::metadata(&path).expect("metadata").permissions().mode() & 0o777, 0o600);
 		assert_eq!(read(&path).unwrap(), lock);
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn rewriting_re_asserts_the_mode_of_a_file_that_already_existed() {
 		let dir = claude_dir();
 		fs::create_dir_all(super::dir(dir.path())).unwrap();
@@ -268,6 +304,19 @@ mod tests {
 
 		let mode = fs::metadata(&path).unwrap().permissions().mode() & 0o777;
 		assert_eq!(mode, 0o600, "an inherited mode is not a reason to leak a token");
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_lockfile_replaces_a_stale_one_and_reports_the_native_host() {
+		let dir = claude_dir();
+		let lock = Lockfile::new(r"C:\code");
+		let path = path_for(dir.path(), 51234);
+		write(dir.path(), 51234, &Lockfile::new("old")).expect("stale handle");
+		write(dir.path(), 51234, &lock).expect("new handle");
+		assert!(lock.running_in_windows);
+		assert_eq!(read(&path), Some(lock));
+		assert!(pid_is_alive(std::process::id()));
 	}
 
 	#[test]

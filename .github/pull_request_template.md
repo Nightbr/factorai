@@ -27,7 +27,7 @@ CI runs the whole gate except `pnpm e2e` (Playwright). Tick what you ran.
 - [ ] `pnpm e2e`
 - [ ] Used the change in the real window (`pnpm dev`), which UI and behaviour
       changes need: type checking does not validate UX
-- Platform: <!-- macOS / Linux / Windows via WSL 2 -->
+- Platform: <!-- macOS / Linux / Windows / Windows with WSL 2 -->
 
 ## Screenshots or video
 

@@ -28,7 +28,7 @@ describe('the shipped map', () => {
 		expect(new Set(bound).size).toBe(bound.length);
 	});
 
-	it('passes the attention chord through xterm and honours overrides on either platform', () => {
+	it('passes the attention chord through xterm and honours overrides', () => {
 		const bound = mergeKeymap({ nextAttention: 'Mod+Shift+Y' });
 		expect(defaultKeymap().nextAttention).toBe('Mod+Shift+A');
 		expect(hotkeysOverTerminal(bound)).toContain('Mod+Shift+Y');
@@ -37,9 +37,10 @@ describe('the shipped map', () => {
 		expect(mergeKeymap({ nextAttention: null }).nextAttention).toBeNull();
 	});
 
-	it('hides the Linux-only rows on macOS', () => {
+	it('leaves Quit to the app menu on macOS', () => {
 		expect(specsFor('mac').some((s) => s.action === 'quit')).toBe(false);
 		expect(specsFor('linux').some((s) => s.action === 'quit')).toBe(true);
+		expect(specsFor('windows').some((s) => s.action === 'quit')).toBe(true);
 	});
 });
 
@@ -400,4 +401,9 @@ describe('the palette reads the same registry (F32, ADR-0087)', () => {
 			expect(keymap[action]).toBeNull();
 		}
 	});
+});
+
+it('uses Control for Mod on Windows', () => {
+	expect(displayChord('switchToTab', 'Mod+1', 'windows')).toBe('Ctrl+1–9');
+	expect(displayChord('nextAttention', 'Mod+Shift+A', 'windows')).toBe('Ctrl+Shift+A');
 });

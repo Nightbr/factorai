@@ -1,3 +1,4 @@
+import { basename } from '@lib/paths';
 import { ImageView } from '@components/viewer/ImageView';
 import { MediaView } from '@components/viewer/MediaView';
 import { MarkdownView } from '@components/viewer/MarkdownView';
@@ -51,11 +52,6 @@ import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
  * and the expand modal all render this same component (ADR-0037). Everything
  * host-shaped — size, tabs, dismissal — belongs to the host.
  */
-
-function basename(path: string): string {
-	const i = path.lastIndexOf('/');
-	return i >= 0 ? path.slice(i + 1) : path;
-}
 
 /**
  * pdf.js is a PDF implementation, ~1MB of it, and this is the only thing that

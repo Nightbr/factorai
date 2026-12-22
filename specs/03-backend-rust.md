@@ -111,6 +111,51 @@ and two migrations, and it split `models/` into five files that have never
 existed. It is the map somebody reads to decide where a new command goes, so a
 stale one sends the work to the wrong file.
 
+## Windows and WSL 2 (ADR-0098)
+
+When a folder picker yields a WSL share, connect to its distribution before
+adding the project. Reject `\\wsl.localhost` and `\\wsl$` as native project
+or profile roots. Skip those paths during Windows store reconciliation to
+avoid starting a distribution in the background. Exclude WSL shares from
+Windows agent directory and executable discovery, including inherited
+environment settings.
+
+Windows shell commands are local. `list_wsl_hosts()` returns distribution
+names without starting them. `open_wsl_host({ distro, project })` opens a
+separate native window, optionally with an absolute Linux folder. The
+window receives its distro and initial folder before renderer startup.
+`host_home()` returns the Linux home path for terminal path expansion.
+`quit_counts` is internal to the stdio transport. A timeout produces a
+quit confirmation with unknown counts. The shell checks the bundled
+server digest before reuse and installs a replacement atomically when
+the bytes differ.
+`host_error()` returns a nullable connection error. `host:disconnected`
+carries the failure message and `reconnect_host()` retries and reloads.
+
+One long-lived child runs the packaged `factorai-server`. Protocol 1
+uses LF-terminated JSON, with a version handshake, multiplexed request IDs,
+tagged command errors and unsolicited events. Payloads and command argument
+names match the desktop contract. Each frame, including its delimiter,
+is limited to 96 MiB. Oversized requests or replies fail individually.
+Terminal input and resizes are ordered per PTY. A blocked paste leaves
+Stop, quit and other terminals responsive. Output receipts, focus and
+resume commands reach the host in wire order, independently of blocked
+writes and resizes. The host retains outstanding bytes across renderer
+reloads (ADR-0086). Terminal bytes stay base64. Logs go to stderr. Media previews retain their authenticated HTTP Range URL in the
+native window. The Linux probe returns an opaque handle only. The Windows
+media server reads chunks of at most 64 KiB with internal `media_read`
+requests over stdio. No connection to Linux loopback is needed.
+
+The server owns the entire host state, including the scheduler,
+watchers and both loopback bridges. Unread replies and acknowledgements use
+the host's index. Forge commands run the host's own `gh` or `glab` with that
+host's settings and credentials. Both spawn commands use the renderer's
+`terminalId` unchanged, including across stdio (ADR-0085).
+A disconnect rejects outstanding calls
+and ends the server and its terminals. On EOF the Linux server adopts and
+reaps remaining descendants, including background jobs that ignore hangup.
+Never replay a command automatically.
+
 ## Tauri commands (the full surface for MVP)
 
 All commands return `Result<T, AppError>`. `AppError` is a `thiserror` enum
@@ -502,7 +547,11 @@ validate_claude_binary(path: String) -> ClaudeCliStatus
 // updates (F14, ADR-0064). Checks the channel the `updateChannel` setting names
 // and hands back the plugin's own `Update` resource id, so download and install
 // stay the plugin's commands. `update` is None when nothing is newer.
-check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<UpdateMetadata> }
+// installOnRestart is true on Windows, where installing exits the process.
+check_update() -> UpdateCheck { channel: "stable" | "alpha", update: Option<UpdateMetadata>, installOnRestart: bool }
+// Run before launching NSIS (ADR-0098). Reject if another factorai process
+// could lose its sessions, including a separate WSL workspace.
+ensure_single_instance_for_update() -> ()
 ```
 
 ## Tauri events (Rust → JS only)
@@ -611,6 +660,14 @@ The event carries the path only — the contents come back through `read_file` /
 and no bytes cross the bridge for a file the reader has left.
 
 ### `TerminalManager`
+
+Windows uses portable-pty's command builder with ConPTY. `CreateProcessW`
+receives the pseudoconsole and a kill-on-close Job Object together, so even a
+launcher that immediately starts another process stays inside the job.
+Stopping the session, the launcher exiting or the application terminating
+closes the job. Folder watching uses the native notify backend.
+Windows reveal uses Explorer. WSL projects use the Linux implementations
+inside their selected host (ADR-0098).
 
 Owns the `DashMap<TerminalId, Terminal>`. On `terminal_spawn`:
 
@@ -990,7 +1047,8 @@ pub fn find_claude_binary() -> Result<PathBuf, AppError> {
 }
 ```
 
-Known candidates (Linux + macOS only — no Windows support, Q1):
+Windows searches for native executables on PATH and in the user install directory.
+Known candidates on Linux and macOS:
 
 ```
 $HOME/.local/bin/claude
@@ -1257,9 +1315,10 @@ generalised rather than weakened.
 - **Temp file in the same directory, then rename.** Same filesystem, so the
   rename is atomic; a crash or a full disk leaves the previous contents intact.
   A temp file in `/tmp` would make the rename a cross-device copy and lose that.
-- **Copies the original's permission bits** onto the temp file before the
+- **Copies the original's Unix permission bits** onto the temp file before the
   rename, so a `0600` secrets file does not come back `0644` with the process
-  umask.
+  umask. On Windows, replacement uses a private temporary file and
+  `ReplaceFileW` to retain the destination's access control list.
 - **Creates the file if it is gone**, at the same path. It does not create parent
   directories: a missing parent means the tree moved, and guessing is worse than
   failing.
@@ -1622,8 +1681,11 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
 `SecretStore` keeps one secret per account name.
 
 - **`Keychain` is a trait** with a `set`, a `get` and a `delete`, implemented by
-  the Secret Service on Linux and the login keychain on macOS. The fallback, the
-  part with rules, is tested against one in memory.
+  the Secret Service on Linux (including WSL), the login keychain on macOS
+  and Credential Manager on Windows (ADR-0098). The Windows host uses a
+  generic credential local to the current user and machine. Only a missing
+  item counts as absent. A storage error never writes the key to disk as a
+  fallback. Tests exercise the fallback rules with an in-memory keychain.
 - **`SecretError` has three cases and the difference is the design.**
   `NoKeychain` (no session bus, nothing on it that is the Secret Service, or no
   default keyring) falls back to the file on Linux. `Refused` never does, and it
@@ -1643,7 +1705,8 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
   to answer an unlock prompt, so it goes through `off_main`.
 - **An account name is letters, digits, `-` and `_`**, checked before it becomes
   a file name, because part of it comes from the tracker's answer.
-- **The real keychain** has one ignored test, run by hand:
+- **The real keychain** has one ignored test. Windows CI runs it with a
+  disposable credential. To run it by hand, use
   `cargo test --lib system_keychain -- --ignored`.
 
 ### `linear`
@@ -1656,7 +1719,9 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
   to connect, 15 in all, and no redirect is followed. The client is built by the
   first request.
 - **A personal key is the whole `Authorization` header**, with no `Bearer`. The
-  header is marked sensitive, so it prints as such in a debug line.
+  header is marked sensitive, so it prints as such in a debug line. An API
+  error can echo the header. Only a local description of the failure reaches
+  the renderer or the agent.
 - **`connect` stores in this order**: the key, then the row, then the deletion of
   the workspace it replaced. A key that Linear or the keychain refuses writes no
   row.
@@ -1933,10 +1998,14 @@ The plugin's default regex is URL-only
 (`^((mailto:\w+)|(tel:\w+)|(https?://\w+)).+`), so "open in default app" on a
 *file path* fails validation — the symptom is an unhandled rejection reading
 "Scoped command argument at position 0 was found, but failed regex
-validation". The last branch permits absolute POSIX paths (we're macOS +
-Linux only, so a path always starts with `/`), requiring a word character or
+validation". The last branch permits absolute POSIX paths on macOS and Linux,
+requiring a word character or
 dot after the slash so flag-like arguments (`-i`, `--enable-debugging`) can't
 pass as paths — the plugin's docs warn about exactly that.
+
+`tauri.windows.conf.json` replaces that path branch with absolute drive paths
+and `\\wsl.localhost\<distribution>\…`. A leading slash can name a Windows
+switch such as `/R`. Arbitrary network shares are outside the scope.
 
 **The outer parentheses are load-bearing.** The plugin wraps the pattern in
 `^...$`, and with top-level alternation that reads as "starts with A" OR

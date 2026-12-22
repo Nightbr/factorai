@@ -4,7 +4,7 @@
 //! Reading what is linked never waits for a tracker. `refresh_issues` is the call
 //! that does, and what it learns is read back with `linked_issues`.
 
-use tauri::{AppHandle, Emitter as _, Manager as _, State};
+use std::sync::Arc;
 
 use crate::commands::off_main;
 use crate::db::Db;
@@ -13,14 +13,16 @@ use crate::models::{
 	Issue, IssueAnswer, IssueScope, IssueSource, LinkedIssue, ProjectTracker, SessionsChanged,
 	Tracker, TrackerChoice, TrackerState,
 };
+use crate::runtime::{AppHandle, Emitter as _, State};
 use crate::services::issues::{AgentLink, SessionNow};
+use crate::services::secrets::SecretStore;
 use crate::services::trackers::{self, Hosts, Source};
 use crate::services::{forge_issues, issues, linear};
 use crate::state::AppState;
 
 /// The issues linked to a session, or to any session of a project, as `tracker`
 /// last described them.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn linked_issues(
 	state: State<'_, AppState>,
 	tracker: Tracker,
@@ -44,7 +46,7 @@ fn nothing() -> IssueAnswer {
 ///
 /// `by_hand` is the refresh button. The poll never makes a keychain that said no
 /// ask the human again.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn refresh_issues(
 	state: State<'_, AppState>,
 	project_id: String,
@@ -69,7 +71,7 @@ pub async fn refresh_issues(
 
 /// Find issues to link: nothing typed is the open ones most likely meant, a key,
 /// a number or a URL is that issue, and anything else is searched for.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn search_issues(
 	state: State<'_, AppState>,
 	project_id: String,
@@ -91,7 +93,7 @@ pub async fn search_issues(
 }
 
 /// Link an issue by hand, which is also what undoes an unlink.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn link_issue(state: State<'_, AppState>, session_id: String, issue: Issue) -> AppResult<()> {
 	state.db.with_mut(|conn| {
 		issues::link(conn, &session_id, &issue, IssueSource::Hand, crate::epoch_ms())?;
@@ -103,12 +105,14 @@ pub fn link_issue(state: State<'_, AppState>, session_id: String, issue: Issue) 
 /// `sessions:changed`, which reads what is linked again.
 pub async fn link_for_agent(
 	app: AppHandle,
+	db: Db,
+	secrets: Arc<SecretStore>,
+	client: Arc<linear::Client>,
 	project_id: String,
 	named: String,
 	session: SessionNow,
 ) -> AppResult<AgentLink> {
-	let state = app.state::<AppState>();
-	let (db, now, of) = (state.db.clone(), crate::epoch_ms(), session.clone());
+	let (now, of) = (crate::epoch_ms(), session.clone());
 	let link = match source_of(&db, project_id.clone()).await? {
 		Source::Nowhere => {
 			AgentLink::Refused("This project has no issue tracker in factorai.".into())
@@ -117,10 +121,7 @@ pub async fn link_for_agent(
 			let answer = forge_issues::no_repository(tracker, unknown.as_deref());
 			AgentLink::Refused(answer.message.unwrap_or_default())
 		}
-		Source::Linear => {
-			let secrets = state.secrets.clone();
-			linear::link_for_agent(db, secrets, &state.linear, &named, of, now).await?
-		}
+		Source::Linear => linear::link_for_agent(db, secrets, &client, &named, of, now).await?,
 		Source::Forge(repository) => {
 			off_main(move || forge_issues::link_for_agent(&db, &repository, &named, &of, now))
 				.await?
@@ -135,7 +136,7 @@ pub async fn link_for_agent(
 }
 
 /// Unlink an issue by hand. It holds: nothing but a hand links it again.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn unlink_issue(
 	state: State<'_, AppState>,
 	session_id: String,
@@ -148,14 +149,14 @@ pub fn unlink_issue(
 }
 
 /// The choice a project that does not make its own gets.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn default_tracker(state: State<'_, AppState>) -> AppResult<TrackerChoice> {
 	state.db.read(trackers::default_choice)
 }
 
 /// What a project's choice, or the default, comes to: its tracker, and on a forge
 /// the repository.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn project_tracker(
 	state: State<'_, AppState>,
 	project_id: String,
@@ -164,7 +165,7 @@ pub async fn project_tracker(
 }
 
 /// A project's own tracker, or `null` for the app's default.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn set_project_tracker(
 	state: State<'_, AppState>,
 	project_id: String,

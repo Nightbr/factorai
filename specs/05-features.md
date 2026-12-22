@@ -38,6 +38,26 @@ all that differs. Width persists (180–480px). The session count was dropped fr
 competed with the status dot for the end of the row, and it is not what you
 scan a sidebar for.
 
+### Windows and WSL workspaces
+
+On Windows the top bar names the host for the whole window (ADR-0098).
+**Windows** opens a menu of installed WSL distributions. Listing them is
+on demand and leaves stopped distributions stopped. Choosing one opens a
+separate window for it and can start the distribution. That window names
+the distribution. The Windows window stays open with its tabs and sessions.
+
+Choosing a folder under `\\wsl.localhost\<distro>\` or `\\wsl$\<distro>\`
+in the Windows project picker offers to open it in a window for that
+distribution. Cancelling leaves both workspaces alone. With confirmation
+the distribution adds the Linux path and navigates to it. Within a WSL
+window, pick folders from that distribution. The Windows drive belongs in
+the Windows window, where the native watcher runs. The old WSLg drive
+warning is gone.
+
+Losing the connection leaves the current view in place, shows the error
+and offers **Reconnect**. Only this action retries. Reconnecting reloads
+the window, so the control warns about unsaved edits before doing so.
+
 ### Collapsed — the rail
 
 **It collapses to a 48px rail rather than to nothing** ([ADR-0038](adr/0038-the-sidebar-collapses-to-a-flat-rail.md)),
@@ -448,27 +468,6 @@ change whenever the indexer runs, and a stale count is worse than a join.
   folder needs no wiped database, and `add_project` clears it too — that command
   has just canonicalized the directory, so it knows better than a stale flag
   does.
-
-- **A project on the Windows drive, seen from inside WSL** → the row keeps a
-  small `AlertTriangle` beside the name, and the project page carries a line
-  under the path: the folder is on the Windows drive, new sessions will not
-  appear on their own, git is slow, move it inside the distribution.
-
-  **It warns and allows, it does not refuse.** The folder works for everything
-  except live updates — sessions run in it, transcripts are indexed on the next
-  scan, git answers — so refusing would override the human on a configuration
-  that is merely bad rather than broken. What makes the warning necessary is
-  that the failure is otherwise *silent*: `/mnt/<letter>` is a 9p share, inotify
-  delivers nothing there, and a sidebar that simply stops updating reads as a
-  bug in factorai rather than a property of the filesystem.
-
-  It is `windows_filesystem` on `Project`, **computed per query** — the opposite
-  choice from `missing` directly above, and for the opposite reason. This one
-  needs no `stat` at all: it is a prefix test on `real_path` plus one cached
-  boolean, so there is no hot-path cost to avoid and nothing that could go
-  stale. `services/wsl.rs` owns it, and it is false everywhere that is not WSL,
-  including a native Linux machine that happens to have a `/mnt/c`. See
-  ADR-0044.
 
   There is no longer a third state to distinguish it from. A project is a
   folder, so `real_path` is never null; "we never learned where this is" is now
@@ -1019,7 +1018,9 @@ F10, which owns the rule.
 **Edge cases.**
 - `claude` not in PATH → three-tier discovery (PATH → login shell →
   candidate probe) per `03-backend-rust.md`. Only fail if all three miss;
-  surface the error with a "Set claude path" override hint.
+  surface the error with a "Set claude path" override hint. Native Windows
+  looks for an executable (`.exe`) on `PATH` and in known install folders,
+  skipping the login shell. WSL uses Linux discovery.
 - **`claude` found but nothing *it* runs is** → the session's own `PATH` is
   resolved from the login shell, not inherited from this GUI process, because a
   GUI process has never sourced an rc file and so has neither Homebrew nor any
@@ -1295,7 +1296,8 @@ host-agnostic, which is what makes three hosts possible at all.
   left finding the row again in a directory of two hundred.
   `reveal_in_file_manager` (specs/03-backend-rust.md § `reveal`, ADR-0033) does
   the selecting; the label takes the platform's own name for the thing,
-  "Reveal in Finder" on macOS and "Reveal in file manager" elsewhere, because a
+  "Reveal in Finder" on macOS, "Reveal in File Explorer" on Windows and
+  "Reveal in file manager" on Linux, because a
   control named something other than the menu item a reader already knows is
   one they have to read twice.
 - **A failed reveal is a toast** (§ "Error UX"). The two ways it fails are a
@@ -2588,6 +2590,10 @@ creates one and a line saying the Read permission is enough. **Connect** checks
 the key with Linear and only then keeps it. A refused key stays in the field to
 be corrected, and a connection that already existed is left as it was.
 
+The card names Windows Credential Manager in a native Windows workspace.
+In a WSL window it describes the Linux keychain in that distribution. Only
+Linux falls back to a private file when there is no keychain (ADR-0098).
+
 **This card writes as you click, like Profiles**: it takes nothing from the
 draft, shows no dirty dot, and Cancel does not undo it.
 
@@ -2763,7 +2769,7 @@ project it shows follows the route (`/projects/$id` or
   - **Open** — the viewer, same as a click. Disabled on a directory.
   - **Open in default app** — `openExternally`. Enabled on a directory, where
     it hands the folder to the file manager.
-  - **Reveal in Finder** / **Reveal in file manager** — `reveal_in_file_manager`
+  - **Reveal in Finder** / **Reveal in File Explorer** / **Reveal in file manager** — `reveal_in_file_manager`
     (ADR-0033), the same call and label as the viewer's header (F7). Enabled on
     a directory, which comes up selected in its parent. A failure is a toast;
     success marks nothing, because the file manager coming forward already says
@@ -2954,9 +2960,20 @@ change set arrives as one array we can index once.
 
 ## F14 — Auto-update (OTA)
 
-**Behavior.** The app checks for a new release, downloads and installs it in
-the background, and then tells you it's ready. Nothing restarts itself. See
-ADR-0010.
+**Behavior.** The app checks for a new release, downloads it and verifies its
+signature in the background. On Linux and macOS it replaces the application
+on disk, then announces that a restart will use it. Nothing restarts itself
+(ADR-0010).
+
+**Windows** (ADR-0098). Alpha and stable both include the x64 NSIS installer
+and its updater signature. The manifest must name that installer under
+`windows-x86_64`. A PR test installer is a separate unsigned CI artifact.
+Windows installation exits the running process, so only download in the
+background. Keep the verified bytes in memory until the user chooses Restart,
+including the usual confirmation when an agent is working. Quitting otherwise
+discards the download. Only the local Windows window checks for updates. Ask
+the user to close any other factorai windows before running the installer, so
+sessions in those windows keep their own quit confirmations.
 
 **UI.** Two controls now, showing one state. The **sidebar footer** is the
 original and the one you see without looking for it (it moved out of `TopBar`
@@ -3077,7 +3094,7 @@ endpoint. It reads the setting, points `updater_builder()` at that channel's
 manifest, and puts the `Update` it finds in the webview's resource table under the
 plugin's own type; the renderer wraps the id in the plugin's JS `Update`, so
 download, signature verification against the public key in `tauri.conf.json`, and
-install are still the plugin's. It answers `{ channel, update }` — `update` null
+install are still the plugin's. It answers `{ channel, update, installOnRestart }` — `update` null
 when that channel has nothing newer. `tauri.conf.json` still names the stable URL,
 which is what an install that predates channels polls.
 `tauri-plugin-process` provides `relaunch()`. Both are imported **lazily** and
@@ -4135,11 +4152,10 @@ section that edits them.
 | `Mod + 1` … `Mod + 9` | Session tab 1–8 by position; 9 is the last tab |
 | `Mod + Shift + E`    | Toggle the file panel                     |
 | `Mod + ,`            | Open settings                             |
-| `Mod + Q`            | Quit — the menu's on macOS, a binding on Linux |
+| `Mod + Q`            | Quit — the menu's on macOS, a binding on Linux and Windows |
 | unbound              | New session in…, Toggle the sidebar, Open a terminal, Add a project, Go to Routines, Switch theme |
 
-`Mod` is Meta on macOS and Control on Linux, which is also what a WSLg
-window gets (ADR-0044).
+`Mod` is Meta on macOS and Control on Linux and Windows, including WSL windows.
 
 **The unbound rows are actions the command palette runs** (F32, ADR-0087).
 They ship with no chord, and their Settings › Keyboard rows read "Unbound"
@@ -4230,6 +4246,10 @@ When the user closes the window:
    `Drop` on `TerminalManager` is a crash backstop rather than something
    Tauri's exit promises to run.
 4. **Nothing live** — the close proceeds untouched.
+5. **WSL session counts unavailable** — when the distribution does not
+   answer the quit check, Rust sends `null` for both counts (ADR-0098).
+   Ask for confirmation and say that quitting terminates any sessions
+   still running in this workspace. Cancel leaves the window open.
 
 **Kill-on-quit stays non-optional and not configurable** (ADR-0005). The
 cost of a stray zombie process running an LLM agent is real money, and
@@ -7980,7 +8000,7 @@ built").
 **Decided in ADR-0081**, which supersedes ADR-0046's `Mod+K` / `Mod+F` part,
 and **ADR-0087** for its actions.
 
-`Mod+K` (`Cmd+K` on macOS, `Ctrl+K` on Linux and WSL) opens a centred dialog
+`Mod+K` (`Cmd+K` on macOS, `Ctrl+K` on Linux and Windows) opens a centred dialog
 with one field. Typing matches sessions, projects, routines and actions; arrows move,
 Enter runs, Escape closes and gives focus back to what had it, the terminal
 included. The chord fires over a focused terminal, which gives it up (F28).
@@ -8190,6 +8210,8 @@ still pending, then success. A PR with no checks rolls up to `none`.
 
 The same three tiers as an agent's binary (annex A § A.1): the `github.binary`
 override, then `PATH`, then a login shell, then the known install locations.
+Native Windows skips the login shell and looks for `gh.exe` or `glab.exe`.
+WSL uses the Linux tools installed in the selected distribution.
 As for the agents, an override that does not resolve is not replaced by the
 probe. `gh` runs with prompts, colour and update notices turned off, and with
 the AppImage's own library paths removed from its environment
@@ -8335,7 +8357,9 @@ the one before, and changing back shows them again.
 
 ### Linear's connection
 
-**One workspace.** Connecting another replaces the first and deletes its key.
+**One Linear workspace per host.** Connecting another replaces the first
+and deletes its key on that host. Windows and each WSL distribution connect
+independently (ADR-0098).
 The tables carry the workspace, so a second one later is not a migration.
 
 **Who you are is known without the key.** `tracker_connections`
@@ -8382,7 +8406,9 @@ can be linked to several sessions, and a session to several issues.
   `release/`, and not as a piece of a date (`2026-12-22-notes`, `2026/12/22`). The
   branch is every one Claude Code recorded in the transcript,
   the one a Codex thread started on, and, with the session in front, that of the
-  linked worktree it works in (F21).
+  linked worktree it works in (F21). The same Windows checkout can have
+  different case or slashes in Git and in an agent's transcript. Match it
+  as the worktree panel does, keeping Linux paths case-sensitive in WSL.
 - **Its URL is in one of your prompts**: a Linear issue's, or one of the project's
   own repository. The prompt is one you typed while the agent was
   working included. Yours only: not a command's or a tool's output, a skill's text,

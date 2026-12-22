@@ -491,7 +491,7 @@ pub fn probe_media(path: &str) -> AppResult<MediaProbe> {
 		return Err(AppError::InvalidInput(format!("not media, it is {what}: {path}")));
 	}
 
-	let canonical = fs::canonicalize(p)
+	let canonical = dunce::canonicalize(p)
 		.map_err(|e| AppError::Io(format!("{path}: {e}")))?
 		.to_string_lossy()
 		.into_owned();
@@ -647,13 +647,17 @@ pub fn write_file(path: &str, contents: &str) -> AppResult<FileContents> {
 
 	// The mode of what is being replaced, before anything replaces it. `None`
 	// for a file that does not exist yet, which then takes the default.
+	#[cfg(unix)]
 	let existing_mode = fs::metadata(&target).ok().map(|m| mode_of(&m));
 
-	let temp = tempfile::Builder::new()
-		.prefix(".factorai-")
-		.suffix(".tmp")
-		.tempfile_in(dir)
-		.map_err(|e| write_error(path, dir, e))?;
+	let new_temp = || tempfile::Builder::new().prefix(".factorai-").suffix(".tmp").tempfile_in(dir);
+	#[cfg(unix)]
+	let temp = new_temp();
+	#[cfg(windows)]
+	let replace = target.try_exists().map_err(|e| write_error(path, dir, e))?;
+	#[cfg(windows)]
+	let temp = if replace { super::windows_files::private_tempfile(dir) } else { new_temp() };
+	let temp = temp.map_err(|e| write_error(path, dir, e))?;
 
 	{
 		use std::io::Write as _;
@@ -666,13 +670,21 @@ pub fn write_file(path: &str, contents: &str) -> AppResult<FileContents> {
 	// how an atomic write still produces an empty file after a power cut.
 	temp.as_file().sync_all().map_err(|e| write_error(path, dir, e))?;
 
+	#[cfg(unix)]
 	if let Some(mode) = existing_mode {
 		set_mode(temp.path(), mode).map_err(|e| write_error(path, dir, e))?;
 	}
 
 	// `persist` is the rename. It reports the temp file back on failure so it is
 	// cleaned up rather than left beside the file it failed to become.
+	#[cfg(unix)]
 	temp.persist(&target).map_err(|e| write_error(path, dir, e.error))?;
+	#[cfg(windows)]
+	if replace {
+		super::windows_files::replace(&target, temp).map_err(|e| write_error(path, dir, e))?;
+	} else {
+		temp.persist_noclobber(&target).map_err(|e| write_error(path, dir, e.error))?;
+	}
 
 	let bytes = contents.as_bytes();
 	Ok(contents_from_bytes(path, bytes, bytes.len() as u64, usize::MAX))
@@ -716,21 +728,6 @@ fn mode_of(meta: &fs::Metadata) -> u32 {
 fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
 	use std::os::unix::fs::PermissionsExt;
 	fs::set_permissions(path, fs::Permissions::from_mode(mode))
-}
-
-// macOS and Linux are the platforms (§ "What this project does not do"), so the
-// arms above are the real ones. These keep the file compiling anywhere else
-// without pretending the mode was preserved.
-#[cfg(not(unix))]
-fn mode_of(meta: &fs::Metadata) -> u32 {
-	let _ = meta;
-	0
-}
-
-#[cfg(not(unix))]
-fn set_mode(path: &Path, mode: u32) -> std::io::Result<()> {
-	let (_, _) = (path, mode);
-	Ok(())
 }
 
 /// Classify a batch of paths for the terminal's link provider (F19).
@@ -1215,6 +1212,7 @@ sops:
 		);
 	}
 
+	#[cfg(unix)]
 	#[test]
 	fn path_kinds_follows_a_symlink_to_what_it_points_at() {
 		let dir = tempdir().unwrap();
@@ -1442,7 +1440,7 @@ sops:
 
 		let probe = probe_media(indirect.to_str().unwrap()).expect("probe");
 
-		assert_eq!(probe.path, fs::canonicalize(&path).unwrap().to_string_lossy());
+		assert_eq!(probe.path, dunce::canonicalize(&path).unwrap().to_string_lossy());
 		assert!(!probe.path.contains(".."));
 	}
 

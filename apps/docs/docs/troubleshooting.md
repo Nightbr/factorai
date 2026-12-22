@@ -53,8 +53,8 @@ Anything but `0` means a build before v0.18.1: update.
 
 - **You added the parent folder.** Add the folder the agent ran in; see
   [First run](first-run#adding-your-first-projects).
-- **The folder is under `/mnt/c`** (WSL). Move it inside the Linux
-  distribution.
+- **The folder is under `/mnt/c`** (WSL). Open the folder on its Windows drive
+  in the Windows window for native file watching.
 
 ## Linux
 

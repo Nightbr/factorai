@@ -7,6 +7,7 @@
 //! mean: `feat/93-retries` is `#93` to a forge and nothing to Linear. The tracker
 //! is asked which are issues when the tab is in front, and [`settle`] links those.
 
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -236,17 +237,35 @@ pub fn remember_worktree(db: &Db, session_id: &str, now: i64) -> AppResult<()> {
 	})
 }
 
+/// Match Git and agent spellings without touching the filesystem (F21, F34).
+/// Native Windows paths accept either separator. WSL runs on the Linux host.
+fn comparison_path(path: &str) -> Cow<'_, Path> {
+	#[cfg(windows)]
+	{
+		Cow::Owned(path.to_lowercase().into())
+	}
+	#[cfg(not(windows))]
+	{
+		Cow::Borrowed(Path::new(path))
+	}
+}
+
 /// The linked worktree a session works in, by the panel's own order (F21). A
 /// checkout somebody chose settles it, **the main one included**. Without one, the
 /// latest path its tools named in a linked worktree, then its last directory.
 fn working_in<'a>(worktrees: &'a [GitWorktree], at: &WorktreeSignals) -> Option<&'a GitWorktree> {
 	let there = || worktrees.iter().filter(|w| w.exists);
-	let chosen = at.chosen.as_ref().and_then(|path| there().find(|w| w.path == *path));
+	let chosen = at
+		.chosen
+		.as_deref()
+		.map(comparison_path)
+		.and_then(|path| there().find(|w| comparison_path(&w.path) == path));
 	if let Some(chosen) = chosen {
 		return Some(chosen).filter(|w| !w.is_main);
 	}
 	let linked = |dir: &String| {
-		let holds = |w: &&GitWorktree| Path::new(dir).starts_with(&w.path);
+		let path = comparison_path(dir);
+		let holds = |w: &&GitWorktree| path.starts_with(comparison_path(&w.path));
 		there().filter(holds).max_by_key(|w| w.path.len()).filter(|w| !w.is_main)
 	};
 	at.touched.iter().rev().chain(&at.last_cwd).find_map(linked)
@@ -395,6 +414,45 @@ pub fn settle(
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[test]
+	fn worktree_signals_follow_the_hosts_path_rules() {
+		let checkout = |path: &str, is_main| GitWorktree {
+			path: path.to_owned(),
+			name: None,
+			branch: None,
+			head: None,
+			is_main,
+			locked: false,
+			prunable: false,
+			exists: true,
+		};
+		let (main, linked, agent, chosen) = if cfg!(windows) {
+			(r"C:\Work\Main", r"C:\Work\Feature", "c:/work/FEATURE", "c:/work/main/")
+		} else {
+			("/work/Main", "/work/Feature", "/work/Feature", "/work/Main")
+		};
+		let trees = [checkout(main, true), checkout(linked, false)];
+		let mut at = WorktreeSignals {
+			project_path: main.into(),
+			chosen: None,
+			touched: vec![format!("{agent}-old/src")],
+			last_cwd: None,
+		};
+		if cfg!(unix) {
+			at.touched.push("/work/feature/src".into());
+		}
+		assert!(working_in(&trees, &at).is_none());
+		at.last_cwd = Some(format!("{agent}/src"));
+		assert_eq!(working_in(&trees, &at).map(|w| w.path.as_str()), Some(linked));
+		at.last_cwd = None;
+		at.touched.push(format!("{agent}/file"));
+		assert!(working_in(&trees, &at).is_some());
+		at.chosen = Some(chosen.into());
+		assert!(working_in(&trees, &at).is_none(), "an explicit main checkout wins");
+		at.chosen = Some(agent.into());
+		assert!(working_in(&trees, &at).is_some());
+	}
 
 	fn keys(named: Vec<Named>) -> Vec<String> {
 		named.into_iter().map(|n| n.key).collect()

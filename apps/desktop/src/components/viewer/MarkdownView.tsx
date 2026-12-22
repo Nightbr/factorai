@@ -1,3 +1,4 @@
+import { basename, lastSeparator, resolvePath } from '@lib/paths';
 import { splitFrontmatter } from '@components/viewer/frontmatter';
 import { FrontmatterPanel } from '@components/viewer/FrontmatterPanel';
 import { MermaidDiagram } from '@components/viewer/MermaidDiagram';
@@ -89,15 +90,7 @@ export function mermaidSource(node: HastNode | undefined): string | null {
  * here, and a document that writes `/home/me/diagram.png` means that file.
  */
 export function resolveRelative(fromFile: string, href: string): string {
-	const dir = href.startsWith('/') ? '' : fromFile.slice(0, fromFile.lastIndexOf('/'));
-	const segments = `${dir}/${href}`.split('/');
-	const out: string[] = [];
-	for (const segment of segments) {
-		if (segment === '' || segment === '.') continue;
-		if (segment === '..') out.pop();
-		else out.push(segment);
-	}
-	return `/${out.join('/')}`;
+	return resolvePath(fromFile.slice(0, lastSeparator(fromFile) + 1), href);
 }
 
 /**
@@ -113,7 +106,7 @@ export function resolveRelative(fromFile: string, href: string): string {
  */
 export function localImageSrc(fromFile: string, src: string): string | null {
 	const url = src.trim();
-	if (!url || /^[a-z][a-z0-9+.-]*:/i.test(url)) return null;
+	if (!url || /^[\\/]{2}/.test(url) || /^[a-z][a-z0-9+.-]*:/i.test(url)) return null;
 	const bare = url.replace(/[?#].*$/, '');
 	if (!bare) return null;
 	let decoded = bare;
@@ -122,12 +115,7 @@ export function localImageSrc(fromFile: string, src: string): string | null {
 	} catch {
 		// A stray `%` is a literal `%` in a filename, not a broken escape.
 	}
-	return resolveRelative(fromFile, decoded);
-}
-
-function basename(path: string): string {
-	const i = path.lastIndexOf('/');
-	return i >= 0 ? path.slice(i + 1) : path;
+	return /^[\\/]{2}/.test(decoded) ? null : resolveRelative(fromFile, decoded);
 }
 
 /** The `data:` URL for a local image, or null if the bytes aren't displayable. */

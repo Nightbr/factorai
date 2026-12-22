@@ -1,3 +1,4 @@
+import { isWindowsPath, isWithin, relativeToRoot, trimSeparator } from '@lib/paths';
 import { useCallback } from 'react';
 import { usePanelStore } from '@store/panelStore';
 
@@ -11,14 +12,18 @@ import { usePanelStore } from '@store/panelStore';
  */
 export function ancestorsWithin(path: string, root: string): string[] {
 	if (!root || !path) return [];
-	const base = root.endsWith('/') ? root.slice(0, -1) : root;
-	const target = path.endsWith('/') && path !== '/' ? path.slice(0, -1) : path;
-	if (target === base) return [base];
-	if (!target.startsWith(`${base}/`)) return [];
-
+	const base = trimSeparator(root);
+	const target = trimSeparator(path);
+	if (!isWithin(target, base)) return [];
+	const relative = relativeToRoot(target, base);
 	const out = [base];
-	for (const segment of target.slice(base.length + 1).split('/')) {
-		out.push(`${out[out.length - 1]}/${segment}`);
+	if (relative === '.') return out;
+	const windows = isWindowsPath(base);
+	const sep = windows ? '\\' : '/';
+	let dir = base;
+	for (const segment of relative.split(windows ? /[\\/]/ : '/')) {
+		dir = dir.endsWith(sep) ? dir + segment : dir + sep + segment;
+		out.push(dir);
 	}
 	return out;
 }

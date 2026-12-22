@@ -133,3 +133,7 @@ describe('diffReadOnlyReason', () => {
 		expect(diffReadOnlyReason(`..${SHA}`)).toBe('commit — read-only');
 	});
 });
+
+it('also protects Claude plans on Windows', () => {
+	expect(isPlanPath('C:\\Users\\Alice\\.claude\\plans\\one.md')).toBe(true);
+});

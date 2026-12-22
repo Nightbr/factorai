@@ -154,12 +154,12 @@ not gate it.
   rasterising each size from vector beats downsampling one bitmap.
 - README with install instructions.
 - GitHub Action: `tauri build` on tag push, attach artifacts to release.
-- Manual smoke test pass on macOS arm64 and Ubuntu 24. (Windows was out of
-  scope for v1; it arrived 2026-09-12 as the Linux build under WSLg —
-  ADR-0044 — so its smoke pass is the Ubuntu one, run inside a distribution.)
+- Manual smoke test pass on macOS arm64, Ubuntu 24 and Windows x64.
+  Exercise WebView2 with a native project and a WSL 2 project in separate
+  windows (ADR-0098).
 
 **Exit criteria.**
-- A teammate can install the .dmg or the .AppImage and use factorai for an
+- A teammate can install the .dmg, .AppImage or Windows .exe and use factorai for an
   hour without hitting a bug that breaks their flow.
 
 ---
@@ -253,13 +253,9 @@ cost of shipping without them was stated in the M6 block of `roadmap/TODO.md`
    reporting from the app, and ADR-0063's cookieless page counts on the site
    stop there. The crash screen (F17) builds a report the user files
    themselves.
-9. ~~**Windows support.**~~ **Graduated 2026-09-12** — see ADR-0044. The
-   PTY validation and path-encoding edge cases this item was scoped around
-   never had to happen: Windows runs the Linux build inside WSL 2 under WSLg,
-   so the PTY is a Linux PTY and the paths are Linux paths. What shipped
-   instead was a bootstrapping installer and one runtime branch
-   (`services/wsl.rs`). The signing half is still open and deliberately so —
-   no free Authenticode CA exists; see ADR-0044 consequence 4.
+9. ~~**Windows support.**~~ The first installer used WSLg (ADR-0044).
+   ADR-0098 replaces it with a native x64 installer and optional WSL 2
+   workspaces. ARM64 and Authenticode signing remain separate work.
 10. **Mobile / iPad.** Tauri 2 supports mobile. Probably never useful
     for this product, but it's on the table.
 11. **Keep the machine awake while a session is working.** **Demoted here

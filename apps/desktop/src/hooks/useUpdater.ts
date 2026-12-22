@@ -9,6 +9,8 @@ import {
 	mockUpdateFailure,
 	recordMockCall,
 } from '@lib/tauri';
+import { stageUpdate } from '@lib/updateInstall';
+import { distro } from '@lib/wsl';
 import { type UpdatePhase, useUpdaterStore } from '@store/updaterStore';
 
 /** How often to look for a new release while the app is open.
@@ -20,12 +22,14 @@ const UPDATE_CHECK_INTERVAL_MS = 6 * 60 * 60 * 1000;
 /** How long "Up to date" lingers before the control goes quiet again. */
 const UP_TO_DATE_MS = 4000;
 
+// The pending plugin resource outlives the badge that displays it (ADR-0050).
+let applyUpdate: (() => Promise<void>) | null = null;
+
 /**
  * Auto-update against the GitHub release manifest (specs/05-features.md F14).
  *
- * The flow is deliberately quiet: check, download and install happen with no UI
- * at all, and a surface only says anything once there is a version sitting on
- * disk waiting for a restart. Nothing is ever restarted for you — an agent may
+ * Checking and staging are quiet. On Windows the installer waits for the
+ * restart guard (ADR-0098). Nothing is ever restarted for you — an agent may
  * be mid-run in the terminal below, and losing that to a version bump would be
  * a far worse bug than being one release behind.
  *
@@ -42,7 +46,7 @@ const UP_TO_DATE_MS = 4000;
  */
 async function check(manual = false): Promise<void> {
 	const { installed, setInstalled, setState, setChannel } = useUpdaterStore.getState();
-	if (installed) return;
+	if (distro || installed) return;
 	if (manual) setState({ phase: 'checking' });
 	if (!isTauri()) {
 		// Browser-only dev and the Playwright lane: the plugin isn't there to
@@ -96,9 +100,7 @@ async function check(manual = false): Promise<void> {
 
 		setInstalled(true);
 		setState({ phase: 'downloading', version: update.version });
-		// Downloads and applies in one call; on macOS this swaps the .app and
-		// on Linux the AppImage, neither of which touches the running process.
-		await update.downloadAndInstall();
+		applyUpdate = await stageUpdate(update, answer.installOnRestart);
 		setState({ phase: 'ready', version: update.version });
 	} catch (e) {
 		// An update that can't be fetched is not worth a modal: the app works,
@@ -147,12 +149,15 @@ export function restart(): void {
 		recordMockCall('relaunch');
 		return;
 	}
-	void (async () => {
-		const { relaunch } = await import('@tauri-apps/plugin-process');
-		// No kill_all() here: relaunch tears the process down, and `Drop` on
-		// TerminalManager takes the PTYs with it (ADR-0005).
-		await relaunch();
-	})();
+	const apply = applyUpdate;
+	if (!apply) return;
+	applyUpdate = null;
+	void apply().catch((error: unknown) => {
+		// A second host window can veto the update. Keep the download ready.
+		applyUpdate = apply;
+		useUpdaterStore.getState().setConfirming(false);
+		toastFailure('Could not restart to update', error);
+	});
 }
 
 /**
@@ -164,6 +169,7 @@ export function useUpdaterRuntime(): void {
 	const phase = useUpdaterStore((s) => s.state.phase);
 
 	useEffect(() => {
+		if (distro) return;
 		void check();
 		const timer = setInterval(() => void check(), UPDATE_CHECK_INTERVAL_MS);
 		return () => clearInterval(timer);

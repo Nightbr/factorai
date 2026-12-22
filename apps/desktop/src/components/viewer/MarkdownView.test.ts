@@ -149,3 +149,9 @@ describe('mermaidSource', () => {
 		expect(mermaidSource(node)).toBe('graph TD\n  A --> B');
 	});
 });
+
+it('resolves local image links on Windows without probing remote shares', () => {
+	const from = 'C:\\Dev\\repo\\docs\\intro.md';
+	expect(localImageSrc(from, '../img/my%20logo.png')).toBe('C:\\Dev\\repo\\img\\my logo.png');
+	expect(localImageSrc(from, '\\\\server\\share\\img.png')).toBeNull();
+});

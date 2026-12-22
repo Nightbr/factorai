@@ -17,7 +17,7 @@ the human is absent — every irreversible action keeps its confirmation, and "t
 agent already did it" is never a reason to skip asking.
 
 Tauri 2 (Rust) + React 19 + TypeScript, pnpm monorepo, oxlint + oxfmt,
-Turborepo. macOS and Linux only for v1. Layout: `apps/desktop` (renderer +
+Turborepo. macOS, Linux and Windows x64. Layout: `apps/desktop` (renderer +
 `src-tauri`), `apps/docs` (the site: Docusaurus, the hero and later the guide,
 ADR-0051), `packages/ui` (shadcn-style primitives), `packages/types`
 (cross-boundary types), `tests/smoke` (Playwright).
@@ -139,10 +139,8 @@ rulesets, and a direct push is refused for everyone, the owner included. The
 
 ## What this project does not do
 
-No native Windows port: Windows runs the Linux build inside WSL 2 under WSLg
-(ADR-0044), there is no `windows-msvc` target, and anything that must differ
-inside WSL is a runtime branch in `services/wsl.rs` rather than a `#[cfg]`. No
-ARM64 Windows. No telemetry, analytics or crash reporting in the app — the
+No native ARM64 Windows yet. Windows x64 runs natively and can start a Linux
+backend in a selected WSL 2 distribution (ADR-0098). No telemetry, analytics or crash reporting in the app — the
 site's cookieless page counts are ADR-0063 and stop there. No localization. No
 code generation for Tauri bindings. No CodeScene / Codacy / SonarQube — oxlint
 plus `tsc` plus clippy is the floor. No Claude OAuth helper. No mock data baked

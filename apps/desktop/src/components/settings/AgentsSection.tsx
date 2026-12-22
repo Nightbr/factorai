@@ -8,6 +8,7 @@ import { AGENTS } from '@lib/agents';
 import { queryKeys } from '@lib/queryKeys';
 import { binaryOverride } from '@lib/settingsDraft';
 import { cmd } from '@lib/tauri';
+import { binaryPathExample } from '@lib/wsl';
 
 /** One probed path and what came back, so a stale answer can never be shown
  *  against a path you have since edited. */
@@ -221,7 +222,7 @@ function AgentCard({
 						// while the probe that would have found it is being overridden by a
 						// value nobody chose. Unset is a real state and it means "keep
 						// probing".
-						placeholder={detected?.binaryPath ?? `/path/to/${binary}`}
+						placeholder={detected?.binaryPath ?? binaryPathExample(binary)}
 						spellCheck={false}
 						autoComplete="off"
 						className="font-mono text-xs"

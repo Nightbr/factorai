@@ -1,0 +1,63 @@
+name: WSL server
+
+# Build from the same commit and with the same version as the Windows shell
+# (ADR-0098). Use an older userspace on a supported runner to keep glibc 2.35
+# as the floor. No GTK, WebView, distro install script or Node on the target.
+on:
+  workflow_call:
+    inputs:
+      sha:
+        required: true
+        type: string
+      version:
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    name: Linux x64 — headless backend
+    runs-on: ubuntu-24.04
+    container: ubuntu:22.04
+    steps:
+      - name: Install build tools
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+            build-essential cmake pkg-config libssl-dev ca-certificates curl git zstd
+          curl --proto '=https' --tlsv1.2 -fsSLo /tmp/rustup-init.sh https://sh.rustup.rs
+          sh /tmp/rustup-init.sh -y --default-toolchain none
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.sha }}
+      - run: rustup toolchain install
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: wsl-server
+      - uses: actions/setup-node@v7
+        if: inputs.version != ''
+        with:
+          node-version: 24
+      - name: Stamp the release version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: node scripts/release/cli.mjs set-version "$VERSION"
+      - name: Check the headless build and test the protocol over stdio
+        if: inputs.version == ''
+        run: |
+          cargo clippy --locked --no-default-features --features server --bin factorai -- -D warnings
+          cargo test --locked --no-default-features --features server --test host_integration
+      - name: Build the server
+        run: |
+          cargo build --locked --release --no-default-features --features server --bin factorai
+          cp target/release/factorai target/release/factorai-server
+          ldd target/release/factorai-server
+      - uses: actions/upload-artifact@v7
+        with:
+          name: factorai-wsl-server
+          path: target/release/factorai-server
+          if-no-files-found: error
+          retention-days: 2

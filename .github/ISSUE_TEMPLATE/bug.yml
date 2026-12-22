@@ -25,7 +25,8 @@ body:
         - macOS (Apple Silicon)
         - macOS (Intel)
         - Linux
-        - Windows, through WSL 2
+        - Windows (native project)
+        - Windows (WSL workspace)
     validations:
       required: true
   - type: dropdown
@@ -35,7 +36,7 @@ body:
       options:
         - .dmg from the releases page
         - .AppImage from the releases page
-        - The Windows installer (WSL 2)
+        - The Windows installer (.exe)
         - Built from source (pnpm dev or pnpm tauri build)
     validations:
       required: true

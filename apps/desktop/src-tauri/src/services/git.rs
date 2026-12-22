@@ -65,7 +65,7 @@ fn status_capped(project_path: &str, cap: usize) -> AppResult<GitStatus> {
 		});
 	};
 	// A bare repository has no working directory, so nothing here applies.
-	let Some(workdir) = repo.workdir().map(Path::to_path_buf) else {
+	let Some(workdir) = repo.workdir().map(workdir_path) else {
 		return Ok(GitStatus {
 			repo_root: None,
 			branch: None,
@@ -101,7 +101,7 @@ fn status_capped(project_path: &str, cap: usize) -> AppResult<GitStatus> {
 			let stat = stats.get(&(row.group, row.repo_rel.clone()));
 			GitChange {
 				rel_path: relative_from(&project_root, &abs),
-				path: abs.to_string_lossy().into_owned(),
+				path: native_path(&abs),
 				group: row.group,
 				kind: row.kind,
 				old_rel_path: row
@@ -132,7 +132,7 @@ pub fn blob(path: &str, rev: GitRev, max_bytes: Option<usize>) -> AppResult<Opti
 	let Some(repo) = discover(path) else {
 		return Ok(None);
 	};
-	let Some(workdir) = repo.workdir().map(Path::to_path_buf) else {
+	let Some(workdir) = repo.workdir().map(workdir_path) else {
 		return Ok(None);
 	};
 	let Some(rel) = repo_relative(path, &workdir) else {
@@ -223,7 +223,7 @@ pub fn graph(project_path: &str, offset: usize, limit: usize) -> AppResult<GitGr
 	};
 	// A bare repository has no working directory, and the panel is bound to a
 	// project folder — same call `status` makes, for the same reason.
-	let Some(workdir) = repo.workdir().map(Path::to_path_buf) else {
+	let Some(workdir) = repo.workdir().map(workdir_path) else {
 		return Ok(empty_graph());
 	};
 
@@ -415,7 +415,7 @@ fn commit_detail_capped(
 	let Some(repo) = discover(project_path) else {
 		return Ok(None);
 	};
-	let Some(workdir) = repo.workdir().map(Path::to_path_buf) else {
+	let Some(workdir) = repo.workdir().map(workdir_path) else {
 		return Ok(None);
 	};
 	// `revparse_single` rather than `Oid::from_str` so a short SHA works too.
@@ -472,7 +472,7 @@ pub fn blob_at(
 	let Some(repo) = discover(path) else {
 		return Ok(None);
 	};
-	let Some(workdir) = repo.workdir().map(Path::to_path_buf) else {
+	let Some(workdir) = repo.workdir().map(workdir_path) else {
 		return Ok(None);
 	};
 	let Some(rel) = repo_relative(path, &workdir) else {
@@ -784,7 +784,7 @@ fn commit_files(
 
 		out.push(GitCommitFile {
 			rel_path: relative_from(&project_root, &abs),
-			path: abs.to_string_lossy().into_owned(),
+			path: native_path(&abs),
 			kind,
 			old_rel_path,
 			additions: stat.additions,
@@ -1161,7 +1161,7 @@ fn worktree_names(repo: &Repository) -> Vec<String> {
 /// second open for a value one `parent()` already has.
 fn main_worktree_path(repo: &Repository) -> Option<PathBuf> {
 	if !repo.is_worktree() {
-		return repo.workdir().map(Path::to_path_buf);
+		return repo.workdir().map(workdir_path);
 	}
 	repo.commondir().parent().map(Path::to_path_buf).filter(|p| p.is_dir())
 }
@@ -1230,8 +1230,33 @@ fn group_order(group: GitGroup) -> u8 {
 	}
 }
 
+// libgit2 uses slash-separated paths internally. The workdir and absolute
+// file names cross IPC and must match the paths from the project picker.
+// Keep the repo-relative display strings slash-separated on every platform.
+fn native_path(path: &Path) -> String {
+	#[cfg(windows)]
+	{
+		path.to_string_lossy().replace('/', "\\")
+	}
+	#[cfg(unix)]
+	{
+		path.to_string_lossy().into_owned()
+	}
+}
+
+fn workdir_path(path: &Path) -> PathBuf {
+	#[cfg(windows)]
+	{
+		dunce::canonicalize(path).unwrap_or_else(|_| PathBuf::from(native_path(path)))
+	}
+	#[cfg(unix)]
+	{
+		path.to_path_buf()
+	}
+}
+
 fn canonical(path: &str) -> PathBuf {
-	std::fs::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
+	dunce::canonicalize(path).unwrap_or_else(|_| PathBuf::from(path))
 }
 
 /// `path` relative to the checkout's `workdir`, or `None` when it is outside
@@ -1574,6 +1599,25 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(windows)]
+	fn windows_status_and_blobs_match_the_project_picker_path() {
+		let (dir, repo) = repo_with_commit();
+		let rel = "src/sub dir/main.rs";
+		write(dir.path(), rel, "original\n");
+		commit_all(&repo, "add file");
+		write(dir.path(), rel, "modified\n");
+		let state = status(&root(&dir)).expect("status");
+		let row = find(&state, rel, GitGroup::Unstaged);
+		let expected = dunce::canonicalize(dir.path().join(rel)).expect("canonical");
+		assert_eq!(row.path, expected.to_string_lossy());
+		assert!(!row.path.contains('/'));
+		for revision in [GitRev::Index, GitRev::Head] {
+			let original = blob(&row.path, revision, None).expect("read").expect("blob");
+			assert_eq!(original.contents.trim(), "original");
+		}
+	}
+
+	#[test]
 	fn changes_above_the_project_are_listed_relative_to_it() {
 		// A project that is a subdirectory of a monorepo sees its siblings'
 		// changes, prefixed with `../` so they are visibly not its own (F13).
@@ -1586,7 +1630,10 @@ mod tests {
 
 		let sibling = find(&st, "../../packages/types/index.ts", GitGroup::Unstaged);
 		assert_eq!(sibling.kind, GitChangeKind::Untracked);
-		assert!(sibling.path.ends_with("packages/types/index.ts"), "abs path stays absolute");
+		assert!(
+			Path::new(&sibling.path).ends_with("packages/types/index.ts"),
+			"abs path stays absolute"
+		);
 		// Its own file is not prefixed.
 		find(&st, "keep.txt", GitGroup::Unstaged);
 	}

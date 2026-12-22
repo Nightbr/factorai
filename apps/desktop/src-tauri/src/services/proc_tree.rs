@@ -29,6 +29,7 @@
 //! are the two readers behind it.
 
 use std::collections::{HashSet, VecDeque};
+#[cfg(any(unix, test))]
 use std::path::Path;
 use std::time::Duration;
 
@@ -83,6 +84,7 @@ impl ShellTask {
 
 /// Match only the observed suffix, since the temporary root varies by
 /// platform. Never open the target or record its path.
+#[cfg(any(unix, test))]
 fn task_from_path(path: &Path) -> Option<ShellTask> {
 	let mut parts = path.iter().rev().map(|p| p.to_str().unwrap_or_default());
 	let task = ShellTask::parse(parts.next()?.strip_suffix(".output")?)?;
@@ -238,7 +240,7 @@ impl ProcFs {
 	}
 
 	#[cfg(target_os = "linux")]
-	fn system() -> Self {
+	pub(crate) fn system() -> Self {
 		// SAFETY: `sysconf` reads a constant and has no preconditions.
 		let hz = unsafe { libc::sysconf(libc::_SC_CLK_TCK) };
 		Self::new("/proc", if hz > 0 { hz as f64 } else { 100.0 })
@@ -752,11 +754,13 @@ mod tests {
 			.expect("stat");
 		}
 
+		#[cfg(unix)]
 		fn socket(&self, pid: u32, fd: u32, inode: u64) {
 			let link = self.0.path().join(format!("{pid}/fd/{fd}"));
 			std::os::unix::fs::symlink(format!("socket:[{inode}]"), link).expect("fd link");
 		}
 
+		#[cfg(unix)]
 		fn tcp6_row(&self, inode: u64, state: &str) {
 			let path = self.0.path().join("net/tcp6");
 			let mut table = std::fs::read_to_string(&path).expect("tcp6");
@@ -817,6 +821,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn only_the_reported_task_outlives_the_cap_and_a_server_never_does() {
 		use crate::services::osc_status::{ClaudeStatus, Source, State};
 		use crate::services::terminal::TerminalStatus;
@@ -866,6 +871,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn only_direct_replacements_count_and_listeners_still_win() {
 		let fx = FixtureProc::new(1000.0);
 		fx.proc(CLAUDE, &[200], &["claude"], 10);
@@ -887,6 +893,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn procfs_ignores_a_shell_whose_grandchild_listens() {
 		let fx = FixtureProc::new(1000.0);
 		fx.proc(CLAUDE, &[200], &["claude"], 10);

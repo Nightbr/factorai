@@ -1,3 +1,4 @@
+import { lastSeparator } from '@lib/paths';
 import type { GitChange, GitChangeKind } from '@factorai/types';
 import { useMemo } from 'react';
 import { useGitStatus } from '@hooks/useGitStatus';
@@ -92,6 +93,6 @@ export function useGitDecorations(): GitDecorations {
 }
 
 function parentOf(path: string): string {
-	const i = path.lastIndexOf('/');
+	const i = lastSeparator(path);
 	return i > 0 ? path.slice(0, i) : '';
 }

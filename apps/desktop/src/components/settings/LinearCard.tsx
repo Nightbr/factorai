@@ -8,10 +8,19 @@ import { IntegrationCard } from '@components/settings/IntegrationCard';
 import { formatError } from '@lib/errors';
 import { queryKeys } from '@lib/queryKeys';
 import { openOutside } from '@lib/openOutside';
+import { isMacOS } from '@lib/platform';
 import { cmd } from '@lib/tauri';
+import { windowsHost } from '@lib/wsl';
 
 /** Where a member creates a personal API key. */
 const LINEAR_KEYS_URL = 'https://linear.app/settings/account/security';
+
+// The selected host holds the key. A WSL window uses Linux storage (ADR-0098, ADR-0094).
+const KEY_STORAGE = windowsHost
+	? 'factorai keeps it in Windows Credential Manager.'
+	: isMacOS()
+		? 'factorai keeps it in your macOS keychain.'
+		: 'factorai keeps it in the Linux keyring. On a system without one, it uses an unencrypted private file.';
 
 const STATE_BADGE: Record<LinearState, { label: string; tone: string }> = {
 	connected: { label: 'Connected', tone: 'bg-status-working/15 text-status-working' },
@@ -209,7 +218,7 @@ export function LinearCard() {
 					<SettingRow
 						label="Personal API key"
 						htmlFor="settings-linear-key"
-						description="Create one in Linear, under Security & access. The Read permission is enough. It is kept in your system keychain, or in a private file on a system that has none."
+						description={`Create one in Linear, under Security & access. The Read permission is enough. ${KEY_STORAGE}`}
 						stacked
 					>
 						<div className="flex gap-2">

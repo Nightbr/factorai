@@ -1,4 +1,4 @@
-use tauri::State;
+use crate::runtime::State;
 use tracing::debug;
 
 use crate::commands::off_main;
@@ -19,7 +19,7 @@ use crate::state::AppState;
 /// with a stale-but-honest picture — it will mark a tab that is actually in
 /// front, which is a smaller failure than opening a viewer over the wrong
 /// session.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn ide_report_ui(state: State<'_, AppState>, snapshot: UiSnapshot) -> AppResult<()> {
 	state.ui.set(snapshot);
 	Ok(())
@@ -35,7 +35,7 @@ pub fn ide_report_ui(state: State<'_, AppState>, snapshot: UiSnapshot) -> AppRes
 /// Returns nothing on purpose — the answers come back as `ide:status` events,
 /// through the same listener that handles live ones, so a change racing this
 /// call lands in order behind it instead of having to be merged with it.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn ide_resync(state: State<'_, AppState>) -> AppResult<()> {
 	// Logged because "did the renderer ask?" is the first question when the
 	// header disagrees with reality, and a reload is invisible from this side
@@ -59,7 +59,7 @@ pub fn ide_resync(state: State<'_, AppState>) -> AppResult<()> {
 /// Fails loudly, unlike most of the bridge. This one is a gesture the human
 /// just made and is watching for, so a mention that goes nowhere has to say so
 /// rather than be swallowed.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn ide_mention(
 	state: State<'_, AppState>,
 	session_id: String,

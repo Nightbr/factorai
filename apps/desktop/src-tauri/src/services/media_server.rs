@@ -46,9 +46,18 @@ const MAX_HEAD: usize = 8 * 1024;
 /// What a published file is reachable as.
 type Published = Arc<Mutex<HashMap<String, Served>>>;
 
+// A WSL video is read in bounded ranges over stdio. The browser only
+// contacts the native shell's loopback server, including under NAT (ADR-0098).
+pub type ReadRange = Arc<
+	dyn Fn(u64, usize) -> futures_util::future::BoxFuture<'static, std::io::Result<Vec<u8>>>
+		+ Send
+		+ Sync,
+>;
+
 /// One published file: where it is, and what to call it on the way out.
 #[derive(Clone)]
 struct Served {
+	remote: Option<(u64, ReadRange)>,
 	path: PathBuf,
 	/// The type the probe sniffed. **Sent back verbatim, and it matters**:
 	/// WebKit picks its demuxer from the response type, and an
@@ -84,7 +93,7 @@ impl MediaServer {
 
 		let accept_token = token.clone();
 		let accept_files = files.clone();
-		tauri::async_runtime::spawn(async move {
+		crate::runtime::async_runtime::spawn(async move {
 			let listener = match TcpListener::from_std(std_listener) {
 				Ok(l) => l,
 				Err(e) => {
@@ -105,7 +114,7 @@ impl MediaServer {
 				// One task per connection, and a failure in it is that
 				// connection's alone: a request we could not answer must not
 				// take the listener down with it.
-				tauri::async_runtime::spawn(async move {
+				crate::runtime::async_runtime::spawn(async move {
 					if let Err(e) = serve(stream, &token, &files).await {
 						debug!(error = %e, "media request ended early");
 					}
@@ -122,19 +131,21 @@ impl MediaServer {
 	/// Idempotent by path: opening the same video twice hands back the same id
 	/// rather than growing the table with every reopen.
 	pub fn publish(&self, path: &Path, mime: &str) -> String {
+		self.register(path, mime, None)
+	}
+
+	pub fn publish_remote(&self, path: &Path, mime: &str, size: u64, read: ReadRange) -> String {
+		self.register(path, mime, Some((size, read)))
+	}
+
+	fn register(&self, path: &Path, mime: &str, remote: Option<(u64, ReadRange)>) -> String {
 		let mut files = self.files.lock().expect("media table");
 		let id = files
 			.iter()
 			.find(|(_, served)| served.path.as_path() == path)
 			.map(|(id, _)| id.clone())
-			.unwrap_or_else(|| {
-				let id = Uuid::new_v4().to_string();
-				files.insert(
-					id.clone(),
-					Served { path: path.to_path_buf(), mime: mime.to_string() },
-				);
-				id
-			});
+			.unwrap_or_else(|| Uuid::new_v4().to_string());
+		files.insert(id.clone(), Served { path: path.into(), mime: mime.into(), remote });
 		format!("http://127.0.0.1:{}/m/{}?t={}", self.addr.port(), id, self.token)
 	}
 
@@ -165,14 +176,15 @@ async fn serve(stream: TcpStream, token: &str, files: &Published) -> std::io::Re
 		return respond_status(&mut stream, 404, "Not Found").await;
 	};
 
-	let mut file = match tokio::fs::File::open(&served.path).await {
-		Ok(f) => f,
-		// The file was published and has since gone — an agent moved it under
-		// the reader. A 404 is what the viewer turns into "it may have been
-		// moved or deleted".
-		Err(_) => return respond_status(&mut stream, 404, "Not Found").await,
+	let (mut local, len) = if let Some((size, _)) = &served.remote {
+		(None, *size)
+	} else {
+		let Ok(file) = tokio::fs::File::open(&served.path).await else {
+			return respond_status(&mut stream, 404, "Not Found").await;
+		};
+		let len = file.metadata().await?.len();
+		(Some(file), len)
 	};
-	let len = file.metadata().await?.len();
 
 	let asked_for_a_range = request.range.is_some();
 	let (start, end, status) = match request.range.and_then(|r| resolve_range(&r, len)) {
@@ -214,7 +226,18 @@ async fn serve(stream: TcpStream, token: &str, files: &Published) -> std::io::Re
 	head.push_str(&format!("Content-Length: {count}\r\n\r\n"));
 	stream.write_all(head.as_bytes()).await?;
 
-	if count > 0 {
+	if let Some((_, read)) = served.remote {
+		let mut offset = start;
+		while offset - start < count {
+			let want = (count - (offset - start)).min(CHUNK as u64) as usize;
+			let bytes = read(offset, want).await?;
+			if bytes.len() != want {
+				return Err(std::io::Error::other("short remote media read"));
+			}
+			stream.write_all(&bytes).await?;
+			offset += want as u64;
+		}
+	} else if let Some(file) = local.as_mut().filter(|_| count > 0) {
 		file.seek(std::io::SeekFrom::Start(start)).await?;
 		let mut left = count;
 		let mut buf = vec![0u8; CHUNK.min(count as usize)];
@@ -368,9 +391,28 @@ mod tests {
 	}
 
 	#[tokio::test]
-	async fn serves_a_published_file_and_guards_it_with_the_token() {
-		use tokio::io::AsyncWriteExt as _;
+	async fn windows_media_range_is_read_from_the_host_in_bounded_chunks() {
+		let server = MediaServer::start().expect("start");
+		let url = server.publish_remote(
+			Path::new("/linux/path"),
+			"video/mp4",
+			2 * CHUNK as u64,
+			Arc::new(|offset, count| {
+				Box::pin(async move {
+					assert!(count <= CHUNK);
+					Ok((offset..offset + count as u64).map(|pos| pos as u8).collect())
+				})
+			}),
+		);
+		let path = url.split_once("/m/").expect("media link").1;
+		let (status, data) =
+			request(server.addr(), &format!("/m/{path}"), Some("bytes=18-71234")).await;
+		assert_eq!(status, 206);
+		assert_eq!(data, (18..=71234).map(|i| i as u8).collect::<Vec<_>>());
+	}
 
+	#[tokio::test]
+	async fn serves_a_published_file_and_guards_it_with_the_token() {
 		let dir = tempfile::tempdir().unwrap();
 		let path = dir.path().join("clip.mp4");
 		let body: Vec<u8> = (0..=255u8).cycle().take(4096).collect();
@@ -411,21 +453,21 @@ mod tests {
 		std::fs::remove_file(&path).unwrap();
 		let (status, _) = request(addr, &format!("/m/{id}?t={}", server.token), None).await;
 		assert_eq!(status, 404);
+	}
 
-		async fn request(addr: SocketAddr, target: &str, range: Option<&str>) -> (u16, Vec<u8>) {
-			let mut s = TcpStream::connect(addr).await.unwrap();
-			let mut req = format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n");
-			if let Some(r) = range {
-				req.push_str(&format!("Range: {r}\r\n"));
-			}
-			req.push_str("\r\n");
-			s.write_all(req.as_bytes()).await.unwrap();
-			let mut raw = Vec::new();
-			s.read_to_end(&mut raw).await.unwrap();
-			let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
-			let head = String::from_utf8_lossy(&raw[..split]).to_string();
-			let code = head.split(' ').nth(1).unwrap().parse().unwrap();
-			(code, raw[split + 4..].to_vec())
+	async fn request(addr: SocketAddr, target: &str, range: Option<&str>) -> (u16, Vec<u8>) {
+		let mut s = TcpStream::connect(addr).await.unwrap();
+		let mut req = format!("GET {target} HTTP/1.1\r\nHost: localhost\r\n");
+		if let Some(r) = range {
+			req.push_str(&format!("Range: {r}\r\n"));
 		}
+		req.push_str("\r\n");
+		s.write_all(req.as_bytes()).await.unwrap();
+		let mut raw = Vec::new();
+		s.read_to_end(&mut raw).await.unwrap();
+		let split = raw.windows(4).position(|w| w == b"\r\n\r\n").unwrap();
+		let head = String::from_utf8_lossy(&raw[..split]).to_string();
+		let code = head.split(' ').nth(1).unwrap().parse().unwrap();
+		(code, raw[split + 4..].to_vec())
 	}
 }

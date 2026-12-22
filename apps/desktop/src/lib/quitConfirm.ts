@@ -32,12 +32,12 @@ export function countsAsWorking(status: TerminalStatus): boolean {
 	return status === 'working' || status === 'awaiting_process';
 }
 
-/** The two counts every caller has: live PTYs, and how many are working. */
+/** A WSL host that cannot answer reports both counts as null (ADR-0098). */
 export interface LiveCounts {
 	/** PTYs that will be terminated. */
-	live: number;
+	live: number | null;
 	/** PTYs with Claude working in them right now. */
-	working: number;
+	working: number | null;
 }
 
 /**
@@ -54,7 +54,7 @@ export interface LiveCounts {
  * and not built.
  */
 export function needsQuitConfirm({ working }: LiveCounts): boolean {
-	return working > 0;
+	return working === null || working > 0;
 }
 
 /** The verb the dialog is about — the two doors this rule guards. Not exported:
@@ -69,6 +69,9 @@ type QuitAct = 'Quitting' | 'Restarting';
  * "1 of 1" reads as a placeholder somebody forgot to finish.
  */
 export function quitConfirmSentence({ live, working }: LiveCounts, act: QuitAct): string {
+	if (live === null || working === null) {
+		return `WSL did not report session status. ${act} ends any sessions still running in this workspace and loses work in progress.`;
+	}
 	// Any agent: `working_count` counts every agent PTY, Codex's too (F30).
 	const who = working === 1 ? 'An agent is' : 'Agents are';
 	if (working >= live) {

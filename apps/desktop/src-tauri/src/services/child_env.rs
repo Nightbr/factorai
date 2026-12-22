@@ -75,8 +75,12 @@
 //! describes our process rather than the child's and turns transcript saving
 //! off in any `claude` that inherits it. See [`AGENT_MARKERS`].
 
-use std::ffi::{OsStr, OsString};
+#[cfg(unix)]
+use std::ffi::OsStr;
+use std::ffi::OsString;
+#[cfg(unix)]
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
+#[cfg(unix)]
 use std::path::{Path, PathBuf};
 
 use portable_pty::CommandBuilder;
@@ -87,10 +91,12 @@ use super::shell_path;
 /// are gone. Leaving `APPIMAGE` behind while `APPDIR` is dropped would be
 /// worse than either: a tool that checks one and uses the other would follow
 /// it straight into a directory we just removed from every search path.
+#[cfg(unix)]
 const APPIMAGE_MARKERS: &[&str] = &["APPDIR", "APPIMAGE", "ARGV0", "OWD"];
 
 /// What the AppImage runtime calls its squashfuse mountpoint, under `$TMPDIR`.
 /// See [`is_runtime_mount_entry`] for why a path component and not a full path.
+#[cfg(unix)]
 const RUNTIME_MOUNT_PREFIX: &[u8] = b".mount_";
 
 /// How Claude Code marks a process it spawned itself, and describes *us* rather
@@ -149,6 +155,11 @@ impl EnvChanges {
 	/// same reason: it starts a GTK application, which is what the AppImage
 	/// strip above exists for.
 	pub fn apply_to_command(self, cmd: &mut std::process::Command) {
+		#[cfg(windows)]
+		{
+			use std::os::windows::process::CommandExt;
+			cmd.creation_flags(windows_sys::Win32::System::Threading::CREATE_NO_WINDOW);
+		}
 		for key in self.remove {
 			cmd.env_remove(key);
 		}
@@ -168,6 +179,7 @@ impl EnvChanges {
 	/// shell that inherited *our* `PATH`, and both zsh and bash extend the one
 	/// they are given rather than build a fresh one — so under an AppImage the
 	/// answer comes back with `$APPDIR/usr/bin` still on the front of it.
+	#[cfg(unix)]
 	pub fn with_path(mut self, path: &OsStr, appdir: Option<&Path>) -> Self {
 		let key = OsStr::new("PATH");
 		self.remove.retain(|k| k != key);
@@ -184,7 +196,27 @@ impl EnvChanges {
 	}
 }
 
+/// Windows keeps drive-letter PATH entries intact. Strip every agent
+/// marker explicitly, even when CommandBuilder has read its own base env.
+#[cfg(windows)]
+pub fn changes_for_current_env() -> EnvChanges {
+	windows_changes(|key| std::env::var_os(key))
+}
+
+#[cfg(windows)]
+fn windows_changes(read: impl Fn(&str) -> Option<OsString>) -> EnvChanges {
+	// The CLI's own probes must also stay on this host (ADR-0098).
+	let mut remove: Vec<_> = AGENT_MARKERS.iter().map(OsString::from).collect();
+	for key in ["CLAUDE_CONFIG_DIR", "CLAUDE_HOME", "CODEX_HOME"] {
+		if read(key).is_some_and(|p| super::windows_files::is_wsl_share(std::path::Path::new(&p))) {
+			remove.push(key.into());
+		}
+	}
+	EnvChanges { remove, set: vec![("PATH".into(), shell_path::child_path().to_owned())] }
+}
+
 /// The changes for this process's environment.
+#[cfg(unix)]
 pub fn changes_for_current_env() -> EnvChanges {
 	let appdir = std::env::var_os("APPDIR").map(PathBuf::from);
 	changes(std::env::vars_os(), appdir.as_deref())
@@ -194,6 +226,7 @@ pub fn changes_for_current_env() -> EnvChanges {
 /// The testable half of [`changes_for_current_env`]. `appdir` is `$APPDIR` —
 /// `None` when not running from an AppImage, which disables the path-based rule
 /// but not the by-name [`AGENT_MARKERS`] one.
+#[cfg(unix)]
 pub fn changes<I>(vars: I, appdir: Option<&Path>) -> EnvChanges
 where
 	I: IntoIterator<Item = (OsString, OsString)>,
@@ -241,6 +274,7 @@ where
 /// A blank or root `$APPDIR` would make "inside $APPDIR" true of the whole
 /// filesystem and strip the environment to nothing. It should never happen;
 /// treating it as "not an AppImage" means it can't be a catastrophe if it does.
+#[cfg(unix)]
 fn usable_appdir(appdir: Option<&Path>) -> Option<&Path> {
 	appdir.filter(|d| {
 		let bytes = d.as_os_str().as_bytes();
@@ -257,6 +291,7 @@ fn usable_appdir(appdir: Option<&Path>) -> Option<&Path> {
 /// rejoining would quietly rewrite anything that happens to contain one —
 /// `LS_COLORS`, a connection string, a `GTK_THEME=Adwaita:dark`. Only values we
 /// have actually found something to remove from get rebuilt.
+#[cfg(unix)]
 fn strip_appimage_entries(value: &OsStr, appdir: Option<&Path>) -> Option<OsString> {
 	let prefix = appdir.map(|d| d.as_os_str().as_bytes());
 	let ours = |entry: &&[u8]| is_appimage_entry(entry, prefix);
@@ -285,6 +320,7 @@ fn strip_appimage_entries(value: &OsStr, appdir: Option<&Path>) -> Option<OsStri
 /// that is not named like one — `--appimage-extract-and-run` sets it to a
 /// `squashfs-root` directory. The shape covers the mounts `$APPDIR` cannot know
 /// about, which is every layer of a nested launch but the newest.
+#[cfg(unix)]
 fn is_appimage_entry(entry: &[u8], appdir: Option<&[u8]>) -> bool {
 	if let Some(prefix) = appdir {
 		if is_inside(entry, prefix) {
@@ -299,6 +335,7 @@ fn is_appimage_entry(entry: &[u8], appdir: Option<&[u8]>) -> bool {
 /// The runtime names its squashfuse mountpoint `$TMPDIR/.mount_<prefix><rand>`,
 /// so a `.mount_*` path component is the tell. Matched on the component rather
 /// than on `/tmp/.mount_`, because `TMPDIR` is the user's to set.
+#[cfg(unix)]
 fn is_runtime_mount_entry(entry: &[u8]) -> bool {
 	entry.split(|b| *b == b'/').any(|c| c.starts_with(RUNTIME_MOUNT_PREFIX))
 }
@@ -310,11 +347,12 @@ fn is_runtime_mount_entry(entry: &[u8]) -> bool {
 /// sibling mount anyway, so this no longer decides that entry's fate — it
 /// decides *which* rule takes it, and keeps `$APPDIR` from over-reaching on a
 /// mountpoint that is not named like one at all.
+#[cfg(unix)]
 fn is_inside(entry: &[u8], prefix: &[u8]) -> bool {
 	entry.starts_with(prefix) && matches!(entry.get(prefix.len()), None | Some(b'/'))
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
 	use super::*;
 
@@ -644,4 +682,21 @@ mod tests {
 		assert_eq!(changes(original.clone(), Some(Path::new("/"))), EnvChanges::default());
 		assert_eq!(changes(original, Some(Path::new(""))), EnvChanges::default());
 	}
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_guard_removes_agent_markers_and_preserves_drive_paths() {
+	let mut cmd = CommandBuilder::new("claude.exe");
+	cmd.env("CLAUDE_CODE_CHILD_SESSION", "parent");
+	let wsl = r"\\wsl.localhost\Ubuntu\home\user";
+	cmd.env("CLAUDE_CONFIG_DIR", wsl);
+	cmd.env("CLAUDE_HOME", wsl);
+	cmd.env("CODEX_HOME", r"D:\codex");
+	windows_changes(|key| (key != "CODEX_HOME").then(|| wsl.into())).apply_to(&mut cmd);
+	assert!(cmd.get_env("CLAUDE_CONFIG_DIR").is_none());
+	assert!(cmd.get_env("CLAUDE_HOME").is_none());
+	assert_eq!(cmd.get_env("CODEX_HOME"), Some(std::ffi::OsStr::new(r"D:\codex")));
+	assert!(cmd.get_env("CLAUDE_CODE_CHILD_SESSION").is_none());
+	assert_eq!(cmd.get_env("Path"), Some(shell_path::child_path()));
 }

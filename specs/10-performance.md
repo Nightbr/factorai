@@ -23,8 +23,8 @@ what ships (`Cargo.toml`, `tauri.conf.json`, `vite.config.ts`,
 the target. P7 records the original Linux audit, P8 the open questions and
 P9 the two-engine terminal baseline.
 
-**Out of scope.** The site (`apps/docs`, item 39), Windows under WSL 2
-(ADR-0044, its own runtime branch), and anything that is a rewrite, a
+**Out of scope.** The site (`apps/docs`, item 39), Windows WebView2
+and WSL workspaces (ADR-0098), and anything that is a rewrite, a
 virtualization project or a dependency swap done on a hunch (item 59's own
 exclusion).
 
@@ -502,8 +502,7 @@ than overwriting it — the same first-wins rule the map always had.
 A tenth of the time in the lock, on local SSD. The walks themselves have not
 got cheaper and are not meant to have; they are simply no longer somewhere
 every reader is waiting. On a filesystem where a `.git/worktrees` listing is
-slow — WSL's 9p, which `services/wsl.rs` exists for — the gap is the one that
-grows.
+slow, such as a 9p share, the gap grows.
 
 **PERF-09 — Switching session (item 54).**
 Impact M, cost L. **Landed 2026-09-26**: measured, and the one budget it

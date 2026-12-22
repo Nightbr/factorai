@@ -56,6 +56,22 @@ pub fn reveal(path: &str) -> AppResult<()> {
 	platform_reveal(path)
 }
 
+#[cfg(windows)]
+fn platform_reveal(path: &Path) -> AppResult<()> {
+	// Explorer delegates to the existing shell and can exit with status 1 on
+	// success. Only failure to start is conclusive. No cmd.exe or shell quoting.
+	let explorer = super::shell_path::windows_dir().join("explorer.exe");
+	Command::new(explorer)
+		.arg("/select,")
+		.arg(path)
+		.stdin(Stdio::null())
+		.stdout(Stdio::null())
+		.stderr(Stdio::null())
+		.spawn()
+		.map_err(|e| AppError::Process(format!("could not run Explorer: {e}")))?;
+	Ok(())
+}
+
 #[cfg(target_os = "macos")]
 fn platform_reveal(path: &Path) -> AppResult<()> {
 	// `-R` is reveal: Finder comes forward with the enclosing folder open and
@@ -63,7 +79,7 @@ fn platform_reveal(path: &Path) -> AppResult<()> {
 	run(Command::new("open").arg("-R").arg(path))
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn platform_reveal(path: &Path) -> AppResult<()> {
 	// `--print-reply` is load-bearing and not for its output, which is thrown
 	// away. Without it the call goes out with no reply expected, the bus
@@ -106,6 +122,7 @@ fn platform_reveal(path: &Path) -> AppResult<()> {
 /// Waited on rather than detached, because the exit status is what chooses the
 /// fallback above. All three of these return as soon as they have handed the
 /// path over, so there is nothing here that a reader waits on.
+#[cfg(unix)]
 fn run(cmd: &mut Command) -> AppResult<()> {
 	// Output is diagnostics for a call whose result is an exit code — a reply
 	// blob from `dbus-send`, an `xdg-open` usage line — and inheriting stdio
@@ -133,7 +150,7 @@ fn run(cmd: &mut Command) -> AppResult<()> {
 /// necessary — `dbus-send` would pass a literal `@` through — but a URI with
 /// nothing left to interpret cannot be reinterpreted, and the receiver is a
 /// file manager we did not write.
-#[cfg(not(target_os = "macos"))]
+#[cfg(target_os = "linux")]
 fn file_uri(path: &Path) -> String {
 	use std::fmt::Write;
 	use std::os::unix::ffi::OsStrExt;
@@ -174,13 +191,13 @@ mod tests {
 		assert!(matches!(err, AppError::NotFound(_)), "got {err:?}");
 	}
 
-	#[cfg(not(target_os = "macos"))]
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn file_uri_keeps_an_ordinary_path_readable() {
 		assert_eq!(file_uri(Path::new("/home/x/notes.md")), "file:///home/x/notes.md");
 	}
 
-	#[cfg(not(target_os = "macos"))]
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn file_uri_escapes_what_a_shell_or_a_uri_would_read() {
 		// A space, a `#` (which would truncate the URI at a fragment), and a
@@ -188,7 +205,7 @@ mod tests {
 		assert_eq!(file_uri(Path::new("/tmp/a b/c#d%e.txt")), "file:///tmp/a%20b/c%23d%25e.txt");
 	}
 
-	#[cfg(not(target_os = "macos"))]
+	#[cfg(target_os = "linux")]
 	#[test]
 	fn file_uri_escapes_non_utf8_bytes_rather_than_losing_them() {
 		use std::ffi::OsStr;

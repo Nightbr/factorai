@@ -1,3 +1,4 @@
+import type { WslFolder } from '@lib/wsl';
 import type { AgentId } from '@factorai/types';
 import { create } from 'zustand';
 
@@ -11,6 +12,8 @@ import { create } from 'zustand';
  * because the rail replaces the sidebar that used to mount it.
  */
 interface AddProjectState {
+	wslFolder: WslFolder | null;
+	setWslFolder: (folder: WslFolder | null) => void;
 	adding: boolean;
 	error: string | null;
 	importOpen: boolean;
@@ -24,6 +27,8 @@ interface AddProjectState {
 }
 
 export const useAddProjectStore = create<AddProjectState>((set) => ({
+	wslFolder: null,
+	setWslFolder: (wslFolder) => set({ wslFolder }),
 	adding: false,
 	error: null,
 	importOpen: false,

@@ -1,3 +1,4 @@
+import { hostFolder } from '@lib/wsl';
 import type { AgentId, Profile, Project } from '@factorai/types';
 import {
 	Button,
@@ -570,11 +571,13 @@ function CreateProfile({ existing, onCancel, onCreated, onFailure }: CreateProfi
 					className="shrink-0"
 					data-testid="profile-dir-browse"
 					onClick={() => {
-						void pickFolder('Profile config directory').then((picked) => {
-							if (!picked) return;
-							setDirEdited(true);
-							setDir(picked);
-						});
+						void pickFolder('Profile config directory')
+							.then((picked) => {
+								if (!picked) return;
+								setDirEdited(true);
+								setDir(hostFolder(picked, false));
+							})
+							.catch((e) => onFailure(formatError(e)));
 					}}
 				>
 					Browse…

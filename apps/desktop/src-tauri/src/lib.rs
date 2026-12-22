@@ -11,7 +11,9 @@ mod terminal_bench;
 use std::path::PathBuf;
 use std::sync::Arc;
 
+#[cfg(feature = "desktop")]
 use serde_json::json;
+#[cfg(feature = "desktop")]
 use tauri::{Emitter, Manager, WindowEvent};
 use tracing::{info, warn};
 
@@ -34,17 +36,276 @@ use crate::state::AppState;
 /// index one store while every session used another. `CLAUDE_HOME` stays honoured
 /// after it — see specs/07-open-questions.md Q3, which this refines.
 fn claude_dir() -> PathBuf {
-	for var in ["CLAUDE_CONFIG_DIR", "CLAUDE_HOME"] {
-		if let Some(env) = std::env::var_os(var) {
-			if !env.is_empty() {
-				return PathBuf::from(env);
-			}
-		}
-	}
-	dirs::home_dir().expect("no home dir").join(".claude")
+	agents::ambient_dir(agents::descriptor(agents::CLAUDE).expect("Claude is registered"))
 }
 
-#[cfg_attr(mobile, tauri::mobile_entry_point)]
+#[cfg(all(feature = "desktop", any(windows, debug_assertions)))]
+mod host;
+mod runtime;
+#[cfg(not(feature = "desktop"))]
+mod server;
+#[cfg(any(not(feature = "desktop"), windows, debug_assertions))]
+mod wire;
+#[cfg(not(feature = "desktop"))]
+pub use server::run;
+
+/// A host owns its own database, watchers, scheduler and agent processes (ADR-0098).
+fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> AppState {
+	let db = Db::open(&data_dir).expect("failed to open db");
+
+	let cd = claude_dir();
+	info!(?cd, ?data_dir, "factorai booting");
+
+	// **The default profile has to exist before anything resolves one**
+	// (F25, ADR-0036). `CLAUDE_HOME` — or `$HOME/.claude` — *seeds* it the
+	// first time and is not consulted again: the row is authoritative from
+	// then on, so a stale export in a shell profile can never outrank what
+	// Settings shows (specs/07-open-questions.md Q3).
+	let default_profile = services::profiles::ensure_default(&db, &cd)
+		.expect("failed to ensure the default claude profile");
+	info!(
+		id = %default_profile.id,
+		config_dir = %default_profile.config_dir,
+		"default claude profile"
+	);
+
+	// Ask the user's login shell what their PATH is, on its own thread.
+	// A GUI process has never run an rc file, so ours has no Homebrew and
+	// no version-manager shims in it, and a session handed that PATH
+	// cannot run a hook, an stdio MCP server or a statusline command. Off
+	// the main thread because the answer costs a shell startup and the
+	// window must not wait on `~/.zshrc`. See `services::shell_path`.
+	services::shell_path::warm();
+
+	// Anything we left behind last time. A SIGKILL leaves an IDE lockfile
+	// pointing at a port nothing is listening on, which is ADR-0005's
+	// orphan problem on a surface where it is inert rather than dangerous
+	// — the CLI probes before it trusts one. It still matters: the CLI
+	// auto-connects only when exactly one candidate matches, and our own
+	// litter is the easiest way to stop being that one. Only our entries,
+	// and only those whose process is gone (ADR-0017).
+	// Every profile, not just the boot directory: a session's lockfile is
+	// written into the config directory *that session* runs under (F25), so
+	// our litter is spread across as many directories as there are profiles.
+	let swept: usize = services::profiles::config_dirs(&db)
+		.iter()
+		.map(|dir| services::ide::lockfile::sweep(dir, services::ide::lockfile::pid_is_alive))
+		.sum();
+	if swept > 0 {
+		info!(swept, "removed stale ide lockfiles from a previous run");
+	}
+
+	// What the renderer has on screen, for the IDE bridge's answers. Held
+	// by the manager (each session's bridge reads it) and by AppState (the
+	// command that writes it), so it is one shared cell rather than two
+	// that can disagree.
+	let ui = Arc::new(services::ide::ui_state::UiState::default());
+
+	// Terminals first: the indexer's reap pass asks them what is live
+	// before it deletes the row of a session whose transcript is gone.
+	// The binary override is read per spawn, out of the `settings` table
+	// (F11) — so editing it changes the next session without touching the
+	// ones already running, and `agent_cli` keeps no database of its own.
+	let settings_db = db.clone();
+	// The recorded cwd is read per spawn for the same reason and out of the
+	// same database: a session's transcript lives under the folder Claude
+	// ran in, and spawning it anywhere else turns a resume into a new
+	// conversation. See `TerminalManager::resume_cwd`.
+	let session_db = db.clone();
+	let secrets = Arc::new(services::secrets::SecretStore::for_system(identifier, &data_dir));
+	let linear = Arc::new(services::linear::Client::for_app());
+	let terminals = TerminalManager::for_app(app.clone(), cd.clone(), ui.clone(), db.clone())
+		.with_user_binary(Arc::new(move |agent| {
+			services::settings::binary_override(&settings_db, agent)
+		}))
+		// Which agent a project's next session runs (F30). Read per spawn
+		// for the same reason as the profile below.
+		.with_agent_of({
+			let db = db.clone();
+			Arc::new(move |project_id, session_id| {
+				services::profiles::agent_for_spawn(&db, project_id, session_id)
+			})
+		})
+		.with_session_cwd(Arc::new(move |session_id| {
+			services::sessions::recorded_cwds(&session_db, session_id)
+		}))
+		.with_session_key({
+			let db = db.clone();
+			Arc::new(move |session_id| services::sessions::recorded_key(&db, session_id))
+		})
+		// Which identity a project's next session runs as (F25, ADR-0036).
+		// Read per spawn out of the same database and for the same reason as
+		// the two above: changing the default profile changes the next
+		// session without touching the ones already running.
+		.with_profile_dir({
+			let db = db.clone();
+			Arc::new(move |agent, project_id, session_id| {
+				services::profiles::config_dir_for_spawn(&db, agent, project_id, session_id)
+			})
+		})
+		// Which checkout each session is working in (F21). Written by the
+		// bridge's signal path only — the agent calling `setWorktree`, or an
+		// `openFile` landing in another worktree — and read back so a resumed
+		// session comes up in the tree it was working in.
+		.with_worktree_store(services::terminal::WorktreeStore {
+			get: {
+				let db = db.clone();
+				Arc::new(move |session_id| {
+					services::sessions::worktree(&db, session_id).map(PathBuf::from)
+				})
+			},
+			set: {
+				let db = db.clone();
+				Arc::new(move |session_id, path| {
+					// Logged rather than propagated: the caller is a socket handler
+					// answering an agent, and a failed write must not become a
+					// failed tool call the agent then retries.
+					if let Err(e) = services::sessions::set_worktree(
+						&db,
+						session_id,
+						&path.to_string_lossy(),
+						epoch_ms(),
+					) {
+						warn!(error = %e, session_id, "could not record a session's worktree");
+					}
+				})
+			},
+		})
+		// A project's routines, for the bridge's tool group (F22 slice 3,
+		// ADR-0028). Both writes go through the announcing layer the editor's
+		// own commands use, so a schedule an agent changed reaches an open
+		// Routines tab — the one case the renderer cannot fix for itself,
+		// since it never hears about that write.
+		//
+		// **Which project and which session are not decided here.** They are
+		// bound per bridge in `start_bridge`, where they are known; this layer
+		// only knows how to reach the table.
+		.with_routine_store(services::terminal::RoutineStore {
+			list: {
+				let db = db.clone();
+				Arc::new(move |project_id| {
+					db.with(|conn| services::routines::list(conn, project_id, epoch_ms()))
+				})
+			},
+			create: {
+				let db = db.clone();
+				let app = app.clone();
+				Arc::new(move |input, author| {
+					services::routines::create_and_announce(
+						&db,
+						&app,
+						input,
+						Some(author),
+						epoch_ms(),
+					)
+				})
+			},
+			update: {
+				let db = db.clone();
+				let app = app.clone();
+				Arc::new(move |id, patch, author| {
+					services::routines::update_and_announce(
+						&db,
+						&app,
+						id,
+						patch,
+						Some(author),
+						epoch_ms(),
+					)
+				})
+			},
+		})
+		// Resolve the project tracker on the host for each linkIssue call (F34).
+		.with_issue_linker(services::terminal::IssueLinker {
+			offered: {
+				let db = db.clone();
+				Arc::new(move |project_id| {
+					// Called as a session starts, so it does not wait for a CLI.
+					let known = services::trackers::Hosts::Known;
+					services::trackers::source(&db, project_id, known).ok()?.tracker()
+				})
+			},
+			link: {
+				let app = app.clone();
+				let db = db.clone();
+				let secrets = secrets.clone();
+				let linear = linear.clone();
+				Arc::new(move |project_id, named, session| {
+					Box::pin(commands::issues::link_for_agent(
+						app.clone(),
+						db.clone(),
+						secrets.clone(),
+						linear.clone(),
+						project_id,
+						named,
+						session,
+					))
+				})
+			},
+		});
+	let live = terminals.clone();
+	let reap = terminals.clone();
+	let indexer = Arc::new(
+		Indexer::for_app(db.clone(), app.clone())
+			.with_live_ids(Arc::new(move || live.live_session_ids()))
+			// A footer shell whose own directory has gone (ADR-0032). The
+			// scan is the trigger because it is already the pass that stats
+			// the filesystem — see `ReapShellsCb`.
+			.with_shell_reap(Arc::new(move || reap.reap_shells_with_missing_cwd())),
+	);
+
+	// The routine scheduler (F22, ADR-0026). It decides *when*; the
+	// renderer performs the spawn, so this only ever writes rows and
+	// emits `routine:fire`. `live` is asked for rather than held — the
+	// cap and the overlap skip need the live set, and owning the
+	// terminal manager would make the runner the wrong kind of object.
+	let routine_live = terminals.clone();
+	let routines = Arc::new(services::routines::Runner::new(
+		db.clone(),
+		app.clone(),
+		Arc::new(move || routine_live.live_session_ids()),
+	));
+
+	// The watcher's roots are one per profile and the set changes while the
+	// app runs, so the control handle lives in `AppState`: a profile write
+	// asks for a reconcile rather than the watcher polling the table (F25).
+	let watch = Arc::new(watcher::Control::default());
+
+	// The renderer runs in a process of its own and can die without taking
+	// ours with it, which leaves a window that is on screen, accepting
+	// clicks and completely dead (ADR-0059). The handler that reloads it
+	// is installed here, and what it records is drained by the renderer on
+	// its next boot — so both ends need the same handle.
+	let webview_health = Arc::new(services::webview_health::Health::default());
+	let state = AppState {
+		db,
+		indexer: indexer.clone(),
+		terminals,
+		claude_dir: cd,
+		data_dir,
+		ui,
+		routines: routines.clone(),
+		watch: watch.clone(),
+		file_watch: Arc::new(services::file_watch::FileWatch::new()),
+		media: Arc::new(std::sync::OnceLock::new()),
+		secrets,
+		linear,
+		#[cfg(not(feature = "desktop"))]
+		published_media: Default::default(),
+		webview_health,
+	};
+
+	spawn_initial_scan(indexer.clone());
+	watcher::spawn(indexer, watch.clone());
+	// Ticking starts with the window, because a routine is scheduled work
+	// in a project you can see — and the first tick is what catches up
+	// what was missed while the app was closed.
+	routines.start();
+
+	state
+}
+
+#[cfg(feature = "desktop")]
 pub fn run() {
 	tracing_subscriber::fmt()
 		.with_env_filter(
@@ -54,6 +315,112 @@ pub fn run() {
 		.init();
 
 	let builder = tauri::Builder::default();
+	let handler: fn(tauri::ipc::Invoke) -> bool = tauri::generate_handler![
+		#[cfg(feature = "terminal-bench")]
+		terminal_bench::bench_subscribe,
+		commands::profiles::list_profiles,
+		commands::profiles::create_profile,
+		commands::profiles::rename_profile,
+		commands::profiles::set_default_profile,
+		commands::profiles::set_app_default_profile,
+		commands::profiles::delete_profile,
+		commands::profiles::set_project_profile,
+		commands::profiles::suggest_profile_dir,
+		commands::projects::list_projects,
+		commands::projects::add_project,
+		commands::projects::remove_project,
+		commands::projects::list_import_candidates,
+		commands::projects::resolve_project_path,
+		commands::sidebar::list_sidebar,
+		commands::sidebar::reorder_sidebar,
+		commands::sidebar::create_group,
+		commands::sidebar::rename_group,
+		commands::sidebar::remove_group,
+		commands::palette::list_palette_items,
+		commands::routines::list_routines,
+		commands::routines::create_routine,
+		commands::routines::update_routine,
+		commands::routines::delete_routine,
+		commands::routines::set_routine_enabled,
+		commands::routines::run_routine_now,
+		commands::routines::routine_pending_fires,
+		commands::sessions::list_unread_sessions,
+		commands::sessions::get_unread_reply,
+		commands::sessions::mark_session_viewed,
+		commands::sessions::list_sessions,
+		commands::sessions::list_routine_runs,
+		commands::sessions::get_session_tail,
+		commands::sessions::session_transcript_path,
+		commands::sessions::search_sessions,
+		commands::sessions::set_session_pinned,
+		commands::sessions::delete_session,
+		commands::files::list_dir,
+		commands::files::read_file,
+		commands::files::write_file,
+		commands::files::read_image,
+		commands::files::probe_media,
+		commands::files::read_pdf,
+		commands::files::path_kinds,
+		commands::files::reveal_in_file_manager,
+		commands::files::watch_file,
+		commands::files::unwatch_file,
+		commands::sops::sops_status,
+		commands::sops::sops_decrypt,
+		commands::sops::sops_encrypt,
+		commands::sops::sops_aws_context,
+		commands::ide::ide_report_ui,
+		commands::ide::ide_resync,
+		commands::ide::ide_mention,
+		commands::git::git_status,
+		commands::git::git_blob,
+		commands::git::git_graph,
+		commands::git::git_commit,
+		commands::git::git_blob_at,
+		commands::git::git_worktrees,
+		commands::forge::check_gh_cli,
+		commands::forge::validate_gh_binary,
+		commands::forge::check_glab_cli,
+		commands::forge::validate_glab_binary,
+		commands::forge::forge_pull_requests,
+		commands::linear::linear_status,
+		commands::linear::linear_connect,
+		commands::linear::linear_disconnect,
+		commands::issues::linked_issues,
+		commands::issues::refresh_issues,
+		commands::issues::search_issues,
+		commands::issues::link_issue,
+		commands::issues::unlink_issue,
+		commands::issues::default_tracker,
+		commands::issues::project_tracker,
+		commands::issues::set_project_tracker,
+		commands::sessions::clear_session_worktree,
+		commands::sessions::set_session_worktree,
+		commands::settings::get_setting,
+		commands::updates::check_update,
+		commands::updates::ensure_single_instance_for_update,
+		commands::settings::set_setting,
+		commands::settings::check_claude_cli,
+		commands::settings::validate_claude_binary,
+		commands::settings::check_agent_cli,
+		commands::settings::validate_agent_binary,
+		commands::terminal::start_session,
+		commands::terminal::terminal_spawn,
+		commands::terminal::terminal_output_ack,
+		commands::terminal::terminal_output_resume,
+		commands::terminal::terminal_output_focus,
+		commands::terminal::terminal_write,
+		commands::terminal::terminal_resize,
+		commands::terminal::terminal_kill,
+		commands::terminal::terminal_list,
+		commands::terminal::shell_spawn,
+		commands::terminal::shell_kill_for_project,
+		commands::terminal::shell_name,
+		commands::terminal::app_quit_confirmed,
+		commands::webview::webview_crash_notice,
+		commands::webview::focus_window,
+	];
+	#[cfg(any(windows, debug_assertions))]
+	let (builder, handler) = (host::configure(builder), host::route(handler));
 
 	// The app menu, macOS only and for one reason: Tauri's default menu binds
 	// `Cmd+W` to Close Window, and AppKit consumes that before the webview sees
@@ -79,259 +446,18 @@ pub fn run() {
 		// ADR-0079). The renderer decides and sends; nothing in Rust fires one.
 		.plugin(tauri_plugin_notification::init())
 		.setup(|app| {
+			#[cfg(any(windows, debug_assertions))]
+			if host::setup(app) {
+				return Ok(());
+			}
 			let data_dir = app.path().app_data_dir().expect("failed to resolve app_data_dir");
 			#[cfg(feature = "terminal-bench")]
 			terminal_bench::install(app, &data_dir)?;
-			let db = Db::open(&data_dir).expect("failed to open db");
-
-			let cd = claude_dir();
-			info!(?cd, ?data_dir, "factorai booting");
-
-			// **The default profile has to exist before anything resolves one**
-			// (F25, ADR-0036). `CLAUDE_HOME` — or `$HOME/.claude` — *seeds* it the
-			// first time and is not consulted again: the row is authoritative from
-			// then on, so a stale export in a shell profile can never outrank what
-			// Settings shows (specs/07-open-questions.md Q3).
-			let default_profile = services::profiles::ensure_default(&db, &cd)
-				.expect("failed to ensure the default claude profile");
-			info!(
-				id = %default_profile.id,
-				config_dir = %default_profile.config_dir,
-				"default claude profile"
-			);
-
-			// Ask the user's login shell what their PATH is, on its own thread.
-			// A GUI process has never run an rc file, so ours has no Homebrew and
-			// no version-manager shims in it, and a session handed that PATH
-			// cannot run a hook, an stdio MCP server or a statusline command. Off
-			// the main thread because the answer costs a shell startup and the
-			// window must not wait on `~/.zshrc`. See `services::shell_path`.
-			services::shell_path::warm();
-
-			// Anything we left behind last time. A SIGKILL leaves an IDE lockfile
-			// pointing at a port nothing is listening on, which is ADR-0005's
-			// orphan problem on a surface where it is inert rather than dangerous
-			// — the CLI probes before it trusts one. It still matters: the CLI
-			// auto-connects only when exactly one candidate matches, and our own
-			// litter is the easiest way to stop being that one. Only our entries,
-			// and only those whose process is gone (ADR-0017).
-			// Every profile, not just the boot directory: a session's lockfile is
-			// written into the config directory *that session* runs under (F25), so
-			// our litter is spread across as many directories as there are profiles.
-			let swept: usize = services::profiles::config_dirs(&db)
-				.iter()
-				.map(|dir| {
-					services::ide::lockfile::sweep(dir, services::ide::lockfile::pid_is_alive)
-				})
-				.sum();
-			if swept > 0 {
-				info!(swept, "removed stale ide lockfiles from a previous run");
-			}
-
-			// What the renderer has on screen, for the IDE bridge's answers. Held
-			// by the manager (each session's bridge reads it) and by AppState (the
-			// command that writes it), so it is one shared cell rather than two
-			// that can disagree.
-			let ui = Arc::new(services::ide::ui_state::UiState::default());
-
-			// Terminals first: the indexer's reap pass asks them what is live
-			// before it deletes the row of a session whose transcript is gone.
-			// The binary override is read per spawn, out of the `settings` table
-			// (F11) — so editing it changes the next session without touching the
-			// ones already running, and `agent_cli` keeps no database of its own.
-			let settings_db = db.clone();
-			// The recorded cwd is read per spawn for the same reason and out of the
-			// same database: a session's transcript lives under the folder Claude
-			// ran in, and spawning it anywhere else turns a resume into a new
-			// conversation. See `TerminalManager::resume_cwd`.
-			let session_db = db.clone();
-			let terminals = TerminalManager::for_app(app.handle().clone(), cd.clone(), ui.clone())
-				.with_user_binary(Arc::new(move |agent| {
-					services::settings::binary_override(&settings_db, agent)
-				}))
-				// Which agent a project's next session runs (F30). Read per spawn
-				// for the same reason as the profile below.
-				.with_agent_of({
-					let db = db.clone();
-					Arc::new(move |project_id, session_id| {
-						services::profiles::agent_for_spawn(&db, project_id, session_id)
-					})
-				})
-				.with_session_cwd(Arc::new(move |session_id| {
-					services::sessions::recorded_cwds(&session_db, session_id)
-				}))
-				.with_session_key({
-					let db = db.clone();
-					Arc::new(move |session_id| services::sessions::recorded_key(&db, session_id))
-				})
-				// Which identity a project's next session runs as (F25, ADR-0036).
-				// Read per spawn out of the same database and for the same reason as
-				// the two above: changing the default profile changes the next
-				// session without touching the ones already running.
-				.with_profile_dir({
-					let db = db.clone();
-					Arc::new(move |agent, project_id, session_id| {
-						services::profiles::config_dir_for_spawn(&db, agent, project_id, session_id)
-					})
-				})
-				// Which checkout each session is working in (F21). Written by the
-				// bridge's signal path only — the agent calling `setWorktree`, or an
-				// `openFile` landing in another worktree — and read back so a resumed
-				// session comes up in the tree it was working in.
-				.with_worktree_store(services::terminal::WorktreeStore {
-					get: {
-						let db = db.clone();
-						Arc::new(move |session_id| {
-							services::sessions::worktree(&db, session_id).map(PathBuf::from)
-						})
-					},
-					set: {
-						let db = db.clone();
-						Arc::new(move |session_id, path| {
-							// Logged rather than propagated: the caller is a socket handler
-							// answering an agent, and a failed write must not become a
-							// failed tool call the agent then retries.
-							if let Err(e) = services::sessions::set_worktree(
-								&db,
-								session_id,
-								&path.to_string_lossy(),
-								epoch_ms(),
-							) {
-								warn!(error = %e, session_id, "could not record a session's worktree");
-							}
-						})
-					},
-				})
-				// A project's routines, for the bridge's tool group (F22 slice 3,
-				// ADR-0028). Both writes go through the announcing layer the editor's
-				// own commands use, so a schedule an agent changed reaches an open
-				// Routines tab — the one case the renderer cannot fix for itself,
-				// since it never hears about that write.
-				//
-				// **Which project and which session are not decided here.** They are
-				// bound per bridge in `start_bridge`, where they are known; this layer
-				// only knows how to reach the table.
-				.with_routine_store(services::terminal::RoutineStore {
-					list: {
-						let db = db.clone();
-						Arc::new(move |project_id| {
-							db.with(|conn| services::routines::list(conn, project_id, epoch_ms()))
-						})
-					},
-					create: {
-						let db = db.clone();
-						let app = app.handle().clone();
-						Arc::new(move |input, author| {
-							services::routines::create_and_announce(
-								&db,
-								&app,
-								input,
-								Some(author),
-								epoch_ms(),
-							)
-						})
-					},
-					update: {
-						let db = db.clone();
-						let app = app.handle().clone();
-						Arc::new(move |id, patch, author| {
-							services::routines::update_and_announce(
-								&db,
-								&app,
-								id,
-								patch,
-								Some(author),
-								epoch_ms(),
-							)
-						})
-					},
-				})
-				// `linkIssue` (F34). The state is read per call: the Linear client in
-				// it is made after this manager.
-				.with_issue_linker(services::terminal::IssueLinker {
-					offered: {
-						let db = db.clone();
-						Arc::new(move |project_id| {
-							// Called as a session starts, so it does not wait for a CLI.
-							let known = services::trackers::Hosts::Known;
-							services::trackers::source(&db, project_id, known).ok()?.tracker()
-						})
-					},
-					link: {
-						let app = app.handle().clone();
-						Arc::new(move |project_id, named, session| {
-							let app = app.clone();
-							Box::pin(commands::issues::link_for_agent(
-								app, project_id, named, session,
-							))
-						})
-					},
-				});
-			let live = terminals.clone();
-			let reap = terminals.clone();
-			let indexer = Arc::new(
-				Indexer::for_app(db.clone(), app.handle().clone())
-					.with_live_ids(Arc::new(move || live.live_session_ids()))
-					// A footer shell whose own directory has gone (ADR-0032). The
-					// scan is the trigger because it is already the pass that stats
-					// the filesystem — see `ReapShellsCb`.
-					.with_shell_reap(Arc::new(move || reap.reap_shells_with_missing_cwd())),
-			);
-
-			// The routine scheduler (F22, ADR-0026). It decides *when*; the
-			// renderer performs the spawn, so this only ever writes rows and
-			// emits `routine:fire`. `live` is asked for rather than held — the
-			// cap and the overlap skip need the live set, and owning the
-			// terminal manager would make the runner the wrong kind of object.
-			let routine_live = terminals.clone();
-			let routines = Arc::new(services::routines::Runner::new(
-				db.clone(),
-				app.handle().clone(),
-				Arc::new(move || routine_live.live_session_ids()),
-			));
-
-			// The watcher's roots are one per profile and the set changes while the
-			// app runs, so the control handle lives in `AppState`: a profile write
-			// asks for a reconcile rather than the watcher polling the table (F25).
-			let watch = Arc::new(watcher::Control::default());
-
-			// The renderer runs in a process of its own and can die without taking
-			// ours with it, which leaves a window that is on screen, accepting
-			// clicks and completely dead (ADR-0059). The handler that reloads it
-			// is installed here, and what it records is drained by the renderer on
-			// its next boot — so both ends need the same handle.
-			let webview_health = Arc::new(services::webview_health::Health::default());
+			let state = start_host(app.handle().clone(), data_dir, &app.config().identifier);
 			if let Some(window) = app.get_webview_window("main") {
-				services::webview_health::install(&window, webview_health.clone());
+				services::webview_health::install(&window, state.webview_health.clone());
 			}
-
-			let secrets = Arc::new(services::secrets::SecretStore::for_system(
-				&app.config().identifier,
-				&data_dir,
-			));
-
-			app.manage(AppState {
-				db,
-				indexer: indexer.clone(),
-				terminals,
-				claude_dir: cd,
-				data_dir,
-				ui,
-				routines: routines.clone(),
-				watch: watch.clone(),
-				file_watch: Arc::new(services::file_watch::FileWatch::new()),
-				media: Arc::new(std::sync::OnceLock::new()),
-				secrets,
-				linear: Arc::new(services::linear::Client::for_app()),
-				webview_health,
-			});
-
-			spawn_initial_scan(indexer.clone());
-			watcher::spawn(indexer, watch.clone());
-			// Ticking starts with the window, because a routine is scheduled work
-			// in a project you can see — and the first tick is what catches up
-			// what was missed while the app was closed.
-			routines.start();
+			app.manage(state);
 
 			// A dev build says so in its title, because that is the only part of
 			// it the window switcher, the dock and `wmctrl -l` can see — and the
@@ -355,6 +481,11 @@ pub fn run() {
 		})
 		.on_window_event(|window, event| {
 			if let WindowEvent::CloseRequested { api, .. } = event {
+				#[cfg(any(windows, debug_assertions))]
+				if host::closing(window.app_handle()) {
+					api.prevent_close();
+					return;
+				}
 				if let Some(state) = window.try_state::<AppState>() {
 					let live = state.terminals.live_count();
 					// **What is working decides whether we ask; what is live decides
@@ -390,109 +521,7 @@ pub fn run() {
 				}
 			}
 		})
-		.invoke_handler(tauri::generate_handler![
-			#[cfg(feature = "terminal-bench")]
-			terminal_bench::bench_subscribe,
-			commands::profiles::list_profiles,
-			commands::profiles::create_profile,
-			commands::profiles::rename_profile,
-			commands::profiles::set_default_profile,
-			commands::profiles::set_app_default_profile,
-			commands::profiles::delete_profile,
-			commands::profiles::set_project_profile,
-			commands::profiles::suggest_profile_dir,
-			commands::projects::list_projects,
-			commands::projects::add_project,
-			commands::projects::remove_project,
-			commands::projects::list_import_candidates,
-			commands::projects::resolve_project_path,
-			commands::sidebar::list_sidebar,
-			commands::sidebar::reorder_sidebar,
-			commands::sidebar::create_group,
-			commands::sidebar::rename_group,
-			commands::sidebar::remove_group,
-			commands::palette::list_palette_items,
-			commands::routines::list_routines,
-			commands::routines::create_routine,
-			commands::routines::update_routine,
-			commands::routines::delete_routine,
-			commands::routines::set_routine_enabled,
-			commands::routines::run_routine_now,
-			commands::routines::routine_pending_fires,
-			commands::sessions::list_unread_sessions,
-			commands::sessions::get_unread_reply,
-			commands::sessions::mark_session_viewed,
-			commands::sessions::list_sessions,
-			commands::sessions::list_routine_runs,
-			commands::sessions::get_session_tail,
-			commands::sessions::session_transcript_path,
-			commands::sessions::search_sessions,
-			commands::sessions::set_session_pinned,
-			commands::sessions::delete_session,
-			commands::files::list_dir,
-			commands::files::read_file,
-			commands::files::write_file,
-			commands::files::read_image,
-			commands::files::probe_media,
-			commands::files::read_pdf,
-			commands::files::path_kinds,
-			commands::files::reveal_in_file_manager,
-			commands::files::watch_file,
-			commands::files::unwatch_file,
-			commands::sops::sops_status,
-			commands::sops::sops_decrypt,
-			commands::sops::sops_encrypt,
-			commands::sops::sops_aws_context,
-			commands::ide::ide_report_ui,
-			commands::ide::ide_resync,
-			commands::ide::ide_mention,
-			commands::git::git_status,
-			commands::git::git_blob,
-			commands::git::git_graph,
-			commands::git::git_commit,
-			commands::git::git_blob_at,
-			commands::git::git_worktrees,
-			commands::forge::check_gh_cli,
-			commands::forge::validate_gh_binary,
-			commands::forge::check_glab_cli,
-			commands::forge::validate_glab_binary,
-			commands::forge::forge_pull_requests,
-			commands::linear::linear_status,
-			commands::linear::linear_connect,
-			commands::linear::linear_disconnect,
-			commands::issues::linked_issues,
-			commands::issues::refresh_issues,
-			commands::issues::search_issues,
-			commands::issues::link_issue,
-			commands::issues::unlink_issue,
-			commands::issues::default_tracker,
-			commands::issues::project_tracker,
-			commands::issues::set_project_tracker,
-			commands::sessions::clear_session_worktree,
-			commands::sessions::set_session_worktree,
-			commands::settings::get_setting,
-			commands::updates::check_update,
-			commands::settings::set_setting,
-			commands::settings::check_claude_cli,
-			commands::settings::validate_claude_binary,
-			commands::settings::check_agent_cli,
-			commands::settings::validate_agent_binary,
-			commands::terminal::start_session,
-			commands::terminal::terminal_spawn,
-			commands::terminal::terminal_output_ack,
-			commands::terminal::terminal_output_resume,
-			commands::terminal::terminal_output_focus,
-			commands::terminal::terminal_write,
-			commands::terminal::terminal_resize,
-			commands::terminal::terminal_kill,
-			commands::terminal::terminal_list,
-			commands::terminal::shell_spawn,
-			commands::terminal::shell_kill_for_project,
-			commands::terminal::shell_name,
-			commands::terminal::app_quit_confirmed,
-			commands::webview::webview_crash_notice,
-			commands::webview::focus_window,
-		])
+		.invoke_handler(handler)
 		.run(tauri::generate_context!())
 		.expect("error while running factorai");
 }

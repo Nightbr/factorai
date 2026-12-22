@@ -10,7 +10,8 @@
 //! Every agent's store is **read-only** to us. ADR-0004 says that of
 //! `~/.claude/`; it generalises here.
 
-use std::path::Path;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
 
 pub mod claude;
 pub mod codex;
@@ -104,23 +105,34 @@ pub fn default_id() -> &'static str {
 /// exported in the environment factorai was launched from, else its home
 /// directory. For Claude that is `CLAUDE_CONFIG_DIR`, then `CLAUDE_HOME`, then
 /// `~/.claude` (Q3); for Codex `CODEX_HOME`, then `~/.codex`.
-pub fn ambient_dir(agent: &AgentDescriptor) -> std::path::PathBuf {
+pub fn ambient_dir(agent: &AgentDescriptor) -> PathBuf {
+	ambient_override(agent, |key| std::env::var_os(key)).unwrap_or_else(|| {
+		let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+		match agent.id {
+			CODEX => home.join(".codex"),
+			_ => home.join(".claude"),
+		}
+	})
+}
+
+fn ambient_override(
+	agent: &AgentDescriptor,
+	read: impl Fn(&str) -> Option<OsString>,
+) -> Option<PathBuf> {
 	let vars: &[&str] = match agent.id {
 		CLAUDE => &["CLAUDE_CONFIG_DIR", "CLAUDE_HOME"],
 		_ => &[agent.config_dir_env],
 	};
-	for var in vars {
-		if let Some(env) = std::env::var_os(var) {
-			if !env.is_empty() {
-				return std::path::PathBuf::from(env);
-			}
+	vars.iter().find_map(|var| {
+		let path = PathBuf::from(read(var).filter(|v| !v.is_empty())?);
+		// Seeding the default profile immediately arms a watcher. Never let a
+		// Windows environment variable start a stopped distribution (ADR-0098).
+		#[cfg(windows)]
+		if crate::services::windows_files::is_wsl_share(&path) {
+			return None;
 		}
-	}
-	let home = dirs::home_dir().unwrap_or_else(|| std::path::PathBuf::from("/"));
-	match agent.id {
-		CODEX => home.join(".codex"),
-		_ => home.join(".claude"),
-	}
+		Some(path)
+	})
 }
 
 /// One directory an agent's store holds transcripts in.
@@ -137,6 +149,29 @@ pub struct Discovered {
 	pub real_path: Option<String>,
 }
 
+/// Match a transcript's drive path to the folder returned by the picker
+/// (ADR-0098). Windows tools can record forward slashes, different case or
+/// a verbatim prefix. Only resolve drive paths, since probing a UNC share
+/// could start a WSL distribution. Keep the agent's store key unchanged.
+pub(crate) fn workspace_path(cwd: String) -> String {
+	#[cfg(windows)]
+	{
+		use std::path::{Component, Prefix};
+		let path = Path::new(&cwd);
+		if let Some(Component::Prefix(prefix)) = path.components().next() {
+			if path.is_absolute()
+				&& matches!(prefix.kind(), Prefix::Disk(_) | Prefix::VerbatimDisk(_))
+			{
+				return dunce::canonicalize(path)
+					.unwrap_or_else(|_| dunce::simplified(path).to_owned())
+					.to_string_lossy()
+					.into_owned();
+			}
+		}
+	}
+	cwd
+}
+
 /// What a folder is called in the UI: its last path component.
 ///
 /// Falls back to the whole path for a root-level folder, which has no last
@@ -151,6 +186,23 @@ pub fn display_name_for_path(real_path: &str) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+
+	#[cfg(windows)]
+	#[test]
+	fn windows_ambient_stores_skip_wsl_without_probing_the_share() {
+		let wsl = r"\\wsl.localhost\Ubuntu\home\alice";
+		for agent in registry() {
+			assert_eq!(ambient_override(agent, |_| Some(wsl.into())), None);
+		}
+		let claude = descriptor(CLAUDE).expect("Claude");
+		let native = r"C:\Users\Alice\.claude";
+		assert_eq!(
+			ambient_override(claude, |key| Some(
+				if key == "CLAUDE_HOME" { native } else { wsl }.into()
+			)),
+			Some(PathBuf::from(native))
+		);
+	}
 
 	#[test]
 	fn display_name_is_the_last_component() {

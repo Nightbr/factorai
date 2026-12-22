@@ -780,7 +780,10 @@ mod tests {
 
 	fn call(tools: &AgentTools, method: &str, params: Value) -> Value {
 		let body = json!({ "jsonrpc": "2.0", "id": 7, "method": method, "params": params });
-		let reply = tauri::async_runtime::block_on(tools.handle(&body.to_string()));
+		let reply = tokio::runtime::Builder::new_current_thread()
+			.build()
+			.expect("test runtime")
+			.block_on(tools.handle(&body.to_string()));
 		let reply = reply.expect("a request is answered");
 		serde_json::from_str(&reply).unwrap()
 	}
@@ -892,11 +895,11 @@ mod tests {
 		assert_eq!(reply["result"]["serverInfo"]["name"], SERVER_NAME);
 	}
 
-	#[test]
-	fn a_notification_is_not_answered() {
+	#[tokio::test]
+	async fn a_notification_is_not_answered() {
 		let f = fixture();
 		let body = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
-		assert!(tauri::async_runtime::block_on(f.tools.handle(&body.to_string())).is_none());
+		assert!(f.tools.handle(&body.to_string()).await.is_none());
 	}
 
 	#[test]

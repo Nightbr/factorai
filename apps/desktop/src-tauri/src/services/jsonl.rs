@@ -228,7 +228,7 @@ pub fn tool_use_paths(content: &serde_json::Value) -> Vec<&str> {
 			let named = ["file_path", "notebook_path"]
 				.iter()
 				.find_map(|key| input.get(key).and_then(|v| v.as_str()))
-				.filter(|path| path.starts_with('/'));
+				.filter(|path| path.starts_with('/') || starts_drive_path(path.as_bytes()));
 			// `command` is `Bash`'s only input, and the one an agent driving another
 			// checkout by `git -C` and `cd` leaves its evidence in.
 			let commanded = input
@@ -271,12 +271,13 @@ fn command_paths(command: &str) -> Vec<&str> {
 	let mut out = Vec::new();
 	let mut i = 0;
 	while i < bytes.len() {
-		if bytes[i] != b'/' || !starts_path(bytes, i) {
+		let drive = starts_drive_path(&bytes[i..]);
+		if (!drive && bytes[i] != b'/') || !starts_path(bytes, i) {
 			i += 1;
 			continue;
 		}
 		let start = i;
-		while i < bytes.len() && !ends_path(bytes[i]) {
+		while i < bytes.len() && (!ends_path(bytes[i]) || (drive && bytes[i] == b'\\')) {
 			i += 1;
 		}
 		// Trailing punctuation is sentence noise rather than part of the name — a
@@ -292,6 +293,10 @@ fn command_paths(command: &str) -> Vec<&str> {
 		}
 	}
 	out
+}
+
+fn starts_drive_path(bytes: &[u8]) -> bool {
+	matches!(bytes, [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
 }
 
 /// Can a `/` at `i` be the start of a path? Only at the start of the command or
@@ -482,6 +487,19 @@ fn tag_inner<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 
 #[cfg(test)]
 mod tests {
+	#[test]
+	fn windows_file_and_shell_tools_report_native_absolute_paths() {
+		let blocks = serde_json::json!([
+		{ "type":"tool_use","input":{"file_path":r"C:\code\my checkout\main.rs"} },
+		{ "type":"tool_use","input":{"command":r"git -C D:\other\checkout status && cd E:/other"} },
+		{ "type":"tool_use","input":{"file_path":r"C:relative"} },
+		]);
+		assert_eq!(
+			super::tool_use_paths(&blocks),
+			[r"C:\code\my checkout\main.rs", r"D:\other\checkout", "E:/other"]
+		);
+	}
+
 	use super::*;
 
 	#[test]

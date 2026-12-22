@@ -545,6 +545,14 @@ exactly once.
   yourself writing a seventh inline override, the scale is wrong again — not the
   call site.
 
+### Host label on Windows
+
+The top bar carries the current host beside the brand, in muted text.
+The Windows label is a quiet button with a chevron for the WSL menu.
+A distribution window shows its name with a WSL prefix and truncates it
+to keep the tab strip usable. A disconnect puts a single error row under
+the bar with a Reconnect action.
+
 ### Icon Buttons
 
 The house style for every icon-only control, and **not** a ghost button.

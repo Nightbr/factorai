@@ -1,7 +1,7 @@
 use std::path::Path;
 
+use crate::runtime::{AppHandle, Emitter, State};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, State};
 
 use crate::commands::off_main;
 use crate::error::AppResult;
@@ -15,7 +15,7 @@ use crate::state::AppState;
 ///
 /// Read-only, like everything else we do on disk (ADR-0004). Capped at
 /// `services::files::MAX_ENTRIES` entries per call.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn list_dir(path: String, root: Option<String>) -> AppResult<DirListing> {
 	files::list_dir(&path, root.as_deref())
 }
@@ -23,7 +23,7 @@ pub fn list_dir(path: String, root: Option<String>) -> AppResult<DirListing> {
 /// Read one file for the viewer. `max_bytes` defaults to
 /// `services::files::DEFAULT_MAX_BYTES`; the UI passes `None` explicitly when
 /// the user asks to see an oversized file anyway.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn read_file(path: String, max_bytes: Option<usize>) -> AppResult<FileContents> {
 	files::read_file(&path, max_bytes)
 }
@@ -40,7 +40,7 @@ pub fn read_file(path: String, max_bytes: Option<usize>) -> AppResult<FileConten
 /// Atomic, symlink-resolving and mode-preserving; see `services::files::write_file`
 /// for each and why — including why it answers with the file it wrote rather
 /// than with nothing.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn write_file(path: String, contents: String) -> AppResult<FileContents> {
 	files::write_file(&path, &contents)
 }
@@ -52,7 +52,7 @@ pub fn write_file(path: String, contents: String) -> AppResult<FileContents> {
 /// Off the main thread (PERF-07): up to 16MB is read and base64-encoded, and
 /// doing that on the thread that paints is a visible freeze. The encoding
 /// itself is PERF-18's, and is still there.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn read_image(path: String, max_bytes: Option<usize>) -> AppResult<ImageContents> {
 	off_main(move || files::read_image(&path, max_bytes)).await
 }
@@ -63,7 +63,7 @@ pub async fn read_image(path: String, max_bytes: Option<usize>) -> AppResult<Ima
 ///
 /// Off the main thread for the same reason as `read_image`, and this one reads
 /// up to 32MB.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn read_pdf(path: String, max_bytes: Option<usize>) -> AppResult<PdfContents> {
 	off_main(move || files::read_pdf(&path, max_bytes)).await
 }
@@ -83,7 +83,7 @@ pub async fn read_pdf(path: String, max_bytes: Option<usize>) -> AppResult<PdfCo
 /// Off the main thread for the `stat`, the short read and the canonicalize:
 /// each is a filesystem round trip, and on a cold network mount a freeze
 /// (PERF-07).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn probe_media(state: State<'_, AppState>, path: String) -> AppResult<MediaProbe> {
 	let mut probe = off_main(move || files::probe_media(&path)).await?;
 	let server = match state.media.get() {
@@ -107,7 +107,7 @@ pub async fn probe_media(state: State<'_, AppState>, path: String) -> AppResult<
 /// One call per hovered terminal line rather than one per candidate, and it
 /// never errors — see `services::files::path_kinds` for why "missing" is the
 /// only failure this question has.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn path_kinds(paths: Vec<String>) -> Vec<PathKind> {
 	files::path_kinds(&paths)
 }
@@ -123,7 +123,7 @@ pub fn path_kinds(paths: Vec<String>) -> Vec<PathKind> {
 /// Off the main thread (PERF-07): the Linux path is a `dbus-send` with a
 /// three-second reply timeout, and a desktop that does not answer would
 /// otherwise freeze the window for all three of them.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn reveal_in_file_manager(path: String) -> AppResult<()> {
 	off_main(move || reveal::reveal(&path)).await
 }
@@ -147,7 +147,7 @@ pub struct FileChangedEvent {
 /// Replaces whatever was being watched — there is one viewer and one watch. The
 /// renderer is the one that knows when a file stops being open, so it calls
 /// `unwatch_file` on close; nothing here expires on its own.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn watch_file(app: AppHandle, state: State<'_, AppState>, path: String) -> AppResult<()> {
 	let emit_path = path.clone();
 	state.file_watch.watch(std::path::Path::new(&path), move || {
@@ -163,7 +163,7 @@ pub fn watch_file(app: AppHandle, state: State<'_, AppState>, path: String) -> A
 /// renderer's close and its next open are two calls, and only their order
 /// distinguishes "stop watching the file I closed" from "stop watching the file
 /// I just opened".
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn unwatch_file(state: State<'_, AppState>, path: String) -> bool {
 	state.file_watch.unwatch(std::path::Path::new(&path))
 }

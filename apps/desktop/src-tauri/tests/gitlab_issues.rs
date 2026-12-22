@@ -1,6 +1,9 @@
 //! A project's GitLab issues (F34, ADR-0096), against a `glab` that answers from a
 //! script. What is the same on any forge is tested in `github_issues.rs`.
 
+// The fake CLI in forge_world is an executable POSIX shell script.
+#![cfg(unix)]
+
 mod forge_world;
 mod issue_rows;
 

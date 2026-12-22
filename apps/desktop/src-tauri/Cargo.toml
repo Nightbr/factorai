@@ -4,19 +4,40 @@ version = "0.58.0"
 description = "Agentic Development Environment (ADE) for the AI era"
 edition = "2021"
 
+# ADR-0098. The same backend can run in a distribution with no display server.
+[features]
+default = ["desktop"]
+server = []
+terminal-bench = ["desktop"]
+desktop = [
+  "dep:sha2",
+  "dep:tauri-build",
+  "dep:tauri",
+  "dep:tauri-plugin-dialog",
+  "dep:tauri-plugin-fs",
+  "dep:tauri-plugin-process",
+  "dep:tauri-plugin-shell",
+  "dep:tauri-plugin-updater",
+  "dep:tauri-plugin-clipboard-manager",
+  "dep:tauri-plugin-notification",
+  "dep:webkit2gtk",
+  "dep:gtk",
+]
+
 [lib]
 name = "factorai_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]
-tauri-build = { version = "2", features = [] }
+tauri-build = { optional = true, version = "2", features = [] }
 
 [dependencies]
-tauri = { version = "2", features = ["devtools"] }
-tauri-plugin-dialog = "2"
-tauri-plugin-fs = "2"
-tauri-plugin-process = "2"
-tauri-plugin-shell = "2"
+sha2 = { version = "0.10", optional = true }
+tauri = { optional = true, version = "2", features = ["devtools"] }
+tauri-plugin-dialog = { optional = true, version = "2" }
+tauri-plugin-fs = { optional = true, version = "2" }
+tauri-plugin-process = { optional = true, version = "2" }
+tauri-plugin-shell = { optional = true, version = "2" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 tokio = { version = "1", features = ["full"] }
@@ -41,12 +62,12 @@ libc = "0.2.186"
 # No default features: they pull ssh2 / openssl / http transport in for network
 # operations we never perform — every call reads a local repository (ADR-0009).
 git2 = { version = "0.21", default-features = false }
-tauri-plugin-updater = "2.10.1"
-tauri-plugin-clipboard-manager = "2.3.2"
+tauri-plugin-updater = { optional = true, version = "2.10.1" }
+tauri-plugin-clipboard-manager = { optional = true, version = "2.3.2" }
 # Desktop notifications when a session wants you (F31, ADR-0079). 2.6 is the
 # first release that reports a click on a desktop notification, and it needs
 # Tauri 2.12, which is why the core moved with it.
-tauri-plugin-notification = "2.8.1"
+tauri-plugin-notification = { optional = true, version = "2.8.1" }
 # The IDE bridge's transport (F20, ADR-0017 § 4). No default features: those
 # carry `connect` and four TLS backends, and this only ever *accepts* plaintext
 # connections on loopback. `handshake` is the one piece we need — it is where
@@ -66,11 +87,10 @@ croner = "3"
 # Deleting a session moves its transcript to the OS trash rather than unlinking
 # it (F2, ADR-0027) — `~/.local/share/Trash` per the freedesktop spec on Linux,
 # Finder's Trash on macOS, both without a system dependency we do not already
-# link. Default features off on purpose: they are the Windows `coinit_*` pair,
-# which we do not build for, and `chrono`, which this path never asks for — the
-# crate uses it only to answer *what is in* the trash, and we only ever put
-# things there.
-trash = { version = "5.2.6", default-features = false }
+# link. Windows needs COM when sending a file to the Recycle Bin.
+trash = { version = "5.2.6", default-features = false, features = ["coinit_apartmentthreaded"] }
+# Keep ordinary Windows drive paths usable by libgit2 and agent CLIs (ADR-0098).
+dunce = "1.0.5"
 # The atomic half of `write_file` (F26): a named temp file in the target's own
 # directory, `persist`ed over it. Doing this by hand means inventing a unique
 # name, cleaning it up on every early return, and getting the rename right.
@@ -88,11 +108,11 @@ rustls = { version = "0.23", default-features = false, features = ["ring"] }
 # major would not unify. Linux only: `WKWebView`'s equivalent is a delegate
 # method wry does not surface.
 [target.'cfg(target_os = "linux")'.dependencies]
-webkit2gtk = "2.0.2"
+webkit2gtk = { optional = true, version = "2.0.2" }
 # `present` on the window itself, for a click on a desktop notification (F31):
 # the one request mutter honours for a minimised window. The version tao and
 # webkit2gtk already build, since `WebviewWindow::gtk_window` hands us its type.
-gtk = "0.18.2"
+gtk = { optional = true, version = "0.18.2" }
 # The keychain a credential goes to (ADR-0094): GNOME Keyring, KWallet or
 # anything else that speaks the Secret Service. On the zbus notifications
 # already use.
@@ -107,9 +127,19 @@ zbus = { version = "6", default-features = false }
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
 
+# ConPTY, kill-on-close jobs and private IDE lockfiles (ADR-0098).
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_Foundation",
+  "Win32_Security_Authorization",
+  "Win32_Security_Credentials",
+  "Win32_Storage_FileSystem",
+  "Win32_System_Console",
+  "Win32_System_Diagnostics_ToolHelp",
+  "Win32_System_JobObjects",
+  "Win32_System_Threading",
+] }
+
 [dev-dependencies]
 regex = "1.13.1"
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
-
-[features]
-terminal-bench = []

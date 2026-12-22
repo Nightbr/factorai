@@ -8,7 +8,7 @@ Agentic Development Environment for the AI era
 
 [![site: factorai.build](https://img.shields.io/badge/site-factorai.build-FFB020?style=flat-square&labelColor=272B31)](https://factorai.build)
 [![status: alpha](https://img.shields.io/badge/status-alpha-FFB020?style=flat-square&labelColor=272B31)](https://github.com/Nightbr/factorai/releases)
-[![platform: macOS, Linux and Windows through WSL 2](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20WSL%202-3A4048?style=flat-square&labelColor=272B31)](#install)
+[![platform: macOS, Linux and Windows](https://img.shields.io/badge/platform-macOS%20%C2%B7%20Linux%20%C2%B7%20Windows-3A4048?style=flat-square&labelColor=272B31)](#install)
 [![CI](https://img.shields.io/github/actions/workflow/status/Nightbr/factorai/quality.yml?branch=main&style=flat-square&labelColor=272B31&color=FFB020&label=CI)](https://github.com/Nightbr/factorai/actions/workflows/quality.yml)
 [![licence: MIT](https://img.shields.io/badge/licence-MIT-3A4048?style=flat-square&labelColor=272B31)](LICENSE)
 
@@ -69,19 +69,35 @@ an agent mid-edit.
 
 ### Local and private
 
-No telemetry, no account, no server. factorai drives the CLIs you already
-logged into and never touches their credentials. A Linear key you give it goes
-to your system keychain, or to a file only you can read on a Linux system that
-has none. Closing the window kills every agent it started.
+No telemetry, no factorai account, no cloud service. factorai drives the CLIs
+you already logged into and never touches their credentials. A Linear key goes
+to Windows Credential Manager, the macOS login keychain or the Linux Secret
+Service. Linux hosts, including WSL, use a user-only file if no keychain is
+available. Closing the window kills every agent it started.
 
 ## Install
 
 Download from [factorai.build](https://factorai.build/#download) or
 [Releases](https://github.com/Nightbr/factorai/releases): `.dmg` for macOS,
-`.AppImage` for Linux (glibc 2.39+), `factorai-setup.exe` for Windows, which
-installs the Linux build into WSL 2. It updates itself and asks before
+`.AppImage` for Linux (glibc 2.39+), `factorai_<version>_x64-setup.exe` for
+native Windows. It updates itself and asks before
 restarting. You need [Claude Code](https://claude.com/claude-code) or
 [Codex](https://developers.openai.com/codex/cli), already logged in.
+
+### Windows x64
+
+Run the native installer on Windows 10 21H2 or Windows 11 with WebView2.
+Use a native agent executable for Windows projects. WSL is optional.
+To work with a Linux checkout, choose **Windows** in the top bar and open
+its WSL 2 distribution, or select `\\wsl.localhost\Ubuntu\home\…` when adding
+a folder. The app starts a separate window and installs its own backend in
+the distribution. Use the agent login inside that distribution.
+
+**Switching from the old WSLg installer?** Quit factorai, uninstall
+**factorai (WSL 2)** and choose **No** when asked to delete your data.
+Install the native build and open the same distribution to reuse its projects.
+Older releases named `factorai-setup-<version>.exe` still use WSLg. Test builds
+lack Authenticode signing and may trigger a SmartScreen warning.
 
 Something look broken? See [installation](https://factorai.build/docs/installation)
 and [troubleshooting](https://factorai.build/docs/troubleshooting). Building from

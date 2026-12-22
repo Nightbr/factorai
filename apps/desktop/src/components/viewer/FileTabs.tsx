@@ -1,15 +1,10 @@
+import { basename } from '@lib/paths';
 import { ContextMenu, ContextMenuTrigger } from '@factorai/ui';
 import { Check, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
 import { FileTabMenu } from '@components/viewer/FileTabMenu';
 import { nextActivePath, type ViewerTab } from '@store/viewerStore';
-
-/** The file name, which is what a tab is labelled by. */
-function baseName(path: string): string {
-	const i = path.lastIndexOf('/');
-	return i >= 0 ? path.slice(i + 1) : path;
-}
 
 interface FileTabsProps {
 	tabs: ViewerTab[];
@@ -104,7 +99,7 @@ export function FileTabs({ tabs, active, onOpen, onPin, onClose }: FileTabsProps
 			}}
 		>
 			{tabs.map((tab) => {
-				const name = baseName(tab.path);
+				const name = basename(tab.path);
 				const isActive = tab.path === active;
 				return (
 					<ContextMenu key={tab.path}>

@@ -5,9 +5,9 @@ import {
 	clearKindCache,
 	findCandidates,
 	looksLikePath,
-	normalizePosix,
 	resolveLinks,
 } from './fileLinks';
+import { normalizePosix } from './paths';
 
 vi.mock('@lib/tauri', () => ({
 	cmd: { pathKinds: vi.fn() },
@@ -242,5 +242,28 @@ describe('the kind cache remembers what exists and forgets what does not', () =>
 		diskWith(['/proj/new.ts']);
 		expect(await classify(['/proj/new.ts'], 11_000)).toEqual(new Map([['/proj/new.ts', 'file']]));
 		expect(await resolveLinks('see new.ts', ctx)).toHaveLength(1);
+	});
+});
+
+describe('Windows links', () => {
+	const ctx = { bases: ['C:\\Dev\\repo'], home: 'C:\\Users\\Alice' };
+
+	it('preserves the drive and column through terminal link detection', async () => {
+		const path = 'C:\\Dev\\repo\\src\\main.ts';
+		diskWith([path]);
+		const [link] = await resolveLinks('at C:\\Dev\\repo\\src\\main.ts:42:3', ctx);
+		expect(link).toMatchObject({ path, raw: path, line: 42, col: 3 });
+	});
+
+	it('resolves mixed paths and never climbs past the volume root', () => {
+		expect(candidatePaths('.\\src/main.ts', ctx)).toEqual(['C:\\Dev\\repo\\src\\main.ts']);
+		expect(candidatePaths('..\\..\\..\\app.ts', ctx)).toEqual(['C:\\app.ts']);
+		expect(candidatePaths('~\\app.ts', ctx)).toEqual(['C:\\Users\\Alice\\app.ts']);
+		expect(candidatePaths('D:/app.ts', ctx)).toEqual(['D:\\app.ts']);
+	});
+
+	it('never probes a UNC path just because a process printed it', () => {
+		expect(candidatePaths('\\\\wsl.localhost\\Ubuntu\\home', ctx)).toEqual([]);
+		expect(candidatePaths('\\\\server\\share\\app.ts', ctx)).toEqual([]);
 	});
 });

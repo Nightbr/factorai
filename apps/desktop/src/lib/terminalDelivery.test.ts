@@ -237,3 +237,30 @@ it('recovers a late live ID once without rebasing a local launch or replaying a 
 	await vi.advanceTimersByTimeAsync(1200);
 	expect(list).toHaveBeenCalledTimes(2);
 });
+
+it('stops receipt, resume and snapshot retries when the workspace loses its host', async () => {
+	vi.useFakeTimers();
+	const bus = setup();
+	const view = sink();
+	const list = vi.fn(async () => [{ id: 'old' }]);
+	bus.bridge.ack.mockRejectedValueOnce(new Error('lost receipt'));
+	bus.bridge.resume.mockRejectedValueOnce(new Error('lost reply'));
+	const stop = bus.watchLive(list, () => bus.restore(['old'], (id) => bus.connect(id, view)));
+	await vi.advanceTimersByTimeAsync(1);
+	const epoch = bus.bridge.resume.mock.calls[0][1];
+	bus.data('old', 'YQ==', 1, epoch);
+	view.data.mock.calls[0][1]();
+	await vi.advanceTimersByTimeAsync(8);
+	bus.data('old', 'Yg==', 2, epoch);
+	bus.data('unknown');
+	const launch = vi.fn(async () => () => {});
+	bus.connect('starting', sink(), launch);
+	bus.disconnect();
+	view.data.mock.calls[1][1]();
+	await vi.advanceTimersByTimeAsync(3000);
+	expect(launch).not.toHaveBeenCalled();
+	expect(bus.bridge.ack).toHaveBeenCalledOnce();
+	expect(bus.bridge.resume).toHaveBeenCalledOnce();
+	expect(list).toHaveBeenCalledOnce();
+	stop();
+});

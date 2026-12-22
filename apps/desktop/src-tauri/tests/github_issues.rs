@@ -1,6 +1,9 @@
 //! A project's GitHub issues (F34, ADR-0096), against a `gh` that answers from a
 //! script and a repository with real remotes.
 
+// The fake CLI in forge_world is an executable POSIX shell script.
+#![cfg(unix)]
+
 mod forge_world;
 mod issue_rows;
 

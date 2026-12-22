@@ -558,8 +558,8 @@ pub struct RoutinesChangedEvent {
 ///
 /// Write-then-emit, in that order and never the other — an event ahead of its
 /// row is a fact the next reload contradicts.
-fn announce(app: &tauri::AppHandle, project_id: &str) {
-	use tauri::Emitter;
+fn announce(app: &crate::runtime::AppHandle, project_id: &str) {
+	use crate::runtime::Emitter;
 	let _ =
 		app.emit("routines:changed", RoutinesChangedEvent { project_id: project_id.to_string() });
 }
@@ -568,7 +568,7 @@ fn announce(app: &tauri::AppHandle, project_id: &str) {
 /// or `None` for a human at the editor.
 pub fn create_and_announce(
 	db: &crate::db::Db,
-	app: &tauri::AppHandle,
+	app: &crate::runtime::AppHandle,
 	input: &RoutineInput,
 	author: Option<&str>,
 	now_ms: i64,
@@ -581,7 +581,7 @@ pub fn create_and_announce(
 /// Change part of a routine and tell the renderer.
 pub fn update_and_announce(
 	db: &crate::db::Db,
-	app: &tauri::AppHandle,
+	app: &crate::runtime::AppHandle,
 	id: &str,
 	patch: &RoutinePatch,
 	author: Option<&str>,
@@ -598,7 +598,7 @@ pub fn update_and_announce(
 /// tool call.
 pub fn delete_and_announce(
 	db: &crate::db::Db,
-	app: &tauri::AppHandle,
+	app: &crate::runtime::AppHandle,
 	id: &str,
 	now_ms: i64,
 ) -> AppResult<()> {
@@ -824,7 +824,7 @@ pub fn opens_tab(routine: &Routine, default_open_tab: bool) -> bool {
 /// before the webview has loaded any listeners at all.
 pub struct Runner {
 	db: crate::db::Db,
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	/// The live PTYs, asked for rather than held: the runner needs an answer
 	/// from `TerminalManager` and a count from the database, and owning either
 	/// would make it the wrong kind of object.
@@ -933,7 +933,7 @@ impl RunNowResult {
 impl Runner {
 	pub fn new(
 		db: crate::db::Db,
-		app: tauri::AppHandle,
+		app: crate::runtime::AppHandle,
 		live: std::sync::Arc<dyn Fn() -> HashSet<String> + Send + Sync>,
 	) -> Self {
 		Self { db, app, live }
@@ -1060,7 +1060,7 @@ impl Runner {
 		// own, emitted before the webview had a listener, and anything a reload
 		// interrupted. Older than one tick, so this is never the pass above
 		// shouting twice.
-		use tauri::Emitter;
+		use crate::runtime::Emitter;
 		for event in self.pending_fires(now_ms, TICK_SECS as i64 * 1000) {
 			tracing::info!(routine = %event.routine_name, "re-emitting a routine fire nobody started");
 			let _ = self.app.emit("routine:fire", event);
@@ -1093,7 +1093,7 @@ impl Runner {
 		}
 
 		let default_tab = self.db.with(|conn| Ok(default_open_tab(conn))).unwrap_or(false);
-		use tauri::Emitter;
+		use crate::runtime::Emitter;
 		let _ =
 			self.app.emit("routine:fire", fire_event(routine, &session_id, folder, default_tab));
 		Ok(session_id)

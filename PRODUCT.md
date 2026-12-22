@@ -68,7 +68,8 @@ What a neighbouring product could not truthfully copy without becoming this one:
 ## Operating Context
 
 - **Where it runs.** A native desktop app: Tauri 2 (Rust) shell around a React 19
-  renderer. macOS and Linux only for v1. Everything is local; there is no server.
+  renderer on macOS, Linux and Windows x64. Everything stays on the machine.
+  Each WSL workspace has its own Linux backend and a native Windows window.
 - **What it reads.** `~/.claude/projects/` for projects and session transcripts,
   the user's git repositories for the changes and commit graph, and the `claude`
   binary itself for launching and resuming.
@@ -104,8 +105,9 @@ table that is not built yet. Treat it as the thinnest of the four verbs.
 - No cloud sync, no accounts, no telemetry, no analytics, no crash reporting in
   the app. The site counts page views, cookielessly (ADR-0063); the app counts
   nothing.
-- English only; no localization in v1. Windows is supported through WSL 2
-  (ADR-0044) — the Linux build under WSLg, not a native port.
+- English only. No localization in v1.
+- Windows projects work without WSL. Opening a distribution is an explicit
+  user action. Its projects and agent logins stay separate (ADR-0098).
 - Specifically the official `claude` CLI, not a multi-provider session manager.
   There is a real tension between that and the broader "build software with
   agents" framing; it is named deliberately rather than resolved, and holds until

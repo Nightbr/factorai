@@ -40,13 +40,15 @@ project is a folder you added, keyed by a uuid (ADR-0011); the encoding is how
 we find *Claude's* directory for a folder, and how a second agent's adapter
 would differ.
 
-The mapping from a filesystem path → directory name is invertible, and we need
-both directions.
+The encoding is lossy. Use recorded paths for the reverse mapping.
 
 Encoding rule observed from existing claude folders:
 
 - Replace path separators (`/`, `\`) **and dots (`.`)** with `-`.
-- Drop trailing separators before encoding.
+- Drop trailing separators before encoding. On Windows strip the verbatim
+  drive prefix (`\\?\`) and fold the drive colon and non-alphanumeric
+  characters too. `C:\Users\Alice Smith\repo\.claude\worktrees\wt` becomes
+  `C--Users-Alice-Smith-repo--claude-worktrees-wt`.
 - Result: `/Users/alice/code/foo` → `-Users-alice-code-foo`, and
   `/Users/alice/repo/.claude/worktrees/wt` → `-Users-alice-repo--claude-worktrees-wt`
   (the `/.` before `claude` folds to `--`).
@@ -248,15 +250,10 @@ actions never write the second.
 per query from the sessions of every discovered directory linked to the folder:
 they change whenever the indexer runs, and a stale count is worse than a join.
 
-`windows_filesystem` is **not a column either**, and for a different reason than
-those two. It is true when factorai is running inside WSL and the folder is under
-`/mnt/<drive letter>` — the Windows drive, reached over 9p, where inotify
-delivers nothing and git is slow (ADR-0044). That is a prefix test on
-`real_path` plus one cached boolean, with no `stat` behind it and nothing that
-can go stale, so a column would cost a migration and a write path and buy
-nothing. Computing it also means it covers projects added before it existed, and
-reads as `false` for the same folder on a machine that is not WSL. Same shape as
-`profiles.missing` below.
+**The host owns the database** (ADR-0098). One database per distribution,
+one on Windows. The window selects the host, so identical project paths or
+agent session IDs in two distributions cannot alias. A project on the Windows
+drive belongs in the Windows window. The old WSLg drive badge is retired.
 
 **A project has no position of its own.** It has a sidebar row, and the row has
 one — see `sidebar_rows` below. There was a `pinned INTEGER` column here until
@@ -760,7 +757,9 @@ why a session list is the opposite shape and does not want one. See F2.
 
 **The key is not here**, and `secret_home` is why it need not be: the row answers
 "connected as whom" without opening the keychain. The keychain item, or the file
-under `credentials/` in the data directory, is named `linear-<workspace_id>`.
+under `credentials/` in the data directory, uses account `linear-<workspace_id>`.
+Windows Credential Manager compares target names case-insensitively, so the
+target is the bundle identifier, a slash and the account's hex-encoded bytes.
 
 **One row per tracker today**, enforced by `services/linear.rs`. The primary key
 carries the workspace so that a second one is not a table rebuild.

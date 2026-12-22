@@ -49,3 +49,15 @@ describe('isWithin', () => {
 		expect(isWithin('/home/a/code/foo/src', '/home/a/code/foo/')).toBe(true);
 	});
 });
+
+describe('Windows path boundaries', () => {
+	it('compares paths case-insensitively and preserves the copied path', () => {
+		const path = 'D:\\Dev\\Lib\\src\\Index.ts';
+		expect(isWithin(path, 'd:/dev/lib/')).toBe(true);
+		expect(relativeToRoot(path, 'D:\\Dev\\Lib')).toBe('src\\Index.ts');
+		expect(relativeToRoot(path, 'D:\\')).toBe('Dev\\Lib\\src\\Index.ts');
+		expect(isWithin(path, 'D:\\Dev\\Li')).toBe(false);
+		expect(isWithin(path, 'C:\\Dev\\Lib')).toBe(false);
+		expect(isWithin('/src/Lib', '/src/lib')).toBe(false);
+	});
+});

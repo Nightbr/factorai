@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
+use crate::runtime::{Emitter, State};
 use rusqlite::params;
-use tauri::{Emitter, State};
 
 use crate::agents::{claude, codex};
 use crate::commands::off_main;
@@ -13,13 +13,13 @@ use crate::services::jsonl::EventIter;
 use crate::services::search;
 use crate::state::AppState;
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_unread_sessions(state: State<'_, AppState>) -> AppResult<Vec<UnreadSession>> {
 	let db = state.db.clone();
 	off_main(move || db.read(activity::list)).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn get_unread_reply(
 	state: State<'_, AppState>,
 	activity: UnreadSession,
@@ -28,7 +28,7 @@ pub async fn get_unread_reply(
 	off_main(move || db.read(|conn| activity::reply(conn, &activity))).await
 }
 
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn mark_session_viewed(
 	state: State<'_, AppState>,
 	activity: UnreadSession,
@@ -39,7 +39,7 @@ pub async fn mark_session_viewed(
 
 /// Sessions in one workspace project — every agent directory linked to its
 /// folder, newest first.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn list_sessions(
 	state: State<'_, AppState>,
 	project_id: String,
@@ -142,7 +142,7 @@ pub struct RoutineRunsFilter {
 
 /// The sessions routines started, across every project, newest start first
 /// (F22, the Runs tab).
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn list_routine_runs(
 	state: State<'_, AppState>,
 	filter: RoutineRunsFilter,
@@ -290,10 +290,16 @@ fn touched(stored: Option<String>) -> Vec<String> {
 /// memoised too — the answer is the same for the rest of this call, and it is
 /// the case a session-heavy workspace has most of.
 fn resolve(memo: &mut HashMap<String, String>, path: String) -> String {
+	// A transcript can mention another host. Polling the sidebar must
+	// never start its distribution (ADR-0098).
+	#[cfg(windows)]
+	if crate::services::windows_files::is_wsl_share(std::path::Path::new(&path)) {
+		return path;
+	}
 	if let Some(hit) = memo.get(&path) {
 		return hit.clone();
 	}
-	let resolved = std::fs::canonicalize(&path)
+	let resolved = dunce::canonicalize(&path)
 		.map(|p| p.to_string_lossy().to_string())
 		.unwrap_or_else(|_| path.clone());
 	memo.insert(path, resolved.clone());
@@ -306,7 +312,7 @@ fn resolve(memo: &mut HashMap<String, String>, path: String) -> String {
 ///
 /// Off the main thread (PERF-07): reaching the last hundred events means
 /// walking everything before them, and a long transcript is megabytes.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn get_session_tail(
 	state: State<'_, AppState>,
 	session_id: String,
@@ -333,7 +339,7 @@ pub async fn get_session_tail(
 /// answer to "where does this session live", and a transcript that has been
 /// moved or trashed since the last scan is exactly the case someone is copying
 /// the path to investigate.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn session_transcript_path(
 	state: State<'_, AppState>,
 	session_id: String,
@@ -350,7 +356,7 @@ pub fn session_transcript_path(
 /// Scoped to folders you have added, because indexing is: a project outside the
 /// workspace was never parsed, so there is nothing of it to find. Reaching it
 /// means adding the folder, which re-parses it with progress.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn search_sessions(
 	state: State<'_, AppState>,
 	query: String,
@@ -424,7 +430,7 @@ impl IndexedTranscript {
 /// Idempotent: reverting a session that never signalled is a no-op, not an
 /// error. The control is only drawn when there is something to revert, and a
 /// double-click must not become a dialog.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn clear_session_worktree(state: State<'_, AppState>, session_id: String) -> AppResult<()> {
 	crate::services::sessions::clear_worktree(&state.db, &session_id)
 }
@@ -449,7 +455,7 @@ pub fn clear_session_worktree(state: State<'_, AppState>, session_id: String) ->
 /// A path that is not a checkout of that repository — or is one whose directory
 /// has since gone — is `InvalidInput`, which is the same line
 /// `services/ide/protocol.rs` draws for `setWorktree`.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn set_session_worktree(
 	state: State<'_, AppState>,
 	session_id: String,
@@ -462,7 +468,7 @@ pub async fn set_session_worktree(
 		let project_path = project_path.clone();
 		off_main(move || {
 			let wanted =
-				std::fs::canonicalize(&path).unwrap_or_else(|_| std::path::PathBuf::from(&path));
+				dunce::canonicalize(&path).unwrap_or_else(|_| std::path::PathBuf::from(&path));
 			if !crate::services::git::worktree_paths(&project_path).contains(&wanted) {
 				return Err(AppError::InvalidInput(format!(
 					"{path} is not a checkout of the repository at {project_path}"
@@ -497,9 +503,9 @@ pub async fn set_session_worktree(
 /// The event rather than a return value, for the reason `delete_session` gives:
 /// every list on screen is a `list_sessions` too, and the one you clicked in is
 /// not the only one that just became wrong.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn set_session_pinned(
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	state: State<'_, AppState>,
 	session_id: String,
 	pinned: bool,
@@ -541,9 +547,9 @@ pub fn set_session_pinned(
 /// The event rather than a return value the caller re-broadcasts: every other
 /// list on screen is a `list_sessions` too, and the one you clicked in is not
 /// the only one that is now wrong.
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn delete_session(
-	app: tauri::AppHandle,
+	app: crate::runtime::AppHandle,
 	state: State<'_, AppState>,
 	session_id: String,
 ) -> AppResult<()> {
@@ -588,4 +594,13 @@ fn transcript_path(
 		Some(parent) => claude::subagent_transcript_path(claude_dir, key, parent, session_id),
 		None => claude::transcript_path_by_key(claude_dir, key, session_id),
 	}
+}
+
+#[cfg(all(test, windows))]
+#[test]
+fn windows_session_refresh_skips_wsl_paths() {
+	let path = r"\\wsl$\Ubuntu\home\user\repository";
+	let mut memo = HashMap::new();
+	assert_eq!(resolve(&mut memo, path.into()), path);
+	assert!(memo.is_empty());
 }

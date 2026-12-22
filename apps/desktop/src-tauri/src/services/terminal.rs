@@ -15,14 +15,23 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
+use crate::runtime::{AppHandle, Emitter};
 use base64::engine::general_purpose::STANDARD as B64;
 use base64::Engine;
 use dashmap::DashMap;
 use futures_util::future::BoxFuture;
 use parking_lot::Mutex;
-use portable_pty::{native_pty_system, Child, ChildKiller, CommandBuilder, MasterPty, PtySize};
+use portable_pty::{CommandBuilder, PtySize};
+
+#[cfg(unix)]
+type PtyMaster = Box<dyn portable_pty::MasterPty + Send>;
+#[cfg(unix)]
+type PtyKiller = Box<dyn portable_pty::ChildKiller + Send + Sync>;
+#[cfg(unix)]
+type PtyChild = Box<dyn portable_pty::Child + Send + Sync>;
+#[cfg(windows)]
+use super::windows_pty::{Console as PtyMaster, Job as PtyKiller, Process as PtyChild};
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Emitter, Manager as _};
 use tracing::{debug, info, warn};
 use uuid::Uuid;
 
@@ -493,7 +502,7 @@ struct TerminalHandle {
 	/// When the store was last probed; the spinner rewrites the title ten
 	/// times a second and a directory walk per rewrite would be silly.
 	last_probe: Mutex<Option<Instant>>,
-	master: Mutex<Box<dyn MasterPty + Send>>,
+	master: Mutex<Option<PtyMaster>>,
 	writer: Mutex<Box<dyn Write + Send>>,
 	/// A killer cloned from the child at spawn time. We deliberately do NOT
 	/// store the `Child` itself here: the waiter thread owns it and blocks on
@@ -504,7 +513,7 @@ struct TerminalHandle {
 	/// main thread, so that deadlock froze the whole GUI on terminal open
 	/// (StrictMode's spawn-race kill) and on quit (`kill_all`). A `ChildKiller`
 	/// signals the process without touching the waiter's `Child`.
-	killer: Mutex<Box<dyn ChildKiller + Send + Sync>>,
+	killer: Mutex<PtyKiller>,
 	status: Mutex<LiveStatus>,
 	/// Held across "compare, write, announce" by every writer of `status`, so
 	/// one PTY's `terminal:status` events leave in the order its status was
@@ -614,7 +623,12 @@ pub struct TerminalManager {
 }
 
 impl TerminalManager {
-	pub fn for_app(app: AppHandle, claude_dir: PathBuf, ui: Arc<UiState>) -> Self {
+	pub fn for_app(
+		app: AppHandle,
+		claude_dir: PathBuf,
+		ui: Arc<UiState>,
+		db: crate::db::Db,
+	) -> Self {
 		let output = Arc::new(OutputWindow::default());
 		let delivery = output.clone();
 		let app_data = app.clone();
@@ -639,13 +653,10 @@ impl TerminalManager {
 			on_adopted: Arc::new(move |e| {
 				// Before the event, which is what makes the renderer read them
 				// under the new id.
-				if let Some(state) = app_adopted.try_state::<crate::state::AppState>() {
-					let moved = state.db.with(|conn| {
-						crate::services::issues::adopt(conn, &e.provisional, &e.adopted)
-					});
-					if let Err(error) = moved {
-						warn!(%error, "could not move a session's linked issues to its new id");
-					}
+				let moved = db
+					.with(|conn| crate::services::issues::adopt(conn, &e.provisional, &e.adopted));
+				if let Err(error) = moved {
+					warn!(%error, "could not move a session's linked issues to its new id");
 				}
 				let _ = app_adopted.emit("session:adopted", e);
 			}),
@@ -973,6 +984,8 @@ impl TerminalManager {
 			}
 		};
 		let mut cmd = std::process::Command::new(bin);
+		#[cfg(windows)]
+		super::child_env::changes_for_current_env().apply_to_command(&mut cmd);
 		cmd.args(codex::queue_argv(thread, message))
 			.current_dir(&handle.cwd)
 			.stdin(std::process::Stdio::null());
@@ -1225,7 +1238,7 @@ impl TerminalManager {
 				path: checkout.to_string_lossy().into_owned(),
 				branch: crate::services::git::worktrees(&checkout.to_string_lossy()).ok().and_then(
 					|wts| {
-						let target = std::fs::canonicalize(checkout)
+						let target = dunce::canonicalize(checkout)
 							.unwrap_or_else(|_| checkout.to_path_buf());
 						wts.into_iter()
 							.find(|w| Path::new(&w.path) == target)
@@ -1528,12 +1541,17 @@ impl TerminalManager {
 				// Claude probe below would look for a directory Codex never writes.
 				agents::CODEX => codex::transcript_path(&claude_dir, sid)
 					.and_then(|p| codex::read_meta(&p))
-					.map(|m| PathBuf::from(m.cwd)),
+					.map(|m| PathBuf::from(agents::workspace_path(m.cwd))),
 				_ => self.resume_cwd(sid, &claude_dir),
 			})
 			.or_else(|| req.cwd.as_deref().map(PathBuf::from))
 			.or_else(dirs::home_dir)
 			.unwrap_or_else(|| PathBuf::from("/"));
+
+		#[cfg(windows)]
+		if super::windows_files::is_wsl_share(&cwd_path) {
+			return Err(AppError::InvalidInput("Open this folder in its WSL workspace.".into()));
+		}
 
 		// **Started before argv, because its port goes into argv.** A failure is
 		// logged and dropped, the same rule the bridge follows: a session without
@@ -1695,37 +1713,46 @@ impl TerminalManager {
 			cmd.env_remove("CLAUDE_CODE_SSE_PORT");
 		}
 
-		let pty_system = native_pty_system();
-		let pair = pty_system
-			.openpty(PtySize {
-				cols: req.cols.max(20),
-				rows: req.rows.max(5),
-				pixel_width: 0,
-				pixel_height: 0,
-			})
-			.map_err(|e| AppError::Process(format!("openpty: {e}")))?;
 		// Reserve the ID atomically before a child exists. Publish its handle
 		// before starting any callbacks or the waiter (ADR-0085).
 		let dashmap::mapref::entry::Entry::Vacant(slot) = self.terminals.entry(id.clone()) else {
 			return Err(AppError::InvalidInput("terminal ID already live".into()));
 		};
-		let child =
-			pair.slave.spawn_command(cmd).map_err(|e| AppError::Process(format!("spawn: {e}")))?;
-		// Clone a killer now, before the child is moved into the waiter thread.
-		// See `TerminalHandle::killer` for why the child isn't shared.
-		let killer = child.clone_killer();
-		let pid = child.process_id();
-		drop(pair.slave); // close slave end in the parent so EOF works
-		let writer = pair
-			.master
-			.take_writer()
-			.map_err(|e| AppError::Process(format!("take_writer: {e}")))?;
-		let reader = pair
-			.master
-			.try_clone_reader()
-			.map_err(|e| AppError::Process(format!("clone_reader: {e}")))?;
-
-		info!(%id, argv = ?argv, cwd = ?cwd_path, "spawned terminal");
+		let size = PtySize {
+			cols: req.cols.max(20),
+			rows: req.rows.max(5),
+			pixel_width: 0,
+			pixel_height: 0,
+		};
+		#[cfg(unix)]
+		let (master, child, killer, pid, writer, reader) = {
+			let pair = portable_pty::native_pty_system()
+				.openpty(size)
+				.map_err(|e| AppError::Process(format!("openpty: {e}")))?;
+			let writer = pair
+				.master
+				.take_writer()
+				.map_err(|e| AppError::Process(format!("take_writer: {e}")))?;
+			let reader = pair
+				.master
+				.try_clone_reader()
+				.map_err(|e| AppError::Process(format!("clone_reader: {e}")))?;
+			let child = pair
+				.slave
+				.spawn_command(cmd)
+				.map_err(|e| AppError::Process(format!("spawn: {e}")))?;
+			let killer = child.clone_killer();
+			let pid = child.process_id();
+			(pair.master, child, killer, pid, writer, reader)
+		};
+		#[cfg(windows)]
+		let (master, child, killer, pid, writer, reader) = {
+			let pty = super::windows_pty::spawn(&cmd, size)
+				.map_err(|e| AppError::Process(format!("ConPTY: {e}")))?;
+			let pid = Some(pty.child.pid);
+			(pty.master, pty.child, pty.killer, pid, Box::new(pty.writer), Box::new(pty.reader))
+		};
+		info!(%id, program = ?argv[0], cwd = ?cwd_path, "spawned terminal");
 
 		let handle = Arc::new(TerminalHandle {
 			output: self.output.clone(),
@@ -1738,7 +1765,7 @@ impl TerminalManager {
 			thread_prefix: Mutex::new(None),
 			store_dir: claude_dir.clone(),
 			last_probe: Mutex::new(None),
-			master: Mutex::new(pair.master),
+			master: Mutex::new(Some(master)),
 			writer: Mutex::new(writer),
 			killer: Mutex::new(killer),
 			// `Working` until the first title says otherwise, which takes about
@@ -1811,13 +1838,15 @@ impl TerminalManager {
 			handle.clone(),
 			self.on_status.clone(),
 			self.on_exit.clone(),
-			self.terminals.clone(),
+			Arc::downgrade(&self.terminals),
 		);
 
 		Ok(id)
 	}
 
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
+		// A blocked PTY must not hold a shard lock while quit or the
+		// waiter removes it (ADR-0005, ADR-0098).
 		let handle = self
 			.terminals
 			.get(id)
@@ -1832,13 +1861,19 @@ impl TerminalManager {
 	}
 
 	pub fn resize(&self, id: &str, cols: u16, rows: u16) -> AppResult<()> {
-		let handle =
-			self.terminals.get(id).ok_or_else(|| AppError::NotFound(format!("terminal {id}")))?;
+		// A ConPTY resize can wait for output. Keep the map available for Stop.
+		let handle = self
+			.terminals
+			.get(id)
+			.map(|h| Arc::clone(&h))
+			.ok_or_else(|| AppError::NotFound(format!("terminal {id}")))?;
 		// Claude redraws on every resize. A window drag is not a turn (ADR-0089).
 		handle.activity.lock().input(Instant::now());
 		handle
 			.master
 			.lock()
+			.as_ref()
+			.ok_or_else(|| AppError::NotFound(format!("terminal {id}")))?
 			.resize(PtySize {
 				cols: cols.max(20),
 				rows: rows.max(5),
@@ -1949,9 +1984,9 @@ impl Drop for TerminalManager {
 			warn!("TerminalManager dropped with live PTYs — force-killing");
 			let ids: Vec<TerminalId> = self.terminals.iter().map(|e| e.key().clone()).collect();
 			for id in &ids {
-				if let Some((_, handle)) = self.terminals.remove(id) {
-					let _ = handle.killer.lock().kill();
-				}
+				// Wake readers waiting for capacity and release the flusher's
+				// receipt wait even if the child has already exited (ADR-0086).
+				let _ = self.kill(id);
 			}
 		}
 	}
@@ -2346,12 +2381,12 @@ fn spawn_idle_watch(id: TerminalId, handle: Weak<TerminalHandle>, on_status: Sta
 
 fn spawn_waiter(
 	id: TerminalId,
-	mut child: Box<dyn Child + Send + Sync>,
+	mut child: PtyChild,
 	flusher: std::thread::JoinHandle<()>,
 	handle: Arc<TerminalHandle>,
 	on_status: StatusCb,
 	on_exit: ExitCb,
-	terminals: Arc<DashMap<TerminalId, Arc<TerminalHandle>>>,
+	terminals: Weak<DashMap<TerminalId, Arc<TerminalHandle>>>,
 ) {
 	std::thread::Builder::new()
 		.name(format!("term-wait-{id}"))
@@ -2360,6 +2395,15 @@ fn spawn_waiter(
 			// so blocking here for the process's whole life holds no shared lock.
 			let exit_code = child.wait().ok().and_then(|s| s.exit_code().try_into().ok());
 			set_status(&id, &handle, TerminalStatus::Stopped, &on_status);
+			// ConPTY needs its master closed for EOF. Closing can itself wait
+			// for a reader blocked on output credit, so announce Stopped first
+			// and release both locks before closing (ADR-0086, ADR-0098).
+			#[cfg(windows)]
+			{
+				let _ = handle.killer.lock().kill();
+				let console = handle.master.lock().take();
+				drop(console);
+			}
 			// A process exit is not EOF. Let the reader finish and order the
 			// last data emit before exit, without holding the manager's lock.
 			let killed = handle.killed.load(Ordering::Relaxed);
@@ -2371,7 +2415,9 @@ fn spawn_waiter(
 				warn!(%id, "terminal flusher panicked");
 			}
 			handle.output.remove(&id);
-			terminals.remove(&id);
+			if let Some(terminals) = terminals.upgrade() {
+				terminals.remove(&id);
+			}
 			(on_exit)(TerminalExitEvent { id, code: exit_code, killed });
 		})
 		.expect("spawn term-wait thread");
@@ -2460,11 +2506,13 @@ mod tests {
 	/// the lock is held for as long as the values are, and a caller drops this as
 	/// soon as its child is spawned. Restoring rather than removing matters too:
 	/// a suite run from inside a session has a real `CLAUDE_CONFIG_DIR`.
+	#[cfg(unix)]
 	struct EnvGuard {
 		saved: Vec<(&'static str, Option<std::ffi::OsString>)>,
 		_lock: std::sync::MutexGuard<'static, ()>,
 	}
 
+	#[cfg(unix)]
 	impl EnvGuard {
 		fn set(vars: &[(&'static str, Option<&str>)]) -> Self {
 			static ENV: StdMutex<()> = StdMutex::new(());
@@ -2480,6 +2528,7 @@ mod tests {
 		}
 	}
 
+	#[cfg(unix)]
 	impl Drop for EnvGuard {
 		fn drop(&mut self) {
 			for (key, value) in self.saved.drain(..) {
@@ -2532,7 +2581,19 @@ mod tests {
 		std::fs::write(&path, "{}\n").unwrap();
 	}
 
+	#[cfg(windows)]
+	fn powershell(script: &str) -> Vec<String> {
+		vec![
+			crate::services::shell_path::user_shell().to_string_lossy().into_owned(),
+			"-NoLogo".into(),
+			"-NoProfile".into(),
+			"-Command".into(),
+			script.into(),
+		]
+	}
+
 	#[test]
+	#[cfg(unix)]
 	fn permission_and_input_work_while_background_credit_is_exhausted() -> anyhow::Result<()> {
 		let (mgr, data, _) = make_manager();
 		// Three hidden PTYs at the shared high-water mark. No renderer
@@ -2577,6 +2638,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn reload_or_stop_can_release_a_real_full_pty() -> anyhow::Result<()> {
 		for action in ["reload", "kill", "quit"] {
 			let (mut mgr, _, exit) = make_manager();
@@ -2636,6 +2698,100 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
+	fn dropping_the_last_manager_releases_a_stalled_pty() {
+		let argv = vec!["/bin/sh".into(), "-c".into(), "printf ready; exec sleep 30".into()];
+		drop_stalled_manager(argv);
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_conpty_drop_releases_a_stalled_pty() {
+		drop_stalled_manager(powershell("Write-Host ready; Start-Sleep -Seconds 30"));
+	}
+
+	fn drop_stalled_manager(argv: Vec<String>) {
+		let dir = tempfile::tempdir().expect("project");
+		let (mut mgr, _, exit) = make_manager_in(dir.path().join(".claude"));
+		let (tx, rx) = std::sync::mpsc::channel();
+		// The renderer has gone away with at least one receipt outstanding.
+		mgr.on_data = Arc::new(move |_| {
+			let _ = tx.send(());
+		});
+		let mut req = shell_req("test");
+		req.cwd = Some(dir.path().to_string_lossy().into_owned());
+		let id = mgr.spawn_inner(req, Some(argv)).expect("spawn");
+		rx.recv_timeout(Duration::from_secs(20)).expect("first output");
+		drop(mgr);
+		let deadline = Instant::now() + Duration::from_secs(5);
+		while exit.lock().expect("exit").is_empty() {
+			assert!(Instant::now() < deadline, "waiter stranded on a missing receipt");
+			std::thread::sleep(Duration::from_millis(10));
+		}
+		let events = exit.lock().expect("exit");
+		assert_eq!(events[0].id, id);
+		assert!(events[0].killed);
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_conpty_streams_resizes_and_kills_the_entire_job() {
+		use crate::services::ide::lockfile::pid_is_alive;
+		let dir = tempfile::tempdir().expect("project");
+		let (mgr, data, exit) = make_manager_in(dir.path().join(".claude"));
+		let mut req = shell_req("test");
+		req.cwd = Some(dir.path().to_string_lossy().into_owned());
+		let script = r#"
+ $p = Start-Process -NoNewWindow -PassThru ping.exe -ArgumentList '-n 60 127.0.0.1'
+ Set-Content -Encoding Ascii child.pid $p.Id
+ Write-Host CONPTY_READY
+ $line = Read-Host
+ Write-Host "INPUT_$line"
+ Wait-Process -Id $p.Id
+ "#;
+		let id = mgr.spawn_inner(req, Some(powershell(script))).expect("spawn PowerShell");
+		let pid = mgr.terminals.get(&id).and_then(|h| h.pid).expect("root pid");
+		let read_until = |marker: &str| {
+			let deadline = Instant::now() + Duration::from_secs(20);
+			loop {
+				let bytes: Vec<_> = data
+					.lock()
+					.expect("events")
+					.iter()
+					.flat_map(|e| B64.decode(&e.bytes_b64).expect("base64"))
+					.collect();
+				let text = String::from_utf8_lossy(&bytes);
+				if text.contains(marker) {
+					break;
+				}
+				assert!(Instant::now() < deadline, "missing {marker} in {text}");
+				std::thread::sleep(Duration::from_millis(50));
+			}
+		};
+		read_until("CONPTY_READY");
+		let descendant: u32 = std::fs::read_to_string(dir.path().join("child.pid"))
+			.expect("child")
+			.trim()
+			.parse()
+			.expect("pid");
+		assert!(pid_is_alive(pid) && pid_is_alive(descendant));
+		mgr.resize(&id, 120, 35).expect("resize");
+		mgr.write(&id, b"accepted\r").expect("send input");
+		read_until("INPUT_accepted");
+		mgr.kill_all();
+		let deadline = Instant::now() + Duration::from_secs(10);
+		while pid_is_alive(pid)
+			|| pid_is_alive(descendant)
+			|| exit.lock().expect("events").is_empty()
+		{
+			assert!(Instant::now() < deadline, "ConPTY process tree or waiter still alive");
+			std::thread::sleep(Duration::from_millis(50));
+		}
+		assert!(exit.lock().expect("events")[0].killed);
+	}
+
+	#[test]
+	#[cfg(unix)]
 	fn a_live_terminal_id_cannot_be_replaced() {
 		let (mgr, _data, _exit) = make_manager();
 		let mut request = opts(80, 24);
@@ -2654,39 +2810,71 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn short_shell_flushes_every_byte_before_the_only_exit() {
+		let argv = vec!["/bin/sh".into(), "-c".into(), "printf 'first\nlast'".into()];
+		assert_eq!(output_before_exit(argv, Duration::from_secs(3)), b"first\r\nlast");
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_conpty_flushes_the_last_write_before_the_only_exit() {
+		let argv = powershell("Write-Host -NoNewline FIRST_AND_LAST");
+		let bytes = output_before_exit(argv, Duration::from_secs(20));
+		// ConPTY adds screen control sequences around the program's output.
+		let output = String::from_utf8_lossy(&bytes);
+		assert!(output.contains("FIRST_AND_LAST"), "missing final output in {output:?}");
+	}
+
+	fn output_before_exit(argv: Vec<String>, timeout: Duration) -> Vec<u8> {
+		let dir = tempfile::tempdir().expect("project");
 		let (tx, rx) = std::sync::mpsc::channel();
 		let data = tx.clone();
-		let mgr = TerminalManager::with_callbacks(
-			PathBuf::from(NO_STORE),
-			Arc::new(move |e| {
-				let bytes = B64.decode(e.bytes_b64).expect("base64");
-				data.send((e.id, Some(bytes))).expect("data");
-			}),
-			Arc::new(|_| {}),
-			Arc::new(move |e| tx.send((e.id, None)).expect("exit")),
-		);
-		let id = mgr
-			.spawn_with_argv(
-				opts(80, 24),
-				Some(vec!["/bin/sh".into(), "-c".into(), "printf 'first\nlast'".into()]),
-			)
-			.expect("spawn");
+		let (mut mgr, _, _) = make_manager_in(dir.path().join(".claude"));
+		// Bypass the synchronous receipt in with_callbacks. Hold all output
+		// until the short child has stopped, as a stalled renderer would.
+		mgr.on_data = Arc::new(move |e| data.send(Ok(e)).expect("data"));
+		mgr.on_exit = Arc::new(move |e| tx.send(Err(e)).expect("exit"));
+		let mut req = opts(80, 24);
+		req.cwd = Some(dir.path().to_string_lossy().into_owned());
+		let id = req.terminal_id.clone();
+		assert_eq!(mgr.spawn_with_argv(req, Some(argv)).expect("spawn"), id);
+		let deadline = Instant::now() + timeout;
+		while !mgr.list().iter().any(|t| t.id == id && t.status == TerminalStatus::Stopped) {
+			assert!(Instant::now() < deadline, "child did not stop");
+			assert_eq!(mgr.live_count(), 1, "exit before the final receipt");
+			std::thread::sleep(Duration::from_millis(5));
+		}
 		let mut output = Vec::new();
 		loop {
-			let (event_id, chunk) = rx.recv_timeout(Duration::from_secs(3)).expect("event");
-			assert_eq!(event_id, id);
-			let Some(chunk) = chunk else { break };
-			output.extend(chunk);
+			let chunk = match rx.recv_timeout(timeout).expect("event") {
+				Ok(data) => data,
+				Err(exit) => {
+					assert_eq!(exit.id, id);
+					assert!(!exit.killed);
+					assert_eq!(exit.code, Some(0));
+					break;
+				}
+			};
+			assert_eq!(chunk.id, id);
+			assert_eq!(chunk.epoch, id);
+			output.extend(B64.decode(chunk.bytes_b64).expect("base64"));
+			assert_eq!(chunk.through, output.len() as u64);
+			assert!(!mgr.output.finished(&id), "exit before the final receipt");
+			mgr.output.acknowledge(&[TerminalOutputAck {
+				id: chunk.id,
+				epoch: chunk.epoch,
+				through: chunk.through,
+			}]);
 		}
-		assert_eq!(output, b"first\r\nlast");
 		assert_eq!(mgr.live_count(), 0);
 		drop(mgr);
 		// All producers must disconnect without posting another event.
-		assert_eq!(
+		assert!(matches!(
 			rx.recv_timeout(Duration::from_secs(1)),
 			Err(std::sync::mpsc::RecvTimeoutError::Disconnected)
-		);
+		));
+		output
 	}
 
 	/// The end of the chain `services::shell_path` starts: a session's `PATH` is
@@ -2707,6 +2895,7 @@ mod tests {
 	/// `.mount_*` entries from two different mounts, and this test failed on
 	/// exactly those when the strip was widened to catch them.
 	#[test]
+	#[cfg(unix)]
 	fn a_child_runs_with_the_login_shell_path() {
 		let (mgr, data, exit) = make_manager();
 		let id = mgr
@@ -2766,6 +2955,7 @@ mod tests {
 	/// get, so the two rules sit one line apart and a copy-paste that unifies
 	/// them fails here.
 	#[test]
+	#[cfg(unix)]
 	fn a_child_runs_under_its_projects_profile_directory() {
 		let profile = tempfile::TempDir::new().unwrap();
 		let cfg = profile.path().to_path_buf();
@@ -2843,6 +3033,7 @@ mod tests {
 	/// on what launched factorai. That is asserted by seeding the parent's own
 	/// environment with a value the child must not see.
 	#[test]
+	#[cfg(unix)]
 	fn the_ambient_profile_leaves_the_config_variable_unset() {
 		let env = EnvGuard::set(&[("CLAUDE_CONFIG_DIR", Some("/leaked-from-our-parent"))]);
 
@@ -2895,6 +3086,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn write_input_reaches_child_process() {
 		// Spawn a tiny shell script that reads one line and echoes it with a
 		// recognisable prefix. Avoids `cat`'s line-buffer quirks.
@@ -2929,6 +3121,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn kill_terminates_long_running_process() {
 		let (mgr, _data, exit) = make_manager();
 		let id = mgr
@@ -2950,6 +3143,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn list_reflects_live_terminals() {
 		let (mgr, _data, _exit) = make_manager();
 		let id = mgr
@@ -2979,6 +3173,7 @@ mod tests {
 	/// has shipped once already: a right rule that never reaches the process
 	/// (see `a_child_runs_with_the_login_shell_path`).
 	#[test]
+	#[cfg(unix)]
 	fn a_title_written_by_a_real_child_moves_the_status() {
 		let statuses: Arc<StdMutex<Vec<TerminalStatusEvent>>> = Arc::new(StdMutex::new(Vec::new()));
 		let sc = statuses.clone();
@@ -3035,6 +3230,7 @@ mod tests {
 	/// is the order the CLI does it in: the tool call returns, then the turn
 	/// ends. `; true` keeps `sh` from exec'ing `sleep` over the marker.
 	#[test]
+	#[cfg(unix)]
 	fn an_idle_title_over_a_background_shell_waits_on_it_then_turns_amber() {
 		let statuses: Arc<StdMutex<Vec<TerminalStatusEvent>>> = Arc::new(StdMutex::new(Vec::new()));
 		let sc = statuses.clone();
@@ -3086,6 +3282,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn only_claude_answers_once_before_the_device_attributes_reply() -> anyhow::Result<()> {
 		// The renderer sees the query and DA1 together. Simulate its reply with
 		// one byte. Any duplicate, missing or misordered input fails the child.
@@ -3254,11 +3451,12 @@ mod tests {
 		let (mgr, _d, _e) = make_manager();
 		let spawned_as = "11111111-2222-3333-4444-555555555555";
 		let asked = mgr.session_now(spawned_as);
+		#[cfg(unix)]
+		let argv = vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()];
+		#[cfg(windows)]
+		let argv = powershell("Start-Sleep -Seconds 30");
 		let id = mgr
-			.spawn_inner(
-				agent_req(spawned_as, "11111111-aaaa-4bbb-8ccc-dddddddddddd"),
-				Some(vec!["/bin/sh".into(), "-c".into(), "sleep 30".into()]),
-			)
+			.spawn_inner(agent_req(spawned_as, "11111111-aaaa-4bbb-8ccc-dddddddddddd"), Some(argv))
 			.expect("spawn");
 		assert_eq!(asked().as_deref(), Some(spawned_as));
 		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
@@ -3287,7 +3485,11 @@ mod tests {
 		});
 		let ask = |tools: &agent_tools::Handler, method: &str, params: serde_json::Value| {
 			let body = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": method, "params": params });
-			tauri::async_runtime::block_on(tools(body.to_string())).expect("a reply")
+			tokio::runtime::Builder::new_current_thread()
+				.build()
+				.expect("test runtime")
+				.block_on(tools(body.to_string()))
+				.expect("a reply")
 		};
 		let list = |project: &str| {
 			let tools = mgr.agent_tools("s1", project, Path::new("/")).into_handler();
@@ -3321,6 +3523,7 @@ mod tests {
 	/// holds on every schedule, so this cannot flake, and the writers stop on a
 	/// condition rather than on a clock.
 	#[test]
+	#[cfg(unix)]
 	fn status_events_leave_in_the_order_the_status_was_written() {
 		let (mgr, _d, _e) = make_manager();
 		// A shell: no idle watch and nobody reading its titles, so until it is
@@ -3458,6 +3661,7 @@ mod tests {
 	/// test is what says the `Option` is doing that work rather than a filter
 	/// somebody may forget on the fifth pass.
 	#[test]
+	#[cfg(unix)]
 	fn a_shell_is_never_mistaken_for_a_session() {
 		let (mut mgr, _d, _e) = make_manager();
 		let ide: Arc<StdMutex<Vec<IdeStatusEvent>>> = Arc::new(StdMutex::new(Vec::new()));
@@ -3509,6 +3713,7 @@ mod tests {
 	/// the test waits for the title's bytes on the data stream instead: the
 	/// assertion means nothing until the reader has seen them.
 	#[test]
+	#[cfg(unix)]
 	fn a_shells_title_never_moves_a_status() {
 		let statuses: Arc<StdMutex<Vec<TerminalStatusEvent>>> = Arc::new(StdMutex::new(Vec::new()));
 		let seen: Arc<StdMutex<Vec<u8>>> = Arc::new(StdMutex::new(Vec::new()));
@@ -3563,6 +3768,7 @@ mod tests {
 	/// `exit 143` look the same — so the flag has to come from the side that
 	/// knows.
 	#[test]
+	#[cfg(unix)]
 	fn an_exit_says_whether_we_killed_it() {
 		let (mgr, _d, exit) = make_manager();
 		let project = "11111111-aaaa-4bbb-8ccc-dddddddddddd";
@@ -3599,6 +3805,7 @@ mod tests {
 	/// project is killed by its own `terminal_kill` and must not be killed twice
 	/// from here; another project's shells are not this project's business.
 	#[test]
+	#[cfg(unix)]
 	fn removing_a_project_kills_its_shells_and_nothing_else() {
 		let (mgr, _d, _e) = make_manager();
 		let mine = "11111111-aaaa-4bbb-8ccc-dddddddddddd";
@@ -3640,6 +3847,7 @@ mod tests {
 	/// an unmounted volume would kill a build running fine in a linked checkout
 	/// somewhere else. The question is asked of the pane's own cwd instead.
 	#[test]
+	#[cfg(unix)]
 	fn a_shell_is_reaped_when_its_own_cwd_goes_and_not_before() {
 		let (mgr, _d, _e) = make_manager();
 		let project = "11111111-aaaa-4bbb-8ccc-dddddddddddd";
@@ -3801,6 +4009,7 @@ mod tests {
 	/// every "new session" click reopened that worktree session instead of
 	/// minting a fresh one. Only the store-key probe finds the transcript here.
 	#[test]
+	#[cfg(unix)]
 	fn next_session_id_does_not_reuse_a_messaged_worktree_session() {
 		let store = tempfile::TempDir::new().unwrap();
 		let worktree = tempfile::TempDir::new().unwrap();
@@ -3848,6 +4057,7 @@ mod tests {
 	/// through a recorded location misses, so only a probe that asks the store
 	/// itself "is there a transcript with this id anywhere" can answer.
 	#[test]
+	#[cfg(unix)]
 	fn next_session_id_does_not_reuse_a_session_whose_transcript_moved() {
 		let store = tempfile::TempDir::new().unwrap();
 		let project_dir = tempfile::TempDir::new().unwrap();
@@ -3883,6 +4093,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn spawn_runs_in_the_recorded_folder_not_the_one_it_was_given() {
 		let store = tempfile::TempDir::new().unwrap();
 		let work = tempfile::TempDir::new().unwrap();
@@ -3999,6 +4210,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn a_codex_session_starts_unknown_and_is_listed_under_its_agent() {
 		// F30 § "Status": nothing reads Codex's title yet, so the honest launch
 		// state is `Unknown`, not the `Working` Claude's first title corrects.
@@ -4024,6 +4236,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn a_mention_into_an_unnamed_codex_session_is_refused_with_the_reason() {
 		// F30 § "Add to agent context": `codex queue` needs the thread's own id,
 		// which a session has only after its first turn (ADR-0062).
@@ -4053,6 +4266,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn a_codex_child_gets_no_claude_variables_and_an_ambient_codex_home_is_unset() {
 		// F30 § "Spawn": the variable is the agent's. Under the ambient
 		// directory it is removed, exactly as `CLAUDE_CONFIG_DIR` is for Claude;
@@ -4136,6 +4350,18 @@ mod tests {
 	}
 
 	#[test]
+	fn windows_dot_worktree_resumes_the_recorded_conversation() {
+		let store = tempfile::tempdir().expect("store");
+		let transcript = store.path().join("projects/C--repo--claude-worktrees-hotfix");
+		std::fs::create_dir_all(&transcript).expect("worktree");
+		std::fs::write(transcript.join("test.jsonl"), "{}\n").expect("transcript");
+		assert_eq!(
+			session_flag(store.path(), Path::new(r"\\?\C:\repo\.claude\worktrees\hotfix"), "test"),
+			"--resume"
+		);
+	}
+
+	#[test]
 	fn session_flag_claims_an_id_with_no_transcript() {
 		let tmp = tempfile::TempDir::new().unwrap();
 		// Nothing on disk: this session does not exist yet, so the id is ours to
@@ -4183,6 +4409,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn next_session_id_reuses_a_live_session_with_no_transcript() {
 		let tmp = tempfile::TempDir::new().unwrap();
 		let (mgr, _d, _e) = make_manager_in(tmp.path().to_path_buf());
@@ -4206,6 +4433,7 @@ mod tests {
 	/// probed there: the project's current assignment names a store this
 	/// session's transcript was never written to.
 	#[test]
+	#[cfg(unix)]
 	fn next_session_id_probes_a_session_under_the_store_it_was_spawned_in() {
 		let spawned_in = tempfile::TempDir::new().unwrap();
 		let reassigned = tempfile::TempDir::new().unwrap();
@@ -4228,6 +4456,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn next_session_id_skips_a_live_session_that_has_been_messaged() {
 		let tmp = tempfile::TempDir::new().unwrap();
 		let (mgr, _d, _e) = make_manager_in(tmp.path().to_path_buf());
@@ -4244,6 +4473,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn kill_all_drops_every_terminal() {
 		let (mgr, _data, _exit) = make_manager();
 		for _ in 0..3 {
@@ -4267,6 +4497,7 @@ mod tests {
 	/// leaves the header saying Claude has gone from a session it is driving,
 	/// and nothing else would notice.
 	#[test]
+	#[cfg(unix)]
 	fn resync_re_announces_a_bridge_that_has_a_client_on_it() {
 		use tungstenite::client::IntoClientRequest;
 

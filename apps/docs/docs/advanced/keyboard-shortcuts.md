@@ -8,7 +8,7 @@ import Shot from '@site/src/components/Shot';
 
 # Keyboard shortcuts
 
-`Mod` is Command on macOS and Control on Linux and in a WSL window.
+`Mod` is Command on macOS and Control on Linux and Windows, including WSL windows.
 
 | Shortcut | Action |
 | --- | --- |

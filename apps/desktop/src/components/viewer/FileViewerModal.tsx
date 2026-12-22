@@ -1,3 +1,4 @@
+import { lastSeparator } from '@lib/paths';
 import { Dialog, DialogClose, DialogContent, DialogTitle, IconButton } from '@factorai/ui';
 import { Check, Copy, ExternalLink, FolderOpen, X } from 'lucide-react';
 import { lazy, Suspense, useState } from 'react';
@@ -23,7 +24,7 @@ const DiffView = lazy(() =>
 );
 
 function splitPath(path: string): { name: string; parent: string } {
-	const i = path.lastIndexOf('/');
+	const i = lastSeparator(path);
 	return i >= 0
 		? { name: path.slice(i + 1), parent: path.slice(0, i) }
 		: { name: path, parent: '' };

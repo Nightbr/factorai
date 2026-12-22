@@ -34,7 +34,7 @@ const PLATFORMS: Record<
 	windows: {
 		name: 'Windows',
 		button: 'Download for Windows',
-		detail: 'Installer that runs the Linux build inside WSL 2',
+		detail: 'Windows x64 installer',
 		match: (n) => n.endsWith('.exe'),
 	},
 };
@@ -165,6 +165,15 @@ export function Download() {
 	const assetFor = (p: Platform) =>
 		release && release !== 'failed' ? release.assets.find((a) => PLATFORMS[p].match(a.name)) : null;
 
+	// The latest stable can still be the old bootstrapper during the native alpha.
+	const detail = (p: Platform) => {
+		if (p !== 'windows') return PLATFORMS[p].detail;
+		const asset = assetFor(p);
+		if (!asset) return PLATFORMS[p].detail;
+		return asset.name.endsWith('-setup.exe')
+			? 'Native Windows x64, WSL 2 optional'
+			: 'Linux app inside WSL 2';
+	};
 	const primary = assetFor(platform);
 	const order: Platform[] = [
 		platform,
@@ -184,7 +193,7 @@ export function Download() {
 				</button>
 			</div>
 			<p className={styles.ctaDetail}>
-				{PLATFORMS[platform].detail}
+				{detail(platform)}
 				{primary ? ` · ${mb(primary.size)}` : ''}
 				{release && release !== 'failed' ? ` · ${release.tag}, ${ago(release.date)}` : ''}
 				{' · '}updates itself · needs <a href="https://claude.com/claude-code">Claude Code</a> or{' '}
@@ -212,7 +221,7 @@ export function Download() {
 										{PLATFORMS[p].name}
 										{i === 0 && <small>detected</small>}
 									</span>
-									<span className={styles.platformDetail}>{PLATFORMS[p].detail}</span>
+									<span className={styles.platformDetail}>{detail(p)}</span>
 									<span className={styles.platformAsset}>
 										{asset ? `${asset.name} · ${mb(asset.size)}` : 'on the releases page'}
 									</span>
@@ -224,7 +233,7 @@ export function Download() {
 				<p className={styles.dialogFoot}>
 					{release === 'failed'
 						? 'Could not reach GitHub for the asset list; the links open the releases page.'
-						: 'Every build updates itself. Windows runs the Linux build inside WSL 2.'}{' '}
+						: 'Every build updates itself.'}{' '}
 					<a href={RELEASES}>All releases</a>
 				</p>
 			</dialog>

@@ -75,8 +75,7 @@ fn rejects_flag_like_arguments() {
 	let re = scope_regex();
 	// The plugin's own docs warn about these: a loose pattern turns "open a
 	// path" into "pass arbitrary flags to the platform opener". `/R` is on the
-	// plugin's list but is a legitimate POSIX path, and v1 is macOS + Linux
-	// only, so it isn't here.
+	// plugin's list but is a legitimate POSIX path. Windows overrides this scope.
 	for arg in ["--enable-debugging", "-i", "-", "--", "/", "  /etc/passwd"] {
 		assert!(!re.is_match(arg), "should reject flag-like argument: {arg}");
 	}
@@ -94,5 +93,32 @@ fn rejects_things_that_are_not_absolute_paths_or_urls() {
 		"",
 	] {
 		assert!(!re.is_match(arg), "should reject: {arg}");
+	}
+}
+
+#[test]
+fn windows_opener_only_accepts_drive_paths_wsl_files_and_urls() {
+	let conf: serde_json::Value =
+		serde_json::from_str(include_str!("../tauri.windows.conf.json")).expect("Windows config");
+	let pattern = conf["plugins"]["shell"]["open"].as_str().expect("Windows shell scope");
+	let re = Regex::new(&format!("^{pattern}$")).expect("valid regex");
+	for ok in [
+		r"C:\code\my app\a.txt",
+		"d:/work/readme",
+		r"\\wsl.localhost\Ubuntu\home\a\file",
+		"https://example.org",
+	] {
+		assert!(re.is_match(ok), "{ok}");
+	}
+	for bad in [
+		r"C:local",
+		"foo:bar",
+		"/R",
+		r"\\share\x\y",
+		r"\\?\C:\x",
+		r"\\wsl.localhost.evil\Ubuntu\file",
+		"C:/test\n/R",
+	] {
+		assert!(!re.is_match(bad), "{bad}");
 	}
 }

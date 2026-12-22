@@ -18,14 +18,6 @@ export interface Project {
 	/** The folder is gone from disk. Set by the indexer's scan, not computed per
 	 *  `list_projects` call — that query is polled every 2s. */
 	missing: boolean;
-	/** The folder is on the Windows drive, seen from inside WSL (ADR-0044).
-	 *
-	 *  Computed per query rather than stored — it is a prefix test on the path,
-	 *  with nothing to go stale. Always false on macOS, on Linux, and on Windows
-	 *  for a project kept inside the distribution, which is where projects
-	 *  belong: over the 9p share inotify delivers nothing, so the session list
-	 *  silently stops updating, and git is slow. */
-	windowsFilesystem: boolean;
 	/** Which Claude profile this project's **new** sessions run as (F25 slice 3).
 	 *  Null means the agent's default — which is what no assignment means, so an
 	 *  install that never assigned anything has null everywhere.
@@ -446,24 +438,21 @@ export interface UpdateMetadata {
 
 /** One `check_update` answer. Mirrors Rust `UpdateCheck`. */
 export interface UpdateCheck {
+	/** Installation would exit this process. Defer it to the guarded restart (F14). */
+	installOnRestart: boolean;
 	/** The channel that was asked. */
 	channel: UpdateChannel;
 	/** Null when that channel has nothing newer than this build. */
 	update: UpdateMetadata | null;
 }
 
-/**
- * Emitted from `CloseRequested` when quitting needs a confirmation — which is
- * **only** when Claude is working somewhere (ADR-0020). A window close with
- * live-but-idle sessions never fires this; Rust kills them and lets the close
- * through.
- */
+/** A working session requires confirmation (ADR-0020). If a WSL host
+ *  cannot report its counts, both are null and the guard still asks (ADR-0098). */
 export interface QuitRequestedEvent {
-	/** Every live PTY, i.e. what quitting terminates. */
-	liveCount: number;
-	/** How many of those Claude is working in — the reason the dialog exists.
-	 *  Always at least 1 when this event fires. */
-	workingCount: number;
+	/** Every live PTY in this workspace. */
+	liveCount: number | null;
+	/** How many are working. */
+	workingCount: number | null;
 }
 
 // ── Files ───────────────────────────────────────────────────────────────────

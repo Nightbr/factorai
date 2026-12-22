@@ -43,12 +43,30 @@ pub fn send_raw(id: &str, piece: &Piece, output: &OutputWindow) -> bool {
 	true
 }
 
+#[cfg(unix)]
 fn thread_ns() -> usize {
 	let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
 	// SAFETY: ts is writable for the duration of this POSIX clock call.
 	let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut ts) };
 	assert_eq!(rc, 0, "flusher CPU clock");
 	ts.tv_sec as usize * 1_000_000_000 + ts.tv_nsec as usize
+}
+
+#[cfg(windows)]
+fn thread_ns() -> usize {
+	use windows_sys::Win32::Foundation::FILETIME;
+	use windows_sys::Win32::System::Threading::{GetCurrentThread, GetThreadTimes};
+
+	let [mut created, mut exited, mut kernel, mut user] = [FILETIME::default(); 4];
+	// SAFETY: the current thread's pseudo-handle is valid throughout the call
+	// and each output points to a distinct writable FILETIME.
+	let ok = unsafe {
+		GetThreadTimes(GetCurrentThread(), &mut created, &mut exited, &mut kernel, &mut user)
+	};
+	assert_ne!(ok, 0, "flusher CPU clock");
+	// P9 measures CPU time in ns. Both durations count 100 ns ticks.
+	let ticks = |t: FILETIME| (u64::from(t.dwHighDateTime) << 32) | u64::from(t.dwLowDateTime);
+	((ticks(kernel) + ticks(user)) * 100) as usize
 }
 
 pub struct SendTimer(usize);

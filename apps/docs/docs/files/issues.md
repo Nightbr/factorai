@@ -37,8 +37,10 @@ A project can have its own: open its menu and choose under **Issue tracker**.
 ## Connecting Linear
 
 Open **Settings › Integrations**, paste a personal API key in the **Linear** card and press
-**Connect**. A key with read access is enough. It is kept in your system's keychain. Where
-there is none, factorai says so and keeps it in a file only your user can read.
+**Connect**. A key with read access is enough. The native Windows app uses Windows
+Credential Manager. macOS uses the login keychain. Linux, including each WSL distribution, uses
+its own keychain. If Linux has none, factorai says so and keeps the key in a file only your user
+can read. Connect separately in each host where you use Linear.
 
 <Shot
   src={require('../../../../assets/images/guide/issues-connect@2x.png').default}

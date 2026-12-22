@@ -1,3 +1,4 @@
+import { basename } from '@lib/paths';
 import type { FileContents } from '@factorai/types';
 import { Button } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
@@ -124,11 +125,6 @@ function sidesFor(path: string, mode: DiffMode): { left: Side; right: Side } {
 		default:
 			return { left: at('head'), right: worktree };
 	}
-}
-
-function basename(path: string): string {
-	const i = path.lastIndexOf('/');
-	return i >= 0 ? path.slice(i + 1) : path;
 }
 
 /**
