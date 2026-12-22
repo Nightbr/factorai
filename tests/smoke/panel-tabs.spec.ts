@@ -6,7 +6,8 @@ import { FOO_ID, fixtureWithChanges, installMockBridge, type TestFixture } from 
  * drawn, or none is. Selecting a tab never moves the others, and never decides
  * whether the names are there.
  *
- * Only a browser can answer this: the widths in `namesFrom` are measured text.
+ * Only a browser can answer this: the panel measures its own text, in whatever
+ * font the system has.
  */
 
 const PROJECT = `/#/projects/${FOO_ID}`;
@@ -80,8 +81,10 @@ function look(page: Page) {
 	return strip(page).evaluate((el) => {
 		const tabs = [...el.querySelectorAll<HTMLElement>('[role=tab]')];
 		return {
-			// The name is the span right after the icon.
-			names: tabs.filter((tab) => tab.querySelector<HTMLElement>('svg + span')?.offsetWidth).length,
+			// The name is the span right after the icon; a badge there has a test id.
+			names: tabs.flatMap(
+				(tab) => tab.querySelector('svg + span:not([data-testid])')?.textContent ?? [],
+			),
 			tabs: tabs.map((tab) => Math.round(tab.getBoundingClientRect().x)),
 			fits: el.scrollWidth <= el.clientWidth,
 		};
@@ -89,24 +92,40 @@ function look(page: Page) {
 }
 
 test.describe('panel tabs', () => {
-	for (const { issues, pr, count, wide } of [
-		{ issues: false, pr: false, count: 3, wide: 360 },
-		{ issues: true, pr: false, count: 4, wide: 430 },
-		{ issues: false, pr: true, count: 4, wide: 430 },
-		{ issues: true, pr: true, count: 5, wide: 500 },
+	for (const { issues, pr, count, font } of [
+		{ issues: false, pr: false, count: 3, font: '' },
+		{ issues: true, pr: false, count: 4, font: '' },
+		{ issues: false, pr: true, count: 4, font: '' },
+		{ issues: true, pr: true, count: 5, font: '' },
+		// Stands for a system font wider than this machine's.
+		{ issues: true, pr: true, count: 5, font: 'letter-spacing: 0.08em' },
 	]) {
-		const which = `${count} tabs${issues ? ', Issues' : ''}${pr ? ', PR' : ''}`;
+		const which = `${count} tabs${issues ? ', Issues' : ''}${pr ? ', PR' : ''}${font && ', wide font'}`;
 		test(`@smoke every name or none, whichever tab is open: ${which}`, async ({ page }) => {
 			await installMockBridge(page, fixture({ issues, pr }));
 			await page.goto(PROJECT);
+			if (font) await page.addStyleTag({ content: `body { ${font} }` });
 			await page.getByRole('button', { name: 'Toggle file tree' }).click();
 			const tabs = strip(page).getByRole('tab');
 			await expect(tabs).toHaveCount(count);
 			await expect(page.getByTestId('changes-count')).toHaveText('99+');
 
+			const names = [
+				'Files',
+				'Changes',
+				'Graph',
+				...(issues ? ['Issues'] : []),
+				...(pr ? ['PR'] : []),
+			];
+			const needed = await page.getByTestId('panel-tab-ruler').evaluate((el) => el.offsetWidth);
+			expect(needed).toBeGreaterThan(288);
+			expect(needed).toBeLessThan(590);
+
 			// The floor, the default, both sides of where the names arrive, and wide.
-			for (const width of [256, 288, wide - 30, wide - 20, wide - 10, wide, 600]) {
+			for (const width of [256, 288, needed - 3, needed + 3, 600]) {
 				await resizePanel(page, width);
+				const drawn = width > needed ? names : [];
+				await expect.poll(async () => (await look(page)).names, `${width}px`).toEqual(drawn);
 				const seen = [];
 				for (let i = 0; i < count; i++) {
 					await tabs.nth(i).click();
@@ -114,11 +133,8 @@ test.describe('panel tabs', () => {
 					seen.push(await look(page));
 				}
 				const [first] = seen;
-				expect(first?.fits, `${width}px fits`).toBe(true);
-				expect([0, count], `${width}px draws all or none`).toContain(first?.names);
+				expect(first, `${width}px`).toMatchObject({ fits: true, names: drawn });
 				for (const other of seen) expect(other, `${width}px, another tab open`).toEqual(first);
-				if (width <= 288) expect(first?.names, `${width}px`).toBe(0);
-				if (width >= wide) expect(first?.names, `${width}px`).toBe(count);
 			}
 		});
 	}

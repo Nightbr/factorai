@@ -16,9 +16,12 @@ import {
 import {
 	type ComponentType,
 	type ReactNode,
+	type Ref,
 	type SVGProps,
 	useEffect,
+	useLayoutEffect,
 	useMemo,
+	useRef,
 	useState,
 } from 'react';
 import IconGitHub from '~icons/simple-icons/github';
@@ -174,7 +177,14 @@ function PanelBody() {
 	const refreshIssues = useRefreshIssues();
 	const hidden = (storedTab === 'pr' && !showPrTab) || (storedTab === 'issues' && !showIssuesTab);
 	const tab = hidden ? 'files' : storedTab;
-	const nameClass = namesFrom(showIssuesTab, showPrTab);
+	const names = [
+		'Files',
+		'Changes',
+		'Graph',
+		...(showIssuesTab ? ['Issues'] : []),
+		...(showPrTab ? [terms.short] : []),
+	];
+	const { headerRef, rulerRef, named } = useNamesFit();
 	const setOpen = usePanelStore((s) => s.setOpen);
 	const collapseAll = usePanelStore((s) => s.collapseAll);
 	const seedRoot = usePanelStore((s) => s.seedRoot);
@@ -208,7 +218,11 @@ function PanelBody() {
 
 	return (
 		<>
-			<header className="@container flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+			<header
+				ref={headerRef}
+				className="@container relative flex h-9 shrink-0 items-center gap-1 border-b border-border px-2"
+			>
+				<TabRuler ref={rulerRef} names={names} pr={showPrTab} />
 				{/* Hardcoded — not a registry (Q18). Icons, and every tab's name or
 				    none (Q18, amended 2026-12-22): selecting a tab never moves the
 				    others. Appended rather than reordered, so muscle memory keeps its
@@ -221,15 +235,15 @@ function PanelBody() {
 						label="Files"
 						icon={Files}
 						active={tab === 'files'}
-						nameClass={nameClass}
+						named={named}
 					/>
-					<ChangesTab active={tab === 'changes'} nameClass={nameClass} />
+					<ChangesTab active={tab === 'changes'} named={named} />
 					<TabButton
 						tab="graph"
 						label="Graph"
 						icon={GitGraph}
 						active={tab === 'graph'}
-						nameClass={nameClass}
+						named={named}
 					/>
 					{/* Only for a project with a tracker (F34): Linear's mark for Linear,
 					    and an issue's for a forge, whose own mark is the PR tab's.
@@ -240,7 +254,7 @@ function PanelBody() {
 							label="Issues"
 							icon={tracker?.tracker === 'linear' ? IconLinear : CircleDot}
 							active={tab === 'issues'}
-							nameClass={nameClass}
+							named={named}
 						/>
 					)}
 					{/* Only on a GitHub or GitLab checkout (F33), drawn as that forge:
@@ -256,7 +270,7 @@ function PanelBody() {
 								forge === 'gitLab' ? IconGitLab : forge === 'gitHub' ? IconGitHub : GitPullRequest
 							}
 							active={tab === 'pr'}
-							nameClass={nameClass}
+							named={named}
 							badge={<RollupDot rollup={openRollup(pullRequests)} />}
 						/>
 					)}
@@ -429,19 +443,67 @@ function RefreshButton({
 }
 
 /**
- * When the tab names are drawn: from the header width at which **all** of them
- * fit, and at no width for only some (Q18, F12).
+ * Whether every tab's name fits beside its icon (Q18, F12): the header is
+ * measured against `TabRuler`, and the answer is the same whichever tab is open.
  *
- * The header is the container, not the strip. The strip shrinks and grows with
- * the open tab's own buttons, so a query on it would show or hide the names as
- * you change tab. Each width is the names, a three-character count and the
- * widest set of buttons (Files has three), whichever tab is open.
+ * Measured rather than a breakpoint, because the font is the system's: the same
+ * five names differ by tens of pixels between one machine and the next. Neither
+ * width depends on the answer, so it cannot flip back and forth.
  */
-function namesFrom(issues: boolean, pr: boolean): string {
-	if (issues && pr) return 'hidden @min-[29.25rem]:inline';
-	if (issues) return 'hidden @min-[25rem]:inline';
-	if (pr) return 'hidden @min-[24.5rem]:inline';
-	return 'hidden @min-[20.5rem]:inline';
+function useNamesFit() {
+	const headerRef = useRef<HTMLElement>(null);
+	const rulerRef = useRef<HTMLDivElement>(null);
+	const [named, setNamed] = useState(false);
+
+	useLayoutEffect(() => {
+		const header = headerRef.current;
+		const ruler = rulerRef.current;
+		if (!header || !ruler) return;
+		const measure = () => setNamed(ruler.offsetWidth <= header.clientWidth);
+		measure();
+		const observer = new ResizeObserver(measure);
+		observer.observe(header);
+		observer.observe(ruler);
+		return () => observer.disconnect();
+	}, []);
+
+	return { headerRef, rulerRef, named };
+}
+
+/**
+ * The header at its widest, drawn invisibly: every name, a three-character
+ * count, the PR tab's dot, and the three buttons Files has. Its boxes repeat the
+ * header's and `TabButton`'s classes, so a change there is a change here.
+ *
+ * The words come from CSS, so nothing on the page reads them twice.
+ */
+function TabRuler({ ref, names, pr }: { ref: Ref<HTMLDivElement>; names: string[]; pr: boolean }) {
+	const word = 'before:content-[attr(data-word)]';
+	return (
+		<div className="pointer-events-none invisible absolute inset-0 overflow-hidden" aria-hidden>
+			<div
+				ref={ref}
+				data-testid="panel-tab-ruler"
+				className="flex w-max items-center gap-1 px-2 whitespace-nowrap"
+			>
+				<div className="flex items-center gap-0.5">
+					{names.map((name, i) => (
+						<div key={name} className="flex items-center gap-1 px-1.5 font-medium text-sm">
+							<span className="size-4 shrink-0" />
+							<span data-word={name} className={word} />
+							{name === 'Changes' && (
+								<span data-word="99+" className={`text-xs tabular-nums ${word}`} />
+							)}
+							{pr && i === names.length - 1 && <span className="size-1.5 shrink-0" />}
+						</div>
+					))}
+				</div>
+				<span className="size-4.5 shrink-0" />
+				<span className="size-4.5 shrink-0" />
+				<span className="size-4.5 shrink-0" />
+			</div>
+		</div>
+	);
 }
 
 /**
@@ -458,7 +520,7 @@ function TabButton({
 	active,
 	detail,
 	describedBy,
-	nameClass,
+	named,
 }: {
 	tab: PanelTab;
 	label: string;
@@ -473,8 +535,8 @@ function TabButton({
 	detail?: string;
 	/** The element that says what `badge` shows, for a screen reader. */
 	describedBy?: string;
-	/** When the names are drawn, the same for every tab (`namesFrom`). */
-	nameClass: string;
+	/** Whether the names are drawn, the same for every tab (`useNamesFit`). */
+	named: boolean;
 }) {
 	const setTab = usePanelStore((s) => s.setTab);
 
@@ -494,7 +556,7 @@ function TabButton({
 			onClick={() => setTab(tab)}
 		>
 			<Icon className="size-4 shrink-0" aria-hidden />
-			<span className={nameClass}>{shortLabel ?? label}</span>
+			{named && <span>{shortLabel ?? label}</span>}
 			{badge}
 		</button>
 	);
@@ -512,7 +574,7 @@ function TabButton({
  * name stays "Changes", which is what every test and assistive tool finds the
  * tab by.
  */
-function ChangesTab({ active, nameClass }: { active: boolean; nameClass: string }) {
+function ChangesTab({ active, named }: { active: boolean; named: boolean }) {
 	const { status } = useGitStatus();
 	const total = status?.total ?? 0;
 	const words = total === 0 ? undefined : `${total} ${total === 1 ? 'change' : 'changes'}`;
@@ -520,7 +582,7 @@ function ChangesTab({ active, nameClass }: { active: boolean; nameClass: string 
 		<TabButton
 			tab="changes"
 			label="Changes"
-			nameClass={nameClass}
+			named={named}
 			active={active}
 			icon={FileDiff}
 			detail={words}

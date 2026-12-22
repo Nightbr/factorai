@@ -2705,12 +2705,13 @@ project it shows follows the route (`/projects/$id` or
   every click. lucide `Files`, `FileDiff` and `GitGraph`, each with its name as
   `aria-label` and tooltip, so a hover and a screen reader say it whether or not
   the word is drawn. The active tab sits on the `secondary` ground. **The names
-  appear from the header width at which every one of them fits**, with the widest
-  count (`99+`) and the widest set of buttons (Files has three) counted in, so
-  neither the open tab nor the count decides it. That is a panel of about 345px
-  for three tabs, 410–415px for four and 485px for five: at the default 288px
-  the strip is icons. The header is the container the query reads, because the
-  strip itself resizes with the open tab's buttons.
+  appear when every one of them fits**, with the widest count (`99+`) and the
+  widest set of buttons (Files has three) counted in, so neither the open tab nor
+  the count decides it. **Measured, not a breakpoint**: the font is the system's,
+  and the names differ by tens of pixels between machines. An invisible copy of
+  the header at its widest is what the header's width is compared with. It comes
+  to a panel of roughly 340px for three tabs and 480px for five, so at the
+  default 288px the strip is icons.
 - **Changes carries the checkout's count of changes** beside its icon (`99+` past
   99), whatever tab is open: the rows the Changes groups count, so a
   partly-staged file counts once per group. The tooltip and a screen reader get

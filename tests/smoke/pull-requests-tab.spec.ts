@@ -81,8 +81,7 @@ test.describe('pull requests tab', () => {
 		// The tab's dot is the open PR's roll-up, whichever tab is in front.
 		await expect(tab.getByTestId('pr-rollup')).toHaveAttribute('data-rollup', 'failure');
 		await tab.click();
-		// "PR" is the name it draws once the panel is wide enough for names.
-		await expect(tab).toContainText('PR');
+		await expect(tab).toHaveAttribute('title', 'Pull requests');
 
 		const first = page.getByTestId('pr-118');
 		const second = page.getByTestId('pr-97');
@@ -150,7 +149,7 @@ test.describe('pull requests tab', () => {
 
 		const tab = page.getByRole('tab', { name: 'Merge requests' });
 		await tab.click();
-		await expect(tab).toContainText('MR');
+		await expect(tab).toHaveAttribute('title', 'Merge requests');
 		const first = page.getByTestId('pr-42');
 		await expect(first).toContainText('!42');
 		await expect(page.getByTestId('pr-42-merge')).toHaveText('Merge: Needs approval');
