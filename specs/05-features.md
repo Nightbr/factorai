@@ -2373,7 +2373,10 @@ were the only real arguments for a route.
 
 **Medium, not near-fullscreen.** `FileViewerModal` is that size because Monaco
 needs the room. Three short sections in a full-window sheet is settings floating
-in empty space.
+in empty space. **60 by 45rem (960 by 720px at 100% zoom)**, capped at 92% of the
+window's width and 88% of its height. It was 52 by 32rem until 2026-12-22, when
+Integrations had grown to three cards and opening one always scrolled: the height
+is what one open card needs. Two open cards still scroll.
 
 **Nav in a left column**, so Appearance and Advanced drop in later without
 reflowing a horizontal strip. Not `Tabs`: the panel's strip is three peers you
