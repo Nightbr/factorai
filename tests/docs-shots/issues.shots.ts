@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { installMockBridge, type TestFixture } from '../smoke/fixtures';
 import { around, panelDownTo, shot } from './capture';
-import { IDS, world } from './world';
+import { HOME, IDS, world } from './world';
 
 type Issue = Required<TestFixture>['issues'][number];
 
@@ -10,6 +10,8 @@ type Issue = Required<TestFixture>['issues'][number];
  *  and linear.md), in billing-api. */
 
 const SESSION = `${IDS.billing.slice(0, 8)}-5e55-4000-8000-000000000001`;
+const ROOT = `${HOME}/billing-api`;
+const BRANCH = 'fix/142-duplicate-invoices';
 const MINUTE = 60_000;
 
 function issue(key: string, title: string, over: Partial<Issue>): Issue {
@@ -98,6 +100,26 @@ function onForge(
 	return {
 		...world(),
 		settings: { issuesDefaultTracker: tracker },
+		gitStatuses: {
+			[ROOT]: {
+				repoRoot: ROOT,
+				branch: BRANCH,
+				head: 'b7d3f0c4e9a1b7d3f0c4e9a1b7d3f0c4e9a1b7d3',
+				changes: [],
+				total: 0,
+				truncated: false,
+			},
+		},
+		// So that the forge's other tab, with its mark, is beside this one.
+		pullRequests: {
+			[ROOT]: {
+				status: 'ready',
+				forge: tracker === 'github' ? 'gitHub' : 'gitLab',
+				branch: BRANCH,
+				message: null,
+				pullRequests: [],
+			},
+		},
 		repositories: { [IDS.billing]: { tracker, path } },
 		issues: [
 			forgeIssue(142, 'Retried webhooks write a second invoice', {
@@ -132,6 +154,7 @@ test('issues: the tab on GitHub', async ({ page }) => {
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Issues' }).click();
 	await expect(page.getByTestId('issue-list')).toContainText('bug, webhooks');
+	await expect(page.getByRole('tab', { name: 'Pull requests' })).toBeVisible();
 	await shot(page, 'github-issues', await panelDownTo(page, page.getByTestId('issue-list')));
 });
 
@@ -149,6 +172,7 @@ test('issues: the tab on GitLab', async ({ page }) => {
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await page.getByRole('tab', { name: 'Issues' }).click();
 	await expect(page.getByTestId('issue-list')).toContainText('bug, webhooks');
+	await expect(page.getByRole('tab', { name: 'Merge requests' })).toBeVisible();
 	await shot(page, 'gitlab-issues', await panelDownTo(page, page.getByTestId('issue-list')));
 });
 
