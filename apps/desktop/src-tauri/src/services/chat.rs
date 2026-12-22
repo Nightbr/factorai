@@ -10,7 +10,6 @@ use serde_json::Value;
 use super::ide::{protocol::Mention, scope};
 use crate::agents::codex;
 use crate::error::{AppError, AppResult};
-use crate::services::jsonl::flatten_message_text;
 
 const WINDOW: u64 = 1024 * 1024;
 const PAGE: usize = 24;
@@ -31,6 +30,7 @@ enum Kind {
 	Assistant,
 	Call,
 	Result,
+	Notice,
 }
 
 #[derive(Debug, Serialize)]
@@ -57,6 +57,23 @@ fn detail(value: &Value) -> String {
 		Value::Null => String::new(),
 		other => other.to_string(),
 	}
+}
+
+// Only visible message blocks belong in Chat. Unknown blocks may carry
+// private reasoning in a field that also happens to be called "text".
+fn visible_text(content: &Value) -> String {
+	let Some(blocks) = content.as_array() else {
+		return content.as_str().unwrap_or_default().into();
+	};
+	blocks
+		.iter()
+		.filter_map(|block| match block["type"].as_str() {
+			Some("text" | "input_text" | "output_text") | None => block["text"].as_str(),
+			Some("image" | "input_image" | "output_image") => Some("[Image]"),
+			_ => None,
+		})
+		.collect::<Vec<_>>()
+		.join("\n")
 }
 
 fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
@@ -89,13 +106,16 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 				return rows;
 			}
 			Some("function_call_output" | "custom_tool_call_output") => {
-				add(Kind::Result, detail(&item["output"]), &Value::Null, &item["call_id"], false);
+				let output = &item["output"];
+				let text = if output.is_array() { visible_text(output) } else { detail(output) };
+				add(Kind::Result, text, &Value::Null, &item["call_id"], false);
 				return rows;
 			}
 			_ => return rows,
 		}
 	} else {
 		if record["isMeta"] == true
+			|| record["isCompactSummary"] == true
 			|| !matches!(record["type"].as_str(), Some("assistant" | "user"))
 		{
 			return rows;
@@ -108,9 +128,20 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 		_ => return rows,
 	};
 	let content = &msg["content"];
-	let text = flatten_message_text(content);
-	if rollout && kind == Kind::User && codex::is_injected_context(&text) {
-		return rows;
+	let text = visible_text(content);
+	if kind == Kind::User {
+		if rollout && codex::is_injected_context(&text) {
+			return rows;
+		}
+		if content.is_array()
+			&& (matches!(
+				text.as_str(),
+				"[Request interrupted by user for tool use]" | "[Request interrupted by user]"
+			) || (rollout && text.starts_with("<turn_aborted>")))
+		{
+			add(Kind::Notice, "Turn interrupted".into(), &Value::Null, &Value::Null, false);
+			return rows;
+		}
 	}
 	if !text.trim().is_empty() {
 		add(kind, text, &Value::Null, &Value::Null, false);
@@ -124,7 +155,7 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 				Some("tool_result") => {
 					add(
 						Kind::Result,
-						flatten_message_text(&block["content"]),
+						visible_text(&block["content"]),
 						&Value::Null,
 						&block["tool_use_id"],
 						block["is_error"] == true,
@@ -305,6 +336,26 @@ mod tests {
 		assert!(outputs[0].failed);
 		assert_eq!(outputs[0].text, "missing");
 		assert_eq!(rows[1].call_id, outputs[0].call_id);
+	}
+
+	#[test]
+	fn only_public_message_text_and_placeholders_reach_the_reader() {
+		let message = |content: Value| {
+			let record = json!({"type":"user","message":{"role":"user","content":content}});
+			project(record.to_string().as_bytes(), 0, false)
+		};
+		let rows = message(json!([
+			{"type":"input_text","text":"Describe this"},
+			{"type":"image","source":{"data":"image data"}},
+			{"type":"thinking","text":"private reasoning"},
+			{"type":"unknown","text":"internal"},
+		]));
+		assert_eq!(rows[0].text, "Describe this\n[Image]");
+		let interrupted =
+			message(json!([{"type":"text","text":"[Request interrupted by user for tool use]"}]));
+		assert_eq!(interrupted[0].kind, Kind::Notice);
+		let summary = json!({"type":"user","isCompactSummary":true,"message":{"role":"user","content":"internal summary"}});
+		assert!(project(summary.to_string().as_bytes(), 0, false).is_empty());
 	}
 
 	#[test]

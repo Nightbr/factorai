@@ -174,6 +174,8 @@ const Message = memo(function Message({
 }) {
 	const clock = usePrefsStore((s) => s.clock24);
 	const time = Date.parse(row.timestamp ?? '');
+	if (row.kind === 'notice')
+		return <p className="self-center text-xs text-muted-foreground">{row.text}</p>;
 	const user = row.kind === 'user';
 	return (
 		<article

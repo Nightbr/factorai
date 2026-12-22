@@ -757,7 +757,8 @@ links in replies and standalone `@path` lines in a message can open the
 viewer at a line on click. Resolve them inside the active checkout through
 the file tree. Never fetch images or inspect linked files on render. Allow
 copying a message or code block. Skip internal instructions, reasoning and
-metadata.
+metadata. Mark transcript interruptions as notices. Show a text placeholder
+for images in past turns, without decoding or fetching their contents.
 
 Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
 A stopped or busy agent can still have a draft. If the CLI needs a decision,

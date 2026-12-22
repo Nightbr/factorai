@@ -196,7 +196,7 @@ export interface ChatPage {
 
 export interface ChatRow {
 	key: string;
-	kind: 'user' | 'assistant' | 'call' | 'result';
+	kind: 'user' | 'assistant' | 'call' | 'result' | 'notice';
 	timestamp: string | null;
 	text: string;
 	name: string | null;

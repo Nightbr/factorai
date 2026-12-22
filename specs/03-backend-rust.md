@@ -245,6 +245,8 @@ mark_session_viewed(activity: UnreadSession) -> bool
 get_session_tail(session_id: String, limit: usize) -> SessionPage
 // F3. before is an exclusive byte boundary, absent for the latest page.
 // ChatPage carries chronological rows and an optional earlier boundary.
+// Row kinds are user, assistant, call, result and notice (an interruption).
+// Surface public text blocks only. Represent images without their data.
 // Resolve the indexed file by id. Bound bytes read and text returned.
 read_chat(session_id: String, before: Option<u64>) -> ChatPage
 // SessionSummary also carries `worktree` (F21) — the checkout the agent last
