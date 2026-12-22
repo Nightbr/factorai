@@ -1,5 +1,7 @@
 import type {
 	ChatPage,
+	QuestionInput,
+	TerminalOutputAck,
 	ClaudeCliStatus,
 	DirListing,
 	FileChangedEvent,
@@ -486,6 +488,15 @@ export const cmd = {
 	terminalWrite,
 	sendChat: (id: TerminalId, sessionId: string, text: string, mentions: Mention[]) =>
 		orderedInput(id, () => invoke<void>('send_chat', { id, sessionId, text, mentions })),
+	chatQuestionInput: (
+		sessionId: string,
+		observed: TerminalOutputAck,
+		callId: string,
+		input: QuestionInput,
+	) =>
+		orderedInput(observed.id, () =>
+			invoke<void>('chat_question_input', { sessionId, observed, callId, input }),
+		),
 	terminalOutputFocus: (id: TerminalId) => invoke<void>('terminal_output_focus', { id }),
 	terminalResize: (id: TerminalId, cols: number, rows: number) =>
 		invoke<void>('terminal_resize', { id, cols, rows }),
@@ -2280,6 +2291,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_name':
 			return 'zsh' as unknown as T;
+		case 'chat_question_input':
 		case 'send_chat':
 			if (fx?.chatFailure) throw fx.chatFailure;
 			return undefined as unknown as T;

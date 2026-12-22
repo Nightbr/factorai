@@ -772,6 +772,13 @@ export interface TerminalOutputAck {
 	through: number;
 }
 
+/** One user-directed step for the observed question screen (F3, ADR-0102). */
+export type QuestionInput =
+	| { kind: 'choice'; value: number }
+	| { kind: 'text'; value: string }
+	| { kind: 'down' }
+	| { kind: 'confirm' };
+
 export interface TerminalDataEvent extends TerminalOutputAck {
 	bytesB64: string;
 }

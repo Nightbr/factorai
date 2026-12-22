@@ -491,6 +491,8 @@ impl TerminalHandle {
 struct TerminalInput {
 	stream: Box<dyn Write + Send>,
 	edited: bool,
+	/// An answer consumes this position even if writing it failed (ADR-0102).
+	answered_through: u64,
 }
 
 impl TerminalInput {
@@ -1840,7 +1842,11 @@ impl TerminalManager {
 			store_dir: claude_dir.clone(),
 			last_probe: Mutex::new(None),
 			master: Mutex::new(Some(master)),
-			writer: Mutex::new(TerminalInput { stream: writer, edited: false }),
+			writer: Mutex::new(TerminalInput {
+				stream: writer,
+				edited: false,
+				answered_through: 0,
+			}),
 			killer: Mutex::new(killer),
 			// `Working` until the first title says otherwise, which takes about
 			// 300ms. A spawning session genuinely is doing something — resolving
@@ -1959,6 +1965,36 @@ impl TerminalManager {
 		Ok(())
 	}
 
+	pub fn question_input(
+		&self,
+		session_id: &str,
+		observed: &TerminalOutputAck,
+		rollout: bool,
+		input: &super::chat::QuestionInput,
+	) -> AppResult<()> {
+		let changed = || AppError::InvalidInput("The question changed. Check Terminal.".into());
+		let data = input.bytes()?;
+		let agent = if rollout { agents::CODEX } else { agents::CLAUDE };
+		let handle =
+			self.terminals.get(&observed.id).map(|h| Arc::clone(&h)).ok_or_else(changed)?;
+		let mut writer = handle.writer.lock();
+		if handle.killed.load(Ordering::Relaxed)
+			|| handle.agent.map(|a| a.id) != Some(agent)
+			|| handle.effective_id().as_deref() != Some(session_id)
+			|| writer.edited
+			|| writer.answered_through >= observed.through
+			|| !handle.status.lock().question_ready()
+			|| !handle.output.is_current(observed)
+		{
+			return Err(changed());
+		}
+		writer.answered_through = observed.through;
+		handle.activity.lock().input(Instant::now());
+		writer.stream.write_all(&data).map_err(|e| AppError::Io(format!("Check Terminal: {e}")))?;
+		handle.last_activity.store(now_ms(), Ordering::Relaxed);
+		Ok(())
+	}
+
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
 		// A blocked PTY must not hold a shard lock while quit or the
 		// waiter removes it (ADR-0005, ADR-0098).
@@ -1970,7 +2006,14 @@ impl TerminalManager {
 		// Before the write, so an echo read straight back is known as one.
 		handle.activity.lock().input(Instant::now());
 		let mut w = handle.writer.lock();
-		w.write_keys(data).map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
+		// In a question both supported CLIs take a number immediately,
+		// without an Enter to clear the draft guard (ADR-0102).
+		let result = if matches!(data, [b'1'..=b'9']) && handle.status.lock().question_ready() {
+			w.stream.write_all(data)
+		} else {
+			w.write_keys(data)
+		};
+		result.map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
 		handle.last_activity.store(now_ms(), Ordering::Relaxed);
 		Ok(())
 	}
@@ -2367,6 +2410,14 @@ struct LiveStatus {
 }
 
 impl LiveStatus {
+	fn question_ready(&self) -> bool {
+		matches!(self.status, TerminalStatus::WaitingInput | TerminalStatus::AwaitingProcess)
+			&& matches!(
+				self.source,
+				Source::Reports { root: Some(State::Blocked(Attention::Question)), .. }
+			)
+	}
+
 	fn chat_ready(&self) -> bool {
 		self.status == TerminalStatus::WaitingInput
 			&& matches!(self.source.signal(), Some(Signal::Idle | Signal::Done))
@@ -4441,7 +4492,8 @@ mod tests {
 
 	#[test]
 	fn chat_preserves_an_unsubmitted_terminal_prompt() -> std::io::Result<()> {
-		let mut input = TerminalInput { stream: Box::new(std::io::sink()), edited: false };
+		let mut input =
+			TerminalInput { stream: Box::new(std::io::sink()), edited: false, answered_through: 0 };
 		for edit in ["a", "界", "\x1b[200~pasted\x1b[201~", "\x1b[A", "\x10", "\t"] {
 			input.write_keys(edit.as_bytes())?;
 			input.write_keys(b"\x1b[O")?;
@@ -4490,6 +4542,65 @@ mod tests {
 		assert!(send(session).is_err());
 		mgr.kill_all();
 		assert!(send("adopted").is_err());
+		Ok(())
+	}
+
+	#[test]
+	fn chat_question_requires_a_root_block_and_only_accepts_each_screen_once() -> AppResult<()> {
+		use crate::services::chat::QuestionInput;
+		let (mgr, data, _exit) = make_manager();
+		let session = "11111111-2222-3333-4444-555555555555";
+		#[cfg(unix)]
+		let argv = vec!["/bin/sh".into(), "-c".into(), "printf question; sleep 15".into()];
+		#[cfg(windows)]
+		let argv = powershell("Write-Output question; Start-Sleep -Seconds 15");
+		let id = mgr
+			.spawn_inner(agent_req(session, "11111111-aaaa-4bbb-8ccc-dddddddddddd"), Some(argv))?;
+		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
+		let start = Instant::now();
+		let observed = loop {
+			{
+				let log = data.lock().expect("terminal log");
+				let text = log
+					.iter()
+					.flat_map(|e| B64.decode(&e.bytes_b64).expect("PTY bytes"))
+					.collect::<Vec<_>>();
+				if String::from_utf8_lossy(&text).contains("question") {
+					let part = log.last().expect("a screen");
+					break TerminalOutputAck {
+						id: id.clone(),
+						epoch: part.epoch.clone(),
+						through: part.through,
+					};
+				}
+			}
+			assert!(start.elapsed() < Duration::from_secs(10), "missing PTY output");
+			std::thread::sleep(Duration::from_millis(10));
+		};
+		let answer =
+			|user, codex| mgr.question_input(user, &observed, codex, &QuestionInput::Choice(1));
+		let report = |reason| {
+			handle.status.lock().update(
+				Source::Reports {
+					root: Some(State::Blocked(reason)),
+					children: Default::default(),
+				},
+				Evidence::NONE,
+				None,
+			);
+		};
+		for reason in [Attention::Permission, Attention::Auth, Attention::Input] {
+			report(reason);
+			assert!(answer(session, false).is_err());
+		}
+		handle.status.lock().source = Source::CodexAsked;
+		assert!(answer(session, false).is_err());
+		report(Attention::Question);
+		assert!(answer("another", false).is_err());
+		assert!(answer(session, true).is_err());
+		answer(session, false)?;
+		assert!(answer(session, false).is_err());
+		mgr.kill_all();
 		Ok(())
 	}
 

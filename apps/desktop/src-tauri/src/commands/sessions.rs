@@ -319,6 +319,29 @@ pub async fn read_chat(
 	.await
 }
 
+/// Check the index again even if the answer looked current in the UI.
+/// The PTY and output checks run after this read, at the writer (ADR-0102).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn chat_question_input(
+	state: State<'_, AppState>,
+	session_id: String,
+	observed: crate::services::terminal::TerminalOutputAck,
+	call_id: String,
+	input: crate::services::chat::QuestionInput,
+) -> AppResult<()> {
+	let db = state.db.clone();
+	let terminals = state.terminals.clone();
+	off_main(move || {
+		let transcript = db.read(|conn| indexed_transcript(conn, &session_id))?;
+		let page = crate::services::chat::read(&transcript.path, transcript.codex, None)?;
+		if !page.ends_with_question(&call_id, transcript.codex) {
+			return Err(AppError::InvalidInput("This question is no longer current.".into()));
+		}
+		terminals.question_input(&session_id, &observed, transcript.codex, &input)
+	})
+	.await
+}
+
 /// Where a session's transcript file is, as an absolute path.
 ///
 /// For the sidebar row's `Copy transcript path` (F2): the file is what you feed

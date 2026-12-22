@@ -4,7 +4,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ide::{protocol::Mention, scope};
@@ -15,12 +15,53 @@ const WINDOW: u64 = 1024 * 1024;
 const PAGE: usize = 24;
 const TEXT: usize = 16 * 1024;
 
+/// One verified step in a human answer (F3, ADR-0102). No arbitrary keys.
+#[derive(Debug, Deserialize)]
+#[serde(tag = "kind", content = "value", rename_all = "camelCase")]
+pub enum QuestionInput {
+	Choice(u8),
+	Down,
+	Confirm,
+	Text(String),
+}
+
+impl QuestionInput {
+	pub fn bytes(&self) -> AppResult<Vec<u8>> {
+		match self {
+			Self::Choice(n @ 1..=9) => Ok(vec![b'0' + *n]),
+			Self::Down => Ok(b"\x1b[B".to_vec()),
+			Self::Confirm => Ok(vec![b'\r']),
+			Self::Text(text)
+				if !text.trim().is_empty()
+					&& text.len() <= 1024
+					&& !text.chars().any(char::is_control) =>
+			{
+				Ok(format!("\x1b[200~{text}\x1b[201~").into_bytes())
+			}
+			_ => Err(AppError::InvalidInput("Check the selected answer.".into())),
+		}
+	}
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatPage {
 	rows: Vec<ChatRow>,
 	before: Option<u64>,
 	skipped: bool,
+}
+
+impl ChatPage {
+	pub fn ends_with_question(&self, call_id: &str, rollout: bool) -> bool {
+		let tool = if rollout { "request_user_input" } else { "AskUserQuestion" };
+		!call_id.is_empty()
+			&& self.rows.last().is_some_and(|row| {
+				row.kind == Kind::Call
+					&& !row.truncated
+					&& row.name.as_deref() == Some(tool)
+					&& row.call_id.as_deref() == Some(call_id)
+			})
+	}
 }
 
 #[derive(Debug, Serialize, PartialEq)]
@@ -276,6 +317,49 @@ mod tests {
 	use super::*;
 	use serde_json::json;
 	use std::io::Write;
+	#[test]
+	fn only_the_latest_unanswered_question_is_current() -> AppResult<()> {
+		let mut file = tempfile::NamedTempFile::new()?;
+		let call = json!({"type":"assistant","message":{"role":"assistant","content":[
+			{"type":"tool_use","id":"ask-1","name":"AskUserQuestion","input":{"questions":[]}}
+		]}});
+		writeln!(file, "{call}")?;
+		let page = read(file.path(), false, None)?;
+		assert!(page.ends_with_question("ask-1", false));
+		assert!(!page.ends_with_question("old", false));
+		assert!(!page.ends_with_question("ask-1", true));
+		let result = json!({"type":"user","message":{"role":"user","content":[
+			{"type":"tool_result","tool_use_id":"ask-1","content":"a"}
+		]}});
+		writeln!(file, "{result}")?;
+		assert!(!read(file.path(), false, None)?.ends_with_question("ask-1", false));
+		let call = json!({"type":"response_item","payload":{
+			"type":"function_call","call_id":"c","name":"request_user_input","arguments":"{}"
+		}});
+		writeln!(file, "{call}")?;
+		assert!(read(file.path(), true, None)?.ends_with_question("c", true));
+		Ok(())
+	}
+
+	#[test]
+	fn question_text_cannot_submit_or_escape() -> AppResult<()> {
+		use QuestionInput::*;
+		for input in [
+			Choice(0),
+			Choice(10),
+			Text("  ".into()),
+			Text("one\rtwo".into()),
+			Text("a\nb".into()),
+			Text("\x1b[201~".into()),
+			Text("x".repeat(1025)),
+		] {
+			assert!(input.bytes().is_err());
+		}
+		assert_eq!(Choice(2).bytes()?, b"2");
+		assert_eq!(Text("test".into()).bytes()?, b"\x1b[200~test\x1b[201~");
+		Ok(())
+	}
+
 	#[test]
 	fn a_draft_and_its_references_are_one_paste() -> AppResult<()> {
 		let dir = tempfile::tempdir()?;

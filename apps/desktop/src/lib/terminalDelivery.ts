@@ -21,6 +21,7 @@ interface Bridge {
 }
 
 interface Route {
+	parsed?: TerminalOutputAck;
 	data: (bytes: Uint8Array, consumed: () => void) => void;
 	exit: ExitListener;
 	ready: () => void;
@@ -74,7 +75,9 @@ export function createTerminalDelivery(bridge: Bridge) {
 		if (!route) return;
 		route.data('bytes' in event ? event.bytes : base64ToBytes(event.bytesB64), () => {
 			if (!disconnected && source && routes.get(id) === route) {
-				receipts.consumed({ id, epoch: source, through });
+				const ack = { id, epoch: source, through };
+				if ((route.parsed?.through ?? 0) < through) route.parsed = ack;
+				receipts.consumed(ack);
 			}
 		});
 	}
@@ -253,5 +256,10 @@ export function createTerminalDelivery(bridge: Bridge) {
 		return dispose;
 	}
 
-	return { connect, disconnect, onExit, restore, ready, watchLive };
+	// Only xterm's completion callback advances this position (ADR-0102).
+	function parsed(id: TerminalId) {
+		return disconnected ? undefined : routes.get(id)?.parsed;
+	}
+
+	return { connect, disconnect, onExit, restore, ready, watchLive, parsed };
 }

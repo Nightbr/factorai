@@ -189,6 +189,21 @@ impl OutputWindow {
 		state.streams.get(id).map_or(0, |s| s.bytes.len() - s.sent)
 	}
 
+	/// The parsed screen is current only if nothing else is in flight,
+	/// buffered, or waiting on admission (ADR-0086, ADR-0102). A receipt
+	/// can still be in the renderer's batch, so count unconfirmed bytes.
+	pub fn is_current(&self, observed: &TerminalOutputAck) -> bool {
+		self.state.lock().streams.get(&observed.id).is_some_and(|s| {
+			observed.through != 0
+				&& observed.epoch == s.epoch
+				&& !s.closed()
+				&& !s.cancelled
+				&& !s.waiting
+				&& s.sent == s.bytes.len()
+				&& observed.through == s.consumed + s.sent as u64
+		})
+	}
+
 	pub fn next(&self, id: &str, remaining: usize) -> Option<Piece> {
 		let mut state = self.state.lock();
 		let stream = state.streams.get_mut(id)?;
@@ -271,6 +286,29 @@ mod tests {
 
 	fn receipt(id: &str, epoch: &str, through: usize) -> TerminalOutputAck {
 		TerminalOutputAck { id: id.into(), epoch: epoch.into(), through: through as u64 }
+	}
+
+	#[test]
+	fn chat_question_rejects_a_changed_screen_even_before_the_next_emit() {
+		let out = OutputWindow::default();
+		out.open("a");
+		let observed = receipt("a", "a", 3);
+		assert!(out.push("a", b"ask"));
+		assert!(!out.is_current(&observed));
+		out.next("a", 3).expect("a question");
+		assert!(out.is_current(&observed));
+		out.acknowledge(std::slice::from_ref(&observed));
+		assert!(out.is_current(&observed));
+		assert!(out.push("a", b"!"));
+		assert!(!out.is_current(&observed));
+		out.next("a", 1).expect("the next write");
+		assert!(out.is_current(&receipt("a", "a", 4)));
+		out.resume(&["a".into()], "new");
+		out.next("a", 1).expect("replay");
+		assert!(!out.is_current(&receipt("a", "a", 4)));
+		assert!(out.is_current(&receipt("a", "new", 4)));
+		out.cancel("a");
+		assert!(!out.is_current(&receipt("a", "new", 4)));
 	}
 
 	fn fill(out: &OutputWindow, id: &str) {
