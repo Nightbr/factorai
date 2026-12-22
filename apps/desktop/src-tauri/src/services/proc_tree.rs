@@ -39,7 +39,7 @@ use std::time::{Duration, Instant};
 /// Age limit without a matching report (F10, ADR-0077 and ADR-0091).
 pub const AGE_CAP: Duration = Duration::from_secs(30 * 60);
 
-/// How long a listener must last before its shell is a server for good
+/// How long a listener must last on one port before its shell is a server for good
 /// (F10, ADR-0100).
 pub const CONFIRM: Duration = Duration::from_secs(10);
 
@@ -144,9 +144,12 @@ pub struct Servers {
 	seen: HashMap<u32, Sighting>,
 }
 
-/// An unbroken run of samples that all found a listener.
-#[derive(Clone, Copy, Debug)]
+/// An unbroken run of samples that all found the same fixed port open.
+#[derive(Clone, Debug)]
 struct Sighting {
+	/// The ports open at every sample of the run. Tests that take one port
+	/// after another are not one server.
+	ports: HashSet<u16>,
 	first: Instant,
 	last: Instant,
 }
@@ -159,20 +162,21 @@ impl Servers {
 		self.seen.retain(|pid, _| live.contains(pid));
 	}
 
-	/// Record one sample of `shell`.
-	fn record(&mut self, shell: u32, listening: bool, now: Instant) {
-		if !listening {
-			self.seen.remove(&shell);
+	/// Record one sample of `shell`: the fixed `ports` it listens on.
+	fn record(&mut self, shell: u32, ports: HashSet<u16>, now: Instant) {
+		let run = self.seen.remove(&shell).and_then(|run| {
+			let ports: HashSet<u16> = run.ports.intersection(&ports).copied().collect();
+			let unbroken = now.saturating_duration_since(run.last) <= SAMPLE_GAP;
+			(unbroken && !ports.is_empty()).then_some(Sighting { ports, last: now, ..run })
+		});
+		let run = run.unwrap_or(Sighting { ports, first: now, last: now });
+		if run.ports.is_empty() {
 			return;
 		}
-		let run = self.seen.entry(shell).or_insert(Sighting { first: now, last: now });
-		if now.saturating_duration_since(run.last) > SAMPLE_GAP {
-			run.first = now;
-		}
-		run.last = now;
 		if now.saturating_duration_since(run.first) >= CONFIRM {
-			self.seen.remove(&shell);
 			self.confirmed.insert(shell);
+		} else {
+			self.seen.insert(shell, run);
 		}
 	}
 }
@@ -223,8 +227,9 @@ fn classify(
 	if age >= cap && (reported.is_empty() || !task.is_some_and(|id| reported.contains(&id))) {
 		return Background::Stale;
 	}
-	let serving = serves(src, &subtree(src, shell));
-	servers.record(shell, serving, now);
+	let ports = fixed_ports(src, &subtree(src, shell));
+	let serving = !ports.is_empty();
+	servers.record(shell, ports, now);
 	// Unconfirmed still reads as a server: every doubt is amber.
 	if serving {
 		Background::Server
@@ -233,15 +238,15 @@ fn classify(
 	}
 }
 
-/// Whether any of `pids` listens on a port somebody chose. A test's in-process
-/// server asks for any free port and gets an ephemeral one.
-fn serves(src: &impl ProcSource, pids: &[u32]) -> bool {
-	let ports = src.listening_ports(pids);
-	if ports.is_empty() {
-		return false;
+/// The ports `pids` listen on that somebody chose. A test's in-process server
+/// asks for any free port and gets an ephemeral one.
+fn fixed_ports(src: &impl ProcSource, pids: &[u32]) -> HashSet<u16> {
+	let mut ports: HashSet<u16> = src.listening_ports(pids).into_iter().collect();
+	if !ports.is_empty() {
+		let ephemeral = src.ephemeral_ports();
+		ports.retain(|port| *port < EPHEMERAL_FLOOR || !ephemeral.contains(port));
 	}
-	let ephemeral = src.ephemeral_ports();
-	ports.iter().any(|port| *port < EPHEMERAL_FLOOR || !ephemeral.contains(port))
+	ports
 }
 
 /// `pid` and every descendant, breadth first. Bounded by [`MAX_SUBTREE`] and
@@ -833,6 +838,38 @@ mod tests {
 	}
 
 	#[test]
+	fn tests_that_take_a_fixed_port_in_turn_do_not_add_up_to_a_server() {
+		// Each is seen for 6 s, and the moment between them falls between samples.
+		let mut servers = Servers::default();
+		let start = Instant::now();
+		for (secs, port) in [(0, 3001), (3, 3001), (6, 3001), (9, 3002), (12, 3002), (15, 3002)] {
+			let src = test_run().listens_on(201, port);
+			let now = start + Duration::from_secs(secs);
+			assert_eq!(sample(&src, &mut servers, now), Background::Server);
+		}
+		assert!(servers.confirmed.is_empty());
+		// A server that outlasts a test beside it is still confirmed.
+		let vite = |src: Fake| src.proc(200, 202, argv(&["node", "vite"]), 5).listens(202);
+		let mut servers = Servers::default();
+		for (secs, port) in [(0, 3001), (4, 3002), (8, 3003), (12, 3004)] {
+			let src = vite(test_run().listens_on(201, port));
+			sample(&src, &mut servers, start + Duration::from_secs(secs));
+		}
+		assert_eq!(servers.confirmed, HashSet::from([200]));
+	}
+
+	#[test]
+	fn a_gap_just_over_the_limit_starts_the_count_again() {
+		let src = test_run().listens(201);
+		let mut servers = Servers::default();
+		let start = Instant::now();
+		for secs in [0, 4, 10, 14] {
+			sample(&src, &mut servers, start + Duration::from_secs(secs));
+		}
+		assert!(servers.confirmed.is_empty());
+	}
+
+	#[test]
 	fn two_sightings_with_a_turn_between_them_do_not_confirm_a_server() {
 		let src = test_run().listens(201);
 		let mut servers = Servers::default();
@@ -911,7 +948,7 @@ mod tests {
 	#[test]
 	fn the_memo_forgets_a_shell_that_exited() {
 		let now = Instant::now();
-		let gone = Sighting { first: now, last: now };
+		let gone = Sighting { ports: HashSet::from([5173]), first: now, last: now };
 		let mut servers =
 			Servers { confirmed: HashSet::from([200, 999]), seen: HashMap::from([(998, gone)]) };
 		let src = Fake::default().proc(CLAUDE, 200, tool_shell_argv("pnpm dev"), 5).listens(200);

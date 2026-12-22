@@ -23,8 +23,8 @@ never ephemeral. Some machines widen the range to 1024-65535, which taken
 literally would hide every dev server.
 
 **A listener on a fixed port makes its shell a server while it listens.** The
-shell is remembered as one only after every sample for 10 s has found a
-listener. A sample without one starts the count again, and so does a gap of
+shell is remembered as one only after every sample for 10 s has found the same
+port open. A sample without it starts the count again, and so does a gap of
 more than 5 s between samples, because nothing is sampled during a turn.
 
 The alternative was to read an unconfirmed listener as work. Every dev server
@@ -34,7 +34,9 @@ ADR-0077's rule that every doubt answers `waiting_input` decides it.
 ## Consequences
 
 - A test that briefly binds a fixed port turns the dot amber while it does,
-  then the waveform returns.
+  then the waveform returns. Tests that bind the same fixed port one after
+  another, too fast for a 1.5 s sample to see it closed, can still add up to a
+  server.
 - A server put on an ephemeral port on purpose reads as work, up to the age cap.
 - A long-lived server on a fixed port started by a test run, such as
   Playwright's `webServer`, still makes the run a server.

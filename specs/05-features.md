@@ -2165,7 +2165,7 @@ answers `waiting_input`**: a false calm mark hides a session that is blocked
 on you.
 
 A shell is `Server` only while it listens, until every sample for 10 s has
-found a listener. From then on it is `Server` for the rest of its life and is
+found the same port open. From then on it is `Server` for the rest of its life and is
 not checked again. A gap of more than 5 s between samples, such as a turn,
 starts the 10 s again (ADR-0100).
 
