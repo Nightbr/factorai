@@ -751,13 +751,19 @@ id adoption. Opening Chat reads the latest conversation once the session is
 indexed. Follow new records at the bottom, leave a reader of earlier messages
 in place and offer a way back to the latest. Page backwards in bounded windows.
 Show the speaker and time, render assistant Markdown with the unread reader's
-link and image rules, and fold tool activity into disclosures. Allow copying
-a message or code block. Skip internal instructions, reasoning and metadata.
+web link and image rules, and fold tool activity into disclosures. Summarise
+a question in plain language and retain its input in the disclosure. File
+links in replies and standalone `@path` lines in a message can open the
+viewer at a line on click. Resolve them inside the active checkout through
+the file tree. Never fetch images or inspect linked files on render. Allow
+copying a message or code block. Skip internal instructions, reasoning and
+metadata.
 
 Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
 A stopped or busy agent can still have a draft. If the CLI needs a decision,
 show the reason and a direct way to reach Terminal. Keep the draft on errors.
-A successful write hands input to the CLI. Only the transcript confirms a turn.
+A successful write hands input to the CLI and returns the reader to the
+latest page. Only the transcript confirms a turn.
 
 Stage file and folder references from the tree and line ranges from the
 viewer while in Chat. Drag one or more tree rows onto the composer (ADR-0016),

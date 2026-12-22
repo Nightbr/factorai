@@ -1,6 +1,6 @@
 import type { DirEntry } from '@factorai/types';
 import { Button, cn } from '@factorai/ui';
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Folder, CornerDownRight } from 'lucide-react';
 import {
 	useId,
@@ -12,31 +12,9 @@ import {
 	type SyntheticEvent,
 } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
-import { queryKeys } from '@lib/queryKeys';
-import { cmd } from '@lib/tauri';
+import { chatDirectory } from './chatDirectory';
 import { reasonOf } from '@lib/errors';
 import { useChatStore } from '@store/chatStore';
-
-// Walk only names returned by the tree. Never turn free-form prompt text
-// into an arbitrary list_dir call, even for an absolute path or a symlink.
-async function directory(client: QueryClient, root: string, prefix: string) {
-	let path = root;
-	for (const segment of [...prefix.split('/').filter(Boolean), null]) {
-		const listing = await client.fetchQuery({
-			queryKey: queryKeys.dir(path),
-			queryFn: () => cmd.listDir(path, root),
-			staleTime: 15_000,
-			retry: false,
-		});
-		if (segment === null) return listing.entries.filter((e) => !e.symlinkOutsideRoot);
-		const child = listing.entries.find(
-			(e) => e.isDir && !e.symlinkOutsideRoot && e.name === segment,
-		);
-		if (!child) return [];
-		path = child.path;
-	}
-	return [];
-}
 
 interface Lookup {
 	start: number;
@@ -58,7 +36,7 @@ export function useFileSuggestions(
 	const client = useQueryClient();
 	const listing = useQuery({
 		queryKey: ['chat-files', root, prefix],
-		queryFn: () => directory(client, root ?? '', prefix),
+		queryFn: () => chatDirectory(client, root ?? '', prefix),
 		enabled: !!lookup && !!root,
 		retry: false,
 		gcTime: 0,

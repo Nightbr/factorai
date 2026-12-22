@@ -263,3 +263,58 @@ test('@smoke @ lookup walks the tree, attaches with Enter and leaves literal tex
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 	expect(await calls(page, 'list_dir')).not.toContainEqual({ path: root + '/vendor', root });
 });
+
+test('@smoke new records follow the reader, with readable questions and opt-in checkout links', async ({
+	page,
+}) => {
+	await start(page);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.locator('strong')).toHaveText('token');
+	const rows = [
+		row('a', 'user', 'Check this\n@Cargo.toml#L2-3'),
+		{
+			...row(
+				'b',
+				'call',
+				JSON.stringify({ questions: [{ question: 'Add a test?', options: ['Yes', 'No'] }] }),
+			),
+			name: 'AskUserQuestion',
+		},
+		row('c', 'assistant', 'See [the manifest](Cargo.toml#L3) or [a file outside](../private.txt).'),
+	];
+	await page.evaluate(
+		({ projectId, session, rows }) => {
+			const current = window.__FACTORAI_TEST__?.chatPages?.[session];
+			if (current) current.rows = rows;
+			window.__FACTORAI_EMIT__?.('sessions:changed', { projectId });
+		},
+		{ projectId: FOO_ID, session, rows },
+	);
+	await expect(chat.locator('summary')).toContainText('Add a test?');
+	await expect(chat.locator('summary')).not.toContainText('"options"');
+	await expect(chat.getByText('a file outside')).toHaveJSProperty('tagName', 'SPAN');
+	await expect(page.getByTestId('file-viewer')).toHaveCount(0);
+	await chat.getByRole('button', { name: '@Cargo.toml#L2-3' }).click();
+	await expect(page.getByTestId('file-viewer')).toBeVisible();
+	await expect(page).toHaveURL(/line=2/);
+	await chat.getByRole('button', { name: 'the manifest' }).click();
+	await expect(page).toHaveURL(/line=3/);
+});
+
+test('@smoke sending from older history returns to the latest conversation', async ({ page }) => {
+	await start(page);
+	await status(page);
+	await page.getByText('Earlier messages').click();
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat).toContainText('Look at middleware.');
+	await page.evaluate(
+		(projectId) => window.__FACTORAI_EMIT__?.('sessions:changed', { projectId }),
+		FOO_ID,
+	);
+	await expect(chat).toContainText('Look at middleware.');
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Show me the fix');
+	await field.press('Enter');
+	await expect(chat.locator('strong')).toHaveText('token');
+	expect(await calls(page, 'send_chat')).toHaveLength(1);
+});

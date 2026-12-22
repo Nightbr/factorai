@@ -555,6 +555,7 @@ function SessionView() {
 						<SurfaceBoundary name="Chat" resetKey={sessionId}>
 							<div className="flex h-full min-w-0 flex-col" key={sessionId}>
 								<ChatHistory
+									root={root}
 									projectId={projectId}
 									sessionId={sessionId}
 									agent={agent}

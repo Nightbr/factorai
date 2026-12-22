@@ -1,0 +1,124 @@
+import { Button } from '@factorai/ui';
+import { useQueryClient } from '@tanstack/react-query';
+import { createContext, useContext, type ReactNode } from 'react';
+import { FileIcon } from '@components/files/FileIcon';
+import { ReplyLink } from '@components/session/UnreadReply';
+import { parsePosition, useFileViewer } from '@hooks/useFileViewer';
+import { useRevealInTree } from '@hooks/useRevealInTree';
+import { toastFailure } from '@lib/errorToast';
+import { looksLikePath } from '@lib/fileLinks';
+import {
+	basename,
+	isWindowsPath,
+	isWithin,
+	relativeToRoot,
+	resolvePath,
+	samePath,
+} from '@lib/paths';
+import { chatDirectory } from './chatDirectory';
+
+interface Target {
+	path: string;
+	line?: number;
+}
+
+const Links = createContext<{ root: string; open: (target: Target) => void } | null>(null);
+
+export function ChatLinks({ root, children }: { root: string | null; children: ReactNode }) {
+	const viewer = useFileViewer();
+	const reveal = useRevealInTree(root);
+	const client = useQueryClient();
+
+	async function open({ path, line }: Target) {
+		if (!root) return;
+		try {
+			const relative = relativeToRoot(path, root);
+			const parts = relative.split(isWindowsPath(root) ? /[\\/]/ : '/');
+			if (parts.length > 24) throw new Error('Open this path from the tree.');
+			const dir = await chatDirectory(client, root, parts.slice(0, -1).join('/'));
+			const entry = dir.find((item) => samePath(path, item.path));
+			if (!entry) throw new Error('This path is not available in the checkout.');
+			if (entry.isDir) reveal(path);
+			else viewer.open(path, { line });
+		} catch (error) {
+			toastFailure('Could not open reference', error);
+		}
+	}
+	return <Links.Provider value={root ? { root, open } : null}>{children}</Links.Provider>;
+}
+
+// Both quoted paths emitted by send_chat and Markdown links can carry a
+// 1-based position. Only user gestures consult the filesystem (F3).
+function targetOf(raw: string, root: string, markdown: boolean): Target | null {
+	const suffix = /(?:#L|:)(\d+)(?:-L?\d+)?$/.exec(raw);
+	let name = suffix ? raw.slice(0, suffix.index) : raw;
+	try {
+		if (markdown) name = decodeURIComponent(name);
+		else if (name.startsWith('"')) {
+			const parsed: unknown = JSON.parse(name);
+			if (typeof parsed !== 'string') return null;
+			name = parsed;
+		}
+	} catch {
+		return null;
+	}
+	if (!looksLikePath(name) || name.includes('://') || name.startsWith('//')) return null;
+	const path = resolvePath(root, name);
+	return isWithin(path, root) ? { path, line: parsePosition(suffix?.[1]) } : null;
+}
+
+export function ChatLink({ href, children }: { href?: string; children?: ReactNode }) {
+	const links = useContext(Links);
+	if (!links || !href || /^(https?|mailto):/i.test(href))
+		return <ReplyLink href={href}>{children}</ReplyLink>;
+	const target = targetOf(href, links.root, true);
+	if (!target) return <span>{children}</span>;
+	return (
+		<Button
+			variant="link"
+			className="inline h-auto max-w-full whitespace-normal p-0 text-left font-normal underline"
+			title={href}
+			onClick={() => links.open(target)}
+		>
+			{children}
+		</Button>
+	);
+}
+
+export function UserMessage({ text }: { text: string }) {
+	const links = useContext(Links);
+	const lines = text.split('\n');
+	const files: { label: string; target: Target }[] = [];
+	while (links && lines.length && files.length < 32) {
+		const label = lines[lines.length - 1];
+		if (!/^@(?:"[^\n]+"(?:#L[\d-]+)?|\S+)$/.test(label)) break;
+		const target = targetOf(label.slice(1), links.root, false);
+		if (!target || files.some((file) => file.label === label)) break;
+		files.unshift({ target, label });
+		lines.pop();
+	}
+	return (
+		<>
+			{lines.length > 0 && (
+				<p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{lines.join('\n')}</p>
+			)}
+			{links && files.length > 0 && (
+				<div className="mt-1 flex flex-wrap gap-1">
+					{files.map(({ target, label }) => (
+						<Button
+							key={label}
+							variant="ghost"
+							size="sm"
+							className="h-6 max-w-full gap-1.5 border border-border bg-card px-1.5 font-mono text-xs font-normal"
+							title={target.path}
+							onClick={() => links.open(target)}
+						>
+							<FileIcon fileName={basename(target.path)} />
+							<span className="truncate">{label}</span>
+						</Button>
+					))}
+				</div>
+			)}
+		</>
+	);
+}

@@ -1493,7 +1493,9 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'read_chat': {
 			const key =
 				args?.before == null ? String(args?.sessionId) : `${args.sessionId}:${args.before}`;
-			return (fx?.chatPages?.[key] ?? { rows: [], before: null, skipped: false }) as unknown as T;
+			return structuredClone(
+				fx?.chatPages?.[key] ?? { rows: [], before: null, skipped: false },
+			) as unknown as T;
 		}
 		case 'get_session_tail': {
 			const sessionId = String(args?.sessionId ?? '');

@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { memo, useLayoutEffect, useRef, useState } from 'react';
 import Markdown, { type Components } from 'react-markdown';
+import { ChatLink, ChatLinks, UserMessage } from './ChatLinks';
+import { emptyDraft, useChatStore } from '@store/chatStore';
 import { AgentMark } from '@components/layout/AgentMark';
 import {
 	REMARK_PLUGINS,
@@ -35,6 +37,7 @@ function copy(text: string) {
 
 const components: Components = {
 	...REPLY_COMPONENTS,
+	a: ChatLink,
 	pre: ({ children }) => (
 		<div className="group/code relative">
 			<pre className="pr-9">{children}</pre>
@@ -83,6 +86,16 @@ function toolSummary(text: string) {
 	try {
 		const input: unknown = JSON.parse(text);
 		if (input && typeof input === 'object') {
+			if ('questions' in input && Array.isArray(input.questions)) {
+				const first: unknown = input.questions[0];
+				if (
+					first &&
+					typeof first === 'object' &&
+					'question' in first &&
+					typeof first.question === 'string'
+				)
+					return first.question;
+			}
 			for (const [key, value] of Object.entries(input)) {
 				if (
 					['file_path', 'path', 'command', 'cmd', 'pattern', 'description', 'query'].includes(
@@ -92,11 +105,24 @@ function toolSummary(text: string) {
 				)
 					return value;
 			}
+			return Object.keys(input).slice(0, 5).join(', ');
 		}
 	} catch {
 		// Plain output and patches are already readable.
 	}
 	return text.split('\n', 1)[0];
+}
+
+function toolDetails(item: ChatRow) {
+	if (!item.text) return 'No text recorded';
+	if (item.kind === 'call' && item.text.startsWith('{') && !item.truncated) {
+		try {
+			return JSON.stringify(JSON.parse(item.text), null, 2);
+		} catch {
+			// Some tools accept a raw patch instead of JSON.
+		}
+	}
+	return item.text;
 }
 
 function Activity({ row, result }: Entry) {
@@ -128,7 +154,7 @@ function Activity({ row, result }: Entry) {
 								</IconButton>
 							</div>
 							<pre className="max-h-56 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-								{item.text || 'No text recorded'}
+								{toolDetails(item)}
 							</pre>
 						</div>
 					),
@@ -179,7 +205,7 @@ const Message = memo(function Message({
 				</IconButton>
 			</div>
 			{user ? (
-				<p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{row.text}</p>
+				<UserMessage text={row.text} />
 			) : (
 				<div
 					className={cn(
@@ -209,9 +235,10 @@ interface Props {
 	projectId: string;
 	agent: AgentId | null;
 	indexed: boolean;
+	root: string | null;
 }
 
-export function ChatHistory({ sessionId, projectId, agent, indexed }: Props) {
+export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Props) {
 	const [pages, setPages] = useState<number[]>([]);
 	const [following, setFollowing] = useState(true);
 	const before = pages.at(-1) ?? null;
@@ -234,8 +261,22 @@ export function ChatHistory({ sessionId, projectId, agent, indexed }: Props) {
 		.find((r) => r.kind === 'assistant');
 	useLayoutEffect(() => {
 		const el = pane.current;
-		if (el && following) el.scrollTop = el.scrollHeight;
+		if (!el || !following) return;
+		const follow = () => {
+			el.scrollTop = el.scrollHeight;
+		};
+		follow();
+		const observer = new ResizeObserver(follow);
+		observer.observe(el);
+		return () => observer.disconnect();
 	}, [page, following]);
+	useLayoutEffect(
+		() =>
+			useChatStore.subscribe((now, previous) => {
+				if (previous.drafts[sessionId]?.pending && now.drafts[sessionId] === emptyDraft) go([]);
+			}),
+		[sessionId],
+	);
 	function go(next: number[]) {
 		setFollowing(true);
 		setPages(next);
@@ -293,19 +334,21 @@ export function ChatHistory({ sessionId, projectId, agent, indexed }: Props) {
 							</div>
 						)
 					)}
-					{page &&
-						pairTools(page.rows).map(({ row, result }) =>
-							row.kind === 'call' || row.kind === 'result' ? (
-								<Activity key={row.key} row={row} result={result} />
-							) : (
-								<Message
-									key={row.key}
-									agent={agent}
-									row={row}
-									activity={before === null && row === latest ? unread : undefined}
-								/>
-							),
-						)}
+					<ChatLinks root={root}>
+						{page &&
+							pairTools(page.rows).map(({ row, result }) =>
+								row.kind === 'call' || row.kind === 'result' ? (
+									<Activity key={row.key} row={row} result={result} />
+								) : (
+									<Message
+										key={row.key}
+										agent={agent}
+										row={row}
+										activity={before === null && row === latest ? unread : undefined}
+									/>
+								),
+							)}
+					</ChatLinks>
 					{before !== null && (
 						<Button
 							className="self-center text-xs"
@@ -319,7 +362,7 @@ export function ChatHistory({ sessionId, projectId, agent, indexed }: Props) {
 					)}
 				</div>
 			</div>
-			{(!following || pages.length > 1) && (
+			{(!following || before !== null) && (
 				<Button
 					className="absolute bottom-3 right-6 gap-1 text-xs"
 					size="sm"

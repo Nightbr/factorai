@@ -121,26 +121,29 @@ function ReplyBody({ activity }: { activity: UnreadSession }) {
 
 export const REMARK_PLUGINS = [remarkGfm];
 
+export function ReplyLink({ href, children }: { href?: string; children?: ReactNode }) {
+	return href && /^(https?|mailto):/i.test(href) ? (
+		<a
+			href={href}
+			onClick={(e) => {
+				e.preventDefault();
+				openOutside(href);
+			}}
+		>
+			{children}
+		</a>
+	) : (
+		<span>{children}</span>
+	);
+}
+
 /** Agent replies are markdown (F10). Raw HTML stays inert text: no
  *  `rehype-raw`, as in the file viewer (F7). Web links open in the browser.
  *  A relative link has no file to resolve against, and a remote image would
  *  fetch on open, so both stay text. A soft line break is kept, as the
  *  terminal showed it. */
 export const REPLY_COMPONENTS: Components = {
-	a: ({ href, children }) =>
-		href && /^(https?|mailto):/i.test(href) ? (
-			<a
-				href={href}
-				onClick={(e) => {
-					e.preventDefault();
-					openOutside(href);
-				}}
-			>
-				{children}
-			</a>
-		) : (
-			<span>{children}</span>
-		),
+	a: ReplyLink,
 	// Never empty: a badge is an image inside a link, and an empty link is an
 	// invisible tab stop with no name.
 	img: ({ alt }) => <span>{alt || 'image'}</span>,
