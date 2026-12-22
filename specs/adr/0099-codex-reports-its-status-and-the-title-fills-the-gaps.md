@@ -51,7 +51,7 @@ editor, and the title it leaves can be older than the root.
   Folder trust and hook review are announced. `Decision needed` is left for a
   Codex that sends no report.
 - Still silent, because Codex writes neither a report nor a title: its sign-in
-  screen, the choice of folder on resume and the model migration notice.
+  screen and the model migration notice.
 - A second question that stops Codex while the first is unanswered has the same
   reason, so it is not announced.
 - `working` can now carry a request. The close and quit guards still see a

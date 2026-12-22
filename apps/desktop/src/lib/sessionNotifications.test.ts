@@ -136,6 +136,17 @@ describe('createStatusTracker', () => {
 		]);
 	});
 
+	it('announces a question whose banner an approval took', () => {
+		const tracker = createStatusTracker();
+		const asked = { ...live('working'), attention: 'question' as const };
+		tracker.observe({ s1: live('working') }, 0);
+		tracker.observe({ s1: asked }, 5000);
+		tracker.observe({ s1: { ...live('waiting_input'), attention: 'permission' } }, 6100);
+		expect(tracker.observe({ s1: asked }, 15_000)).toMatchObject([
+			{ kind: 'session-blocked', request: { reason: 'question' } },
+		]);
+	});
+
 	it('does not repeat a question when it becomes what Codex waits for', () => {
 		const tracker = createStatusTracker();
 		tracker.observe({ s1: { ...live('working'), attention: 'question' } }, 0);

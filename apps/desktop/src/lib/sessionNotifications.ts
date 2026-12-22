@@ -59,8 +59,9 @@ interface Tracked {
 	projectId: string;
 	status: TerminalStatus;
 	request: RequestReason | null;
-	/** Codex asked a question without stopping, and nothing has settled it since
-	 *  (ADR-0099). An approval can cover it and give way to it again. */
+	/** Codex asked a question without stopping, its banner had time to go out,
+	 *  and nothing has settled it since (ADR-0099). An approval can cover it and
+	 *  give way to it again. */
 	asked: boolean;
 	/** When `status` began, as far as this window saw. */
 	since: number;
@@ -176,6 +177,10 @@ export function createStatusTracker(): {
 				// ADR-0082. A request can arrive during boot or over an unchanged
 				// shell. A shell changing under it, or dismissal alone, is quiet.
 				if (request) {
+					// Covered within the window, the question lost its banner to the
+					// approval, so its return is news.
+					const wasAsking = prev.request === 'question' && prev.status === 'working';
+					prev.asked ||= wasAsking && now - prev.since >= COALESCE_MS;
 					const returned = asks && prev.asked;
 					if ((request !== prev.request && !returned) || renamed) {
 						events.push({
@@ -196,7 +201,7 @@ export function createStatusTracker(): {
 					if (kind) events.push({ kind, sessionId, projectId: entry.projectId });
 				}
 				prev.request = request;
-				prev.asked = request !== null && (asks || prev.asked);
+				if (!request) prev.asked = false;
 				prev.status = entry.status;
 				if (!unchanged) prev.since = now;
 				prev.seeded = false;

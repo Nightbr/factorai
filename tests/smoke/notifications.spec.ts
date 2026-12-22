@@ -141,6 +141,7 @@ test.describe('F31 desktop notifications', () => {
 
 		await expect.poll(() => banners(page)).toHaveLength(1);
 		expect((await banners(page))[0]).toMatchObject({ body: 'Question to answer · foo' });
+		await page.getByText('Refactor the auth middleware').first().click();
 		const header = page.locator('main header');
 		await expect(header.getByText('Question to answer')).toBeVisible();
 		await expect(header.getByText('Still working')).toBeVisible();

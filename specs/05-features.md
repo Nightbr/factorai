@@ -7550,8 +7550,8 @@ older than it.
 What Codex reports depends on its version **[source]**. From 0.174.0 it reports
 trust and hook review. From 0.164.0 a blocked root has a kind, and 0.163.0 sends
 one without, read as generic input. Before that there is only the title. In
-0.179.0 the sign-in screen, the choice of folder on resume and the model
-migration notice have no record and no title, so the session stays `unknown`.
+0.179.0 the sign-in screen and the model migration notice have no record and no
+title, so the session stays `unknown`.
 
 #### Title
 
