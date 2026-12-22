@@ -45,8 +45,8 @@ An issue is linked to a session, so the search field is there when a session is 
 - **From the branch.** A branch named after an issue links it. What counts as a name depends on the
   tracker: [Linear](./linear.md#issue-tracker), [GitHub](./github.md#issue-tracker),
   [GitLab](./gitlab.md#issue-tracker).
-- **From your prompt.** An issue's URL in something you typed links it. A key or a number alone does
-  not.
+- **From your prompt.** An issue's URL in something you typed links it, when it is of the project's own
+  repository or, on Linear, of the connected workspace. A key or a number alone does not.
 - **By the agent.** An agent can link the issue it works on to its own session over MCP. It cannot
   unlink one. Only sessions started once the project had a tracker have the tool.
 
