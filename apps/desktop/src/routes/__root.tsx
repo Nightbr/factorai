@@ -22,6 +22,7 @@ import { cmd, events, terminalDelivery } from '@lib/tauri';
 import { useIndexerStore } from '@store/indexerStore';
 import { useShellStore } from '@store/shellStore';
 import { rebindTerminal, restoreTerminalOutput } from '@components/terminal/Terminal';
+import { useChatStore } from '@store/chatStore';
 import { queryKeys } from '@lib/queryKeys';
 import { useTerminalStore } from '@store/terminalStore';
 
@@ -257,6 +258,7 @@ function RootLayout() {
 		events
 			.onSessionAdopted((e) => {
 				rebindTerminal(e.provisional, e.adopted);
+				useChatStore.getState().rebind(e.provisional, e.adopted);
 				useTerminalStore.getState().rebindSession(e.provisional, e.adopted);
 				const here = router.state.location.pathname;
 				if (here.endsWith(`/sessions/${e.provisional}`)) {

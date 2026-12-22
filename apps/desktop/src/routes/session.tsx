@@ -1,10 +1,14 @@
+import { ChatHistory } from '@components/chat/ChatHistory';
+import { useChatStore } from '@store/chatStore';
 import { ReadReplyButton } from '@components/session/UnreadReply';
 import type { SessionSummary, TerminalId } from '@factorai/types';
-import { Button, IconButton } from '@factorai/ui';
+import { Button, IconButton, cn } from '@factorai/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import {
 	BookOpen,
+	MessageSquare,
+	SquareTerminal,
 	GitBranch,
 	GitCommitHorizontal,
 	IdCard,
@@ -21,7 +25,12 @@ import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { indicator, underRequest } from '@lib/sessionIndicator';
 import { CheckoutMenu } from '@components/session/CheckoutMenu';
 import { SubAgentTranscript } from '@components/session/SubAgentTranscript';
-import { disposeTerminal, restartSession, Terminal } from '@components/terminal/Terminal';
+import {
+	disposeTerminal,
+	pooledTerminal,
+	restartSession,
+	Terminal,
+} from '@components/terminal/Terminal';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useGitBranch } from '@hooks/useGitBranch';
 import { useSetSessionPinned } from '@hooks/useSetSessionPinned';
@@ -139,6 +148,11 @@ function SessionView() {
 	// index row is the authority — it says where the transcript actually lives.
 	const session = sessionsQ.data?.find((s) => s.id === sessionId);
 	const isSubAgent = session?.subagentOf != null;
+	const chat = useChatStore((s) => Boolean(s.open[sessionId])) && !isSubAgent;
+	function switchView(showChat: boolean) {
+		useChatStore.getState().show(sessionId, showChat);
+		if (!showChat) requestAnimationFrame(() => pooledTerminal(sessionId)?.term.focus());
+	}
 
 	// Which Claude identity this session is (F25). Named in the header only when
 	// it is *not* the default: a badge on every session in a single-profile
@@ -235,8 +249,8 @@ function SessionView() {
 	const mark = indicator(live);
 	const under = underRequest(mark);
 	return (
-		<main className="flex h-full flex-col bg-terminal">
-			<header className="flex items-center gap-3 border-b border-border bg-card px-4 py-2">
+		<main className="@container flex h-full min-w-0 flex-col overflow-hidden bg-terminal">
+			<header className="flex h-11 shrink-0 items-center gap-3 border-b border-border bg-card px-3 @max-[36rem]:gap-1.5">
 				{isSubAgent ? (
 					<BookOpen className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
 				) : (
@@ -394,6 +408,48 @@ function SessionView() {
 				<span className="min-w-0 flex-1 truncate text-muted-foreground text-xs" title={sessionId}>
 					{isSubAgent ? 'sub-agent' : sessionLabel(sessionId, sessionsQ.data)}
 				</span>
+				{!isSubAgent && (
+					<div role="tablist" aria-label="Session view" className="flex shrink-0 gap-1">
+						{(
+							[
+								['Terminal', SquareTerminal],
+								['Chat', MessageSquare],
+							] as const
+						).map(([label, Icon]) => {
+							const active = chat === (label === 'Chat');
+							return (
+								<Button
+									key={label}
+									aria-label={label}
+									title={label}
+									role="tab"
+									id={`session-view-${label}`}
+									aria-controls="session-view"
+									aria-selected={active}
+									tabIndex={active ? 0 : -1}
+									onKeyDown={(e) => {
+										if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
+											e.preventDefault();
+											switchView(!chat);
+										}
+									}}
+									variant="ghost"
+									size="sm"
+									onClick={() => switchView(label === 'Chat')}
+									className={cn(
+										'h-6 gap-1.5 border px-2 text-xs hover:bg-secondary',
+										active
+											? 'border-border bg-secondary text-foreground'
+											: 'border-border/50 text-muted-foreground',
+									)}
+								>
+									<Icon aria-hidden />
+									<span className="@max-[32rem]:sr-only">{label}</span>
+								</Button>
+							);
+						})}
+					</div>
+				)}
 				<ReadReplyButton id={sessionId} title={sessionLabel(sessionId, sessionsQ.data)} />
 				{/* **The bridge is broken for this session** (F20). Nothing is drawn
 				    while it works: a badge for a healthy bridge is a label that is
@@ -460,30 +516,52 @@ function SessionView() {
 					<SubAgentTranscript sessionId={sessionId} />
 				</SurfaceBoundary>
 			) : (
-				<div className="min-h-0 flex-1">
-					{/* Under the header, so a terminal that will not draw is still a session
+				<div
+					role="tabpanel"
+					aria-labelledby={chat ? 'session-view-Chat' : 'session-view-Terminal'}
+					id="session-view"
+					className="relative min-h-0 flex-1 overflow-hidden"
+				>
+					<div
+						inert={chat}
+						className={cn('absolute inset-0', chat && 'invisible -translate-x-[200vw]')}
+					>
+						{/* Under the header, so a terminal that will not draw is still a session
 					    you can close (F17). Its xterm is pooled outside React, so what
 					    comes back on a retry is the same one with its output in it. */}
-					<SurfaceBoundary
-						name="The terminal view"
-						survived={live ? 'The agent is still running, and its output is kept.' : undefined}
-						resetKey={`${sessionId}:${restartEpoch}`}
-					>
-						<Terminal
-							key={restartEpoch}
-							expectedTerminal={expectedTerminal}
-							sessionId={sessionId}
-							projectId={projectId}
-							// A direct link can reach this route before F2 has classified a child.
-							projectCwd={sessionsQ.isPending ? undefined : projectCwd}
-							// Where a relative path in the output resolves from (F19).
-							// Recorded in the transcript, so it is only ever different from
-							// the project root for a resumed session started in a
-							// subdirectory — which is exactly the case the fallback exists
-							// for.
-							sessionCwd={session?.cwd ?? null}
-						/>
-					</SurfaceBoundary>
+						<SurfaceBoundary
+							name="The terminal view"
+							survived={live ? 'The agent is still running, and its output is kept.' : undefined}
+							resetKey={`${sessionId}:${restartEpoch}`}
+						>
+							<Terminal
+								key={restartEpoch}
+								expectedTerminal={expectedTerminal}
+								sessionId={sessionId}
+								projectId={projectId}
+								// A direct link can reach this route before F2 has classified a child.
+								projectCwd={sessionsQ.isPending ? undefined : projectCwd}
+								// Where a relative path in the output resolves from (F19).
+								// Recorded in the transcript, so it is only ever different from
+								// the project root for a resumed session started in a
+								// subdirectory — which is exactly the case the fallback exists
+								// for.
+								sessionCwd={session?.cwd ?? null}
+							/>
+						</SurfaceBoundary>
+					</div>
+					{chat && (
+						<SurfaceBoundary name="Chat" resetKey={sessionId}>
+							<div className="flex h-full min-w-0 flex-col" key={sessionId}>
+								<ChatHistory
+									projectId={projectId}
+									sessionId={sessionId}
+									agent={agent}
+									indexed={Boolean(session)}
+								/>
+							</div>
+						</SurfaceBoundary>
+					)}
 				</div>
 			)}
 			{/* The same dialog the tab strip opens — one component, so the two

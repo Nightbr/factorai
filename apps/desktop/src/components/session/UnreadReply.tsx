@@ -119,14 +119,14 @@ function ReplyBody({ activity }: { activity: UnreadSession }) {
 	);
 }
 
-const REMARK_PLUGINS = [remarkGfm];
+export const REMARK_PLUGINS = [remarkGfm];
 
 /** Agent replies are markdown (F10). Raw HTML stays inert text: no
  *  `rehype-raw`, as in the file viewer (F7). Web links open in the browser.
  *  A relative link has no file to resolve against, and a remote image would
  *  fetch on open, so both stay text. A soft line break is kept, as the
  *  terminal showed it. */
-const REPLY_COMPONENTS: Components = {
+export const REPLY_COMPONENTS: Components = {
 	a: ({ href, children }) =>
 		href && /^(https?|mailto):/i.test(href) ? (
 			<a

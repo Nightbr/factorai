@@ -741,6 +741,18 @@ agent session.
   dragged. The sidebar's project and group rows are the other surface with this
   gesture.
 
+### Agent chat
+
+Terminal and Chat use the Tab Chips in the session header. Keep both
+reachable when the viewer narrows the session. Centre a reading column
+up to 48rem wide on the terminal ground. A human message takes a muted
+secondary fill. Agent prose sits directly on the ground, with the
+agent mark and a 12px name and time. Tool disclosures use a 28px row
+and a monospace summary. Keep the composer on the same measure below
+the scroll region, with a single focus ring around the field and its
+actions. File references use the chip shape and expose their full path
+on hover.
+
 ### Status Dot (signature)
 
 An 8px round mark in `working` green, `waiting` amber, or `stopped` grey, with

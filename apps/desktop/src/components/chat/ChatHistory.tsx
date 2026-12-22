@@ -1,0 +1,335 @@
+import type { AgentId, ChatRow, UnreadSession } from '@factorai/types';
+import { Button, IconButton, cn, toast } from '@factorai/ui';
+import { useQuery } from '@tanstack/react-query';
+import {
+	ArrowDown,
+	ChevronRight,
+	ChevronUp,
+	Copy,
+	MessageSquare,
+	User,
+	Wrench,
+} from 'lucide-react';
+import { memo, useLayoutEffect, useRef, useState } from 'react';
+import Markdown, { type Components } from 'react-markdown';
+import { AgentMark } from '@components/layout/AgentMark';
+import {
+	REMARK_PLUGINS,
+	REPLY_COMPONENTS,
+	useUnreadSession,
+} from '@components/session/UnreadReply';
+import { MARKDOWN_PROSE } from '@components/viewer/prose';
+import { useDisplayedReply, useReplyText } from '@hooks/useDisplayedReply';
+import { agentName } from '@lib/agents';
+import { toastFailure } from '@lib/errorToast';
+import { reasonOf } from '@lib/errors';
+import { formatAbsolute } from '@lib/format';
+import { cmd, copyText } from '@lib/tauri';
+import { usePrefsStore } from '@store/prefsStore';
+
+function copy(text: string) {
+	void copyText(text)
+		.then(() => toast('Copied', { id: 'chat-copy' }))
+		.catch((error: unknown) => toastFailure('Could not copy', error));
+}
+
+const components: Components = {
+	...REPLY_COMPONENTS,
+	pre: ({ children }) => (
+		<div className="group/code relative">
+			<pre className="pr-9">{children}</pre>
+			<IconButton
+				title="Copy code"
+				aria-label="Copy code"
+				className="absolute right-2 top-2"
+				onClick={(event) => copy(event.currentTarget.previousElementSibling?.textContent ?? '')}
+			>
+				<Copy />
+			</IconButton>
+		</div>
+	),
+};
+
+// A matching reply must actually be visible before acknowledging its version (F10).
+function Viewed({ activity, text }: { activity: UnreadSession; text: string }) {
+	const ref = useRef<HTMLDivElement>(null);
+	const reply = useReplyText(activity);
+	useDisplayedReply(activity, reply.data === text ? text : null, ref);
+	return <div ref={ref} className="h-px" />;
+}
+
+interface Entry {
+	row: ChatRow;
+	result?: ChatRow;
+}
+
+export function pairTools(rows: ChatRow[]): Entry[] {
+	const entries: Entry[] = [];
+	const calls = new Map<string, Entry>();
+	for (const row of rows) {
+		const match = row.kind === 'result' && row.callId && calls.get(row.callId);
+		if (match && !match.result) {
+			match.result = row;
+			continue;
+		}
+		const entry = { row };
+		entries.push(entry);
+		if (row.kind === 'call' && row.callId) calls.set(row.callId, entry);
+	}
+	return entries;
+}
+
+function toolSummary(text: string) {
+	try {
+		const input: unknown = JSON.parse(text);
+		if (input && typeof input === 'object') {
+			for (const [key, value] of Object.entries(input)) {
+				if (
+					['file_path', 'path', 'command', 'cmd', 'pattern', 'description', 'query'].includes(
+						key,
+					) &&
+					typeof value === 'string'
+				)
+					return value;
+			}
+		}
+	} catch {
+		// Plain output and patches are already readable.
+	}
+	return text.split('\n', 1)[0];
+}
+
+function Activity({ row, result }: Entry) {
+	const failed = row.failed || result?.failed;
+	return (
+		<details className="group/tool rounded-md border border-border bg-card text-xs">
+			<summary className="flex h-7 list-none items-center gap-2 px-2 text-muted-foreground hover:text-foreground">
+				<ChevronRight className="size-3 shrink-0 group-open/tool:rotate-90" />
+				<Wrench className="size-3.5 shrink-0" />
+				<span className="max-w-[40%] truncate font-medium text-secondary-foreground">
+					{row.name || (row.kind === 'call' ? 'Tool' : 'Tool result')}
+				</span>
+				<span className="min-w-0 flex-1 truncate font-mono">{toolSummary(row.text)}</span>
+				{failed && <span className="text-destructive">Failed</span>}
+			</summary>
+			{[row, result].map(
+				(item) =>
+					item && (
+						<div key={item.key} className="border-t border-border p-2">
+							<div className="mb-1 flex items-center justify-between text-muted-foreground">
+								{item.kind === 'call' ? 'Input' : 'Output'}
+								{item.truncated ? ' (truncated)' : ''}
+								<IconButton
+									title="Copy tool details"
+									aria-label="Copy tool details"
+									onClick={() => copy(item.text)}
+								>
+									<Copy />
+								</IconButton>
+							</div>
+							<pre className="max-h-56 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
+								{item.text || 'No text recorded'}
+							</pre>
+						</div>
+					),
+			)}
+		</details>
+	);
+}
+
+const Message = memo(function Message({
+	row,
+	agent,
+	activity,
+}: {
+	row: ChatRow;
+	agent: AgentId | null;
+	activity?: UnreadSession;
+}) {
+	const clock = usePrefsStore((s) => s.clock24);
+	const time = Date.parse(row.timestamp ?? '');
+	const user = row.kind === 'user';
+	return (
+		<article
+			className={cn('group/message min-w-0 rounded-lg px-3 py-2', user && 'bg-secondary/70')}
+		>
+			<div className="mb-1 flex h-5 items-center gap-2 text-xs">
+				{user ? <User className="size-3.5" /> : agent && <AgentMark agent={agent} aria-hidden />}
+				<span className="font-medium">{user ? 'You' : agentName(agent) || 'Agent'}</span>
+				{Number.isFinite(time) && (
+					<time
+						className="text-muted-foreground"
+						dateTime={row.timestamp ?? undefined}
+						title={formatAbsolute(time, clock)}
+					>
+						{new Date(time).toLocaleTimeString(undefined, {
+							hour: '2-digit',
+							minute: '2-digit',
+							hour12: !clock,
+						})}
+					</time>
+				)}
+				<IconButton
+					className="ml-auto opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100"
+					title="Copy message"
+					aria-label="Copy message"
+					onClick={() => copy(row.text)}
+				>
+					<Copy />
+				</IconButton>
+			</div>
+			{user ? (
+				<p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{row.text}</p>
+			) : (
+				<div
+					className={cn(
+						MARKDOWN_PROSE,
+						'max-w-none overflow-x-auto [overflow-wrap:anywhere] prose-p:whitespace-pre-line prose-headings:text-sm prose-pre:text-xs prose-code:text-xs prose-p:my-2 prose-pre:my-2 prose-ul:my-2 prose-ol:my-2',
+					)}
+				>
+					<Markdown remarkPlugins={REMARK_PLUGINS} components={components}>
+						{row.text}
+					</Markdown>
+				</div>
+			)}
+			{row.truncated && (
+				<p className="text-muted-foreground text-xs">
+					Message truncated. Open Terminal for the full text.
+				</p>
+			)}
+			{activity && !row.truncated && time === activity.activityAt && (
+				<Viewed activity={activity} text={row.text} />
+			)}
+		</article>
+	);
+});
+
+interface Props {
+	sessionId: string;
+	projectId: string;
+	agent: AgentId | null;
+	indexed: boolean;
+}
+
+export function ChatHistory({ sessionId, projectId, agent, indexed }: Props) {
+	const [pages, setPages] = useState<number[]>([]);
+	const [following, setFollowing] = useState(true);
+	const before = pages.at(-1) ?? null;
+	const unread = useUnreadSession(sessionId);
+	const pane = useRef<HTMLDivElement>(null);
+	const history = useQuery({
+		queryKey:
+			before === null ? ['chat', projectId, sessionId] : ['chat-history', sessionId, before],
+		queryFn: () => cmd.readChat(sessionId, before),
+		enabled: indexed && (before !== null || following),
+		retry: false,
+		gcTime: 0,
+		refetchOnWindowFocus: before === null,
+	});
+	const page = history.data;
+	const earlier = page?.before;
+	const latest = page?.rows
+		.slice()
+		.reverse()
+		.find((r) => r.kind === 'assistant');
+	useLayoutEffect(() => {
+		const el = pane.current;
+		if (el && following) el.scrollTop = el.scrollHeight;
+	}, [page, following]);
+	function go(next: number[]) {
+		setFollowing(true);
+		setPages(next);
+	}
+	return (
+		<div className="relative min-h-0 flex-1">
+			<div
+				ref={pane}
+				role="region"
+				aria-label="Conversation"
+				className="h-full overflow-y-auto overscroll-contain px-3 focus-visible:outline-none"
+				onScroll={(e) => {
+					const el = e.currentTarget;
+					setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
+				}}
+			>
+				<div className="mx-auto flex min-h-full max-w-3xl select-text flex-col gap-2 py-3">
+					{earlier != null && (
+						<Button
+							className="self-center text-xs"
+							variant="quiet"
+							size="sm"
+							onClick={() => go([...pages, earlier])}
+						>
+							<ChevronUp />
+							Earlier messages
+						</Button>
+					)}
+					{page?.skipped && (
+						<p className="text-center text-xs text-muted-foreground">
+							Some oversized records were skipped.
+						</p>
+					)}
+					{history.isError ? (
+						<div role="alert" className="m-auto text-center text-sm">
+							Could not read history. {reasonOf(history.error)}
+							<Button variant="quiet" onClick={() => void history.refetch()}>
+								Retry
+							</Button>
+						</div>
+					) : history.isLoading ? (
+						<p className="m-auto text-muted-foreground text-sm">Loading conversation…</p>
+					) : (
+						!page?.rows.length && (
+							<div className="m-auto flex flex-col items-center gap-2 text-center">
+								<MessageSquare className="size-6 text-muted-foreground" />
+								<p className="text-sm font-medium">
+									{earlier ? 'No messages on this page' : 'Start a conversation'}
+								</p>
+								{!earlier && (
+									<p className="text-sm text-muted-foreground">
+										Ask {agentName(agent) || 'the agent'} a question or attach files for review.
+									</p>
+								)}
+							</div>
+						)
+					)}
+					{page &&
+						pairTools(page.rows).map(({ row, result }) =>
+							row.kind === 'call' || row.kind === 'result' ? (
+								<Activity key={row.key} row={row} result={result} />
+							) : (
+								<Message
+									key={row.key}
+									agent={agent}
+									row={row}
+									activity={before === null && row === latest ? unread : undefined}
+								/>
+							),
+						)}
+					{before !== null && (
+						<Button
+							className="self-center text-xs"
+							variant="quiet"
+							size="sm"
+							onClick={() => go(pages.slice(0, -1))}
+						>
+							Newer messages
+							<ArrowDown />
+						</Button>
+					)}
+				</div>
+			</div>
+			{(!following || pages.length > 1) && (
+				<Button
+					className="absolute bottom-3 right-6 gap-1 text-xs"
+					size="sm"
+					variant="outline"
+					onClick={() => go([])}
+				>
+					<ArrowDown />
+					Latest
+				</Button>
+			)}
+		</div>
+	);
+}
