@@ -42,8 +42,13 @@ export function RequestLabel({
 }) {
 	if (typeof status === 'string') return null;
 	return (
-		<span className="shrink-0 text-status-waiting text-xs" title={requestTitle(status)}>
-			{full ? requestText[status.attention] : SHORT[status.attention]}
+		// The outer line box is the title's (`text-sm`), so centring both in a row
+		// puts them on one baseline. Centring a 12px line box does not: it rides
+		// high beside 14px text (DESIGN.md § Buttons).
+		<span className="shrink-0 text-sm" title={requestTitle(status)}>
+			<span className="text-status-waiting text-xs leading-none">
+				{full ? requestText[status.attention] : SHORT[status.attention]}
+			</span>
 		</span>
 	);
 }

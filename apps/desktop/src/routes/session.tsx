@@ -243,7 +243,12 @@ function SessionView() {
 					<>
 						<StatusDot status={mark} sessionId={sessionId} />
 						<RequestLabel status={mark} full />
-						{under && <span className="truncate text-muted-foreground text-xs">{under}</span>}
+						{/* On the title's line box, as `RequestLabel` is, so the two agree. */}
+						{under && (
+							<span className="truncate text-sm">
+								<span className="text-muted-foreground text-xs leading-none">{under}</span>
+							</span>
+						)}
 					</>
 				)}
 				<span className="truncate text-foreground text-sm">

@@ -174,3 +174,32 @@ test('@smoke decisions win in the sidebar and tab while close still protects wor
 	);
 	await expect(page.locator(signal)).toHaveCount(0);
 });
+
+test('@smoke a request label sits on the baseline of the title beside it', async ({ page }) => {
+	await openSession(page);
+	await page.getByRole('button', { name: 'Expand foo' }).click();
+	await emitStatus(page, 'awaiting_process', 'permission');
+
+	// An empty inline-block rests on the baseline of the line it is added to.
+	const baseline = (locator: import('@playwright/test').Locator) =>
+		locator.evaluate((el) => {
+			const probe = document.createElement('span');
+			probe.style.display = 'inline-block';
+			el.prepend(probe);
+			const { bottom } = probe.getBoundingClientRect();
+			probe.remove();
+			return bottom;
+		});
+
+	const title = 'Refactor the auth middleware';
+	for (const [surface, label, neighbour] of [
+		[page.getByTestId('session-tabs'), 'Permission', title],
+		[page.locator('aside'), 'Permission', title],
+		[page.locator('main header'), 'Permission needed', 'foo'],
+		[page.locator('main header'), 'Background process running', 'foo'],
+	] as const) {
+		const text = await baseline(surface.getByText(neighbour, { exact: true }));
+		const request = await baseline(surface.getByText(label, { exact: true }));
+		expect(Math.abs(request - text), `${label} beside ${neighbour}`).toBeLessThan(0.1);
+	}
+});
