@@ -6,7 +6,6 @@ import { ReplyLink } from '@components/session/UnreadReply';
 import { parsePosition, useFileViewer } from '@hooks/useFileViewer';
 import { useRevealInTree } from '@hooks/useRevealInTree';
 import { toastFailure } from '@lib/errorToast';
-import { looksLikePath } from '@lib/fileLinks';
 import {
 	basename,
 	isWindowsPath,
@@ -33,6 +32,7 @@ export function ChatLinks({ root, children }: { root: string | null; children: R
 		if (!root) return;
 		try {
 			const relative = relativeToRoot(path, root);
+			if (relative === '.') return reveal(root);
 			const parts = relative.split(isWindowsPath(root) ? /[\\/]/ : '/');
 			if (parts.length > 24) throw new Error('Open this path from the tree.');
 			const dir = await chatDirectory(client, root, parts.slice(0, -1).join('/'));
@@ -62,7 +62,15 @@ function targetOf(raw: string, root: string, markdown: boolean): Target | null {
 	} catch {
 		return null;
 	}
-	if (!looksLikePath(name) || name.includes('://') || name.startsWith('//')) return null;
+	// Unlike a token in terminal output, a standalone @ reference or a
+	// Markdown link has explicit boundaries. It can name "src" or "My notes".
+	if (
+		!name ||
+		name.startsWith('//') ||
+		(markdown && /^[?#]/.test(raw)) ||
+		(!isWindowsPath(name) && /^[a-z][a-z0-9+.-]*:/i.test(name))
+	)
+		return null;
 	const path = resolvePath(root, name);
 	return isWithin(path, root) ? { path, line: parsePosition(suffix?.[1]) } : null;
 }

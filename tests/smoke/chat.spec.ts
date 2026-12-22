@@ -308,6 +308,37 @@ test('@smoke new records follow the reader, with readable questions and opt-in c
 	await expect(page).toHaveURL(/line=3/);
 });
 
+test('@smoke root folders and quoted names reopen beside other chat references', async ({
+	page,
+}) => {
+	const data = fixture();
+	const listing = data.dirListings?.[root];
+	const manifest = data.files?.[root + '/Cargo.toml'];
+	const entry = listing?.entries.find((e) => e.name === 'Cargo.toml');
+	if (!listing || !entry || !manifest || !data.files) throw new Error('Missing fixture file');
+	const name = 'Billing notes';
+	const path = root + '/' + name;
+	listing.entries.push({ ...entry, name, path });
+	listing.total++;
+	data.files[path] = { ...manifest, path };
+	data.chatPages[session].rows = [
+		row('1', 'user', 'Read these\n@README.md\n@"Billing notes"#L2\n@apps'),
+		row('2', 'assistant', 'See [the notes](Billing%20notes#L3) or [a section](#heading).'),
+	];
+	await installMockBridge(page, data);
+	await page.goto('/#/projects/' + FOO_ID + '/sessions/' + session);
+	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByRole('button', { name: '@README.md' })).toBeVisible();
+	await expect(chat.getByText('a section')).toHaveJSProperty('tagName', 'SPAN');
+	await chat.getByRole('button', { name: '@apps' }).click();
+	await expect(page.getByTestId('file-tree-panel').getByText('index.ts')).toBeVisible();
+	await chat.getByRole('button', { name: '@"Billing notes"#L2' }).click();
+	await expect(page).toHaveURL(/line=2/);
+	await chat.getByRole('button', { name: 'the notes' }).click();
+	await expect(page).toHaveURL(/line=3/);
+});
+
 test('@smoke sending from older history returns to the latest conversation', async ({ page }) => {
 	await start(page);
 	await status(page);
