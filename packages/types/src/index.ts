@@ -772,6 +772,14 @@ export interface TerminalOutputAck {
 	through: number;
 }
 
+/** Submit after all image pastes have appeared in the live prompt (F3, ADR-0103). */
+export interface ChatImageBatch {
+	images: { path: string; external: boolean }[];
+	text: string;
+	mentions: Mention[];
+	staged: number;
+}
+
 /** One user-directed step for the observed question screen (F3, ADR-0102). */
 export type QuestionInput =
 	| { kind: 'choice'; value: number }

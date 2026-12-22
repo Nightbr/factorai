@@ -2,7 +2,7 @@
 //! stays put while the agent appends, unlike a count from the end.
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
-use std::path::Path;
+use std::path::{Component, Path};
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,6 +14,98 @@ use crate::error::{AppError, AppResult};
 const WINDOW: u64 = 1024 * 1024;
 const PAGE: usize = 24;
 const TEXT: usize = 16 * 1024;
+const MAX_IMAGE: u64 = 8 * 1024 * 1024;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatImage {
+	path: String,
+	external: bool,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatImageBatch {
+	images: Vec<ChatImage>,
+	text: String,
+	mentions: Vec<Mention>,
+	pub staged: usize,
+}
+
+impl ChatImageBatch {
+	pub fn submitting(&self) -> bool {
+		self.staged == self.images.len()
+	}
+
+	/// An attachment paste is an entire quoted path. Revalidate the whole
+	/// turn before each step so a bad later file cannot start a send (ADR-0103).
+	pub fn step(&self, cwd: &Path) -> AppResult<String> {
+		if !(1..=4).contains(&self.images.len())
+			|| self.staged > self.images.len()
+			|| self.mentions.len() + self.images.len() > 32
+		{
+			return Err(AppError::InvalidInput(
+				"Attach up to four images and 32 items total.".into(),
+			));
+		}
+		let submit = if self.text.trim().is_empty() && self.mentions.is_empty() {
+			"\r".to_owned()
+		} else {
+			prompt(cwd, &self.text, &self.mentions)?
+		};
+		let mut roots = vec![cwd.to_path_buf()];
+		if self.images.iter().any(|img| !img.external) {
+			roots.extend(super::git::worktree_paths(&cwd.to_string_lossy()));
+		}
+		let mut step = submit;
+		for (index, image) in self.images.iter().enumerate() {
+			let invalid = || {
+				AppError::InvalidInput("Choose a local PNG, JPEG or WebP image up to 8 MiB.".into())
+			};
+			let original = Path::new(&image.path);
+			if !original.is_absolute()
+				|| original.components().any(|c| c == Component::ParentDir)
+				|| original.is_symlink()
+			{
+				return Err(invalid());
+			}
+			let path = if image.external {
+				dunce::canonicalize(original)?
+			} else {
+				scope::resolve_within_any(&roots, &image.path)?
+			};
+			let mime = match path
+				.extension()
+				.and_then(|e| e.to_str())
+				.map(str::to_ascii_lowercase)
+				.as_deref()
+			{
+				Some("png") => "image/png",
+				Some("jpg" | "jpeg") => "image/jpeg",
+				Some("webp") => "image/webp",
+				_ => return Err(invalid()),
+			};
+			let name = path.to_str().ok_or_else(invalid)?;
+			let metadata = path.metadata()?;
+			if name.contains('"')
+				|| name.chars().any(char::is_control)
+				|| !metadata.is_file()
+				|| metadata.len() > MAX_IMAGE
+			{
+				return Err(invalid());
+			}
+			let mut head = Vec::new();
+			File::open(&path)?.take(16).read_to_end(&mut head)?;
+			if super::files::sniff_image_mime(&head) != Some(mime) {
+				return Err(invalid());
+			}
+			if index == self.staged {
+				step = format!("\x1b[200~\"{name}\"\x1b[201~");
+			}
+		}
+		Ok(step)
+	}
+}
 
 /// One verified step in a human answer (F3, ADR-0102). No arbitrary keys.
 #[derive(Debug, Deserialize)]
@@ -106,11 +198,30 @@ fn visible_text(content: &Value) -> String {
 	let Some(blocks) = content.as_array() else {
 		return content.as_str().unwrap_or_default().into();
 	};
+	// Both CLIs include their own image labels in the prompt. Codex also
+	// wraps each image in separate tags naming a temporary clipboard file.
+	let labelled = blocks.iter().any(|b| {
+		matches!(b["type"].as_str(), Some("text" | "input_text"))
+			&& b["text"]
+				.as_str()
+				.is_some_and(|s| !s.starts_with("<image ") && s.contains("[Image #"))
+	});
 	blocks
 		.iter()
-		.filter_map(|block| match block["type"].as_str() {
+		.enumerate()
+		.filter_map(|(i, block)| match block["type"].as_str() {
+			Some("input_text")
+				if block["text"].as_str().is_some_and(|s| {
+					(s.starts_with("<image ")
+						&& s.ends_with('>')
+						&& blocks.get(i + 1).is_some_and(|b| b["type"] == "input_image"))
+						|| (s == "</image>" && i > 0 && blocks[i - 1]["type"] == "input_image")
+				}) =>
+			{
+				None
+			}
 			Some("text" | "input_text" | "output_text") | None => block["text"].as_str(),
-			Some("image" | "input_image" | "output_image") => Some("[Image]"),
+			Some("image" | "input_image" | "output_image") if !labelled => Some("[Image]"),
 			_ => None,
 		})
 		.collect::<Vec<_>>()
@@ -361,6 +472,89 @@ mod tests {
 	}
 
 	#[test]
+	fn image_turn_quotes_paths_separately_and_only_submits_once() -> AppResult<()> {
+		let dir = tempfile::tempdir()?;
+		let cwd = dunce::canonicalize(dir.path())?;
+		let local = cwd.join("with spaces.PNG");
+		let second = cwd.join("detail.jpg");
+		std::fs::write(&local, b"\x89PNG\r\n\x1a\n")?;
+		std::fs::write(&second, b"\xff\xd8\xff")?;
+		let mut batch = ChatImageBatch {
+			images: vec![
+				ChatImage { path: local.display().to_string(), external: false },
+				ChatImage { path: second.display().to_string(), external: false },
+			],
+			text: "Compare".into(),
+			mentions: vec![],
+			staged: 0,
+		};
+		for (i, path) in [local, second].iter().enumerate() {
+			batch.staged = i;
+			assert_eq!(batch.step(&cwd)?, format!("\x1b[200~\"{}\"\x1b[201~", path.display()));
+			assert!(!batch.submitting());
+		}
+		batch.staged = 2;
+		assert!(batch.submitting());
+		assert_eq!(batch.step(&cwd)?, "\x1b[200~Compare\x1b[201~\r");
+		batch.text.clear();
+		assert_eq!(batch.step(&cwd)?, "\r");
+		batch.staged = 3;
+		assert!(batch.step(&cwd).is_err());
+		Ok(())
+	}
+
+	#[test]
+	fn image_turn_refuses_unsafe_or_missing_files_before_the_first_paste() -> AppResult<()> {
+		let dir = tempfile::tempdir()?;
+		let cwd = dir.path().join("repo");
+		std::fs::create_dir(&cwd)?;
+		let outside = dir.path().join("ui.png");
+		let first = cwd.join("report.webp");
+		std::fs::write(&first, b"RIFF1234WEBP")?;
+		let mut batch = ChatImageBatch {
+			images: vec![
+				ChatImage { path: first.display().to_string(), external: false },
+				ChatImage { path: outside.display().to_string(), external: true },
+			],
+			text: "Review".into(),
+			mentions: vec![],
+			staged: 0,
+		};
+		for contents in [b"not an image".as_slice(), b"\xff\xd8\xff"] {
+			std::fs::write(&outside, contents)?;
+			assert!(batch.step(&cwd).is_err());
+		}
+		std::fs::write(&outside, b"\x89PNG\r\n\x1a\n")?;
+		batch.step(&cwd)?;
+		batch.images[1].external = false;
+		assert!(batch.step(&cwd).is_err());
+		batch.images[1].external = true;
+		batch.text = "Review\x1b[201~".into();
+		assert!(batch.step(&cwd).is_err());
+		batch.text.clear();
+		batch.mentions.push(Mention {
+			path: outside.display().to_string(),
+			line_start: None,
+			line_end: None,
+		});
+		assert!(batch.step(&cwd).is_err());
+		batch.mentions.clear();
+		#[cfg(unix)]
+		{
+			let link = cwd.join("fake.png");
+			std::os::unix::fs::symlink(&outside, &link)?;
+			batch.images[1].path = link.display().to_string();
+			assert!(batch.step(&cwd).is_err());
+			batch.images[1].path = outside.display().to_string();
+		}
+		std::fs::OpenOptions::new().write(true).open(&outside)?.set_len(MAX_IMAGE + 1)?;
+		assert!(batch.step(&cwd).is_err());
+		std::fs::remove_file(outside)?;
+		assert!(batch.step(&cwd).is_err());
+		Ok(())
+	}
+
+	#[test]
 	fn a_draft_and_its_references_are_one_paste() -> AppResult<()> {
 		let dir = tempfile::tempdir()?;
 		let cwd = dunce::canonicalize(dir.path())?;
@@ -435,6 +629,18 @@ mod tests {
 			{"type":"unknown","text":"internal"},
 		]));
 		assert_eq!(rows[0].text, "Describe this\n[Image]");
+		let labelled = message(json!([
+			{"type":"input_text","text":"<image name=[Image #1] path=\"/tmp/clipboard.png\">"},
+			{"type":"input_image","image_url":"private"},
+			{"type":"input_text","text":"</image>"},
+			{"type":"input_text","text":"[Image #1] Describe this"}
+		]));
+		assert_eq!(labelled[0].text, "[Image #1] Describe this");
+		let paired = message(json!([
+			{"type":"text","text":"[Image #2] Which setting?"},
+			{"type":"image","source":{"data":"private"}}
+		]));
+		assert_eq!(paired[0].text, "[Image #2] Which setting?");
 		let interrupted =
 			message(json!([{"type":"text","text":"[Request interrupted by user for tool use]"}]));
 		assert_eq!(interrupted[0].kind, Kind::Notice);

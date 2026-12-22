@@ -136,6 +136,17 @@ pub async fn send_chat(
 	off_main(move || terminals.send_chat(&id, &session_id, &text, &mentions)).await
 }
 
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn chat_image_input(
+	state: State<'_, AppState>,
+	session_id: String,
+	observed: TerminalOutputAck,
+	batch: crate::services::chat::ChatImageBatch,
+) -> AppResult<()> {
+	let terminals = state.terminals.clone();
+	off_main(move || terminals.image_input(&session_id, &observed, &batch)).await
+}
+
 /// A large paste into a blocked child must never block the UI thread
 /// responsible for returning that child's output credit (ADR-0086).
 #[cfg_attr(feature = "desktop", tauri::command)]

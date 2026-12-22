@@ -1,4 +1,5 @@
 import type {
+	ChatImageBatch,
 	ChatPage,
 	QuestionInput,
 	TerminalOutputAck,
@@ -488,6 +489,10 @@ export const cmd = {
 	terminalWrite,
 	sendChat: (id: TerminalId, sessionId: string, text: string, mentions: Mention[]) =>
 		orderedInput(id, () => invoke<void>('send_chat', { id, sessionId, text, mentions })),
+	chatImageInput: (sessionId: string, observed: TerminalOutputAck, batch: ChatImageBatch) =>
+		orderedInput(observed.id, () =>
+			invoke<void>('chat_image_input', { sessionId, observed, batch }),
+		),
 	chatQuestionInput: (
 		sessionId: string,
 		observed: TerminalOutputAck,
@@ -2291,6 +2296,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_name':
 			return 'zsh' as unknown as T;
+		case 'chat_image_input':
 		case 'chat_question_input':
 		case 'send_chat':
 			if (fx?.chatFailure) throw fx.chatFailure;
