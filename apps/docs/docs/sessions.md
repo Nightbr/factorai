@@ -44,7 +44,7 @@ for your next prompt, and the agent working on proration is still busy.
 | <img src={require('../../../assets/images/guide/sessions-mark-background@2x.png').default} width="24" height="24" alt="" /> | Blue dot | A [routine](routines) is working without an open tab. |
 | <img src={require('../../../assets/images/guide/sessions-mark-stopped@2x.png').default} width="24" height="24" alt="" /> | Grey dot | The session has stopped. |
 | <img src={require('../../../assets/images/guide/sessions-mark-unknown@2x.png').default} width="24" height="24" alt="" /> | Hollow grey circle | The session is live and its status is still unknown. |
-| <img src={require('../../../assets/images/guide/sessions-mark-unread@2x.png').default} width="24" height="24" alt="" /> | Ring around a mark | You have an [unread reply](#unread-replies). The mark inside still shows the session’s status. |
+| <img src={require('../../../assets/images/guide/sessions-mark-unread@2x.png').default} width="24" height="24" alt="" /> | Ring around a mark | You have an [unread reply](#unread-replies). The ring takes the colour of the mark inside, which still shows the session’s status. |
 
 The project avatar shows which session needs you most. A request takes
 priority over an ordinary prompt, and both take priority over a background
@@ -113,13 +113,14 @@ leaves the decision to you.
 
 ## Unread replies
 
-A steady ring surrounds the status mark until you see the latest reply.
+A steady ring in the same colour surrounds the status mark until you see the
+latest reply.
 Here the Stripe tests are still running, and the checkout session has
 closed. Both have a reply to read.
 
 <Shot
   src={require('../../../assets/images/guide/sessions-unread@2x.png').default}
-  alt="Unread buttons beside two sessions. A ring surrounds the Stripe waveform and a neutral dot beside the closed checkout session."
+  alt="Unread buttons beside two sessions. An amber ring surrounds the amber Stripe waveform, and a neutral ring surrounds the neutral dot beside the closed checkout session."
 />
 
 Select **Unread** in the project list or session header to read the latest

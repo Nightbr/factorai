@@ -751,10 +751,12 @@ title on one line. When both apply, show “Background process running” in
 muted text in the header and include it in the tooltip.
 The mark is informational. Only the CLI takes an answer.
 
-**Unread replies.** A thin foreground ring around the status dot,
-waveform or request diamond marks a reply the human has yet to see (F10, ADR-0083).
+**Unread replies.** A thin ring around the status dot, waveform or request
+diamond marks a reply the human has yet to see (F10, ADR-0083). Draw the ring
+in the colour of the mark it surrounds, at full strength, so the two read as
+one mark. The ring's presence says unread; its colour adds no meaning.
 Leave the centre, its colour and its meaning intact. On a closed session
-use a small neutral centre. Keep the ring steady, with a little space
+use a small neutral centre with a ring in the same foreground. Keep the ring steady, with a little space
 between ring and centre. A pulse in every list that shows the session was
 a Christmas tree, not a signal. It takes up no layout space.
 Give it a text alternative. Remove it once the reply is seen. In the
