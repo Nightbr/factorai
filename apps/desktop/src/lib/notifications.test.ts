@@ -16,7 +16,7 @@ import {
 const PREFS: NotificationPrefs = { notifyEnabled: true, notifyKinds: {} };
 
 const notice = (subject: string, over: Partial<Notice> = {}): Notice => ({
-	kind: 'session-needs-input',
+	kind: 'session-blocked',
 	subject,
 	title: `title of ${subject}`,
 	body: `body of ${subject}`,
@@ -35,20 +35,21 @@ describe('NOTIFICATION_KINDS', () => {
 
 describe('kindSwitch', () => {
 	it('is the table’s default for a kind nobody set', () => {
-		expect(kindSwitch({}, 'session-needs-input')).toBe(true);
+		expect(kindSwitch({}, 'session-blocked')).toBe(true);
 		expect(kindSwitch({}, 'session-exited')).toBe(true);
+		expect(kindSwitch({}, 'session-needs-input')).toBe(false);
 		expect(kindSwitch({}, 'session-awaiting-process')).toBe(false);
 	});
 
 	it('is the override where there is one', () => {
-		expect(kindSwitch({ 'session-needs-input': false }, 'session-needs-input')).toBe(false);
+		expect(kindSwitch({ 'session-blocked': false }, 'session-blocked')).toBe(false);
 		expect(kindSwitch({ 'session-awaiting-process': true }, 'session-awaiting-process')).toBe(true);
 	});
 });
 
 describe('kindEnabled', () => {
 	it('follows each kind’s own switch while notifications are on', () => {
-		expect(kindEnabled(PREFS, 'session-needs-input')).toBe(true);
+		expect(kindEnabled(PREFS, 'session-blocked')).toBe(true);
 		expect(kindEnabled(PREFS, 'session-awaiting-process')).toBe(false);
 	});
 
@@ -70,6 +71,13 @@ describe('withKindSwitch', () => {
 		expect(withKindSwitch({ 'session-exited': false }, 'session-exited', true)).toEqual({});
 	});
 
+	it('keeps a finished turn off for whoever had switched it off when it was on by default', () => {
+		const stored = { 'session-needs-input': false } as const;
+		expect(kindSwitch(stored, 'session-needs-input')).toBe(false);
+		expect(kindSwitch(stored, 'session-blocked')).toBe(true);
+		expect(sameKindSwitches(stored, {})).toBe(true);
+	});
+
 	it('leaves the other kinds alone', () => {
 		const before = { 'session-exited': false } as const;
 		expect(withKindSwitch(before, 'session-awaiting-process', true)).toEqual({
@@ -81,11 +89,11 @@ describe('withKindSwitch', () => {
 
 describe('sameKindSwitches', () => {
 	it('treats an override equal to the default as no override', () => {
-		expect(sameKindSwitches({}, { 'session-needs-input': true })).toBe(true);
+		expect(sameKindSwitches({}, { 'session-blocked': true })).toBe(true);
 	});
 
 	it('sees a kind switched the other way', () => {
-		expect(sameKindSwitches({}, { 'session-needs-input': false })).toBe(false);
+		expect(sameKindSwitches({}, { 'session-blocked': false })).toBe(false);
 	});
 });
 

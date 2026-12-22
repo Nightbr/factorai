@@ -1,6 +1,11 @@
 import { requestText } from './sessionIndicator';
-import type { TerminalAttention, TerminalId, TerminalStatus } from '@factorai/types';
-import type { Notice, NotificationKind } from '@lib/notifications';
+import type {
+	TerminalAttention,
+	TerminalId,
+	TerminalSignal,
+	TerminalStatus,
+} from '@factorai/types';
+import { COALESCE_MS, type Notice, type NotificationKind } from '@lib/notifications';
 
 /**
  * Sessions as a source of notifications (F31, ADR-0079): which status change is
@@ -14,8 +19,20 @@ import type { Notice, NotificationKind } from '@lib/notifications';
 /** The session kinds, a subset of the table in `lib/notifications`. */
 type SessionKind = Extract<
 	NotificationKind,
-	'session-needs-input' | 'session-exited' | 'session-awaiting-process'
+	'session-blocked' | 'session-needs-input' | 'session-exited' | 'session-awaiting-process'
 >;
+
+/**
+ * What a session asks of the human. Claude names a reason (ADR-0082). Codex's
+ * title says only that an action is required, for an approval and a question
+ * alike (ADR-0097), and that is `action`.
+ */
+type RequestReason = TerminalAttention | 'action';
+
+/** The decision a live session is blocked on, or null. */
+function requestOf(live: Pick<LiveEntry, 'attention' | 'signal'>): RequestReason | null {
+	return live.attention ?? (live.signal === 'action_required' ? 'action' : null);
+}
 
 /**
  * How long a session's **first** `working` spell must have lasted before the
@@ -41,7 +58,7 @@ interface Tracked {
 	sessionId: string;
 	projectId: string;
 	status: TerminalStatus;
-	attention?: TerminalAttention | null;
+	request: RequestReason | null;
 	/** When `status` began, as far as this window saw. */
 	since: number;
 	/** True while the status is the seed a fresh spawn starts with, which
@@ -53,10 +70,11 @@ interface Tracked {
 /**
  * The kind a status change is worth, or null.
  *
- * - `working` or `awaiting_process` to `waiting_input`: it is your turn.
+ * - `working` or `awaiting_process` to `waiting_input`: its turn is over.
  * - `working` to `awaiting_process`: the agent parked on a script of its own.
  *
- * Nothing else. In particular `waiting_input` to `awaiting_process` is the
+ * Nothing else. A decision it is blocked on is not a status and never gets here
+ * (`requestOf`). In particular `waiting_input` to `awaiting_process` is the
  * idle watch changing its mind about an idle session, not news; and `stopped`
  * is the exit's business, which has the one fact this cannot see, whether
  * factorai did the killing.
@@ -77,7 +95,8 @@ export function statusEdge(
 /** Something a session did that may become a notice. */
 export interface SessionEvent {
 	kind: SessionKind;
-	request?: { terminalId: TerminalId; reason: TerminalAttention };
+	/** Set on `session-blocked`, and only there. */
+	request?: { terminalId: TerminalId; reason: RequestReason };
 	sessionId: string;
 	projectId: string;
 }
@@ -89,6 +108,7 @@ interface LiveEntry {
 	projectId: string;
 	status: TerminalStatus;
 	attention?: TerminalAttention | null;
+	signal?: TerminalSignal | null;
 	/** Found already running on a reload, not spawned by this window. */
 	adopted?: boolean;
 }
@@ -128,39 +148,48 @@ export function createStatusTracker(): {
 			const seen = new Set<TerminalId>();
 			for (const [sessionId, entry] of Object.entries(bySession)) {
 				seen.add(entry.terminalId);
+				const request = requestOf(entry);
 				const prev = live.get(entry.terminalId);
 				if (!prev) {
 					live.set(entry.terminalId, {
 						sessionId,
 						projectId: entry.projectId,
 						status: entry.status,
-						attention: entry.attention,
+						request,
 						since: now,
 						seeded: !entry.adopted,
 					});
 					continue;
 				}
-				// The id a session answers to can change under a live terminal.
+				// The id a session answers to can change under a live terminal
+				// (ADR-0062). A request still held for its banner names the old one,
+				// which no longer answers, so it is announced again under the new.
+				const renamed = prev.sessionId !== sessionId && now - prev.since < COALESCE_MS;
 				prev.sessionId = sessionId;
-				if (prev.status === entry.status && prev.attention === entry.attention) continue;
+				const unchanged = prev.status === entry.status && prev.request === request;
+				if (unchanged && !(request && renamed)) continue;
 				// ADR-0082. A request can arrive during boot or over an unchanged
 				// shell. A shell changing under it, or dismissal alone, is quiet.
-				if (entry.attention) {
-					if (entry.attention !== prev.attention) {
+				if (request) {
+					if (request !== prev.request || renamed) {
 						events.push({
-							kind: 'session-needs-input',
+							kind: 'session-blocked',
 							sessionId,
 							projectId: entry.projectId,
-							request: { terminalId: entry.terminalId, reason: entry.attention },
+							request: { terminalId: entry.terminalId, reason: request },
 						});
 					}
-				} else if (!prev.attention) {
+				} else if (prev.request === 'action' && entry.status === 'waiting_input') {
+					// Codex keeps its title for a question it asks while working on, and
+					// drops it when the turn ends (ADR-0097): the turn is what ended.
+					events.push({ kind: 'session-needs-input', sessionId, projectId: entry.projectId });
+				} else if (!prev.request) {
 					const kind = statusEdge(prev, entry.status, now);
 					if (kind) events.push({ kind, sessionId, projectId: entry.projectId });
 				}
-				prev.attention = entry.attention;
+				prev.request = request;
 				prev.status = entry.status;
-				prev.since = now;
+				if (!unchanged) prev.since = now;
 				prev.seeded = false;
 			}
 			for (const [terminalId, tracked] of live) {
@@ -196,6 +225,7 @@ export function createStatusTracker(): {
 }
 
 const KIND_TEXT: Record<SessionKind, string> = {
+	'session-blocked': 'Decision needed',
 	'session-needs-input': 'Waiting for input',
 	'session-exited': 'Session ended',
 	// The wording the status dot's tooltip already uses (ADR-0077).
@@ -230,7 +260,8 @@ export interface SessionNoticeContext {
 export function sessionNotice(event: SessionEvent, ctx: SessionNoticeContext): Notice {
 	const session = ctx.sessionLabel(event);
 	const project = ctx.projectLabel(event.projectId);
-	const what = event.request ? requestText[event.request.reason] : KIND_TEXT[event.kind];
+	const reason = event.request?.reason;
+	const what = reason && reason !== 'action' ? requestText[reason] : KIND_TEXT[event.kind];
 	return {
 		kind: event.kind,
 		needsDecision: Boolean(event.request),
@@ -245,11 +276,11 @@ export function sessionNotice(event: SessionEvent, ctx: SessionNoticeContext): N
 			if (event.request) {
 				return (
 					current?.terminalId === event.request.terminalId &&
-					current.attention === event.request.reason
+					requestOf(current) === event.request.reason
 				);
 			}
 			const claimed = KIND_STATUS[event.kind];
-			return !claimed || (current?.status === claimed && !current.attention);
+			return !claimed || (current?.status === claimed && !requestOf(current));
 		},
 	};
 }

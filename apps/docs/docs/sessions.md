@@ -49,7 +49,7 @@ for your next prompt, and the agent working on proration is still busy.
 The project avatar shows which session needs you most. A request takes
 priority over an ordinary prompt, and both take priority over a background
 command. You can set [desktop notifications](notifications) separately for
-requests and background commands.
+requests, finished turns and background commands.
 
 ### When a command runs in the background
 

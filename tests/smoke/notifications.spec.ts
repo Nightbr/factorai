@@ -40,6 +40,16 @@ async function openWorkingSession(
 	await expect(page.locator('main header [title="Working"]')).toHaveCount(1);
 }
 
+/** Switch on the banner for a finished turn, which is off by default. */
+async function announceFinishedTurns(page: Page) {
+	await page.addInitScript(() =>
+		localStorage.setItem(
+			'factorai.prefs',
+			JSON.stringify({ state: { notifyKinds: { 'session-needs-input': true } }, version: 1 }),
+		),
+	);
+}
+
 async function emitStatus(
 	page: Page,
 	status: TerminalStatus,
@@ -77,20 +87,60 @@ async function banners(page: Page) {
 }
 
 test.describe('F31 desktop notifications', () => {
-	test('@smoke a session that hands back while you are elsewhere sends one banner', async ({
+	test('@smoke a session blocked on a question while you are elsewhere sends one banner', async ({
 		page,
 	}) => {
 		await openWorkingSession(page);
 		await lookAway(page);
 
-		await emitStatus(page, 'waiting_input');
+		await emitStatus(page, 'waiting_input', 'question');
 
 		await expect.poll(() => banners(page)).toHaveLength(1);
 		expect((await banners(page))[0]).toEqual({
 			title: 'Refactor the auth middleware',
-			body: 'Waiting for input · foo',
+			body: 'Question to answer · foo',
 			target: { type: 'session', sessionId: SESSION_ID, projectId: expect.any(String) },
 		});
+	});
+
+	test('@smoke Codex asking for an action is a decision too, with no reason to give', async ({
+		page,
+	}) => {
+		await openWorkingSession(page);
+		await lookAway(page);
+
+		await page.evaluate((id) => {
+			window.__FACTORAI_EMIT__?.('terminal:status', {
+				id,
+				status: 'waiting_input',
+				attention: null,
+				signal: 'action_required',
+				lastActivity: Date.now(),
+			});
+		}, TERMINAL_ID);
+
+		await expect.poll(() => banners(page)).toHaveLength(1);
+		expect((await banners(page))[0]).toMatchObject({ body: 'Decision needed · foo' });
+	});
+
+	test('@smoke a finished turn sends nothing until its switch is on', async ({ page }) => {
+		await openWorkingSession(page);
+		await lookAway(page);
+
+		await emitStatus(page, 'waiting_input');
+		await page.waitForTimeout(AFTER_WINDOW_MS);
+		expect(await banners(page)).toEqual([]);
+
+		await page.getByRole('button', { name: 'Settings' }).click();
+		await page.getByTestId('settings-nav-notifications').click();
+		await page.getByTestId('settings-notify-session-needs-input').click();
+		await page.getByTestId('settings-save').click();
+		await expect(page.getByTestId('settings-modal')).toHaveCount(0);
+
+		await emitStatus(page, 'working');
+		await emitStatus(page, 'waiting_input');
+		await expect.poll(() => banners(page)).toHaveLength(1);
+		expect((await banners(page))[0]).toMatchObject({ body: 'Waiting for input · foo' });
 	});
 
 	test('@smoke the session on screen sends nothing while the window has focus', async ({
@@ -98,8 +148,8 @@ test.describe('F31 desktop notifications', () => {
 	}) => {
 		await openWorkingSession(page);
 
-		await emitStatus(page, 'waiting_input');
-		await expect(page.locator('main header [title="Waiting for input"]')).toHaveCount(1);
+		await emitStatus(page, 'waiting_input', 'question');
+		await expect(page.locator('main header').getByText('Question to answer')).toBeVisible();
 
 		await page.waitForTimeout(AFTER_WINDOW_MS);
 		expect(await banners(page)).toEqual([]);
@@ -112,15 +162,16 @@ test.describe('F31 desktop notifications', () => {
 		// On its route, and nobody is looking: the case the feature is named for.
 		await page.evaluate(() => window.__FACTORAI_EMIT__?.('tauri://blur', {}));
 
-		await emitStatus(page, 'waiting_input');
+		await emitStatus(page, 'waiting_input', 'question');
 
 		await expect.poll(() => banners(page)).toHaveLength(1);
-		expect((await banners(page))[0]).toMatchObject({ body: 'Waiting for input · foo' });
+		expect((await banners(page))[0]).toMatchObject({ body: 'Question to answer · foo' });
 	});
 
 	test('@smoke a session booting in the background is not announced, its first turn is', async ({
 		page,
 	}) => {
+		await announceFinishedTurns(page);
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/');
 		await page.locator('aside').getByText('foo').click();
@@ -169,7 +220,7 @@ test.describe('F31 desktop notifications', () => {
 	}) => {
 		await openWorkingSession(page);
 		await lookAway(page);
-		await emitStatus(page, 'waiting_input');
+		await emitStatus(page, 'waiting_input', 'question');
 		await expect.poll(() => banners(page)).toHaveLength(1);
 		const [banner] = await banners(page);
 
@@ -185,7 +236,7 @@ test.describe('F31 desktop notifications', () => {
 	test('@smoke a click on a banner leaves an open Settings draft alone', async ({ page }) => {
 		await openWorkingSession(page);
 		await lookAway(page);
-		await emitStatus(page, 'waiting_input');
+		await emitStatus(page, 'waiting_input', 'question');
 		await expect.poll(() => banners(page)).toHaveLength(1);
 		const [banner] = await banners(page);
 
@@ -214,23 +265,24 @@ test.describe('F31 desktop notifications', () => {
 		await expect(page).toHaveURL(/[?&]settings=notifications/);
 
 		const master = page.getByTestId('settings-notify-enabled');
-		const needsInput = page.getByTestId('settings-notify-session-needs-input');
+		const blocked = page.getByTestId('settings-notify-session-blocked');
 		const parked = page.getByTestId('settings-notify-session-awaiting-process');
 		await expect(master).toBeChecked();
-		await expect(needsInput).toBeChecked();
+		await expect(blocked).toBeChecked();
+		await expect(page.getByTestId('settings-notify-session-needs-input')).not.toBeChecked();
 		await expect(page.getByTestId('settings-notify-session-exited')).toBeChecked();
 		// The calm state is off until somebody asks for it (ADR-0077).
 		await expect(parked).not.toBeChecked();
 
 		await master.click();
 		// Disabled, not hidden, and still showing the choice it will come back to.
-		await expect(needsInput).toBeDisabled();
-		await expect(needsInput).toBeChecked();
+		await expect(blocked).toBeDisabled();
+		await expect(blocked).toBeChecked();
 		await expect(page.getByTestId('settings-dirty-notifications')).toBeVisible();
 		await page.getByTestId('settings-save').click();
 		await expect(page.getByTestId('settings-modal')).toHaveCount(0);
 
-		await emitStatus(page, 'waiting_input');
+		await emitStatus(page, 'waiting_input', 'question');
 		await page.waitForTimeout(AFTER_WINDOW_MS);
 		expect(await banners(page)).toEqual([]);
 	});
@@ -268,6 +320,7 @@ test.describe('F31 desktop notifications', () => {
 test('@smoke a decision over a running test sends one request and one later completion', async ({
 	page,
 }) => {
+	await announceFinishedTurns(page);
 	await openWorkingSession(page);
 	await lookAway(page);
 	await emitStatus(page, 'awaiting_process');

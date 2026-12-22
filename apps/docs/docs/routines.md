@@ -37,7 +37,7 @@ project's right-click menu, or press it on the [Routines page](#the-routines-pag
 
 - Starts an ordinary session, marked with the routine's icon, without opening a tab (blue dot).
 - Skipped if the previous run is still going.
-- Sends no notification. The session stopping to wait for you, or ending by itself, does: see
+- Sends no notification. The session asking for a decision, or ending by itself, does: see
   [Notifications](notifications).
 
 ### Opening the session in a tab

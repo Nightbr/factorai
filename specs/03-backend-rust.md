@@ -344,6 +344,7 @@ app_quit_confirmed() -> ()
 //   lastActivity, kind, clientKey, cwd, agent }. Shells have a null sessionId.
 // attention is permission | question | auth | input | null (ADR-0082).
 // signal is idle | done | error | action_required | null (F28, ADR-0084).
+// F31 announces action_required as Codex's request (ADR-0097).
 // The three fields travel atomically in terminal:status on any change.
 // Work guards always read status. A request can coexist with awaiting_process.
 // status is `working | awaiting_process | waiting_input | stopped | unknown`

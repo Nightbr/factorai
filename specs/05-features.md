@@ -2085,8 +2085,9 @@ hidden or tabless session. Replaying a buffer cannot generate input.
 
 Keep the Claude root idle, done or error signal and Codex action-required
 title separately for F28. Include changes in the atomic status event and
-snapshot even when execution and the pending request stay the same. This
-additional evidence affects navigation only.
+snapshot even when execution and the pending request stay the same. It
+affects navigation, and F31 announces the Codex title as a request
+(ADR-0097). It never affects the work guards.
 
 ### Backend — legacy title fallback
 
@@ -5352,7 +5353,7 @@ The rule this feature has to satisfy: **an agent is never running invisibly.**
   tab, and this needs one treatment in all three places.
 - **No notification when a routine fires.** A notification every weekday at 09:00
   is training to dismiss the ones that matter. What deserves one is a routine
-  session reaching `waiting_input` or exiting, and F31 sends it. Its trigger
+  session blocked on a decision or exiting, and F31 sends it. Its trigger
   reads the map of live sessions and never the tab strip, since these sessions
   have no tab.
 - **The sidebar does not list routines themselves.** It answers *what is
@@ -7521,7 +7522,7 @@ signals received on the PTY.
 | none of these, or no title yet | `unknown` |
 
 Both phases of the blinking `Action Required` title supply the same
-`action_required` signal for F28. `Ready` alone supplies no request.
+`action_required` signal for F28 and F31. `Ready` alone supplies no request.
 Neither phase identifies which decision the user faces.
 
 `Waiting` is Codex waiting on the model or a tool, not on the human — the
@@ -7789,7 +7790,9 @@ project runs"); `start_session` returns `{ id, provisional: bool }`;
 ## F31 — Desktop notifications
 
 **Issue #30, specified and shipped 2026-12-20.** The decisions are in
-[ADR-0079](adr/0079-desktop-notifications-go-through-one-queue-in-the-renderer.md).
+[ADR-0079](adr/0079-desktop-notifications-go-through-one-queue-in-the-renderer.md)
+and [ADR-0097](adr/0097-a-blocked-session-and-a-finished-turn-are-two-notifications.md),
+which split a blocked session from a finished turn on 2026-12-22.
 
 **What it solves.** F10's dot says which session wants you, inside the window.
 When you are in another window, nothing says it. This feature tells the OS, so
@@ -7797,23 +7800,29 @@ that an agent that stopped while you were elsewhere reaches you there.
 
 ### What sends one
 
-Three kinds today, all from sessions:
+Four kinds today, all from sessions:
 
 | Kind | Fires when | Default |
 | --- | --- | --- |
-| `session-needs-input` | a new explicit request, or a session reaches `waiting_input` from `working` or `awaiting_process` | on |
+| `session-blocked` | a new explicit request: Claude's question, permission, sign-in or input (ADR-0082), or Codex's `Action Required` | on |
+| `session-needs-input` | a session reaches `waiting_input` from `working` or `awaiting_process` with no request: its turn is over | off |
 | `session-exited` | a session's process ends by itself | on |
 | `session-awaiting-process` | a session reaches `awaiting_process` from `working` | off |
 
 - An explicit request bypasses boot suppression, even for folder trust.
-  Announce it once per change of reason, using the existing needs-input
-  switch and queue. Check that the same PTY still has that request when
-  the batch fires. Shell changes during the request and its dismissal
+  Announce it once per change of reason, as `session-blocked`. Check that the
+  same PTY still has that request when the batch fires. A session renamed
+  while its request is held (ADR-0062) is announced under its new id. Shell changes during the request and its dismissal
   alone send nothing. A subsequent turn ending or background command
   completing follows the normal rule. Never send text supplied by an OSC.
 - **"By itself" is Rust's `killed` flag on `terminal:exit`.** A close, a restart,
   a delete and the quit are all `killed: true` and are never announced: each is
   something you just did.
+- **`session-needs-input` is off by default** (ADR-0097). The unread ring says
+  it inside the window until you get there, and a finished turn is not a reason
+  to leave what you are doing. The id is older than the split and is a stored
+  key, so whoever had switched it off keeps it off. A question the agent asks in
+  plain prose is a finished turn: nothing reports it as a request.
 - **`session-awaiting-process` is off by default** because that state is the
   calm one on purpose (ADR-0077): nothing is asked of you and the agent wakes
   itself.
@@ -7825,10 +7834,13 @@ Three kinds today, all from sessions:
   states above does.
 - **A footer shell sends nothing.** It has no session.
 - **A Codex session is announced like any other.** Its status comes from its
-  own title (F30): `Ready` and `Action Required` are `waiting_input`, so a turn
-  ending and an approval prompt are both announced. It is `unknown` only between
-  spawn and its first title, and `unknown` is never an edge, so its boot is
-  silent without the duration rule below.
+  own title (F30): `Ready` after work is a finished turn, and `Action Required`
+  is a request, for an approval and a question alike. `Action Required` followed
+  by `Ready` is a finished turn: Codex keeps that title while it works on past a
+  question nobody has answered, and drops it with the turn. It is `unknown` only
+  between spawn and its first title, and `unknown` is never an edge, so its boot
+  is silent without the duration rule below. **Its startup prompts, such as
+  folder trust, set no title and are not announced** (ADR-0097).
 
 ### What does not count as an edge
 
@@ -7873,7 +7885,8 @@ Three kinds today, all from sessions:
   each, `project · session: what happened`, for the first four, then
   `and N more`. Explicit requests come first.
 - A request says `Permission needed`, `Question to answer`, `Sign-in needed` or
-  `Input needed`. The usual texts are `Waiting for input`, `Session ended` and
+  `Input needed`, and for Codex, whose title has no reason, `Decision needed`. The usual
+  texts are `Waiting for input`, `Session ended` and
   `Waiting on a background process`, the last being the status tooltip's own
   wording.
 
