@@ -40,6 +40,7 @@ interface FileRowMenuProps {
 	/** The session in front, or null when the human is not in one. Decides
 	 *  whether "Add to agent context" can do anything (F20). */
 	activeSessionId: string | null;
+	inChat: boolean;
 }
 
 /**
@@ -65,8 +66,8 @@ export function FileRowMenu({
 	onDone,
 	menuOpen,
 	activeSessionId,
+	inChat,
 }: FileRowMenuProps) {
-	const inChat = useChatStore((s) => Boolean(activeSessionId && s.open[activeSessionId]));
 	const isImage = !entry.isDir && iconKeyFor(entry.name) === 'image';
 	const readable = menuOpen && !entry.isDir && !isImage;
 
@@ -110,7 +111,7 @@ export function FileRowMenu({
 			    depending on where you were last is harder to learn than one that
 			    greys out. */}
 			<ContextMenuItem
-				disabled={!activeSessionId}
+				disabled={!activeSessionId || (inChat && entry.symlinkOutsideRoot)}
 				onSelect={() => {
 					if (!activeSessionId) return;
 					const selected = usePanelStore.getState().selectedPaths;

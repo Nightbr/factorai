@@ -1,8 +1,9 @@
 import type { AgentId } from '@factorai/types';
-import { Button, Textarea } from '@factorai/ui';
+import { Button, Textarea, cn } from '@factorai/ui';
 import { ArrowUp, Paperclip, SquareTerminal } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import { pooledTerminal } from '@components/terminal/Terminal';
+import { useFileDrop } from './ChatFileDrag';
 import { AttachedFiles, stagePickedFiles } from './AttachedFiles';
 import { pickChatFiles } from '@lib/tauri';
 import { reasonOf } from '@lib/errors';
@@ -35,6 +36,7 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 	const edit = useChatStore((s) => s.edit);
 	const live = useTerminalStore((s) => s.bySession[sessionId]);
 	const reason = blockedReason(live);
+	const { setNodeRef, highlighted } = useFileDrop(sessionId, root, draft.pending);
 	const canSend = !reason && !draft.pending && Boolean(draft.text.trim() || draft.mentions.length);
 	useLayoutEffect(() => {
 		field.current?.focus();
@@ -96,7 +98,19 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 					</Button>
 				</div>
 			)}
-			<div className="rounded-lg border border-border bg-card p-2 focus-within:ring-1 focus-within:ring-ring">
+			<div
+				ref={setNodeRef}
+				className={cn(
+					'relative rounded-lg border border-border bg-card p-2 focus-within:ring-1 focus-within:ring-ring',
+					highlighted && 'border-primary ring-1 ring-primary',
+				)}
+			>
+				{highlighted && (
+					<div className="pointer-events-none absolute inset-0 z-10 flex items-center justify-center gap-2 rounded-lg bg-card/95 text-sm font-medium">
+						<Paperclip className="size-4" />
+						Drop to attach
+					</div>
+				)}
 				{draft.mentions.length > 0 && (
 					<AttachedFiles sessionId={sessionId} root={root} draft={draft} />
 				)}

@@ -175,3 +175,60 @@ test('@smoke out-of-project picks and rejected sends preserve the draft without 
 	).toHaveCount(2);
 	expect(await calls(page, 'send_chat')).toHaveLength(1);
 });
+
+test('@smoke Chat accepts a tree selection by pointer or Alt+Enter without opening files', async ({
+	page,
+}) => {
+	await start(page);
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	const panel = page.getByTestId('file-tree-panel');
+	const readme = panel.getByRole('button', { name: 'README.md' });
+	await readme.click({ modifiers: ['ControlOrMeta'] });
+	await panel.getByRole('button', { name: 'Cargo.toml' }).click({ modifiers: ['ControlOrMeta'] });
+	const from = await readme.boundingBox();
+	const to = await page.getByRole('textbox', { name: 'Message' }).boundingBox();
+	if (!from || !to) throw new Error('Missing drag endpoint');
+	await page.mouse.move(from.x + 50, from.y + 10);
+	await page.mouse.down();
+	await page.mouse.move(to.x + 20, to.y + 10, { steps: 10 });
+	await expect(page.getByText('Drop to attach')).toBeVisible();
+	await page.mouse.up();
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await expect(files.getByRole('listitem')).toHaveCount(2);
+	await files.getByRole('button', { name: 'Remove README.md' }).click();
+	await readme.press('Alt+Enter');
+	await expect(files.getByRole('listitem')).toHaveCount(2);
+	await panel.getByRole('button', { name: 'apps', exact: true }).press('Alt+Enter');
+	await expect(files.getByRole('listitem')).toHaveCount(3);
+	await files.getByRole('button', { name: 'apps', exact: true }).click();
+	await expect(panel.getByRole('button', { name: 'index.ts' })).toBeVisible();
+	await expect(page.getByTestId('file-viewer')).toHaveCount(0);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke native drops target the composer and reject mixed batches atomically', async ({
+	page,
+}) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	const files = page.getByRole('list', { name: 'Attached references' });
+	async function drop(paths: string[], inside = true) {
+		await field.evaluate(
+			(el, { inside, paths }) => {
+				const rect = el.getBoundingClientRect();
+				const position = inside
+					? { x: (rect.left + 3) * devicePixelRatio, y: (rect.top + 3) * devicePixelRatio }
+					: { x: 3, y: 3 };
+				window.__FACTORAI_EMIT__?.('mock:file-drag', { type: 'drop', position, paths });
+			},
+			{ paths, inside },
+		);
+	}
+	await drop([root + '/Cargo.toml'], false);
+	await drop([root + '/README.md', root + '-other/src']);
+	await expect(page.getByText('Choose files inside the current checkout.')).toBeVisible();
+	await expect(files).toHaveCount(0);
+	await drop([root + '/README.md']);
+	await expect(files.getByRole('listitem')).toHaveCount(1);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});

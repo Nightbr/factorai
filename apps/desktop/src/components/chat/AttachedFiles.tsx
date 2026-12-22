@@ -1,10 +1,11 @@
 import { Button, IconButton, cn } from '@factorai/ui';
 import { X } from 'lucide-react';
 import { FileIcon } from '@components/files/FileIcon';
+import { useRevealInTree } from '@hooks/useRevealInTree';
 import { useFileViewer } from '@hooks/useFileViewer';
 import { toastFailure } from '@lib/errorToast';
 import { CHIP_SHAPE } from '@lib/gitGraph';
-import { basename, isWithin, relativeToRoot } from '@lib/paths';
+import { basename, isWithin, relativeToRoot, resolvePath } from '@lib/paths';
 import { cmd } from '@lib/tauri';
 import { hostFolder } from '@lib/wsl';
 import { type Draft, useChatStore } from '@store/chatStore';
@@ -14,7 +15,8 @@ import { type Draft, useChatStore } from '@store/chatStore';
 export function stagePickedFiles(id: string, root: string, paths: string[]) {
 	const mentions = paths.map((picked) => {
 		const path = hostFolder(picked, false);
-		if (!isWithin(path, root)) throw new Error('Choose files inside the current checkout.');
+		if (!isWithin(path, root) || !isWithin(resolvePath(root, path), root))
+			throw new Error('Choose files inside the current checkout.');
 		return { path };
 	});
 	useChatStore.getState().attach(id, mentions);
@@ -30,12 +32,12 @@ export function AttachedFiles({
 	draft: Draft;
 }) {
 	const viewer = useFileViewer();
+	const reveal = useRevealInTree(root);
 	async function preview(path: string, line?: number) {
 		try {
 			const [kind] = await cmd.pathKinds([path]);
 			if (kind === 'missing') throw new Error('This file is no longer available.');
-			if (kind === 'directory')
-				throw new Error('Open the folder in the file tree to inspect its contents.');
+			if (kind === 'directory') return reveal(path);
 			viewer.open(path, { line });
 		} catch (error) {
 			toastFailure('Could not preview attachment', error);

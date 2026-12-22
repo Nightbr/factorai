@@ -1,5 +1,6 @@
 import type { DirEntry } from '@factorai/types';
-import { ContextMenu, ContextMenuTrigger } from '@factorai/ui';
+import { ChatTreeTrigger } from '@components/chat/ChatFileDrag';
+import { ContextMenu } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronRight, Link2 } from 'lucide-react';
 import { memo, type MouseEvent as ReactMouseEvent, type ReactNode, useRef, useState } from 'react';
@@ -75,7 +76,7 @@ export const FileTreeNode = memo(function FileTreeRow({
 	siblings,
 	trailing,
 }: FileTreeNodeProps) {
-	const { root, activeSessionId, openViewer, decorations } = useFileTreeContext();
+	const { root, activeSessionId, inChat, openViewer, decorations } = useFileTreeContext();
 	// Keyed on `root` — the checkout the tree is rooted at, not the project (F21).
 	const expanded = usePanelStore((s) => expandedFor(s, root).has(entry.path));
 	const selected = usePanelStore((s) => s.selectedPaths.has(entry.path));
@@ -174,7 +175,10 @@ export const FileTreeNode = memo(function FileTreeRow({
 	return (
 		<li>
 			<ContextMenu onOpenChange={setMenuOpen}>
-				<ContextMenuTrigger asChild>
+				<ChatTreeTrigger
+					sessionId={inChat && !entry.symlinkOutsideRoot ? activeSessionId : null}
+					path={entry.path}
+				>
 					<button
 						type="button"
 						title={hint}
@@ -226,7 +230,7 @@ export const FileTreeNode = memo(function FileTreeRow({
 							/>
 						)}
 					</button>
-				</ContextMenuTrigger>
+				</ChatTreeTrigger>
 				<FileRowMenu
 					entry={entry}
 					root={root}
@@ -234,6 +238,7 @@ export const FileTreeNode = memo(function FileTreeRow({
 					onDone={acknowledge}
 					menuOpen={menuOpen}
 					activeSessionId={activeSessionId}
+					inChat={inChat}
 				/>
 			</ContextMenu>
 

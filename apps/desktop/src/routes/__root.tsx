@@ -22,6 +22,7 @@ import { cmd, events, terminalDelivery } from '@lib/tauri';
 import { useIndexerStore } from '@store/indexerStore';
 import { useShellStore } from '@store/shellStore';
 import { rebindTerminal, restoreTerminalOutput } from '@components/terminal/Terminal';
+import { ChatFileDragProvider } from '@components/chat/ChatFileDrag';
 import { useChatStore } from '@store/chatStore';
 import { queryKeys } from '@lib/queryKeys';
 import { useTerminalStore } from '@store/terminalStore';
@@ -280,9 +281,11 @@ function RootLayout() {
 	return (
 		<>
 			<UnreadProvider>
-				<AppShell>
-					<Outlet />
-				</AppShell>
+				<ChatFileDragProvider>
+					<AppShell>
+						<Outlet />
+					</AppShell>
+				</ChatFileDragProvider>
 			</UnreadProvider>
 			{/* **The demoted modal** (ADR-0037). A file lands in `ViewerPane` now —
 			    a column of its own, or a split under the tree. This is the expand

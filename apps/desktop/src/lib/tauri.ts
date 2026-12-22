@@ -847,6 +847,11 @@ export function newTerminalId(kind: 'agent' | 'shell'): TerminalId {
 }
 
 export const events = {
+	async onFileDrag(handler: (event: import('@tauri-apps/api/webview').DragDropEvent) => void) {
+		if (!isTauri()) return listen('mock:file-drag', handler);
+		const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+		return getCurrentWebview().onDragDropEvent(({ payload }) => handler(payload));
+	},
 	onHostDisconnected: (cb: (reason: string) => void) => listen<string>('host:disconnected', cb),
 	onIndexerProgress: (cb: (p: IndexerProgressEvent) => void) =>
 		listen<IndexerProgressEvent>('indexer:progress', cb),

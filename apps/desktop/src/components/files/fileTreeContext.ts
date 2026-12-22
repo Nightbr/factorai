@@ -33,6 +33,7 @@ interface FileTreeContextValue {
 	/** The session in front, for "Add to agent context" (F20). `null` on the
 	 *  project list or in settings, where there is no agent to hand a file to. */
 	activeSessionId: string | null;
+	inChat: boolean;
 	/** Open a path in the viewer (F7). The options carry the preview/pin
 	 *  distinction a second click makes (ADR-0037). */
 	openViewer: (path: string, opts?: { preview?: boolean }) => void;
