@@ -101,6 +101,36 @@ describe('createStatusTracker', () => {
 		]);
 	});
 
+	it('announces a Codex turn that ends on a question nobody answered', () => {
+		// `request_user_input_async` keeps the title while Codex works on, and the
+		// pending question is dropped with the turn.
+		const tracker = createStatusTracker();
+		tracker.observe({ s1: live('working') }, 0);
+		tracker.observe({ s1: { ...live('waiting_input'), signal: 'action_required' } }, 1000);
+		expect(tracker.observe({ s1: live('waiting_input') }, 60_000)).toEqual([
+			{ kind: 'session-needs-input', sessionId: 's1', projectId: 'p1' },
+		]);
+	});
+
+	it('announces a Codex request that is its first title', () => {
+		const tracker = createStatusTracker();
+		tracker.observe({ s1: live('unknown') }, 0);
+		const asking = { ...live('waiting_input'), signal: 'action_required' as const };
+		expect(tracker.observe({ s1: asking }, 500)).toMatchObject([{ kind: 'session-blocked' }]);
+	});
+
+	it('announces a request again when its session is renamed before the banner', () => {
+		const tracker = createStatusTracker();
+		const asking = { ...live('waiting_input'), signal: 'action_required' as const };
+		tracker.observe({ provisional: live('working') }, 0);
+		tracker.observe({ provisional: asking }, 5000);
+		expect(tracker.observe({ adopted: asking }, 5500)).toMatchObject([
+			{ kind: 'session-blocked', sessionId: 'adopted' },
+		]);
+		// Once the banner is out, a rename is not news.
+		expect(tracker.observe({ again: asking }, 9000)).toEqual([]);
+	});
+
 	it('does not take Claude’s done and idle signals for a request', () => {
 		const tracker = createStatusTracker();
 		tracker.observe({ s1: { ...live('working'), adopted: true } }, 0);

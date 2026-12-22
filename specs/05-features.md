@@ -2085,8 +2085,9 @@ hidden or tabless session. Replaying a buffer cannot generate input.
 
 Keep the Claude root idle, done or error signal and Codex action-required
 title separately for F28. Include changes in the atomic status event and
-snapshot even when execution and the pending request stay the same. This
-additional evidence affects navigation only.
+snapshot even when execution and the pending request stay the same. It
+affects navigation, and F31 announces the Codex title as a request
+(ADR-0097). It never affects the work guards.
 
 ### Backend — legacy title fallback
 
@@ -7509,7 +7510,7 @@ signals received on the PTY.
 | none of these, or no title yet | `unknown` |
 
 Both phases of the blinking `Action Required` title supply the same
-`action_required` signal for F28. `Ready` alone supplies no request.
+`action_required` signal for F28 and F31. `Ready` alone supplies no request.
 Neither phase identifies which decision the user faces.
 
 `Waiting` is Codex waiting on the model or a tool, not on the human — the
@@ -7797,8 +7798,9 @@ Four kinds today, all from sessions:
 | `session-awaiting-process` | a session reaches `awaiting_process` from `working` | off |
 
 - An explicit request bypasses boot suppression, even for folder trust.
-  Announce it once per change of reason, as `session-blocked`. Check that the same PTY still has that request when
-  the batch fires. Shell changes during the request and its dismissal
+  Announce it once per change of reason, as `session-blocked`. Check that the
+  same PTY still has that request when the batch fires. A session renamed
+  while its request is held (ADR-0062) is announced under its new id. Shell changes during the request and its dismissal
   alone send nothing. A subsequent turn ending or background command
   completing follows the normal rule. Never send text supplied by an OSC.
 - **"By itself" is Rust's `killed` flag on `terminal:exit`.** A close, a restart,
@@ -7821,9 +7823,12 @@ Four kinds today, all from sessions:
 - **A footer shell sends nothing.** It has no session.
 - **A Codex session is announced like any other.** Its status comes from its
   own title (F30): `Ready` after work is a finished turn, and `Action Required`
-  is a request, for an approval and a question alike. It is `unknown` only between
-  spawn and its first title, and `unknown` is never an edge, so its boot is
-  silent without the duration rule below.
+  is a request, for an approval and a question alike. `Action Required` followed
+  by `Ready` is a finished turn: Codex keeps that title while it works on past a
+  question nobody has answered, and drops it with the turn. It is `unknown` only
+  between spawn and its first title, and `unknown` is never an edge, so its boot
+  is silent without the duration rule below. **Its startup prompts, such as
+  folder trust, set no title and are not announced** (ADR-0097).
 
 ### What does not count as an edge
 
@@ -7868,7 +7873,7 @@ Four kinds today, all from sessions:
   each, `project · session: what happened`, for the first four, then
   `and N more`. Explicit requests come first.
 - A request says `Permission needed`, `Question to answer`, `Sign-in needed` or
-  `Input needed`, and Codex's, which has no reason, `Decision needed`. The usual
+  `Input needed`, and for Codex, whose title has no reason, `Decision needed`. The usual
   texts are `Waiting for input`, `Session ended` and
   `Waiting on a background process`, the last being the status tooltip's own
   wording.

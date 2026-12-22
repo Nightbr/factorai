@@ -38,8 +38,7 @@ export const NOTIFICATION_KINDS = [
 		source: 'session',
 		defaultOn: true,
 		label: 'When a session is blocked on a decision',
-		description:
-			'The agent asked a question, or needs a permission or a sign-in, and cannot go on without you.',
+		description: 'The agent asked you a question, or needs a permission or a sign-in.',
 	},
 	{
 		// The id predates `session-blocked` and is a stored key: whoever switched

@@ -5,7 +5,7 @@ import type {
 	TerminalSignal,
 	TerminalStatus,
 } from '@factorai/types';
-import type { Notice, NotificationKind } from '@lib/notifications';
+import { COALESCE_MS, type Notice, type NotificationKind } from '@lib/notifications';
 
 /**
  * Sessions as a source of notifications (F31, ADR-0079): which status change is
@@ -23,9 +23,9 @@ type SessionKind = Extract<
 >;
 
 /**
- * What a blocked session is waiting for. Claude names a reason (ADR-0082).
- * Codex says only that an action is required, for an approval and a question
- * alike (ADR-0092), and that is `action`.
+ * What a session asks of the human. Claude names a reason (ADR-0082). Codex's
+ * title says only that an action is required, for an approval and a question
+ * alike (ADR-0097), and that is `action`.
  */
 type RequestReason = TerminalAttention | 'action';
 
@@ -161,13 +161,17 @@ export function createStatusTracker(): {
 					});
 					continue;
 				}
-				// The id a session answers to can change under a live terminal.
+				// The id a session answers to can change under a live terminal
+				// (ADR-0062). A request still held for its banner names the old one,
+				// which no longer answers, so it is announced again under the new.
+				const renamed = prev.sessionId !== sessionId && now - prev.since < COALESCE_MS;
 				prev.sessionId = sessionId;
-				if (prev.status === entry.status && prev.request === request) continue;
+				const unchanged = prev.status === entry.status && prev.request === request;
+				if (unchanged && !(request && renamed)) continue;
 				// ADR-0082. A request can arrive during boot or over an unchanged
 				// shell. A shell changing under it, or dismissal alone, is quiet.
 				if (request) {
-					if (request !== prev.request) {
+					if (request !== prev.request || renamed) {
 						events.push({
 							kind: 'session-blocked',
 							sessionId,
@@ -175,13 +179,17 @@ export function createStatusTracker(): {
 							request: { terminalId: entry.terminalId, reason: request },
 						});
 					}
+				} else if (prev.request === 'action' && entry.status === 'waiting_input') {
+					// Codex keeps its title for a question it asks while working on, and
+					// drops it when the turn ends (ADR-0097): the turn is what ended.
+					events.push({ kind: 'session-needs-input', sessionId, projectId: entry.projectId });
 				} else if (!prev.request) {
 					const kind = statusEdge(prev, entry.status, now);
 					if (kind) events.push({ kind, sessionId, projectId: entry.projectId });
 				}
 				prev.request = request;
 				prev.status = entry.status;
-				prev.since = now;
+				if (!unchanged) prev.since = now;
 				prev.seeded = false;
 			}
 			for (const [terminalId, tracked] of live) {
