@@ -61,4 +61,17 @@ describe('session chat drafts (F3)', () => {
 		).toThrow('32');
 		expect(state().drafts.s.mentions).toHaveLength(2);
 	});
+
+	it('counts distinct image files and rejects the whole batch when it exceeds four', () => {
+		const paths = ['a.png', 'b.Jpg', 'c.WEBP', 'd.jpeg', 'a.png', 'doc.md'];
+		state().attach(
+			's',
+			paths.map((path) => ({ path })),
+		);
+		expect(state().drafts.s.mentions).toHaveLength(5);
+		expect(() =>
+			state().attach('s', [{ path: 'extra.ts' }, { path: '/tmp/image.png', externalImage: true }]),
+		).toThrow('four images');
+		expect(state().drafts.s.mentions).toHaveLength(5);
+	});
 });

@@ -33,6 +33,7 @@ interface Props {
 
 export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 	const field = useRef<HTMLTextAreaElement>(null);
+	const sending = useRef<AbortController | null>(null);
 	const draft = useChatStore((s) => s.drafts[sessionId] ?? emptyDraft);
 	const edit = useChatStore((s) => s.edit);
 	const live = useTerminalStore((s) => s.bySession[sessionId]);
@@ -42,6 +43,7 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 	const canSend = !reason && !draft.pending && Boolean(draft.text.trim() || draft.mentions.length);
 	useLayoutEffect(() => {
 		field.current?.focus();
+		return () => sending.current?.abort();
 	}, [sessionId]);
 	useLayoutEffect(() => {
 		const el = field.current;
@@ -66,7 +68,19 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 			edit(sessionId, { error: 'Safe paste is unavailable. Check Terminal before sending.' });
 			return;
 		}
-		void useChatStore.getState().send(sessionId, live.terminalId);
+		sending.current = new AbortController();
+		void useChatStore.getState().send(sessionId, live.terminalId, {
+			term: entry.term,
+			signal: sending.current.signal,
+			isReady: () => {
+				const current = useTerminalStore.getState().bySession[sessionId];
+				return (
+					current?.terminalId === live.terminalId &&
+					pooledTerminal(sessionId) === entry &&
+					!blockedReason(current)
+				);
+			},
+		});
 		field.current?.focus();
 	}
 	return (
@@ -154,7 +168,7 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 						className="gap-1.5 px-1.5 text-xs"
 						disabled={!root || draft.pending}
 						onClick={() => void pick()}
-						title="Attach project files as references"
+						title="Attach project files or local images (PNG, JPEG or WebP up to 8 MiB each)"
 					>
 						<Paperclip />
 						Attach

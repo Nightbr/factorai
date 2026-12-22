@@ -1,12 +1,12 @@
-import type { Mention } from '@factorai/types';
 import { create } from 'zustand';
+import { type ChatAttachment, type ImageTarget, isChatImage, sendImages } from '@lib/chatImages';
 import { reasonOf } from '@lib/errors';
 import { samePath } from '@lib/paths';
 import { cmd } from '@lib/tauri';
 
 export interface Draft {
 	text: string;
-	mentions: Mention[];
+	mentions: ChatAttachment[];
 	pending?: boolean;
 	error?: string;
 }
@@ -18,8 +18,8 @@ interface ChatState {
 	drafts: Record<string, Draft>;
 	show: (id: string, value: boolean) => void;
 	edit: (id: string, patch: Partial<Draft>) => void;
-	attach: (id: string, additions: Mention[]) => void;
-	send: (id: string, terminal: string) => Promise<void>;
+	attach: (id: string, additions: ChatAttachment[]) => void;
+	send: (id: string, terminal: string, target?: ImageTarget) => Promise<void>;
 	rebind: (from: string, to: string) => void;
 }
 
@@ -49,9 +49,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
 				mentions.push(item);
 		}
 		if (mentions.length > 32) throw new Error('Attach at most 32 items.');
+		if (mentions.filter(isChatImage).length > 4)
+			throw new Error('Attach at most four images per message.');
 		get().edit(id, { mentions });
 	},
-	send: async (id, terminal) => {
+	send: async (id, terminal, target) => {
 		const draft = get().drafts[id];
 		if (!draft || draft.pending || (!draft.text.trim() && !draft.mentions.length)) return;
 		const sending = { ...draft, pending: true, error: undefined };
@@ -59,7 +61,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 		const pending = get().drafts[id];
 		let next = emptyDraft;
 		try {
-			await cmd.sendChat(terminal, id, draft.text, draft.mentions);
+			if (draft.mentions.some(isChatImage)) {
+				if (!target) throw new Error('Check the image prompt in Terminal.');
+				await sendImages(id, terminal, draft, target);
+			} else await cmd.sendChat(terminal, id, draft.text, draft.mentions);
 		} catch (error) {
 			next = { ...draft, error: reasonOf(error) };
 		}

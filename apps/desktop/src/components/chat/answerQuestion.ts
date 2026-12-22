@@ -2,6 +2,7 @@ import type { QuestionInput } from '@factorai/types';
 import type { Terminal } from '@xterm/xterm';
 import { matchQuestion, type QuestionSet, type QuestionScreen } from './questions';
 import { pooledTerminal } from '@components/terminal/Terminal';
+import { afterRedraw } from '@lib/chatTerminal';
 import { cmd, terminalDelivery } from '@lib/tauri';
 import { useTerminalStore } from '@store/terminalStore';
 
@@ -37,33 +38,6 @@ export function activeScreen({ sessionId, terminalId, set }: ActiveQuestion, ans
 }
 
 const changed = () => new Error('The prompt changed. Continue in Terminal.');
-
-// Wait for a matching redraw, never a fixed delay between keys. A timeout
-// ends the gesture and cannot write anything else (ADR-0102).
-function afterRedraw(term: Terminal, signal: AbortSignal, ready: () => boolean) {
-	return new Promise<void>((resolve, reject) => {
-		const parsed = term.onWriteParsed(check);
-		const timer = window.setTimeout(cancel, 2400);
-		function finish() {
-			clearTimeout(timer);
-			parsed.dispose();
-			signal.removeEventListener('abort', cancel);
-		}
-		function cancel() {
-			finish();
-			reject(changed());
-		}
-		function check() {
-			if (signal.aborted) return cancel();
-			if (ready()) {
-				finish();
-				resolve();
-			}
-		}
-		signal.addEventListener('abort', cancel);
-		check();
-	});
-}
 
 export interface Answer {
 	index: number;

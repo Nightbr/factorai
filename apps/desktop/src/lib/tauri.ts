@@ -689,7 +689,7 @@ export async function pickChatFiles(root: string): Promise<string[]> {
 	const paths = await open({
 		multiple: true,
 		defaultPath: desktopPath(root),
-		title: 'Attach project files',
+		title: 'Attach project files or images',
 	});
 	return paths ?? [];
 }
