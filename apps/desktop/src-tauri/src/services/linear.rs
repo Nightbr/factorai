@@ -483,7 +483,9 @@ fn read_answer<T: DeserializeOwned>(status: StatusCode, body: &str) -> Result<T,
 		if error.message.starts_with("Entity not found") {
 			return Err(LinearError::NotFound);
 		}
-		return Err(LinearError::Unreachable(format!("Linear answered: {}", error.message)));
+		// An API error can quote the Authorization header. Neither the renderer nor
+		// the agent may receive a key from the host (ADR-0094).
+		return Err(LinearError::Unreachable("Linear could not complete the request.".into()));
 	}
 	answer
 		.and_then(|a| a.data)

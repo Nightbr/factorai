@@ -52,6 +52,17 @@ async fn the_key_is_in_neither_the_database_nor_the_answer() {
 }
 
 #[tokio::test]
+async fn an_api_error_cannot_echo_a_stored_key_to_the_renderer() {
+	let (_tmp, w) = world();
+	let body = r#"{"errors":[{"message":"Invalid Authorization header: lin_api_secret"}]}"#;
+	let (client, _requests) = stub(vec![acme("Acme"), (200, body.to_owned())]);
+	w.connect(&client, "lin_api_secret").await;
+	let status = ask(&w, &client).await;
+	assert_eq!(status.state, LinearState::Unreachable);
+	assert!(!serde_json::to_string(&status).expect("json").contains("lin_api_secret"));
+}
+
+#[tokio::test]
 async fn a_refused_key_stores_nothing_and_leaves_the_connection_alone() {
 	let (_tmp, w) = world();
 	let (client, _requests) = stub(vec![acme("Acme"), refused(), acme("Acme")]);

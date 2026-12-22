@@ -1717,7 +1717,9 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
   to connect, 15 in all, and no redirect is followed. The client is built by the
   first request.
 - **A personal key is the whole `Authorization` header**, with no `Bearer`. The
-  header is marked sensitive, so it prints as such in a debug line.
+  header is marked sensitive, so it prints as such in a debug line. An API
+  error can echo the header. Only a local description of the failure reaches
+  the renderer or the agent.
 - **`connect` stores in this order**: the key, then the row, then the deletion of
   the workspace it replaced. A key that Linear or the keychain refuses writes no
   row.
