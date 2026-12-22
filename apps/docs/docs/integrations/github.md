@@ -27,7 +27,7 @@ stores no token: signing in is `gh`'s own, and so is the token.
 
 | Badge | What it means | What to do |
 |---|---|---|
-| **Connected** | `gh` is signed in to at least one host | Nothing. A host with a red cross needs `gh auth login` again |
+| **Connected** | `gh` is signed in to at least one host | Nothing, unless a host has a red cross. That one did not answer, or its login no longer works: check your VPN, then run `gh auth login --hostname <host>` |
 | **Not signed in** | `gh` is there, and no login works | **Open a terminal**, then **Check again** |
 | **Unreachable** | `gh` could not reach its host | Check your connection or VPN, then **Check again** |
 | **Not detected** | No `gh` was found | Install it, then **Check again** |

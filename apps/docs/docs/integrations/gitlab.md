@@ -28,7 +28,7 @@ own, and so is the token.
 
 | Badge | What it means | What to do |
 |---|---|---|
-| **Connected** | `glab` is signed in to at least one host | Nothing. A host with a red cross needs `glab auth login` again |
+| **Connected** | `glab` is signed in to at least one host | Nothing, unless a host has a red cross. That one did not answer, or its login no longer works: check your VPN, then run `glab auth login --hostname <host>` |
 | **Not signed in** | `glab` is there, and no login works | **Open a terminal**, then **Check again** |
 | **Unreachable** | `glab` could not reach its host | Check your connection or VPN, then **Check again** |
 | **Not detected** | No `glab` was found | Install it, then **Check again** |
