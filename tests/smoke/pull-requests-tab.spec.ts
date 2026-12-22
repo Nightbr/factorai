@@ -81,7 +81,7 @@ test.describe('pull requests tab', () => {
 		// The tab's dot is the open PR's roll-up, whichever tab is in front.
 		await expect(tab.getByTestId('pr-rollup')).toHaveAttribute('data-rollup', 'failure');
 		await tab.click();
-		// Four tabs and one name at 288px: the active one reads "PR".
+		// "PR" is the name it draws once the panel is wide enough for names.
 		await expect(tab).toContainText('PR');
 
 		const first = page.getByTestId('pr-118');

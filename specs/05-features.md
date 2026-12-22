@@ -2700,18 +2700,23 @@ project it shows follows the route (`/projects/$id` or
   the fact that a 288px panel is either there or it is not. The colour was
   restating the unmissable, and once F11's gear landed beside it the two
   neighbouring icons disagreed about what a header icon looks like.
-- **The tabs are icons, and the active one also shows its name.** Changed
-  2026-12-21 for #92 (Q18): lucide `Files`, `FileDiff` and `GitGraph`, each with
-  its name as `aria-label` and tooltip, so a hover and a screen reader say it
-  whether or not the word is drawn. The active tab sits on the `secondary`
-  ground with its name beside the icon. Changes carries the checkout's
-  count of changes beside its icon (`99+` past 99), whatever tab is open: the
-  rows the Changes groups count, so a partly-staged file counts once per group.
-  The tooltip and a screen reader get it as words (`Changes · 3 changes`, via
-  `aria-describedby`); the accessible name stays `Changes`. **With all five tabs
-  the active name gives way** below the width it needs: the strip is a container,
-  and at the panel's 256px minimum only the icons are left. It reads the status
-  the tree's decorations already poll, so it costs no query.
+- **The tabs are icons, and all of them show their names or none does.** Changed
+  2026-12-22 (Q18): drawing only the open tab's name moved the other tabs on
+  every click. lucide `Files`, `FileDiff` and `GitGraph`, each with its name as
+  `aria-label` and tooltip, so a hover and a screen reader say it whether or not
+  the word is drawn. The active tab sits on the `secondary` ground. **The names
+  appear from the header width at which every one of them fits**, with the widest
+  count (`99+`) and the widest set of buttons (Files has three) counted in, so
+  neither the open tab nor the count decides it. That is a panel of about 345px
+  for three tabs, 410–415px for four and 485px for five: at the default 288px
+  the strip is icons. The header is the container the query reads, because the
+  strip itself resizes with the open tab's buttons.
+- **Changes carries the checkout's count of changes** beside its icon (`99+` past
+  99), whatever tab is open: the rows the Changes groups count, so a
+  partly-staged file counts once per group. The tooltip and a screen reader get
+  it as words (`Changes · 3 changes`, via `aria-describedby`); the accessible
+  name stays `Changes`. It reads the status the tree's decorations already poll,
+  so it costs no query.
 - Panel header: a `Files | Changes | Graph` tab strip (F13, F18), plus `Issues`
   for a project with an issue tracker (F34) and `PR` on a
   GitHub checkout (F33), then collapse-all,
@@ -8210,7 +8215,7 @@ Added 2026-12-21 for #142. The same rules, one CLI over; what differs:
 ### The PR tab
 
 The last tab in the panel (F12, Q18), drawn with the forge's mark
-and named **PR** while active (its `aria-label` and tooltip say "Pull
+and named **PR** when names are drawn (its `aria-label` and tooltip say "Pull
 requests"); on GitLab, **MR** and "Merge requests", and a card's number reads
 `!42` rather than `#42`. **It exists only on a GitHub or GitLab checkout**: the
 answer is one of `ready`, `cliMissing`, `signedOut`, `unreachable`,
@@ -8402,8 +8407,8 @@ that were not issues.
 
 ### The tab
 
-In the panel, just before PR (F12, Q18), and **Issues** beside its icon while
-active. The icon is Linear's mark for Linear. For a forge it is an issue's, a circle
+In the panel, just before PR (F12, Q18), and **Issues** beside its icon when
+names are drawn. The icon is Linear's mark for Linear. For a forge it is an issue's, a circle
 with a dot, because the PR tab beside it wears the forge's mark. It has no count
 and no dot: a link is not something to act on.
 

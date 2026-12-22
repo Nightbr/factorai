@@ -174,12 +174,7 @@ function PanelBody() {
 	const refreshIssues = useRefreshIssues();
 	const hidden = (storedTab === 'pr' && !showPrTab) || (storedTab === 'issues' && !showIssuesTab);
 	const tab = hidden ? 'files' : storedTab;
-	// With all five, the name of the one in front does not fit the narrowest
-	// panel. It goes, and the icon stays (Q18). Changes is the widest: it has a
-	// count, and no refresh button beside the strip.
-	const allFive = showPrTab && showIssuesTab;
-	const nameClass = allFive ? 'hidden @min-[12.5rem]:inline' : undefined;
-	const changesNameClass = allFive ? 'hidden @min-[14rem]:inline' : undefined;
+	const nameClass = namesFrom(showIssuesTab, showPrTab);
 	const setOpen = usePanelStore((s) => s.setOpen);
 	const collapseAll = usePanelStore((s) => s.collapseAll);
 	const seedRoot = usePanelStore((s) => s.seedRoot);
@@ -213,16 +208,12 @@ function PanelBody() {
 
 	return (
 		<>
-			<header className="flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
-				{/* Hardcoded — not a registry (Q18). Icons, with the active tab's name
-				    beside its icon (Q18, amended 2026-12-21): the header always says
-				    where you are, and the strip has room for a fourth tab. Appended
-				    rather than reordered, so muscle memory keeps its positions. */}
-				<div
-					className="@container flex min-w-0 flex-1 items-center gap-0.5"
-					role="tablist"
-					aria-label="Panel"
-				>
+			<header className="@container flex h-9 shrink-0 items-center gap-1 border-b border-border px-2">
+				{/* Hardcoded — not a registry (Q18). Icons, and every tab's name or
+				    none (Q18, amended 2026-12-22): selecting a tab never moves the
+				    others. Appended rather than reordered, so muscle memory keeps its
+				    positions. */}
+				<div className="flex min-w-0 flex-1 items-center gap-0.5" role="tablist" aria-label="Panel">
 					{/* `active` comes from the resolved tab, not the stored one, so
 					    the tab drawn selected is always the body shown. */}
 					<TabButton
@@ -232,7 +223,7 @@ function PanelBody() {
 						active={tab === 'files'}
 						nameClass={nameClass}
 					/>
-					<ChangesTab active={tab === 'changes'} nameClass={changesNameClass} />
+					<ChangesTab active={tab === 'changes'} nameClass={nameClass} />
 					<TabButton
 						tab="graph"
 						label="Graph"
@@ -253,8 +244,8 @@ function PanelBody() {
 						/>
 					)}
 					{/* Only on a GitHub or GitLab checkout (F33), drawn as that forge:
-					    its mark, and "PR" or "MR" as the active name rather than the
-					    label (four tabs, one named, at 288px). A generic mark while the
+					    its mark, and "PR" or "MR" as the drawn name rather than the
+					    label, which is as wide as three of the others. A generic mark while the
 					    first answer is on its way. */}
 					{showPrTab && (
 						<TabButton
@@ -438,9 +429,25 @@ function RefreshButton({
 }
 
 /**
- * One panel tab: an icon, and its name beside it while it is the active one
- * (Q18). The name is the `aria-label` and the tooltip either way, so a screen
- * reader and a hover say "Changes" whether or not the word is drawn.
+ * When the tab names are drawn: from the header width at which **all** of them
+ * fit, and at no width for only some (Q18, F12).
+ *
+ * The header is the container, not the strip. The strip shrinks and grows with
+ * the open tab's own buttons, so a query on it would show or hide the names as
+ * you change tab. Each width is the names, a three-character count and the
+ * widest set of buttons (Files has three), whichever tab is open.
+ */
+function namesFrom(issues: boolean, pr: boolean): string {
+	if (issues && pr) return 'hidden @min-[29.25rem]:inline';
+	if (issues) return 'hidden @min-[25rem]:inline';
+	if (pr) return 'hidden @min-[24.5rem]:inline';
+	return 'hidden @min-[20.5rem]:inline';
+}
+
+/**
+ * One panel tab: an icon, and its name beside it when there is room for every
+ * tab's (Q18). The name is the `aria-label` and the tooltip either way, so a
+ * screen reader and a hover say "Changes" whether or not the word is drawn.
  */
 function TabButton({
 	tab,
@@ -455,7 +462,7 @@ function TabButton({
 }: {
 	tab: PanelTab;
 	label: string;
-	/** The name drawn while active, when the full one will not fit. */
+	/** The name drawn beside the icon, when the full one is too wide. */
 	shortLabel?: string;
 	icon: LucideIcon | ComponentType<SVGProps<SVGSVGElement>>;
 	badge?: ReactNode;
@@ -466,11 +473,13 @@ function TabButton({
 	detail?: string;
 	/** The element that says what `badge` shows, for a screen reader. */
 	describedBy?: string;
-	/** When the drawn name gives way, for a strip that can run out of room. */
-	nameClass?: string;
+	/** When the names are drawn, the same for every tab (`namesFrom`). */
+	nameClass: string;
 }) {
 	const setTab = usePanelStore((s) => s.setTab);
 
+	// The padding gives way first: at the panel's narrowest, five icons with a
+	// three-character count do not fit beside Files' buttons without it.
 	return (
 		<button
 			type="button"
@@ -479,13 +488,13 @@ function TabButton({
 			aria-label={label}
 			aria-describedby={describedBy}
 			title={detail ? `${label} · ${detail}` : label}
-			className={`flex h-7 shrink-0 items-center gap-1 rounded px-1.5 font-medium text-sm transition-colors ${
+			className={`flex h-7 shrink-0 items-center gap-1 rounded px-1 font-medium text-sm transition-colors @min-[16.5rem]:px-1.5 ${
 				active ? 'bg-secondary text-foreground' : 'text-muted-foreground hover:text-foreground'
 			}`}
 			onClick={() => setTab(tab)}
 		>
 			<Icon className="size-4 shrink-0" aria-hidden />
-			{active && <span className={nameClass}>{shortLabel ?? label}</span>}
+			<span className={nameClass}>{shortLabel ?? label}</span>
 			{badge}
 		</button>
 	);
@@ -503,7 +512,7 @@ function TabButton({
  * name stays "Changes", which is what every test and assistive tool finds the
  * tab by.
  */
-function ChangesTab({ active, nameClass }: { active: boolean; nameClass?: string }) {
+function ChangesTab({ active, nameClass }: { active: boolean; nameClass: string }) {
 	const { status } = useGitStatus();
 	const total = status?.total ?? 0;
 	const words = total === 0 ? undefined : `${total} ${total === 1 ? 'change' : 'changes'}`;

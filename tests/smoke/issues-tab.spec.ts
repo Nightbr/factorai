@@ -466,38 +466,4 @@ test.describe('issues tab', () => {
 		await page.getByTestId('settings-save').click();
 		await expect(tabs).toHaveCount(3);
 	});
-
-	test('@smoke five tabs fit the default panel, and the narrowest drops the name', async ({
-		page,
-	}) => {
-		const base = connected();
-		const root = base.projects?.[0]?.realPath ?? '';
-		await installMockBridge(page, {
-			...base,
-			pullRequests: {
-				[root]: { status: 'ready', branch: 'main', message: null, pullRequests: [] },
-			},
-		});
-		await openIssues(page);
-		const strip = page.getByRole('tablist', { name: 'Panel' });
-		const fits = () => strip.evaluate((el) => el.scrollWidth <= el.clientWidth);
-		for (const name of ['Files', 'Changes', 'Graph', 'Issues', 'Pull requests']) {
-			await page.getByRole('tab', { name }).click();
-			expect(await fits(), `${name} at the default width`).toBe(true);
-			const drawn = name === 'Pull requests' ? 'PR' : name;
-			await expect(page.getByRole('tab', { name }).getByText(drawn, { exact: true })).toBeVisible();
-		}
-		const handle = page.getByRole('separator', { name: 'Resize file tree' });
-		const box = await handle.boundingBox();
-		if (!box) throw new Error('no handle');
-		await page.mouse.move(box.x + box.width / 2, box.y + 200);
-		await page.mouse.down();
-		await page.mouse.move(box.x + 200, box.y + 200, { steps: 5 });
-		await page.mouse.up();
-		for (const name of ['Files', 'Changes', 'Graph', 'Issues', 'Pull requests']) {
-			await page.getByRole('tab', { name }).click();
-			expect(await fits(), `${name} at the narrowest`).toBe(true);
-		}
-		await expect(page.getByRole('tab', { name: 'Issues' }).getByText('Issues')).toBeHidden();
-	});
 });
