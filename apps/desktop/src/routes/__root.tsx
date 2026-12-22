@@ -248,6 +248,20 @@ function RootLayout() {
 		};
 	}, []);
 
+	// A tab keeps its view until it closes. Its draft belongs to the session
+	// and survives closing and reopening the tab in this window (F3, F11).
+	useEffect(
+		() =>
+			useTerminalStore.subscribe((state, previous) => {
+				if (state.tabs.length >= previous.tabs.length) return;
+				const remaining = new Set(state.tabs.map((t) => t.sessionId));
+				useChatStore.setState(({ open }) => ({
+					open: Object.fromEntries(Object.entries(open).filter(([id]) => remaining.has(id))),
+				}));
+			}),
+		[],
+	);
+
 	// **A session took its agent's id** (F30, ADR-0062). One event, one rebind:
 	// the pooled xterm, every store record, and — when it is the session on
 	// screen — the URL, replaced rather than pushed so Back does not land on an

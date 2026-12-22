@@ -55,6 +55,8 @@ interface PrefsState {
 	 *  quietly take information away. It sets the state each document *opens* in;
 	 *  the panel's own chevron is a peek and is deliberately not written back. */
 	frontmatterOpen: boolean;
+	/** Initial view for each agent tab. A tab's own switch is local (F3, F11). */
+	defaultSessionView: 'terminal' | 'chat';
 	/** Reopen the session tabs you had on launch (F16).
 	 *
 	 *  **On by default, and that default is settled by history rather than
@@ -134,6 +136,7 @@ const DEFAULT_PREFS: Prefs = {
 	confirmCloseSession: true,
 	confirmCloseMiddleClick: true,
 	frontmatterOpen: true,
+	defaultSessionView: 'terminal',
 	restoreTabs: true,
 	// 24-hour by default: this app is a developer tool, and every timestamp it
 	// already prints beside a clock — a commit, a log line — is unambiguous.
@@ -174,6 +177,7 @@ export const usePrefsStore = create<PrefsState>()(
 				confirmCloseSession: s.confirmCloseSession,
 				confirmCloseMiddleClick: s.confirmCloseMiddleClick,
 				frontmatterOpen: s.frontmatterOpen,
+				defaultSessionView: s.defaultSessionView,
 				restoreTabs: s.restoreTabs,
 				clock24: s.clock24,
 				theme: s.theme,
@@ -195,6 +199,7 @@ export function currentPrefs(): Prefs {
 		confirmCloseSession: s.confirmCloseSession,
 		confirmCloseMiddleClick: s.confirmCloseMiddleClick,
 		frontmatterOpen: s.frontmatterOpen,
+		defaultSessionView: s.defaultSessionView,
 		restoreTabs: s.restoreTabs,
 		clock24: s.clock24,
 		theme: s.theme,

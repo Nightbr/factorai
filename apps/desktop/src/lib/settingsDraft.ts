@@ -139,6 +139,7 @@ export const SECTION_FOR: Record<keyof SettingsValues, SettingsSection> = {
 	frontmatterOpen: 'editor',
 	confirmCloseSession: 'confirmations',
 	confirmCloseMiddleClick: 'confirmations',
+	defaultSessionView: 'sessions',
 	restoreTabs: 'sessions',
 	notifyEnabled: 'notifications',
 	notifyKinds: 'notifications',

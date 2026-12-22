@@ -3,6 +3,7 @@ import {
 	FOO_ID,
 	chatRow as row,
 	fixtureWithFileTree,
+	fixtureWithSubagents,
 	fixtureSessionInAWorktree,
 	fixtureTwoSessionsOneProject,
 	installMockBridge,
@@ -54,6 +55,61 @@ async function calls(page: Page, name: string) {
 		name,
 	);
 }
+
+test('@smoke the saved session view applies to newly opened tabs and survives reload', async ({
+	page,
+}) => {
+	await installMockBridge(page, fixture());
+	const url = '/#/projects/' + FOO_ID + '/sessions/';
+	await page.goto(url + session);
+	const terminalTab = page.getByRole('tab', { name: 'Terminal', exact: true });
+	const chatTab = page.getByRole('tab', { name: 'Chat', exact: true });
+	const message = page.getByRole('textbox', { name: 'Message' });
+	await expect(terminalTab).toHaveAttribute('aria-selected', 'true');
+	async function chooseChat() {
+		await page.getByTestId('open-settings').click();
+		await page.getByTestId('settings-nav-sessions').click();
+		const view = page.getByRole('combobox', { name: 'Default session view' });
+		await expect(view).toHaveText('Terminal');
+		await view.click();
+		await page.getByRole('option', { name: 'Chat', exact: true }).click();
+		await expect(page.getByTestId('settings-dirty-sessions')).toBeVisible();
+	}
+	await chooseChat();
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	await chooseChat();
+	await page.getByTestId('settings-save').click();
+	await expect(terminalTab).toHaveAttribute('aria-selected', 'true');
+	await page.goto(url + 'session-uuid-002');
+	await expect(chatTab).toHaveAttribute('aria-selected', 'true');
+	await expect(message).toBeFocused();
+	await message.fill('Continue after the switch');
+	await page.goto(url + session);
+	await expect(terminalTab).toHaveAttribute('aria-selected', 'true');
+	await page.goto(url + 'session-uuid-002');
+	await expect(message).toHaveValue('Continue after the switch');
+	await terminalTab.click();
+	await page.reload();
+	await expect(chatTab).toHaveAttribute('aria-selected', 'true');
+	await expect(message).toBeFocused();
+	await expect(message).toHaveValue('');
+});
+
+test('@smoke the Chat default leaves a sub-agent read-only on a direct link', async ({ page }) => {
+	await installMockBridge(page, fixtureWithSubagents());
+	await page.addInitScript(() => {
+		localStorage.setItem(
+			'factorai.prefs',
+			JSON.stringify({ state: { defaultSessionView: 'chat' }, version: 1 }),
+		);
+	});
+	await page.goto('/#/projects/' + FOO_ID + '/sessions/agent-1111');
+	await expect(page.getByText('Found the sidebar at components/layout/Sidebar.tsx')).toBeVisible();
+	await expect(page.getByRole('tab', { name: 'Chat', exact: true })).toHaveCount(0);
+	await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
+	expect(await calls(page, 'terminal_spawn')).toHaveLength(0);
+	expect(await calls(page, 'read_chat')).toHaveLength(0);
+});
 
 test('@smoke Chat reads and pages a conversation while one terminal keeps receiving output', async ({
 	page,

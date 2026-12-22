@@ -19,7 +19,7 @@ import {
 	TriangleAlert,
 	X,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { CloseSessionConfirm, needsCloseConfirm } from '@components/dialog/CloseSessionConfirm';
 import { RequestLabel, StatusDot } from '@components/layout/StatusDot';
 import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
@@ -150,6 +150,15 @@ function SessionView() {
 	const session = sessionsQ.data?.find((s) => s.id === sessionId);
 	const isSubAgent = session?.subagentOf != null;
 	const chat = useChatStore((s) => Boolean(s.open[sessionId])) && !isSubAgent;
+	// Seed both choices once, so saving Settings behind an active session
+	// never moves it or steals focus. Wait for child classification (F3, F11).
+	useLayoutEffect(() => {
+		if (sessionsQ.isPending || isSubAgent) return;
+		const state = useChatStore.getState();
+		if (!(sessionId in state.open))
+			state.show(sessionId, usePrefsStore.getState().defaultSessionView === 'chat');
+	}, [sessionId, isSubAgent, sessionsQ.isPending]);
+
 	function switchView(showChat: boolean) {
 		useChatStore.getState().show(sessionId, showChat);
 		if (!showChat) requestAnimationFrame(() => pooledTerminal(sessionId)?.term.focus());
@@ -438,7 +447,7 @@ function SessionView() {
 									size="sm"
 									onClick={() => switchView(label === 'Chat')}
 									className={cn(
-										'h-6 gap-1.5 border px-2 text-xs hover:bg-secondary',
+										'h-6 gap-1.5 border px-2 text-xs hover:bg-secondary hover:text-foreground',
 										active
 											? 'border-border bg-secondary text-foreground'
 											: 'border-border/50 text-muted-foreground',

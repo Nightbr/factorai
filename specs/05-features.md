@@ -739,15 +739,16 @@ the only signal a one-item menu has room for.
 
 ## F3 — Session view (terminal-first)
 
-**Behavior.** Opening a session shows the embedded terminal (F5) filling
-the pane, with a thin header for the project name + session id. Ordinary sessions also offer **Chat** (ADR-0101).
+**Behavior.** Opening an ordinary session starts the embedded terminal (F5)
+and shows the view chosen in Settings → Sessions (F11), initially **Terminal**.
+The header names the project and session and offers **Chat** (ADR-0101).
 Both views share the same live terminal and checkout. Switching views keeps
 the terminal connected and preserves scrollback. A sub-agent remains read-only.
 
 ### Chat in an agent session
 
-Keep the view and unsent draft per session in memory, including across Codex
-id adoption. Opening Chat reads the latest conversation once the session is
+Keep the view per open tab and the unsent draft per session in memory,
+including across Codex id adoption. Opening Chat reads the latest conversation once the session is
 indexed. Follow new records at the bottom, leave a reader of earlier messages
 in place and offer a way back to the latest. Page backwards in bounded windows.
 Show the speaker and time, render assistant Markdown with the unread reader's
@@ -864,9 +865,9 @@ in its signature, not this one restored.
 ## F4 — Full-text search
 
 **Behavior.** Search across the workspace by message body. Keep it simple: one
-query string, optional filter to a single project, ranked results. No
-event-level navigation (the session view is terminal-only — see F3), so a hit
-identifies a *session*, not a position within it.
+query string, optional filter to a single project, ranked results. A hit
+opens the session in its current or default view (F3) without scrolling
+to a particular message.
 
 **Scope: added folders only** (ADR-0011). Indexing is gated on the workspace, so
 a conversation in a folder you never added was never parsed and there is nothing
@@ -2543,7 +2544,13 @@ two ship together — which is also
 what gives this modal enough content to be worth opening, and what proves
 `SettingRow` against a real group rather than one text field.
 
-**Sessions.** One switch, **on by default**: restore open session tabs on launch
+**Sessions.** **Default session view** offers Terminal (the initial choice)
+and Chat. Save applies the preference when an agent session is next opened,
+including restored tabs on first visit. Open tabs keep their own view.
+Switching views in the header leaves the saved preference alone. Sub-agents
+keep their read-only transcript and shell panes remain terminals.
+
+The switch **Restore open tabs on launch** is on by default
 (F16). **Honoured at `terminalStore`'s hydration**, by dropping the persisted
 tabs on the way in rather than declining to write them on the way out — so the
 switch describes *launch*, and nothing has to be remembered at quit. Turning it
