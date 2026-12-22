@@ -770,6 +770,16 @@ Keep this guard on the PTY across renderer reloads, without saving any text.
 A successful write hands input to the CLI and returns the reader to the
 latest page. Only the transcript confirms a turn.
 
+For a verified live question show the choices and descriptions in Chat
+(ADR-0102). Start without a selected answer. Allow keyboard selection, a
+custom single-line reply and multiple choices when the question allows
+them. Keep each choice local until the user presses the answer button.
+Advance one question at a time and preserve the CLI's final review when
+it has one. Show the recorded result when it arrives. Preserve the ordinary
+message draft throughout. No interactive answers on older pages, unmatched
+prompts, title-only signals, permission requests or sign-in dialogs.
+On interruption or a changed prompt offer Terminal with no automatic retry.
+
 Stage file and folder references from the tree and line ranges from the
 viewer while in Chat. Drag one or more tree rows onto the composer (ADR-0016),
 or use Alt+Enter on the focused row. Both gestures use the same selection as
@@ -842,7 +852,8 @@ v1 event viewer:
 > search results (F4), which show short `snippet()` excerpts, and the
 > sub-agent transcript view — both cheap to render and bounded.
 
-**Backend.** Chat uses `read_chat` and `send_chat` (ADR-0101).
+**Backend.** Chat uses `read_chat`, `send_chat` and `chat_question_input`
+(ADR-0101, ADR-0102).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed

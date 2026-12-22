@@ -368,6 +368,11 @@ terminal_write(id: TerminalId, data: String) -> ()
 // shutdown, prompt status and unsubmitted terminal input at the writer.
 // No automatic retry.
 send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mention>) -> ()
+// F3, ADR-0102. A single step of an explicit answer. observed carries the
+// terminal id, epoch and cumulative position last parsed by xterm. Require
+// the same output position, live agent, blocking question and last call.
+// Input kinds are choice (1–9), down, text (single line) and confirm.
+chat_question_input(session_id: String, observed: TerminalOutputAck, call_id: String, input: QuestionInput) -> ()
 terminal_output_ack(acks: Vec<TerminalOutputAck>) -> ()
 terminal_output_resume(ids: Vec<TerminalId>, epoch: String) -> ()
 terminal_output_focus(id: TerminalId) -> ()

@@ -743,6 +743,12 @@ agent session.
 
 ### Agent chat
 
+An active question uses one conversation card with a header, progress for
+multiple questions, a plain-language question and full-width options.
+Give options a visible radio or check mark, a label and secondary detail.
+Use the primary action for an explicit answer. Keep submitted choices
+readable in history without leaving live controls on an old question.
+
 Terminal and Chat use the Tab Chips in the session header. Keep both
 reachable when the viewer narrows the session. Centre a reading column
 up to 48rem wide on the terminal ground. A human message takes a muted

@@ -222,6 +222,10 @@ reading Chat. Focus the composer on entry and restore xterm focus on return.
 Keep drafts out of localStorage and PTY output out of React.
 Seed the view from `defaultSessionView` on first visit and discard the
 tab's view on close. A saved preference change leaves open views alone.
+For interactive questions, match structured options to the currently
+displayed xterm buffer. Read the buffer only for a blocking question.
+Keep the CLI output in xterm. Retain the last parsed delivery position
+for the lifetime of each route and check it on every answer step (ADR-0102).
 
 ### `sessionStore`
 
