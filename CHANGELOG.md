@@ -5,6 +5,57 @@ release adds (ADR-0064); alphas are listed only on their GitHub prereleases.
 
 Releases before 0.49.0 are on [GitHub](https://github.com/Nightbr/factorai/releases).
 
+## 0.58.0 — 2026-12-22
+
+factorai runs natively on Windows, pull requests and issues from GitHub, GitLab and Linear sit beside the session, and unread replies are marked.
+
+### Features
+
+- show Claude permission requests and questions while background work runs (#135)
+- read a checkout's pull requests through gh, storing no credential (#136)
+- the panel's tabs are icons, the active one named, with a count on Changes (#137)
+- Settings › Integrations shows gh's state and types its sign-in into a terminal (#138)
+- the panel lists the pull requests on the checkout's branch, with their checks (#139)
+- show unread session replies and read them without restarting an agent (#140)
+- jump to the next session needing attention (#141)
+- GitLab checkouts list their merge requests through glab, with pipeline jobs and merge status (#145)
+- bound terminal output and reserve capacity for the focused pane (#146)
+- show an amber activity icon while a background command runs (#153)
+- the command palette runs actions, with their shortcuts, from the keymap registry (#151)
+- a crash costs one surface, not the whole window (#180)
+- say what failed and why in a toast (#183)
+- connect Linear in Settings, with the key in the system keychain (#182)
+- an Issues tab with the Linear issues a session is about (#184)
+- link the issues a session's branch and prompts name (#185)
+- an agent links the issue it works on to its session (#186)
+- the unread ring takes the colour of the mark it surrounds (#188)
+- a project's GitHub issues in the Issues tab (#191)
+- a project's GitLab issues in the Issues tab (#193)
+- Settings › About links to the guide and the changelog (#195)
+- a notification when a session is blocked on a decision, and none for a finished turn by default (#198)
+- run factorai natively on Windows with optional WSL workspaces (#120)
+- Codex sessions say when and why they are blocked, startup prompts included (#202)
+
+### Fixes
+
+- preserve terminal output from startup through exit (#144)
+- show Codex sub-agents as read-only transcripts under their parent (#149)
+- keep session rows steady and pulse the status mark for unread replies (#150)
+- even out the gap around pull request cards in the panel (#156)
+- avoid redundant selection redraws in hidden terminals (#164)
+- keep the unread ring steady and render the latest reply as markdown (#165)
+- emit exact CRLF bytes in the synthetic terminal benchmark (#169)
+- show whether Claude's turn is over when a background command outlives it (#170)
+- recognise background commands that replace Claude’s Bash shell (#171)
+- keep reported background commands protected after 30 minutes (#175)
+- surface pending Codex approvals in session status (#179)
+- a larger Settings window, so Integrations scrolls less (#196)
+- side panel tabs all show their names or none, so selecting one never moves the others (#197)
+- menus highlight quietly and import rows stay on one line (#199)
+- looking at a reply that ends in a link or other markdown clears its unread ring (#204)
+- request labels sit on the same baseline as the title beside them (#209)
+- a background test run keeps its waveform when a test opens a throwaway port (#205)
+
 ## 0.57.0 — 2026-12-20
 
 Desktop notifications when a session needs you, a Routines page for every project, and a command palette on Mod+K.
