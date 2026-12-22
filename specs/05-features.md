@@ -2536,19 +2536,22 @@ default** and stored as no row when off, the way `updates.channel` stores
 stable; a routine may override it.
 
 **Integrations.** Added 2026-12-21 for #92, between Routines and Advanced: the
-forge CLIs factorai reads pull and merge requests through (F33, ADR-0082), and
-the issue tracker it reads issues from (F34, ADR-0094).
+services factorai reads pull and merge requests (F33, ADR-0082) and issues (F34,
+ADR-0094, ADR-0096) from.
 
-**Grouped by kind of integration**, each group headed like Profiles' agent
-groups. **Forge platforms** and **Issue trackers** are the two groups today;
-other kinds join as groups of their own, and a group is drawn only once it has a
-card. One card per integration, **folded to its header the way an
-agent's card is** (F30): chevron, mark, name, version, badge. A card **opens by
+**Each service once.** Two groups, headed like Profiles' agent groups:
+**Connections** holds one card per service, whatever is read through it, and **On
+sessions** holds what sessions do with them. Amended 2026-12-22 for #177: the
+groups were kinds of integration, and GitHub would have been in two of them.
+
+A card is **folded to its header the way an
+agent's card is** (F30): chevron, mark, name, what it provides ("Pull requests,
+issues", "Merge requests", "Issues"), version, badge. A card **opens by
 itself when it needs you** (its CLI not connected, or an override set) and
 starts folded when all is well; once you fold or unfold it, your choice stands
 while the modal is open.
 
-Under Forge platforms, two cards drawn from one component: **GitHub**, through
+Two cards are drawn from one component: **GitHub**, through
 `gh`, and **GitLab**, through `glab` (#142). Each shows the CLI it found, its version, a badge for the
 state (`Connected`, `Not signed in`, `Unreachable`, `Not detected`) and one line
 per account the CLI's auth status lists, each marked signed in or not. Under
@@ -2569,11 +2572,11 @@ have, validated on blur and stored as `github.binary` or `gitlab.binary`. The
 state is read **each time the section opens**, not on a poll, because the auth
 status goes to the network.
 
-Below the cards, inside Forge platforms, one switch: **Show pull requests on sessions**, on by default,
+Under On sessions, first a switch: **Show pull requests on sessions**, on by default,
 in `prefsStore` because only the renderer reads it (ADR-0013). Off, the panel
-has no PR tab and nothing asks `gh` or `glab` anything.
+has no PR tab and nothing asks `gh` or `glab` about pull requests.
 
-Under Issue trackers, one card: **Linear** (#93, ADR-0094). There is no CLI to
+The third card is **Linear** (#93, ADR-0094). There is no CLI to
 lean on, so this is the one place factorai takes a credential: a **personal API
 key**, in a password field, with a link to the page of Linear's settings that
 creates one and a line saying the Read permission is enough. **Connect** checks
@@ -2602,9 +2605,9 @@ Linear. There is no confirmation: nothing in Linear changes, and a new key
 connects again. Like the forge cards, the state is read each time the section
 opens, not on a poll.
 
-Below the card, **Default issue tracker**: Linear or None, "For projects that do
-not choose their own." Unlike the card it is part of the draft and waits for
-Save. Stored as `issues.default_tracker`; until it is saved once it reads Linear
+Under On sessions, after the switch, **Default issue tracker**: Linear, GitHub or
+None, for the projects that do not choose their own. GitHub leaves out the
+projects hosted elsewhere (F34). It is part of the draft and waits for Save. Stored as `issues.default_tracker`; until it is saved once it reads Linear
 when Linear is connected and None when it is not.
 
 **Advanced.** Added 2026-09-23, directly above About, with one row: the **update
@@ -8265,15 +8268,41 @@ it is missed.
 
 ## F34 — Issues
 
-Issue #93. [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
+Issues #93 and #177. [ADR-0094](adr/0094-linear-is-read-over-its-api-with-a-key-in-the-keychain.md):
 Linear is read over its own API, with a key kept in the system keychain.
+[ADR-0096](adr/0096-a-forges-issues-are-read-through-its-cli.md): GitHub's issues
+are read through `gh`, and what a bare number counts for.
 
 A session's work usually starts from an issue. The Issues tab shows the ones
-linked to the session in front, and lets you find and link more. Linear is the
-first tracker; GitHub Issues follows (#177). factorai only reads: nothing here
-writes to Linear.
+linked to the session in front, and lets you find and link more. The tracker is
+Linear or GitHub, one per project; GitLab follows (#187). factorai only reads:
+nothing here writes to a tracker.
 
-### The connection
+### Which tracker
+
+**A project uses the app's default, or its own choice** from its right-click menu,
+**Issue tracker**: Default, Linear, GitHub or None. The default is in Settings ›
+Integrations (F11). Until you pick one there it is Linear once Linear is
+connected, and None before; one you picked is never overwritten by a connection.
+
+**On GitHub, the issues are those of the project's repository**, read from its
+remotes without asking anybody: the one `gh repo set-default` chose, else
+`upstream`, else `origin`, else another. A GitHub Enterprise host counts once `gh`
+knows it. A repository that was renamed goes by its present name, once GitHub has
+said it: a remote often keeps the old one.
+
+| | The tab |
+|---|---|
+| None | is not there, and a stored `issues` draws Files |
+| Linear | is there, connected or not |
+| GitHub, and the project has a remote there | is there |
+| GitHub **by default**, and it has none | is not there |
+| GitHub **chosen for this project**, and it has none | is there, and says so |
+
+**A link belongs to its tracker.** Changing a project's tracker hides the links of
+the one before, and changing back shows them again.
+
+### Linear's connection
 
 **One workspace.** Connecting another replaces the first and deletes its key.
 The tables carry the workspace, so a second one later is not a migration.
@@ -8283,8 +8312,8 @@ The tables carry the workspace, so a second one later is not a migration.
 where the key went, so nothing opens the keychain to draw a name.
 
 **When Linear is asked.** For the connection: when Settings › Integrations opens,
-on Connect and on **Check again**. For issues: while the tab is in front, below,
-and when an agent calls `linkIssue`. Never at launch.
+on Connect and on **Check again**. For issues: as any tracker, below. Never at
+launch.
 
 **What each failure means**
 
@@ -8308,73 +8337,89 @@ can be linked to several sessions, and a session to several issues.
   the agent. The card says so.
 - **An unlink by hand holds.** Nothing but your hand links that issue to that
   session again.
-- **It stores Linear's own id beside the key**, so an issue that moves to another
-  team keeps its links and shows its new key.
+- **It stores the tracker's own id beside the key**, so a Linear issue that moves to
+  another team, and any issue of a repository that is renamed, keeps its links and
+  shows its new key. An issue transferred to another GitHub repository is a new
+  issue there, and the old one reads as gone.
 - **The last known fields are kept**, so the tab draws offline.
 
 **Two things link an issue without a click:**
 
-- **The branch the session works on names it**: `feat/bil-142-retries`,
-  `ada-bil-142`. The branch is every one Claude Code recorded in the transcript,
+- **The branch the session works on names it.** For Linear, a key anywhere in it:
+  `feat/bil-142-retries`, `ada-bil-142`. For GitHub, a number that opens a part of
+  it: `93-retries`, `feat/93-retries`, `fix/93`, `issue-93`, `gh-93`. Not after
+  `release/`, and not as a piece of a date (`2026-12-22-notes`, `2026/12/22`). The
+  branch is every one Claude Code recorded in the transcript,
   the one a Codex thread started on, and, with the session in front, that of the
   linked worktree it works in (F21).
-- **Its Linear URL is in one of your prompts**, one you typed while the agent was
+- **Its URL is in one of your prompts**: a Linear issue's, or one of the project's
+  own repository. The prompt is one you typed while the agent was
   working included. Yours only: not a command's or a tool's output, a skill's text,
   AGENTS.md, a summary, a notification, nor what a sub-agent was told.
 
-A bare key in a prompt links nothing, and neither does anything the agent writes:
+A bare key or number in a prompt links nothing, and neither does anything the agent writes:
 people and agents mention issues they are not working on.
 
-**Linear decides what is an issue.** `utf-8` in a branch looks like a key. A key
-links only when the workspace has a team by that name and an issue by that number;
-a URL, only when it is of the connected workspace. A branch that carries the key
-an issue had before it moved to another team does not link.
+**The tracker decides what is an issue.** `utf-8` in a branch looks like a key. A
+key links only when the workspace has a team by that name and an issue by that
+number; a URL, only when it is of the connected workspace. A branch that carries
+the key an issue had before it moved to another team does not link. A number links
+only when the repository has an issue by it: a pull request's does not.
 
 **The agent can link one too**, with the `linkIssue` tool of factorai's own MCP
 server ([ADR-0029](adr/0029-model-facing-tools-need-a-server-that-is-not-the-ide.md)),
 for the issue its work is about: one you named by its key, which links nothing by
-itself, or one it found or created. It takes a key or a URL.
+itself, or one it found or created. It takes a key or a URL, and on GitHub a
+number, `owner/name#93` or a URL, of any repository on the project's host.
 
 - **The session is not an argument.** It is bound when the session starts, as the
   project of the routine tools is, so an agent links to its own session only.
-- **It answers with what happened.** Linear is asked first: a key it does not know,
-  another workspace's URL or a Linear that does not answer links nothing, and the
+- **It answers with what happened.** The tracker is asked first: an issue it does
+  not know, another workspace's or host's URL, or no answer links nothing, and the
   agent is told which. It is not told the title, which is somebody else's text.
-- **What counts is what is there when Linear answers**: the session's id by then,
-  and the same connection. A session that has ended links nothing.
+- **What counts is what is there when the tracker answers**: the session's id by
+  then, and for Linear the same connection. A session that has ended links nothing.
 - **There is no tool to unlink**, and an issue you unlinked stays unlinked: the
   agent is told that only you can link it again
   ([ADR-0028](adr/0028-an-agent-schedules-work-but-does-not-unschedule-it.md)
   draws the same line for routines).
-- **It is offered only where the project's tracker is Linear** when the session
-  starts. The server's introduction then says when to use it. Where that has
+- **It is offered only where the project has a tracker** when the session
+  starts, and its description is that tracker's. Which host is an Enterprise one is
+  not asked then, so that a session never waits for `gh`. The server's introduction then says when to use it. Where that has
   changed since, a call links nothing.
 
-**Finding a key is offline.** The indexer notes it in `session_issue_keys`
-([`02-data-model.md`](./02-data-model.md)). Linear is asked about it with the rest,
+**Finding a key or a number is offline.** The indexer notes it in
+`session_issue_keys` ([`02-data-model.md`](./02-data-model.md)), whatever the
+project's tracker is. The tracker is asked about it with the rest,
 while the tab is in front, and once: the refresh button asks again about the ones
 that were not issues.
 
 ### The tab
 
-In the panel, just before PR (F12, Q18), with Linear's mark, and **Issues** beside
-it while active. It has no count and no dot: a link is not something to act on.
-It exists when the project's tracker is Linear, connected or not.
+In the panel, just before PR (F12, Q18), and **Issues** beside its icon while
+active. The icon is Linear's mark for Linear. For GitHub it is an issue's, a circle
+with a dot, because the PR tab beside it wears the forge's mark. It has no count
+and no dot: a link is not something to act on.
 
 **With a session in front:** a field, then the linked issues as cards, open ones
 first and otherwise the latest link first. The first card is expanded.
 
-- **A card** reads state mark, key, title. Expanded: the state in the team's own
-  words, the priority, the assignee ("You" when it is you), up to four lines of
+- **A card** reads state mark, key, title. An issue of the project's own repository
+  reads `#93`, and another's `owner/name#93`. Expanded: the state in the team's own
+  words, or on GitHub Open, Closed, Not planned or Duplicate; the priority, or the
+  labels; the assignee ("You" when it is you), up to four lines of
   the description, how it was linked and **Unlink**, then **Add to prompt** and
   **Open**, which opens it in the browser. State marks use the colours of
   DESIGN.md, and never amber.
-- **The field links an issue.** In it and empty, it offers your own open issues.
-  Typing searches the whole workspace; a pasted key or Linear URL finds that
-  issue. The results take the place of the cards while the field has the focus.
+- **The field links an issue.** In it and empty, it offers open issues: on Linear
+  yours, on GitHub the repository's with yours first, because most have no
+  assignee. Typing searches the whole workspace, or the repository; a key, a number
+  or a pasted URL finds that issue, and on GitHub the URL can be of another
+  repository on the same host. A bare number that is no issue is searched for. The results take the place of the cards while the field has the focus.
   The arrows move, Enter or a click links, and the field keeps the focus so that
   several can be linked in a row. Escape closes it.
-- **Add to prompt** types `BIL-142 <title> <url> ` into the session, as a paste,
+- **Add to prompt** types `BIL-142 <title> <url> `, or `#93 …` as the card reads,
+  into the session, as a paste,
   and never sends it. A title is text somebody else wrote: line breaks, control
   characters and invisible formatting marks are taken out first. It is disabled
   with no running session, and **while the agent is waiting for an answer**,
@@ -8384,26 +8429,31 @@ first and otherwise the latest link first. The first card is expanded.
 project, each with links to those sessions. There is no field: a link needs a
 session.
 
+**What it says when the tracker cannot answer**
+
 | Linear | The tab says |
 |---|---|
 | `notConnected` | "Connect Linear to see and link the issues this session works on." and **Open Settings › Integrations** |
 | `unreachable` | what went wrong and how old the issues shown are |
 | `keyRejected`, `keyUnavailable` | the same, and the button |
-| an issue it no longer has | on that issue's card, over its last known fields |
+
+| GitHub | The tab says |
+|---|---|
+| `cliMissing`, `signedOut` | that `gh` is not installed, or not signed in to that host, and the button |
+| `noRepository` | that the project has no remote on GitHub |
+| `unreachable` | what went wrong and how old the issues shown are |
+| `failed` | what `gh` said: a repository it cannot see, issues turned off, a part of the answer withheld |
+
+With one of the first two rows of GitHub's and nothing linked, there is no field
+either: nothing can be found. **An issue the tracker no longer has** says so on its
+card, over its last known fields. That is concluded only from a full answer: when a
+part was withheld, or the repository cannot be seen, an issue that is absent is left as it was.
 
 **When it asks.** Every 60 seconds **only while the tab is in front and the window
 has focus**, and on the refresh button: one query for all the linked issues, and one more for keys nobody has asked about
 yet. With neither it asks nothing. A key found while the tab is in front and the
 window has focus is asked about at once. A search asks after a 250 ms pause in typing.
 
-### Which tracker
-
-**Connecting Linear makes it the app's default.** A project overrides that from
-its right-click menu, **Issue tracker**: Default, Linear or None. None takes the
-tab away, and a stored `issues` then draws Files. The app's own default is in
-Settings › Integrations (F11), and one you chose there is never overwritten by a
-connection.
-
-**Out of scope:** OAuth (#176), other trackers (#177), several workspaces, writing
-to Linear, starting a session from an issue, and linking keys that are merely
+**Out of scope:** OAuth (#176), GitLab (#187), several workspaces, two trackers in
+one project, searching across repositories, writing to a tracker, starting a session from an issue, and linking keys that are merely
 mentioned in a transcript.

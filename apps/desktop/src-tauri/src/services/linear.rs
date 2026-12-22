@@ -22,11 +22,12 @@ use crate::commands::off_main;
 use crate::db::Db;
 use crate::error::AppResult;
 use crate::models::{
-	Issue, IssueAnswer, IssueScope, IssueSource, IssueStateKind, LinearState, LinearStatus,
-	SecretHome,
+	Issue, IssueAnswer, IssueScope, IssueStateKind, LinearState, LinearStatus, SecretHome, Tracker,
 };
+use crate::services::issue_keys::{self, Asking};
+use crate::services::issues;
+use crate::services::issues::{AgentLink, SessionNow};
 use crate::services::secrets::{SecretError, SecretStore};
-use crate::services::{issue_keys, issues};
 
 const TRACKER: &str = "linear";
 const ENDPOINT: &str = "https://api.linear.app/graphql";
@@ -78,8 +79,8 @@ type CachedKey = (String, Result<String, SecretError>);
 /// How many issues a search shows.
 const RESULTS: usize = 20;
 
-/// How much of a description a card shows.
-const EXCERPT_CHARS: usize = 280;
+/// The most issues one refresh asks for: Linear's own limit for a page.
+const MAX_REFRESHED: usize = 250;
 
 /// What is read of an issue, wherever it comes from.
 const ISSUE_FIELDS: &str = "id identifier title url description priority priorityLabel \
@@ -121,6 +122,7 @@ struct ApiUser {
 impl ApiIssue {
 	fn into_issue(self, workspace_id: &str, now: i64) -> Issue {
 		Issue {
+			tracker: Tracker::Linear,
 			workspace_id: workspace_id.to_owned(),
 			id: self.id,
 			key: self.identifier,
@@ -129,6 +131,7 @@ impl ApiIssue {
 			state_name: self.state.name,
 			state_kind: IssueStateKind::parse(&self.state.r#type),
 			priority: (self.priority > 0.0).then_some(self.priority_label),
+			labels: Vec::new(),
 			assigned_to_me: self.assignee.as_ref().is_some_and(|a| a.is_me),
 			assignee: self.assignee.map(|a| a.display_name),
 			excerpt: excerpt(self.description.as_deref().unwrap_or_default()),
@@ -157,11 +160,7 @@ fn excerpt(markdown: &str) -> String {
 		let plain = line.replace("**", "").replace('`', "");
 		words.extend(plain.split_whitespace().map(str::to_owned));
 	}
-	let line = words.join(" ");
-	match line.char_indices().nth(EXCERPT_CHARS) {
-		Some((end, _)) => format!("{}…", line[..end].trim_end()),
-		None => line,
-	}
+	issues::shorten(&words.join(" "))
 }
 
 /// Markdown with each `[text](url)` as its text and each `![alt](url)` gone.
@@ -701,7 +700,7 @@ pub async fn status(db: Db, secrets: Arc<SecretStore>, client: &Client) -> AppRe
 }
 
 fn answer(state: LinearState, message: Option<String>, issues: Vec<Issue>) -> IssueAnswer {
-	IssueAnswer { state, message, issues }
+	IssueAnswer { state: state.into(), message, issues }
 }
 
 /// Link what the sessions in a scope name, then ask again about every issue linked
@@ -721,8 +720,15 @@ pub async fn refresh(
 			issue_keys::remember_worktree(&reader, id, now)?;
 		}
 		reader.read(|conn| {
-			let named = issue_keys::pending(conn, &connection.identity, &of, by_hand)?;
-			let ids = issues::linked_ids(conn, &connection.identity.workspace_id, &of)?;
+			let named =
+				issue_keys::pending(conn, &of, &Asking::linear(&connection.identity), by_hand)?;
+			let ids = issues::linked_ids(
+				conn,
+				Tracker::Linear,
+				&connection.identity.workspace_id,
+				&of,
+				MAX_REFRESHED,
+			)?;
 			Ok(Some((connection.identity.workspace_id, named, ids)))
 		})
 	})
@@ -759,9 +765,10 @@ pub async fn refresh(
 	off_main(move || {
 		db.with_mut(|conn| {
 			if let Some(found) = by_id {
-				issues::store_refresh(conn, &workspace, &ids, &found)?;
+				issues::store_refresh(conn, Tracker::Linear, &workspace, &ids, &found)?;
 			}
 			if let Some(found) = by_name {
+				let found = found.into_iter().map(|issue| (issue.key.clone(), issue)).collect();
 				issue_keys::settle(conn, &workspace, &named, &found)?;
 			}
 			Ok(())
@@ -777,20 +784,6 @@ pub async fn refresh(
 
 fn elsewhere(other: &str, connected: &str) -> String {
 	format!("That issue is in linear.app/{other}. You are connected to {connected}.")
-}
-
-/// The id a session has when asked, or `None` once its terminal is gone.
-pub type SessionNow = Arc<dyn Fn() -> Option<String> + Send + Sync>;
-
-/// What became of an agent's `linkIssue` (F34).
-#[derive(Debug)]
-pub enum AgentLink {
-	Linked(Issue),
-	Already(Issue),
-	/// The human unlinked it, and that holds.
-	Dismissed(Issue),
-	/// No link, and why, for the agent to read.
-	Refused(String),
 }
 
 /// Link the issue an agent names to its session, once Linear has said it is one.
@@ -838,17 +831,7 @@ pub async fn link_for_agent(
 			if stored(conn)?.map(|c| c.identity.workspace_id) != Some(workspace_id) {
 				return refused("The human changed the Linear connection while you asked.");
 			}
-			let Some(id) = session() else {
-				return refused("This session has ended.");
-			};
-			if issues::link(conn, &id, &issue, IssueSource::Agent, now)? {
-				return Ok(AgentLink::Linked(issue));
-			}
-			Ok(if issues::is_dismissed(conn, &id, &issue)? {
-				AgentLink::Dismissed(issue)
-			} else {
-				AgentLink::Already(issue)
-			})
+			issues::link_named(conn, session(), issue, now)
 		})
 	})
 	.await
@@ -1068,9 +1051,6 @@ mod tests {
 			excerpt(markdown),
 			"Steps Open Billing see the total [ ] left [as is] off by a cent"
 		);
-		let long = excerpt(&"é".repeat(500));
-		assert_eq!(long.chars().count(), EXCERPT_CHARS + 1);
-		assert!(long.ends_with('…'));
 		assert_eq!(excerpt(""), "");
 	}
 

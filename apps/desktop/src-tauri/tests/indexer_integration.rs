@@ -563,8 +563,8 @@ fn the_reap_and_a_delete_take_a_session_s_linked_issues_with_them() {
 	let (claude_dir, _cwd, store, session_id) = fixture_one_session(tmp.path(), &db);
 	let (indexer, _) = make_indexer(db.clone(), claude_dir.clone());
 	let issue: Issue = serde_json::from_value(serde_json::json!({
-		"workspaceId": "w", "id": "i", "key": "BIL-1", "title": "", "url": "", "stateName": "Todo",
-		"stateKind": "unstarted", "priority": null, "assignee": null, "assignedToMe": false,
+		"tracker": "linear", "workspaceId": "w", "id": "i", "key": "BIL-1", "title": "", "url": "",
+		"stateName": "Todo", "stateKind": "unstarted", "priority": null, "labels": [], "assignee": null, "assignedToMe": false,
 		"excerpt": "", "fetchedAt": 0, "missing": false,
 	}))
 	.expect("issue");
@@ -968,7 +968,7 @@ fn a_row_from_an_older_parser_is_reparsed_exactly_once() {
 		// current, so the next scan skips it and the backfill terminates. The
 		// literal tracks `indexer::PARSE_VERSION`, which is private: a test crate
 		// asserting on it by name would make the constant part of the API.
-		assert_eq!(version, 7);
+		assert_eq!(version, 8);
 		Ok(())
 	})
 	.expect("read version");

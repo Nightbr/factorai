@@ -1,10 +1,11 @@
 //! Issue keys a session names without anybody linking them: in the branch it
-//! works on, and in the Linear URLs of its human's prompts (F34).
+//! works on, and in the issue URLs of its human's prompts (F34).
 //!
 //! **Finding is offline and says nothing.** The indexer reads `BIL-142`, and
-//! `UTF-8` as readily, out of a transcript, and [`remember`] keeps them. Linear
-//! is asked which are issues when the tab is in front ([`super::linear::refresh`]),
-//! and [`settle`] links those.
+//! `UTF-8` as readily, out of a transcript, and [`remember`] keeps them. It does
+//! not know the project's tracker either, so it keeps what any of them could
+//! mean: `feat/93-retries` is `#93` to a forge and nothing to Linear. The tracker
+//! is asked which are issues when the tab is in front, and [`settle`] links those.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -14,7 +15,8 @@ use serde_json::Value;
 
 use crate::db::Db;
 use crate::error::AppResult;
-use crate::models::{GitWorktree, Issue, IssueScope, IssueSource, SessionEvent};
+use crate::models::{GitWorktree, Issue, IssueScope, IssueSource, SessionEvent, Tracker};
+use crate::services::forge_issues::{self, Repository};
 use crate::services::jsonl::{flatten_message_text, title_display};
 use crate::services::linear::{self, Identity, Reference};
 use crate::services::sessions::WorktreeSignals;
@@ -23,7 +25,9 @@ use crate::services::{git, issues, sessions};
 /// The most keys one refresh asks about. The rest wait for the next.
 const MAX_ASKED: usize = 100;
 
-/// A key and where it was read. The workspace is a URL's; a branch has none.
+/// A key and where it was read: Linear's `BIL-142`, a branch's `#93`, or
+/// `octo/billing#93` from a forge's URL, in lower case. **Only a forge's has a
+/// `#`.** The workspace is a URL's, a host for a forge; a branch has none.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct Named {
 	pub key: String,
@@ -31,28 +35,86 @@ pub struct Named {
 	pub workspace_key: String,
 }
 
-/// The keys in a branch name: `feat/bil-142-retries` and `ada-bil-142` both name
-/// BIL-142. A team, a dash and a number, each a whole part of the name.
 fn in_branch(branch: &str) -> Vec<Named> {
+	let keys = keys_in(branch).into_iter().map(|key| key.to_ascii_uppercase());
+	let numbers = numbers_in(branch).into_iter().map(|number| format!("#{number}"));
+	let named = |key| Named { key, source: IssueSource::Branch, workspace_key: String::new() };
+	keys.chain(numbers).map(named).collect()
+}
+
+/// The Linear keys in a branch name: `feat/bil-142-retries` and `ada-bil-142` both
+/// name BIL-142. A team, a dash and a number, each a whole part of the name.
+fn keys_in(branch: &str) -> Vec<String> {
 	let named = |word: &str| {
 		let parts: Vec<&str> = word.split('-').collect();
 		let pairs = parts.windows(2).map(|pair| pair.join("-"));
 		pairs.filter(|key| linear::is_key(key)).collect::<Vec<_>>()
 	};
-	branch
-		.split(|c: char| !c.is_ascii_alphanumeric() && c != '-')
-		.flat_map(named)
-		.map(|key| Named {
-			key: key.to_ascii_uppercase(),
-			source: IssueSource::Branch,
-			workspace_key: String::new(),
+	branch.split(|c: char| !c.is_ascii_alphanumeric() && c != '-').flat_map(named).collect()
+}
+
+/// The issue numbers in a branch name: one that **opens a part** of it, so
+/// `feat/93-retries`, `93-retries` and `fix/93`, or that follows `issue-` or `gh-`
+/// there (ADR-0096). A number is a weak signal, so what reads as a version or a
+/// date is not one: anything under `release/`, `2.0`, `2026-12-22`, `2026/12/22`.
+fn numbers_in(branch: &str) -> Vec<u32> {
+	let branch = branch.to_ascii_lowercase();
+	let parts: Vec<&str> = branch.split('/').collect();
+	let release = parts.iter().position(|part| matches!(*part, "release" | "releases"));
+	let numbered = |at: Option<usize>| {
+		at.and_then(|at| parts.get(at)).is_some_and(|part| opening_number(part).is_some())
+	};
+	let number_of = |(at, part): (usize, &&str)| {
+		if let Some(said) = part.strip_prefix("issue-").or_else(|| part.strip_prefix("gh-")) {
+			return forge_issues::number(opening_number(said)?.0);
+		}
+		let (digits, rest) = opening_number(part)?;
+		let next = rest.get(1..).and_then(|r| r.split(['-', '_', '.']).next()).unwrap_or_default();
+		let dated = !next.is_empty() && next.chars().all(|c| c.is_ascii_digit());
+		let released = release.is_some_and(|release| at > release);
+		if dated || released || numbered(at.checked_sub(1)) || numbered(Some(at + 1)) {
+			return None;
+		}
+		forge_issues::number(digits)
+	};
+	parts.iter().enumerate().filter_map(number_of).collect()
+}
+
+/// The digits that a part of a branch opens with as a word, and what follows.
+fn opening_number(part: &str) -> Option<(&str, &str)> {
+	let end = part.find(|c: char| !c.is_ascii_digit()).unwrap_or(part.len());
+	let (digits, rest) = part.split_at(end);
+	let is_word = !digits.is_empty() && (rest.is_empty() || rest.starts_with(['-', '_']));
+	is_word.then_some((digits, rest))
+}
+
+/// The issues whose URL is in a prompt. A bare key or number does not count:
+/// people mention issues they are not working on.
+fn in_prompt(text: &str) -> Vec<Named> {
+	let mut named = linear_urls(text);
+	named.extend(forge_urls(text));
+	named
+}
+
+/// The forge issue URLs in a prompt, **of any host and repository**: which are
+/// the project's own is known when they are asked about.
+fn forge_urls(text: &str) -> Vec<Named> {
+	text.match_indices("://")
+		.filter_map(|(at, _)| {
+			let url = &text[at + "://".len()..];
+			let end = url.find(|c: char| !c.is_ascii_alphanumeric() && !"./-_~:%".contains(c));
+			let url = url[..end.unwrap_or(url.len())].trim_end_matches(['.', '_', '-', ':']);
+			let (host, path, number) = forge_issues::from_url(url)?;
+			Some(Named {
+				key: format!("{}#{number}", path.to_ascii_lowercase()),
+				source: IssueSource::Prompt,
+				workspace_key: host,
+			})
 		})
 		.collect()
 }
 
-/// The issues whose Linear URL is in a prompt. A bare key does not count: people
-/// mention issues they are not working on.
-fn in_prompt(text: &str) -> Vec<Named> {
+fn linear_urls(text: &str) -> Vec<Named> {
 	text.match_indices("linear.app/")
 		.filter_map(|(at, _)| {
 			let url = &text[at..];
@@ -198,13 +260,49 @@ pub struct Pending {
 	pub seen_at: i64,
 }
 
-/// The keys in scope that this workspace has not answered for, the latest first.
+/// Who is asked about keys, and so which of them are its to answer for.
+pub struct Asking {
+	tracker: Tracker,
+	workspace_id: String,
+	/// What its URLs say, in lower case: `acme`, or a forge's host.
+	workspace_key: String,
+	/// `octo/billing`, in lower case. Empty for Linear.
+	repository: String,
+	/// What `asked_in` keeps. On a forge it is the repository, because `#93` is a
+	/// different issue in another one.
+	pub asker: String,
+}
+
+impl Asking {
+	pub fn linear(workspace: &Identity) -> Self {
+		Self {
+			tracker: Tracker::Linear,
+			workspace_id: workspace.workspace_id.clone(),
+			workspace_key: workspace.workspace_key.to_ascii_lowercase(),
+			repository: String::new(),
+			asker: workspace.workspace_id.clone(),
+		}
+	}
+
+	pub fn forge(repository: &Repository) -> Self {
+		let path = repository.path.to_ascii_lowercase();
+		Self {
+			tracker: repository.tracker,
+			workspace_id: repository.host.clone(),
+			workspace_key: repository.host.clone(),
+			asker: format!("{}/{path}", repository.host),
+			repository: path,
+		}
+	}
+}
+
+/// The keys in scope that this tracker has not answered for, the latest first.
 /// With `again`, also the ones it said are not issues, after those: the refresh
 /// button may be pressed because one now is.
 pub fn pending(
 	conn: &Connection,
-	workspace: &Identity,
 	scope: &IssueScope,
+	asking: &Asking,
 	again: bool,
 ) -> AppResult<Vec<Pending>> {
 	let (in_scope, id) = match scope {
@@ -215,28 +313,51 @@ pub fn pending(
 			id,
 		),
 	};
+	// Which keys are its own, and the issue one of them names. A URL of another
+	// repository is not: a prompt that points at an upstream bug is not about it.
+	let (is_own, names_it) = match asking.tracker {
+		Tracker::Linear => {
+			("?5 = '' AND instr(k.key, '#') = 0 AND k.workspace_key IN ('', ?2)", "i.key = k.key")
+		}
+		Tracker::GitHub => (
+			"((k.workspace_key = '' AND k.key LIKE '#%')
+			  OR (k.workspace_key = ?2 AND substr(k.key, 1, instr(k.key, '#') - 1) = ?5))",
+			"lower(i.key) = ?5 || substr(k.key, instr(k.key, '#'))",
+		),
+	};
 	let sql = format!(
 		"SELECT k.session_id, k.key, k.source, k.workspace_key, k.seen_at FROM session_issue_keys k
-		 WHERE {in_scope} AND k.workspace_key IN ('', ?2)
+		 WHERE {in_scope} AND {is_own}
 		   AND (k.asked_in IS NOT ?3 OR (?4 AND NOT EXISTS (
 		     SELECT 1 FROM session_issues l JOIN issues i USING (tracker, workspace_id, issue_id)
-		     WHERE l.session_id = k.session_id AND l.workspace_id = ?3 AND i.key = k.key)))
+		     WHERE l.session_id = k.session_id AND l.tracker = ?6 AND l.workspace_id = ?7
+		       AND {names_it})))
 		 ORDER BY k.asked_in IS ?3, k.seen_at DESC, k.source DESC"
 	);
-	let url_key = workspace.workspace_key.to_ascii_lowercase();
 	let rows: Vec<Pending> = conn
 		.prepare(&sql)?
-		.query_map(params![id, url_key, workspace.workspace_id, again], |row| {
-			Ok(Pending {
-				session_id: row.get(0)?,
-				named: Named {
-					key: row.get(1)?,
-					source: IssueSource::parse(&row.get::<_, String>(2)?),
-					workspace_key: row.get(3)?,
-				},
-				seen_at: row.get(4)?,
-			})
-		})?
+		.query_map(
+			params![
+				id,
+				asking.workspace_key,
+				asking.asker,
+				again,
+				asking.repository,
+				asking.tracker.as_str(),
+				asking.workspace_id
+			],
+			|row| {
+				Ok(Pending {
+					session_id: row.get(0)?,
+					named: Named {
+						key: row.get(1)?,
+						source: IssueSource::parse(&row.get::<_, String>(2)?),
+						workspace_key: row.get(3)?,
+					},
+					seen_at: row.get(4)?,
+				})
+			},
+		)?
 		.collect::<rusqlite::Result<_>>()?;
 	// By key and not by row: a hundred sessions on `node-20` are one question.
 	let mut keys: HashSet<String> = HashSet::new();
@@ -246,29 +367,24 @@ pub fn pending(
 	Ok(rows.into_iter().filter(asked).collect())
 }
 
-/// Link the keys that turned out to be issues, and note that all were asked.
+/// Link the keys that turned out to be issues, and note that `asker` answered for
+/// all of them. `found` is by the key that was asked about.
 pub fn settle(
 	conn: &mut Connection,
-	workspace_id: &str,
+	asker: &str,
 	asked: &[Pending],
-	found: &[Issue],
+	found: &HashMap<String, Issue>,
 ) -> AppResult<()> {
 	let tx = conn.transaction()?;
 	// The oldest first: what named an issue first is what the card says linked it.
 	for Pending { session_id, named, seen_at } in asked.iter().rev() {
-		// No row is a session deleted, or given its agent's id, while Linear answered.
+		// No row is a session deleted, or given its agent's id, while the tracker answered.
 		let still_here = tx.execute(
 			"UPDATE session_issue_keys SET asked_in = ?5
 			 WHERE session_id = ?1 AND key = ?2 AND source = ?3 AND workspace_key = ?4",
-			params![
-				session_id,
-				named.key,
-				named.source.as_str(),
-				named.workspace_key,
-				workspace_id
-			],
+			params![session_id, named.key, named.source.as_str(), named.workspace_key, asker],
 		)? > 0;
-		if let Some(issue) = found.iter().find(|issue| still_here && issue.key == named.key) {
+		if let Some(issue) = found.get(&named.key).filter(|_| still_here) {
 			issues::link_in(&tx, session_id, issue, named.source, *seen_at)?;
 		}
 	}
@@ -286,16 +402,78 @@ mod tests {
 
 	#[test]
 	fn a_branch_names_a_key_whatever_surrounds_it() {
-		assert_eq!(keys(in_branch("feat/bil-142-stripe-retries")), ["BIL-142"]);
-		assert_eq!(keys(in_branch("ada/BIL-142")), ["BIL-142"]);
-		assert_eq!(keys(in_branch("ada-bil-142")), ["BIL-142"]);
-		assert_eq!(keys(in_branch("bil-142_pay-9")), ["BIL-142", "PAY-9"]);
+		let keys_of = |branch: &str| -> Vec<String> {
+			keys(in_branch(branch)).into_iter().filter(|key| !key.contains('#')).collect()
+		};
+		assert_eq!(keys_of("feat/bil-142-stripe-retries"), ["BIL-142"]);
+		assert_eq!(keys_of("ada/BIL-142"), ["BIL-142"]);
+		assert_eq!(keys_of("ada-bil-142"), ["BIL-142"]);
+		assert_eq!(keys_of("bil-142_pay-9"), ["BIL-142", "PAY-9"]);
 		// The shape is all this checks. Linear says there is no team UTF.
-		assert_eq!(keys(in_branch("fix/utf-8-names")), ["UTF-8"]);
+		assert_eq!(keys_of("fix/utf-8-names"), ["UTF-8"]);
 		for none in ["main", "", "HEAD", "feat/93-linear", "bil-142b", "v2.0-3", "release/2026-12"]
 		{
-			assert_eq!(keys(in_branch(none)), [""; 0], "{none}");
+			assert_eq!(keys_of(none), [""; 0], "{none}");
 		}
+	}
+
+	#[test]
+	fn a_number_counts_where_it_opens_a_part_of_the_branch() {
+		for (branch, number) in [
+			("feat/93-linear-issues", 93),
+			("93-linear-issues", 93),
+			("fix/93", 93),
+			("ada/fix/93_retries", 93),
+			("issue-93", 93),
+			("release/issue-93", 93),
+			("2fa/93-retries", 93),
+			("GH-93-retries", 93),
+			// What an agent that answers an issue calls its branch.
+			("claude/issue-93-20261222-1405", 93),
+		] {
+			assert_eq!(numbers_in(branch), [number], "{branch}");
+			assert_eq!(keys(in_branch(branch)).last(), Some(&format!("#{number}")), "{branch}");
+		}
+		for none in [
+			"main",
+			"",
+			"release/2026-12",
+			"release/93",
+			"Release/93",
+			"release/2026/12",
+			"releases/v2/3-notes",
+			"2026/12/22-notes",
+			"notes/2026/12",
+			"2026-12-22-notes",
+			"v2.0-3",
+			"2.0",
+			"utf-8",
+			"feat/3d-viewer",
+			"feat/bil-142",
+			"fix/0",
+			"fix/093",
+			"fix/12345678901",
+			"é/ü",
+		] {
+			assert_eq!(numbers_in(none), [0; 0], "{none}");
+		}
+	}
+
+	#[test]
+	fn a_prompt_names_a_forges_issue_urls_wherever_they_point() {
+		let text = "Fix https://github.com/Octo/Billing/issues/93#issuecomment-1, see \
+			(https://GitLab.corp:8443/team/sub/svc/-/issues/7?x=1) and \
+			**https://gitlab.com/octo/billing/-/work_items/8**. Not octo/billing#1, \
+			https://github.com/octo/billing/pull/2, https://github.com/octo/billing/issues or \
+			https://github.com/octo/billing/issues/new.";
+		let named: Vec<(String, String)> =
+			in_prompt(text).into_iter().map(|n| (n.workspace_key, n.key)).collect();
+		let expected = [
+			("github.com", "octo/billing#93"),
+			("gitlab.corp", "team/sub/svc#7"),
+			("gitlab.com", "octo/billing#8"),
+		];
+		assert_eq!(named, expected.map(|(host, key)| (host.to_owned(), key.to_owned())));
 	}
 
 	#[test]

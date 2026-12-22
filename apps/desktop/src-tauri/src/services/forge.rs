@@ -61,7 +61,7 @@ headRepository";
 ///
 /// `None` until the first check. Read by [`is_github_host`] — which `git_status`
 /// and `git_graph` reach on every poll through `git::remote_host` — so it must
-/// never spawn; only [`check`] and [`pull_requests`] fill it.
+/// never spawn; only [`check`] and [`refresh_hosts`] fill it.
 static GH_HOSTS: RwLock<Option<HostCache>> = parking_lot::const_rwlock(None);
 
 /// How long [`pull_requests`] trusts the host list before asking `gh` again
@@ -164,7 +164,7 @@ pub fn pull_requests(
 /// Ask `gh` for its hosts when the cache is missing or stale. `true` when it
 /// was asked, so the caller looks again; `false` when there is no `gh`, or the
 /// cache is fresh and already said no.
-fn refresh_hosts(gh_override: Option<&Path>) -> bool {
+pub(crate) fn refresh_hosts(gh_override: Option<&Path>) -> bool {
 	// The read guard is dropped before the spawn: never hold a lock across a
 	// child's wait.
 	let stale = GH_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= HOST_RECHECK);
@@ -372,6 +372,56 @@ pub(crate) fn head_branch(repo: &Repository) -> Option<HeadBranch> {
 	Some(HeadBranch { branch: upstream_branch.unwrap_or(local), remote_url })
 }
 
+/// A remote that names a repository on some host.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ForgeRemote {
+	pub(crate) host: String,
+	/// `octo/billing`, as the URL spells it. On GitLab a path can be longer.
+	pub(crate) path: String,
+}
+
+/// The remotes that could hold a checkout's issues, the likeliest first: the one
+/// `gh repo set-default` chose, `upstream`, `origin`, then the others. In a fork
+/// `upstream` is where the project tracks its work. Reads the configuration only.
+pub(crate) fn issue_remotes(checkout: &str) -> Vec<ForgeRemote> {
+	let Ok(repo) = Repository::discover(checkout) else { return Vec::new() };
+	let Ok(names) = repo.remotes() else { return Vec::new() };
+	let config = repo.config().ok();
+	let mut found: Vec<(u8, ForgeRemote)> = Vec::new();
+	for name in names.iter().filter_map(|name| name.ok().flatten()) {
+		let Some(remote) = repo.find_remote(name).ok() else { continue };
+		let Some(url) = remote.url().ok() else { continue };
+		let (Some(host), Some(path)) = (url_host(url), remote_path(url)) else { continue };
+		let chosen = config
+			.as_ref()
+			.and_then(|c| c.get_string(&format!("remote.{name}.gh-resolved")).ok())
+			.filter(|chosen| !chosen.is_empty());
+		let (rank, path) = match (chosen, name) {
+			// `base` is this remote's own repository; else it is another's name.
+			(Some(chosen), _) if chosen == "base" => (0, path),
+			(Some(chosen), _) => (0, chosen),
+			(None, "upstream") => (1, path),
+			(None, "origin") => (2, path),
+			(None, _) => (3, path),
+		};
+		found.push((rank, ForgeRemote { host, path }));
+	}
+	found.sort_by_key(|(rank, _)| *rank);
+	found.into_iter().map(|(_, remote)| remote).collect()
+}
+
+/// The repository a remote URL names: its whole path, without `.git`. `None` for
+/// one with fewer than two parts.
+pub(crate) fn remote_path(url: &str) -> Option<String> {
+	let path = match url.split_once("://") {
+		Some((_, rest)) => rest.split_once('/')?.1,
+		None => url.split_once(':')?.1,
+	};
+	let path = path.trim_matches('/');
+	let path = path.strip_suffix(".git").unwrap_or(path);
+	path.contains('/').then(|| path.to_string())
+}
+
 /// `origin`, or the first remote when there is none by that name — the same
 /// rule `git::remote_host` uses for the graph's icons.
 fn default_remote(repo: &Repository) -> Option<String> {
@@ -501,9 +551,11 @@ fn after<'a>(line: &'a str, marker: &str) -> Option<&'a str> {
 
 /// What a failed `gh pr list` means, from its exit code and its words. `gh`
 /// exits 4 when authentication is needed; the rest it only says in prose.
-fn classify_failure(code: Option<i32>, stderr: &str) -> PullRequestsStatus {
+pub(crate) fn classify_failure(code: Option<i32>, stderr: &str) -> PullRequestsStatus {
 	let e = stderr.to_ascii_lowercase();
-	if code == Some(4) || e.contains("gh auth login") || e.contains("not logged in") {
+	if code == Some(4)
+		|| ["gh auth login", "not logged in", "http 401"].iter().any(|needle| e.contains(needle))
+	{
 		PullRequestsStatus::SignedOut
 	} else if e.contains("set-default")
 		|| e.contains("default repo")

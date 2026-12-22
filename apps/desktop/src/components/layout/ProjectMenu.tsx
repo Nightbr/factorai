@@ -26,6 +26,7 @@ import { useInstalledAgents } from '@hooks/useInstalledAgents';
 import { useStartSession } from '@hooks/useStartSession';
 import { AgentMark } from '@components/layout/AgentMark';
 import { AGENTS, agentName } from '@lib/agents';
+import { TRACKER_NAME } from '@lib/issues';
 import { queryKeys } from '@lib/queryKeys';
 import { toastFailure } from '@lib/errorToast';
 import { openOutside } from '@lib/openOutside';
@@ -45,6 +46,7 @@ import {
 	Trash2,
 } from 'lucide-react';
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
+import IconGitHub from '~icons/simple-icons/github';
 import IconLinear from '~icons/simple-icons/linear';
 
 /**
@@ -182,7 +184,7 @@ export function ProjectMenu({ project, arrange }: { project: Project; arrange?: 
 	);
 }
 
-const TRACKER_NAME: Record<TrackerChoice, string> = { linear: 'Linear', none: 'None' };
+const TRACKERS: readonly TrackerChoice[] = ['linear', 'github', 'none'];
 
 /** Which issue tracker this project's sessions are linked in (F34). None takes
  *  the Issues tab away. */
@@ -200,8 +202,7 @@ function TrackerSubmenu({ project }: { project: Project }) {
 	});
 	const entries: { value: TrackerChoice | null; name: string }[] = [
 		{ value: null, name: 'Default' },
-		{ value: 'linear', name: TRACKER_NAME.linear },
-		{ value: 'none', name: TRACKER_NAME.none },
+		...TRACKERS.map((value) => ({ value, name: TRACKER_NAME[value] })),
 	];
 
 	return (
@@ -225,6 +226,8 @@ function TrackerSubmenu({ project }: { project: Project }) {
 							<Check />
 						) : value === 'linear' ? (
 							<IconLinear aria-hidden />
+						) : value === 'github' ? (
+							<IconGitHub aria-hidden />
 						) : (
 							<span className="size-4" />
 						)}

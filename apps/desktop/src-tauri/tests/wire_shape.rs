@@ -28,7 +28,7 @@
 use factorai_lib::commands::sidebar::SidebarOrder;
 use factorai_lib::models::{
 	IssueAnswer, IssueScope, LinearState, LinkedIssue, Project, SidebarChild, SidebarRow,
-	TrackerChoice,
+	TrackerChoice, TrackerState,
 };
 
 fn project() -> Project {
@@ -211,15 +211,16 @@ fn an_issue_scope_parses_what_the_renderer_sends() {
 fn a_linked_issue_matches_the_typescript_type() {
 	let json = serde_json::json!({
 		"issue": {
-			"workspaceId": "w", "id": "i", "key": "BIL-1", "title": "T", "url": "u",
-			"stateName": "Todo", "stateKind": "unstarted", "priority": null, "assignee": "ada",
+			"tracker": "github", "workspaceId": "w", "id": "i", "key": "BIL-1", "title": "T", "url": "u",
+			"stateName": "Todo", "stateKind": "unstarted", "priority": null,
+			"labels": ["bug"], "assignee": "ada",
 			"assignedToMe": true, "excerpt": "", "fetchedAt": 1, "missing": false,
 		},
 		"links": [{ "sessionId": "s", "sessionTitle": "", "source": "branch", "linkedAt": 2 }],
 	});
 	let linked: LinkedIssue = serde_json::from_value(json.clone()).expect("parse");
 	assert_eq!(serde_json::to_value(linked).expect("serialize"), json);
-	let answer = IssueAnswer { state: LinearState::KeyRejected, message: None, issues: vec![] };
+	let answer = IssueAnswer { state: TrackerState::KeyRejected, message: None, issues: vec![] };
 	assert_eq!(
 		serde_json::to_value(answer).expect("serialize"),
 		serde_json::json!({ "state": "keyRejected", "message": null, "issues": [] })

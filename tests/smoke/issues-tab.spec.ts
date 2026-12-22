@@ -1,5 +1,12 @@
 import { type Page, expect, test } from '@playwright/test';
-import { FOO_ID, fixtureWithChanges, installMockBridge, type TestFixture } from './fixtures';
+import {
+	FOO_ID,
+	ZULU_ID,
+	fixtureWithChanges,
+	installMockBridge,
+	type TestFixture,
+	zuluProject,
+} from './fixtures';
 
 type Issue = Required<TestFixture>['issues'][number];
 
@@ -9,7 +16,7 @@ type Issue = Required<TestFixture>['issues'][number];
  * The mock bridge answers from the fixture; what Linear returns and how a link
  * is kept is tested in Rust against a stub. What is here is what only the panel
  * decides: whether there is a tab, what the field offers, which card opens, what
- * is typed into the session, and the ways out of a Linear that cannot answer.
+ * is typed into the session, and the ways out of a tracker that cannot answer.
  */
 
 const SESSION_ID = 'session-uuid-001';
@@ -18,6 +25,7 @@ const SESSION = `${PROJECT}/sessions/${SESSION_ID}`;
 
 function issue(key: string, title: string, overrides: Partial<Issue> = {}): Issue {
 	return {
+		tracker: 'linear',
 		workspaceId: 'w-acme',
 		id: `id-${key}`,
 		key,
@@ -26,6 +34,7 @@ function issue(key: string, title: string, overrides: Partial<Issue> = {}): Issu
 		stateName: 'Todo',
 		stateKind: 'unstarted',
 		priority: null,
+		labels: [],
 		assignee: null,
 		assignedToMe: false,
 		excerpt: '',
@@ -61,6 +70,36 @@ function connected(extra: Partial<TestFixture> = {}): TestFixture {
 			message: null,
 		},
 		issues: [RETRIES, QUEUE, FLAKY],
+		...extra,
+	};
+}
+
+const GH_93 = issue('octo/billing#93', 'Retries are doubling invoices', {
+	tracker: 'github',
+	workspaceId: 'github.com',
+	url: 'https://github.com/octo/billing/issues/93',
+	stateName: 'Open',
+	labels: ['bug', 'billing'],
+	assignee: 'ada',
+	assignedToMe: true,
+});
+const GH_OTHER = issue('octo/ledger#7', 'Rounding is off by a cent', {
+	tracker: 'github',
+	workspaceId: 'github.com',
+	url: 'https://github.com/octo/ledger/issues/7',
+	stateName: 'Closed',
+	stateKind: 'completed',
+});
+
+/** Foo is on GitHub and zulu is not, and GitHub is the app's default. */
+function onGitHub(extra: Partial<TestFixture> = {}): TestFixture {
+	const base = fixtureWithChanges();
+	return {
+		...base,
+		projects: [...(base.projects ?? []), zuluProject()],
+		settings: { issuesDefaultTracker: 'github' },
+		repositories: { [FOO_ID]: 'octo/billing' },
+		issues: [GH_93, GH_OTHER, RETRIES],
 		...extra,
 	};
 }
@@ -287,6 +326,59 @@ test.describe('issues tab', () => {
 			'aria-current',
 			'page',
 		);
+	});
+
+	test('@smoke on GitHub a number finds an issue, and its own reads as a number', async ({
+		page,
+	}) => {
+		await installMockBridge(page, onGitHub());
+		await openIssues(page);
+		const field = page.getByRole('combobox', { name: 'Link an issue' });
+		await expect(field).toHaveAttribute('placeholder', 'Link an issue: search, number or URL');
+		await field.click();
+		await expect(page.getByText('Open issues', { exact: true })).toBeVisible();
+		await expect(page.getByTestId('issue-results').getByRole('option')).toHaveText([/^#93/]);
+		await field.fill('93');
+		await expect(page.getByText('Results')).toBeVisible();
+		await field.press('Enter');
+		await expect(page.getByRole('option', { name: /^#93 .*linked/ })).toBeVisible();
+		// Another repository's, by its URL, says whose it is.
+		await field.fill(GH_OTHER.url);
+		await page.getByRole('option', { name: /octo\/ledger#7/ }).click();
+		await field.press('Escape');
+
+		const card = page.getByTestId('issue-list').locator('> li').first();
+		await expect(card.getByRole('button', { name: /^Open #93/ })).toBeVisible();
+		await expect(card).toContainText('Open·bug, billing·You');
+		await expect(card.getByRole('button', { name: 'Open', exact: true })).toBeEnabled();
+		await card.getByRole('button', { name: 'Unlink #93' }).click();
+		await expect(page.getByTestId('issue-list').getByRole('listitem')).toHaveCount(1);
+	});
+
+	test('@smoke a default of GitHub skips a project hosted elsewhere, and a choice says why', async ({
+		page,
+	}) => {
+		await installMockBridge(
+			page,
+			onGitHub({
+				issueRefresh: { state: 'noRepository', message: 'This project has no remote on GitHub.' },
+			}),
+		);
+		await page.goto(`/#/projects/${ZULU_ID}`);
+		await page.getByRole('button', { name: 'Toggle file tree' }).click();
+		await expect(page.getByRole('tab', { name: 'Files' })).toBeVisible();
+		await expect(page.getByRole('tab', { name: 'Issues' })).toHaveCount(0);
+
+		await page.getByTestId(`project-row-${ZULU_ID}`).click({ button: 'right' });
+		await page.getByTestId(`project-tracker-${ZULU_ID}`).hover();
+		await page.getByTestId(`project-tracker-github-${ZULU_ID}`).click();
+		await page.getByRole('tab', { name: 'Issues' }).click();
+		await expect(page.getByTestId('issues-problem')).toHaveText(
+			'This project has no remote on GitHub.',
+		);
+		// Settings is no way out of that, and there is nothing to search.
+		await expect(page.getByRole('button', { name: /Open Settings/ })).toHaveCount(0);
+		await expect(page.getByTestId('issue-search')).toHaveCount(0);
 	});
 
 	test('@smoke a project can choose no tracker, and the app a default', async ({ page }) => {

@@ -1,17 +1,22 @@
 //! Linking issues to sessions and keeping them current (F34), against the stub.
 
+mod issue_rows;
 mod linear_stub;
 
+use std::collections::HashMap;
 use std::sync::Arc;
 
 use factorai_lib::db::Db;
 use factorai_lib::models::{
-	Issue, IssueScope, IssueSource, IssueStateKind, LinearState, LinkedIssue, SettingKey,
-	TrackerChoice,
+	Issue, IssueScope, IssueSource, IssueStateKind, LinkedIssue, SettingKey, Tracker,
+	TrackerChoice, TrackerState,
 };
-use factorai_lib::services::linear::{self, AgentLink, Client};
+use factorai_lib::services::issues::AgentLink;
+use factorai_lib::services::linear::{self, Client};
 use factorai_lib::services::secrets::SecretError;
-use factorai_lib::services::{issue_keys, issues, profiles, settings};
+use factorai_lib::services::trackers::Hosts;
+use factorai_lib::services::{issue_keys, issues, settings, trackers};
+use issue_rows::{index_session, named};
 use linear_stub::{acme, offline, refused, stub, stub_by, workspace, world, World};
 use parking_lot::Mutex;
 use serde_json::{json, Value};
@@ -41,6 +46,7 @@ fn not_found() -> (u16, String) {
 
 fn issue(key: &str, fetched_at: i64) -> Issue {
 	Issue {
+		tracker: Tracker::Linear,
 		workspace_id: "w-acme".into(),
 		id: format!("id-{key}"),
 		key: key.into(),
@@ -49,6 +55,7 @@ fn issue(key: &str, fetched_at: i64) -> Issue {
 		state_name: "Todo".into(),
 		state_kind: IssueStateKind::Unstarted,
 		priority: None,
+		labels: vec![],
 		assignee: None,
 		assigned_to_me: false,
 		excerpt: String::new(),
@@ -62,7 +69,7 @@ fn session(id: &str) -> IssueScope {
 }
 
 fn linked(db: &Db, scope: &IssueScope) -> Vec<LinkedIssue> {
-	db.read(|conn| issues::linked(conn, scope)).expect("linked")
+	db.read(|conn| issues::linked(conn, Tracker::Linear, scope)).expect("linked")
 }
 
 fn keys(db: &Db, scope: &IssueScope) -> Vec<String> {
@@ -74,7 +81,8 @@ fn link(db: &Db, id: &str, key: &str, source: IssueSource, now: i64) -> bool {
 }
 
 fn unlink(db: &Db, id: &str, key: &str) {
-	db.with(|conn| issues::unlink(conn, id, "w-acme", &format!("id-{key}"), 50)).expect("unlink")
+	db.with(|conn| issues::unlink(conn, id, Tracker::Linear, "w-acme", &format!("id-{key}"), 50))
+		.expect("unlink")
 }
 
 async fn refresh(
@@ -82,7 +90,7 @@ async fn refresh(
 	client: &Client,
 	scope: IssueScope,
 	by_hand: bool,
-) -> (LinearState, Option<String>) {
+) -> (TrackerState, Option<String>) {
 	let answer =
 		linear::refresh(w.db.clone(), w.secrets.clone(), client, scope, by_hand, 100).await;
 	let answer = answer.expect("refresh");
@@ -91,32 +99,6 @@ async fn refresh(
 
 async fn search(w: &World, client: &Client, text: &str) -> factorai_lib::models::IssueAnswer {
 	linear::search(w.db.clone(), w.secrets.clone(), client, text, 100).await.expect("search")
-}
-
-/// A project with one session, the least that `sessions` needs.
-fn index_session(db: &Db, project: &str, id: &str, title: &str) {
-	let store = std::path::Path::new("/nonexistent-store");
-	let profile = profiles::ensure_default(db, store).expect("default profile");
-	db.with(|conn| {
-		conn.execute(
-			"INSERT OR IGNORE INTO projects(id, real_path, display_name, opened_at)
-			 VALUES (?1, '/code/' || ?1, ?1, 0)",
-			[project],
-		)?;
-		conn.execute(
-			"INSERT INTO discovered_projects(profile_id, key, real_path, project_id)
-			 VALUES (?1, ?2, '/code/' || ?3, ?3)",
-			[&profile.id, id, project],
-		)?;
-		conn.execute(
-			"INSERT INTO sessions(id, discovered_id, title, created_at, updated_at, turn_count,
-			                      file_mtime, file_size)
-			 VALUES (?1, (SELECT id FROM discovered_projects WHERE key = ?1), ?2, 0, 0, 0, 0, 0)",
-			[id, title],
-		)?;
-		Ok(())
-	})
-	.expect("index a session");
 }
 
 #[tokio::test]
@@ -151,7 +133,7 @@ async fn a_refresh_keeps_what_linear_says_and_marks_what_it_no_longer_has() {
 	link(&w.db, "s1", "BIL-1", IssueSource::Hand, 10);
 	link(&w.db, "s1", "BIL-2", IssueSource::Hand, 11);
 
-	assert_eq!(refresh(&w, &client, session("s1"), false).await, (LinearState::Connected, None));
+	assert_eq!(refresh(&w, &client, session("s1"), false).await, (TrackerState::Connected, None));
 	let _connect = requests.recv().expect("connect");
 	let asked = requests.recv().expect("refresh").1;
 	assert!(asked.contains("id-BIL-1") && asked.contains("id-BIL-2"), "one request for both");
@@ -177,7 +159,7 @@ async fn offline_the_last_answer_stays() {
 	link(&w.db, "s1", "BIL-1", IssueSource::Hand, 10);
 
 	let (state, message) = refresh(&w, &offline(), session("s1"), false).await;
-	assert_eq!(state, LinearState::Unreachable);
+	assert_eq!(state, TrackerState::Unreachable);
 	assert!(message.is_some());
 	let kept = linked(&w.db, &session("s1"));
 	assert_eq!((kept[0].issue.fetched_at, kept[0].issue.missing), (10, false));
@@ -197,13 +179,13 @@ async fn a_poll_does_not_ask_a_keychain_that_refused_twice() {
 
 	for _ in 0..3 {
 		let (state, _) = refresh(&w, &client, session("s1"), false).await;
-		assert_eq!(state, LinearState::KeyUnavailable);
+		assert_eq!(state, TrackerState::KeyUnavailable);
 	}
 	assert_eq!(*w.keychain.calls.lock() - before, 1);
 
 	*w.keychain.fails.lock() = None;
 	let (state, _) = refresh(&w, &client, session("s1"), true).await;
-	assert_eq!(state, LinearState::Connected, "the refresh button asks again");
+	assert_eq!(state, TrackerState::Connected, "the refresh button asks again");
 }
 
 #[tokio::test]
@@ -214,21 +196,21 @@ async fn a_refused_key_is_read_afresh_the_next_time() {
 	w.connect(&client, "old").await;
 	link(&w.db, "s1", "BIL-1", IssueSource::Hand, 10);
 	let (state, _) = refresh(&w, &client, session("s1"), false).await;
-	assert_eq!(state, LinearState::KeyRejected);
+	assert_eq!(state, TrackerState::KeyRejected);
 
 	w.keychain.items.lock().insert("linear-w-acme".into(), "new".into());
 	let (state, _) = refresh(&w, &client, session("s1"), false).await;
-	assert_eq!(state, LinearState::Connected);
+	assert_eq!(state, TrackerState::Connected);
 	assert_eq!(requests.iter().nth(2).expect("request").0.as_deref(), Some("new"));
 }
 
 #[tokio::test]
 async fn nothing_linked_is_nothing_to_ask() {
 	let (_tmp, w) = world();
-	assert_eq!(refresh(&w, &offline(), session("s1"), false).await.0, LinearState::NotConnected);
+	assert_eq!(refresh(&w, &offline(), session("s1"), false).await.0, TrackerState::NotConnected);
 	let (client, _requests) = stub(vec![acme("Acme")]);
 	w.connect(&client, "k").await;
-	assert_eq!(refresh(&w, &offline(), session("s1"), false).await.0, LinearState::Connected);
+	assert_eq!(refresh(&w, &offline(), session("s1"), false).await.0, TrackerState::Connected);
 }
 
 #[tokio::test]
@@ -245,7 +227,7 @@ async fn a_search_is_mine_then_one_issue_then_the_workspace() {
 	]);
 	w.connect(&client, "k").await;
 	let found = |answer: factorai_lib::models::IssueAnswer| {
-		assert_eq!((answer.state, answer.message), (LinearState::Connected, None));
+		assert_eq!((answer.state, answer.message), (TrackerState::Connected, None));
 		answer.issues.into_iter().map(|i| i.key).collect::<Vec<_>>()
 	};
 
@@ -351,7 +333,7 @@ async fn links_follow_a_session_to_its_agents_id_and_go_with_it() {
 #[tokio::test]
 async fn the_default_tracker_is_linear_once_connected_unless_chosen() {
 	let (_tmp, w) = world();
-	let default = || w.db.read(issues::default_tracker).expect("default");
+	let default = || w.db.read(trackers::default_choice).expect("default");
 	assert_eq!(default(), TrackerChoice::None);
 	let (client, _requests) = stub(vec![acme("Acme")]);
 	w.connect(&client, "k").await;
@@ -376,10 +358,10 @@ async fn the_refresh_button_opens_a_refused_key_with_nothing_linked() {
 	let (client, requests) = stub(vec![]);
 
 	let (state, _) = refresh(&w, &client, session("s1"), true).await;
-	assert_eq!(state, LinearState::KeyUnavailable);
+	assert_eq!(state, TrackerState::KeyUnavailable);
 	*w.keychain.fails.lock() = None;
 	let (state, _) = refresh(&w, &client, session("s1"), true).await;
-	assert_eq!(state, LinearState::Connected);
+	assert_eq!(state, TrackerState::Connected);
 	assert!(requests.try_recv().is_err(), "there is no issue to ask about");
 }
 
@@ -400,27 +382,13 @@ fn a_project_keeps_the_tracker_chosen_for_it_until_it_is_cleared() {
 	};
 	assert_eq!(tracker(), None);
 	for choice in [Some(TrackerChoice::None), Some(TrackerChoice::Linear), None] {
-		w.db.with(|conn| issues::set_project_tracker(conn, "p", choice)).expect("choose");
+		w.db.with(|conn| trackers::set_choice(conn, "p", choice)).expect("choose");
 		assert_eq!(tracker(), choice);
 		// Nothing is connected, so the app's default is none.
-		let used = w.db.read(|conn| issues::tracker_of(conn, "p")).expect("tracker");
-		assert_eq!(used, choice.unwrap_or(TrackerChoice::None));
+		let used = trackers::source(&w.db, "p", Hosts::Known).expect("source").tracker();
+		let linear = choice == Some(TrackerChoice::Linear);
+		assert_eq!(used, linear.then_some(Tracker::Linear));
 	}
-}
-
-/// What the indexer would have noted for a session.
-fn named(db: &Db, id: &str, of: &[(&str, IssueSource, &str)]) {
-	let named = of.iter().zip(1..).map(|((key, source, workspace), at)| {
-		let (key, workspace_key) = ((*key).to_owned(), (*workspace).to_owned());
-		(issue_keys::Named { key, source: *source, workspace_key }, at)
-	});
-	db.with_mut(|conn| {
-		let tx = conn.transaction()?;
-		issue_keys::remember(&tx, id, &named.collect())?;
-		tx.commit()?;
-		Ok(())
-	})
-	.expect("remember");
 }
 
 #[tokio::test]
@@ -450,7 +418,7 @@ async fn a_named_key_links_when_linear_knows_it_and_is_asked_about_once() {
 	);
 	let _connect = requests.recv().expect("connect");
 
-	assert_eq!(refresh(&w, &client, session("s1"), false).await, (LinearState::Connected, None));
+	assert_eq!(refresh(&w, &client, session("s1"), false).await, (TrackerState::Connected, None));
 	let asked: Value = serde_json::from_str(&requests.recv().expect("keys").1).expect("json");
 	let of = |team: &str, numbers: Value| json!({ "team": { "key": { "eq": team } }, "number": { "in": numbers } });
 	assert_eq!(
@@ -484,7 +452,7 @@ async fn an_unanswered_key_is_asked_about_again() {
 		stub(vec![acme("Acme"), refused(), nodes(&[node("BIL-1", "started")])]);
 	w.connect(&client, "k").await;
 	named(&w.db, "s1", &[("BIL-1", IssueSource::Branch, "")]);
-	assert_eq!(refresh(&w, &client, session("s1"), false).await.0, LinearState::KeyRejected);
+	assert_eq!(refresh(&w, &client, session("s1"), false).await.0, TrackerState::KeyRejected);
 	assert!(keys(&w.db, &session("s1")).is_empty());
 	refresh(&w, &client, session("s1"), false).await;
 	assert_eq!(keys(&w.db, &session("s1")), ["BIL-1"]);
@@ -505,7 +473,7 @@ async fn one_failed_question_does_not_cost_the_other_its_answer() {
 		link(&w.db, "s1", "BIL-1", IssueSource::Hand, 10);
 		named(&w.db, "s1", &[("BIL-2", IssueSource::Branch, "")]);
 		let (state, message) = refresh(&w, &client, session("s1"), false).await;
-		assert!(state == LinearState::Unreachable && message.is_some());
+		assert!(state == TrackerState::Unreachable && message.is_some());
 		let now = linked(&w.db, &session("s1"));
 		let of_1 = now.iter().find(|l| l.issue.key == "BIL-1").expect("BIL-1");
 		assert_eq!(of_1.issue.title == "Title of BIL-1", by_name_fails);
@@ -523,10 +491,9 @@ async fn a_new_key_is_asked_about_before_the_ones_that_were_not_issues() {
 	index_session(&w.db, "p2", "s3", "Elsewhere");
 	let connection = w.db.read(linear::stored).expect("stored").expect("a connection");
 	let scope = IssueScope::Project("p1".into());
+	let acme = issue_keys::Asking::linear(&connection.identity);
 	let pending = |again| {
-		let read = |conn: &rusqlite::Connection| {
-			issue_keys::pending(conn, &connection.identity, &scope, again)
-		};
+		let read = |conn: &rusqlite::Connection| issue_keys::pending(conn, &scope, &acme, again);
 		w.db.read(read).expect("pending")
 	};
 	let of = |n: usize| format!("NODE-{n}");
@@ -538,7 +505,8 @@ async fn a_new_key_is_asked_about_before_the_ones_that_were_not_issues() {
 	let first = pending(false);
 	assert_eq!(first.len(), 200, "a hundred keys, each named by two sessions");
 	let settle = |asked: &[issue_keys::Pending]| {
-		w.db.with_mut(|conn| issue_keys::settle(conn, "w-acme", asked, &[])).expect("settle");
+		w.db.with_mut(|conn| issue_keys::settle(conn, "w-acme", asked, &HashMap::new()))
+			.expect("settle");
 	};
 	settle(&first);
 	settle(&pending(false));

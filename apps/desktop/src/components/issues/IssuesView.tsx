@@ -1,4 +1,12 @@
-import type { Issue, IssueAnswer, IssueScope, IssueSource, LinkedIssue } from '@factorai/types';
+import type {
+	Issue,
+	IssueAnswer,
+	IssueScope,
+	IssueSource,
+	LinkedIssue,
+	Tracker,
+	TrackerState,
+} from '@factorai/types';
 import { Button, IconButton } from '@factorai/ui';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from '@tanstack/react-router';
@@ -19,11 +27,12 @@ import { IssueSearch } from '@components/issues/IssueSearch';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
 import { pooledTerminal } from '@components/terminal/Terminal';
 import { useActiveProject } from '@hooks/useActiveProject';
+import { useIssueTracker } from '@hooks/useIssueTracker';
 import { useIssueScope, useLinkedIssues } from '@hooks/useLinkedIssues';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { formatError } from '@lib/errors';
 import { formatRelative } from '@lib/format';
-import { promptLine } from '@lib/issues';
+import { opens, promptLine, shownKey, TRACKER_NAME, TRACKER_TERMS } from '@lib/issues';
 import { openOutside } from '@lib/openOutside';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
@@ -35,19 +44,46 @@ import { useTerminalStore } from '@store/terminalStore';
  */
 export function IssuesView() {
 	const scope = useIssueScope();
-	if (!scope) return <Empty>Select a project to see its issues.</Empty>;
-	// Keyed, so that nothing typed or folded for one session shows on the next.
-	return <ScopedIssues key={`${scope.kind}:${scope.id}`} scope={scope} />;
+	const { projectId } = useActiveProject();
+	const source = useIssueTracker();
+	if (!scope || !projectId) return <Empty>Select a project to see its issues.</Empty>;
+	if (!source?.tracker) return <Empty>Looking for issues…</Empty>;
+	const { tracker, repository } = source;
+	return (
+		<ScopedIssues
+			// Keyed, so that nothing typed or folded for one session shows on the next.
+			key={`${tracker}:${scope.kind}:${scope.id}`}
+			projectId={projectId}
+			tracker={tracker}
+			repository={repository}
+			scope={scope}
+		/>
+	);
 }
 
-function ScopedIssues({ scope }: { scope: IssueScope }) {
+/** Nothing can be found until something is done outside the tab. With nothing
+ *  linked either, a field would only say the same again. */
+const BARRED: readonly TrackerState[] = ['cliMissing', 'signedOut', 'noRepository'];
+
+function ScopedIssues({
+	projectId,
+	tracker,
+	repository,
+	scope,
+}: {
+	projectId: string;
+	tracker: Tracker;
+	/** On a forge, where the project's own issues are. */
+	repository: string | null;
+	scope: IssueScope;
+}) {
 	const queryClient = useQueryClient();
-	const { linked, answer, error } = useLinkedIssues(scope);
+	const { linked, answer, error } = useLinkedIssues(projectId, { tracker, repository }, scope);
 	const view = useRef<HTMLDivElement>(null);
 	const [searching, setSearching] = useState(false);
 	const linkedIds = useMemo(() => new Set(linked?.map((l) => l.issue.id)), [linked]);
 	const onSettled = () =>
-		queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(scope) });
+		queryClient.invalidateQueries({ queryKey: queryKeys.linkedIssues(tracker, scope) });
 	const link = useMutation({
 		mutationFn: (issue: Issue) => cmd.linkIssue(scope.id, issue),
 		onMutate: (): void => unlink.reset(),
@@ -66,14 +102,19 @@ function ScopedIssues({ scope }: { scope: IssueScope }) {
 	if (!linked || (!answer && !error && linked.length === 0))
 		return <Empty>Looking for issues…</Empty>;
 	if (answer?.state === 'notConnected') return <NotConnected />;
+	if (answer && linked.length === 0 && BARRED.includes(answer.state))
+		return <Problem answer={answer} tracker={tracker} linked={linked} />;
 	const inSession = scope.kind === 'session';
 	const failure = link.error ?? unlink.error ?? error;
 
 	return (
 		<div ref={view} tabIndex={-1} data-testid="issues-view" className="outline-none">
-			{answer && <Problem answer={answer} linked={linked} />}
+			{answer && <Problem answer={answer} tracker={tracker} linked={linked} />}
 			{inSession && (
 				<IssueSearch
+					projectId={projectId}
+					tracker={tracker}
+					repository={repository}
 					open={searching}
 					onOpen={setSearching}
 					linkedIds={linkedIds}
@@ -98,6 +139,7 @@ function ScopedIssues({ scope }: { scope: IssueScope }) {
 						<IssueCard
 							key={l.issue.id}
 							linked={l}
+							repository={repository}
 							defaultOpen={i === 0}
 							sessionId={inSession ? scope.id : null}
 							onUnlink={() => unlink.mutate(l.issue)}
@@ -129,17 +171,33 @@ function NotConnected() {
 	);
 }
 
-/** Why Linear is not answering, over what it said last. */
-function Problem({ answer, linked }: { answer: IssueAnswer; linked: LinkedIssue[] }) {
+/** The states that Settings › Integrations is the way out of. */
+const SETTLED_IN_SETTINGS: readonly TrackerState[] = [
+	'keyRejected',
+	'keyUnavailable',
+	'cliMissing',
+	'signedOut',
+];
+
+/** Why the tracker is not answering, over what it said last. */
+function Problem({
+	answer,
+	tracker,
+	linked,
+}: {
+	answer: IssueAnswer;
+	tracker: Tracker;
+	linked: LinkedIssue[];
+}) {
 	if (answer.state === 'connected') return null;
-	// One Linear no longer has stopped being described when it went.
+	// One the tracker no longer has stopped being described when it went.
 	const known = linked.filter((l) => !l.issue.missing);
 	const since = Math.min(...known.map((l) => l.issue.fetchedAt));
 	const last = Number.isFinite(since) ? ` Showing what it said ${formatRelative(since)}.` : '';
 	return (
 		<div data-testid="issues-problem" className="space-y-2 px-3 py-2">
-			<p className="text-muted-foreground text-xs">{`${answer.message ?? 'Linear did not answer.'}${last}`}</p>
-			{answer.state !== 'unreachable' && <SettingsButton />}
+			<p className="text-muted-foreground text-xs">{`${answer.message ?? `${TRACKER_NAME[tracker]} did not answer.`}${last}`}</p>
+			{SETTLED_IN_SETTINGS.includes(answer.state) && <SettingsButton />}
 		</div>
 	);
 }
@@ -153,11 +211,13 @@ const SOURCE: Record<IssueSource, { icon: LucideIcon; label: string }> = {
 
 function IssueCard({
 	linked: { issue, links },
+	repository,
 	defaultOpen,
 	sessionId,
 	onUnlink,
 }: {
 	linked: LinkedIssue;
+	repository: string | null;
 	defaultOpen: boolean;
 	/** The session in front, or null on a project page. */
 	sessionId: string | null;
@@ -167,6 +227,7 @@ function IssueCard({
 	const [chosen, setChosen] = useState<boolean | null>(null);
 	const open = chosen ?? defaultOpen;
 	const bodyId = `issue-${issue.id}-body`;
+	const key = shownKey(issue, repository);
 	const link = links[0];
 	const source = link && SOURCE[link.source];
 
@@ -184,12 +245,16 @@ function IssueCard({
 					className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
 					aria-hidden
 				/>
-				<IssueLine issue={issue} />
+				<IssueLine issue={issue} repository={repository} />
 			</button>
 			<div id={bodyId} hidden={!open} className="space-y-2 border-border border-t px-2 py-2">
 				<p className="flex flex-wrap items-center gap-x-1.5 text-muted-foreground text-xs">
 					<span className={ISSUE_STATE[issue.stateKind].tone}>{issue.stateName}</span>
-					{[issue.priority, issue.assignedToMe ? 'You' : issue.assignee].map(
+					{[
+						issue.priority,
+						issue.labels.join(', '),
+						issue.assignedToMe ? 'You' : issue.assignee,
+					].map(
 						(fact) =>
 							fact && (
 								<span key={fact} className="flex items-center gap-x-1.5">
@@ -200,9 +265,7 @@ function IssueCard({
 					)}
 				</p>
 				{issue.missing && (
-					<p className="text-muted-foreground text-xs">
-						Linear no longer has this issue, or your key cannot see it.
-					</p>
+					<p className="text-muted-foreground text-xs">{TRACKER_TERMS[issue.tracker].gone}</p>
 				)}
 				{issue.excerpt && (
 					<p className="line-clamp-4 break-words text-secondary-foreground text-xs">
@@ -215,7 +278,7 @@ function IssueCard({
 							<source.icon className="size-3.5 shrink-0" aria-hidden />
 							<span className="min-w-0 flex-1 truncate">{source.label}</span>
 							<IconButton
-								aria-label={`Unlink ${issue.key}`}
+								aria-label={`Unlink ${key}`}
 								title="Unlink from this session"
 								onClick={onUnlink}
 							>
@@ -227,12 +290,12 @@ function IssueCard({
 					<LinkedSessions linked={links} />
 				)}
 				<div className="flex flex-wrap gap-2">
-					{sessionId && <AddToPrompt sessionId={sessionId} issue={issue} />}
+					{sessionId && <AddToPrompt sessionId={sessionId} issue={{ ...issue, key }} />}
 					<Button
 						variant="outline"
 						size="sm"
 						className="gap-1.5"
-						disabled={!isLinearUrl(issue.url)}
+						disabled={!opens(issue)}
 						onClick={() => openOutside(issue.url)}
 					>
 						<ExternalLink aria-hidden /> Open
@@ -243,18 +306,19 @@ function IssueCard({
 	);
 }
 
-/** The shell scope that opens a link also accepts absolute paths. */
-function isLinearUrl(url: string): boolean {
-	return url.startsWith('https://linear.app/');
-}
-
 /**
  * Type the issue into the session, and leave sending it to the human (F34).
  *
  * **Not while the agent is asking something.** Its question takes single keys,
  * and the digits of an issue's key would answer it.
  */
-function AddToPrompt({ sessionId, issue }: { sessionId: string; issue: Issue }) {
+function AddToPrompt({
+	sessionId,
+	issue,
+}: {
+	sessionId: string;
+	issue: Pick<Issue, 'key' | 'title' | 'url'>;
+}) {
 	const live = useTerminalStore((s) => s.bySession[sessionId]);
 	const running = live !== undefined && live.status !== 'stopped';
 	// Codex says so with a signal, Claude with a named reason (`lib/attention.ts`).

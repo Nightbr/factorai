@@ -10,6 +10,7 @@ export function IntegrationCard({
 	id,
 	icon: Icon,
 	name,
+	provides,
 	version,
 	badge,
 	muted,
@@ -20,6 +21,8 @@ export function IntegrationCard({
 	id: string;
 	icon: ComponentType<SVGProps<SVGSVGElement>>;
 	name: string;
+	/** What a session gets from it: "Pull requests, issues". */
+	provides: string;
 	version?: string | null;
 	badge?: ReactNode;
 	muted?: boolean;
@@ -50,7 +53,9 @@ export function IntegrationCard({
 						aria-hidden
 					/>
 					<Icon className="size-4 shrink-0" aria-hidden />
-					<span className="min-w-0 flex-1 truncate text-sm">{name}</span>
+					<span className="min-w-0 flex-1 truncate text-sm">
+						{name} <span className="pl-1 text-muted-foreground text-xs">{provides}</span>
+					</span>
 					{version && <span className="font-mono text-muted-foreground text-xs">{version}</span>}
 					{badge}
 				</button>

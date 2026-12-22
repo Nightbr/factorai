@@ -1,6 +1,6 @@
 import type { Issue, IssueStateKind, LinkedIssue } from '@factorai/types';
 import { describe, expect, it } from 'vitest';
-import { openFirst, promptLine } from './issues';
+import { openFirst, opens, promptLine, shownKey } from './issues';
 
 function linked(key: string, stateKind: IssueStateKind, missing = false): LinkedIssue {
 	const issue = { key, stateKind, missing } as Issue;
@@ -34,5 +34,34 @@ describe('promptLine', () => {
 		const title = 'Retries\r\nrm -rf /\u001b[201~\u2028are\u0000 \u202edoubled\u009b2J';
 		const line = promptLine({ key: 'BIL-142', title, url });
 		expect(line).toBe(`BIL-142 Retries rm -rf / [201~ are doubled 2J ${url} `);
+	});
+});
+
+describe('shownKey', () => {
+	it('is the number in the project’s own repository, and says whose otherwise', () => {
+		expect(shownKey({ key: 'Octo/Billing#93' }, 'octo/billing')).toBe('#93');
+		expect(shownKey({ key: 'octo/ledger#7' }, 'octo/billing')).toBe('octo/ledger#7');
+		expect(shownKey({ key: 'octo/billing#93' }, null)).toBe('octo/billing#93');
+		expect(shownKey({ key: 'BIL-142' }, null)).toBe('BIL-142');
+	});
+});
+
+describe('opens', () => {
+	const on = (tracker: 'linear' | 'github', workspaceId: string, url: string) =>
+		opens({ tracker, workspaceId, url });
+
+	it('takes https on the tracker’s own host and nothing else', () => {
+		expect(on('linear', 'w-acme', 'https://linear.app/acme/issue/BIL-1')).toBe(true);
+		expect(on('github', 'github.com', 'https://github.com/o/r/issues/1')).toBe(true);
+		expect(on('github', 'ghe.corp', 'https://ghe.corp:8443/o/r/issues/1')).toBe(true);
+		for (const url of [
+			'/etc/passwd',
+			'file:///etc/passwd',
+			'http://github.com/o/r/issues/1',
+			'https://github.com.evil.test/o/r/issues/1',
+			'https://github.com@evil.test/o/r/issues/1',
+		]) {
+			expect(on('github', 'github.com', url), url).toBe(false);
+		}
 	});
 });

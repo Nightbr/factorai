@@ -5,13 +5,15 @@ import { IDS, world } from './world';
 
 type Issue = Required<TestFixture>['issues'][number];
 
-/** The Issues tab and Linear's card (guide: files/issues.md), in billing-api. */
+/** The Issues tab, for Linear and for GitHub, and Linear's card (guide:
+ *  files/issues.md), in billing-api. */
 
 const SESSION = `${IDS.billing.slice(0, 8)}-5e55-4000-8000-000000000001`;
 const MINUTE = 60_000;
 
 function issue(key: string, title: string, over: Partial<Issue>): Issue {
 	return {
+		tracker: 'linear',
 		workspaceId: 'w-acme',
 		id: `id-${key}`,
 		key,
@@ -20,6 +22,7 @@ function issue(key: string, title: string, over: Partial<Issue>): Issue {
 		stateName: 'Todo',
 		stateKind: 'unstarted',
 		priority: null,
+		labels: [],
 		assignee: null,
 		assignedToMe: false,
 		excerpt: '',
@@ -75,8 +78,68 @@ test('issues: the tab, two linked issues', async ({ page }) => {
 	await shot(page, 'issues-tab', await around([page.getByTestId('file-tree-panel')], 0));
 });
 
+test('issues: the tab on GitHub', async ({ page }) => {
+	const onGitHub = (number: number, title: string, over: Partial<Issue>) =>
+		issue(`octo/billing-api#${number}`, title, {
+			tracker: 'github',
+			workspaceId: 'github.com',
+			url: `https://github.com/octo/billing-api/issues/${number}`,
+			stateName: 'Open',
+			...over,
+		});
+	await installMockBridge(page, {
+		...world(),
+		settings: { issuesDefaultTracker: 'github' },
+		repositories: { [IDS.billing]: 'octo/billing-api' },
+		issues: [
+			onGitHub(142, 'Retried webhooks write a second invoice', {
+				labels: ['bug', 'webhooks'],
+				assignee: 'ada',
+				assignedToMe: true,
+				excerpt:
+					'A delivery the provider retries is handled twice, so the customer gets two invoices for one payment.',
+			}),
+			onGitHub(96, 'Retry queue has no dead letter', {
+				stateName: 'Closed',
+				stateKind: 'completed',
+				assignee: 'grace',
+			}),
+		],
+		issueLinks: {
+			[SESSION]: [
+				{
+					issueId: 'id-octo/billing-api#142',
+					source: 'branch',
+					linkedAt: Date.now() - 9 * MINUTE,
+				},
+				{
+					issueId: 'id-octo/billing-api#96',
+					source: 'agent',
+					linkedAt: Date.now() - 4 * MINUTE,
+				},
+			],
+		},
+	});
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await page.getByRole('tab', { name: 'Issues' }).click();
+	await expect(page.getByTestId('issue-list')).toContainText('bug, webhooks');
+	await shot(page, 'issues-github', await around([page.getByTestId('file-tree-panel')], 0));
+});
+
 test('issues: Linear connected in Settings › Integrations', async ({ page }) => {
-	await installMockBridge(page, fixture());
+	const cli = (bin: string, version: string, host: string) => ({
+		state: 'connected' as const,
+		binaryPath: `/usr/bin/${bin}`,
+		version,
+		hosts: [{ host, login: 'ada-lovelace', active: true, ok: true }],
+	});
+	await installMockBridge(page, {
+		...fixture(),
+		ghStatus: cli('gh', '2.63.0', 'github.com'),
+		glabStatus: cli('glab', '1.140.0', 'gitlab.com'),
+	});
 	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
 	await expect(page.locator('.xterm').first()).toBeVisible();
 	await page.getByTestId('open-settings').click();
@@ -85,7 +148,7 @@ test('issues: Linear connected in Settings › Integrations', async ({ page }) =
 	const linear = modal.getByTestId('settings-linear-state');
 	await expect(linear).toHaveText('Connected');
 	await linear.click();
-	await modal.getByTestId('settings-linear-disconnect').scrollIntoViewIfNeeded();
+	await expect(modal.getByTestId('settings-linear-disconnect')).toBeVisible();
 	await modal.locator('#settings-default-tracker').scrollIntoViewIfNeeded();
 	await shot(page, 'issues-connect', await around([modal], 0));
 });

@@ -472,14 +472,15 @@ linear_connect(key: String) -> LinearStatus                   // this attempt's;
 linear_disconnect() -> LinearStatus                           // `message` when the key could not be deleted
 
 // issues (F34). The scope is `{ kind: 'session' | 'project', id }`. The first
-// reads the store and answers offline; the next two ask Linear, and like the
-// commands above their failures are states.
-linked_issues(scope: IssueScope) -> Vec<LinkedIssue>          // latest link first
-refresh_issues(scope: IssueScope, by_hand: bool) -> IssueAnswer // stores what Linear says; `issues` is empty
-search_issues(text: String) -> IssueAnswer                    // '' = yours and open; a key or URL; else a search
+// reads the store and answers offline; the next two ask the project's tracker,
+// and like the commands above their failures are states.
+linked_issues(tracker: Tracker, scope: IssueScope) -> Vec<LinkedIssue> // latest link first
+refresh_issues(project_id: String, scope: IssueScope, by_hand: bool) -> IssueAnswer // stores the answer; `issues` is empty
+search_issues(project_id: String, text: String) -> IssueAnswer // '' = open ones; a key, number or URL; else a search
 link_issue(session_id: String, issue: Issue)                  // by hand, so it undoes an unlink
-unlink_issue(session_id: String, workspace_id: String, issue_id: String)
+unlink_issue(session_id: String, tracker: Tracker, workspace_id: String, issue_id: String)
 default_tracker() -> TrackerChoice                            // the setting, or what the connection implies
+project_tracker(project_id: String) -> ProjectTracker         // what the choice comes to; may run `gh auth status`
 set_project_tracker(project_id: String, tracker: Option<TrackerChoice>) // null = the app's default
 
 // memory / plans — PLANNED. Neither is registered yet (roadmap item 2 (#14)).
@@ -1139,8 +1140,8 @@ the tool-result-versus-transport-error distinction, and `initialize`.
 
 **A tool may ask the network**, so the tool server's handler returns a future.
 `linkIssue` (F34) does: `IssueLinker`, closures on `TerminalManager` like
-`RoutineStore`, reaches `linear::link_for_agent`. The session's id is read after
-Linear answers, because a Codex session may take its agent's id meanwhile
+`RoutineStore`, reaches the `link_for_agent` of the project's tracker. The
+session's id is read after it answers, because a Codex session may take its agent's id meanwhile
 (`session:adopted`), and a session that has ended has none. A link it makes emits
 `sessions:changed`.
 
@@ -1681,8 +1682,8 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
 
 ### `issues`
 
-`services/issues.rs`, F34. The `issues`, `session_issues` and `project_trackers`
-tables, and nothing about the network.
+`services/issues.rs`, F34. The `issues` and `session_issues` tables, and nothing
+about the network. A link carries its tracker, so every query names one.
 
 - **`link` says whether it changed anything.** A hand revives a dismissed link;
   a branch, a prompt or an agent leaves it dismissed.
@@ -1691,20 +1692,58 @@ tables, and nothing about the network.
 - **`adopt`** moves a session's links when its id changes (`session:adopted`).
 - **Tests** are in `tests/linked_issues.rs`, against the same stub.
 
+### `trackers`
+
+`services/trackers.rs`, F34 and
+[ADR-0096](adr/0096-a-forges-issues-are-read-through-its-cli.md). The
+`project_trackers` table, the default, and **`source`**: what a project's choice
+comes to, worked out from its remotes each time.
+
+- **`forge::issue_remotes`** gives the remotes in order, from the repository's
+  configuration alone. The first one on a host `gh` knows is the repository.
+- **`Hosts::Known` never spawns**: it reads the cache of `gh`'s hosts. Starting a
+  session uses it to decide on `linkIssue`. Everything else uses `Hosts::Ask`,
+  which runs `gh auth status` when no remote is on a known host, at most every ten
+  minutes, and so belongs on the blocking pool.
+
+### `forge_issues`
+
+`services/forge_issues/`, F34 and ADR-0096. `refresh`, `search` and
+`link_for_agent`, as `linear` has them, over a repository. `github.rs` is what
+`gh` is asked and how it answers.
+
+- **`gh api graphql`, one query per question.** A refresh asks for the numbers the
+  scope's sessions name and for the linked issues by id, 100 at most, together.
+- **What it printed is read whatever it exited with.** `gh` exits 1 when a number
+  is a pull request or an id is gone: a `null` in the data and a `NOT_FOUND`
+  beside it. Another error beside the data means something was withheld (an
+  organisation's SSO), so nothing absent from that answer is marked `missing`.
+- **A renamed repository.** `repository()` follows the old name, `search` does not,
+  and URLs and keys have the present one. The first refresh of a run asks for it,
+  even with nothing else to ask; it is kept in memory, and `trackers::source` gives
+  the repository under it.
+- **Every refresh asks for the repository too.** An id that is gone and one this
+  login cannot see are the same `null`, so with no repository in the answer nothing
+  is marked `missing`.
+- **Tests** (`tests/github_issues.rs`) run a stub `gh` in a real repository made
+  with `git2`.
+
 ### `issue_keys`
 
 `services/issue_keys.rs`, F34. The `session_issue_keys` table.
 
 - **`named_by`** reads one transcript event: the branch in `gitBranch`, which
-  `agents/codex.rs` fills from a rollout's first line, and the Linear URLs of a
-  prompt the human wrote. The indexer calls it for every event it parses, a
-  sub-agent's excepted, and `PARSE_VERSION` 7 reads older transcripts again.
+  `agents/codex.rs` fills from a rollout's first line, and the issue URLs of a
+  prompt the human wrote. Keys, numbers and URLs of every tracker are noted: which
+  one the project uses can change, and a transcript is read once. The indexer calls it for every event it parses, a
+  sub-agent's excepted, and `PARSE_VERSION` 8 reads older transcripts again.
 - **`remember_worktree`** adds the branch of the linked worktree a session works
   in, when the tab asks about that session. Its transcript may never name it. Which
   checkout that is follows the panel's order (F21), and git is read with no hold on
   the database.
-- **`pending` and `settle`** are `linear::refresh`'s two halves: what to ask, and
-  what the answer links.
+- **`pending` and `settle`** are the two halves of a tracker's `refresh`: what to
+  ask, and what the answer links. `Asking` says which rows are this tracker's, and
+  for a forge this repository's.
 
 ### `settings`
 
@@ -1738,7 +1777,7 @@ Keys, as of F11:
 | `claudeBinaryPath` | `claude.binary` | `find_claude_binary` | Absolute path. Unset → the three-tier probe |
 | `routinesCatchupHours` | `routines.catchup_hours` | `RoutineRunner` | App-wide catch-up default (F22); a routine may override it in its own row |
 | `routinesMaxConcurrent` | `routines.max_concurrent` | `RoutineRunner` | How many routine sessions may start at once; the rest queue |
-| `issuesDefaultTracker` | `issues.default_tracker` | `default_tracker` | `linear` or `none` (F34). Unset is Linear once it is connected |
+| `issuesDefaultTracker` | `issues.default_tracker` | `default_tracker` | `linear`, `github` or `none` (F34). Unset is Linear once it is connected |
 | `updateChannel` | `updates.channel` | `check_update` | `alpha`, or unset for stable (F14, ADR-0064). Anything else reads as stable |
 
 **The serde name and the row key differ on purpose.** The dotted namespace is

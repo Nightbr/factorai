@@ -367,6 +367,9 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				if (path === binaryOverride(saved[key])) continue;
 				await cmd.setSetting(setting, path);
 				await queryClient.invalidateQueries({ queryKey });
+				// The same CLI reads the project's issues (F34).
+				void queryClient.invalidateQueries({ queryKey: queryKeys.projectTrackers() });
+				void queryClient.invalidateQueries({ queryKey: queryKeys.issues() });
 			}
 			if (draft.defaultTracker !== saved.defaultTracker) {
 				await cmd.setSetting('issuesDefaultTracker', draft.defaultTracker);

@@ -128,6 +128,7 @@ export function LinearCard() {
 			id="linear"
 			icon={IconLinear}
 			name="Linear"
+			provides="Issues"
 			open={chosen ?? needsYou}
 			onOpen={setChosen}
 			badge={

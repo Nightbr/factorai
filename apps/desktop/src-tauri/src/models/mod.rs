@@ -836,12 +836,39 @@ pub struct LinearStatus {
 	pub message: Option<String>,
 }
 
-/// Which issue tracker a project uses (F34). Mirrors `@factorai/types`
-/// `TrackerChoice`. `None` is a choice like any other: no Issues tab.
+/// An issue tracker factorai reads (F34, ADR-0096). Mirrors `@factorai/types`
+/// `Tracker`, and is the `tracker` column of every table that has one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Tracker {
+	Linear,
+	GitHub,
+}
+
+impl Tracker {
+	pub fn as_str(self) -> &'static str {
+		match self {
+			Tracker::Linear => "linear",
+			Tracker::GitHub => "github",
+		}
+	}
+
+	pub fn name(self) -> &'static str {
+		match self {
+			Tracker::Linear => "Linear",
+			Tracker::GitHub => "GitHub",
+		}
+	}
+}
+
+/// Which issue tracker the human chose, for a project or for the app (F34).
+/// Mirrors `@factorai/types` `TrackerChoice`. `None` is a choice like any other:
+/// no Issues tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "lowercase")]
 pub enum TrackerChoice {
 	Linear,
+	GitHub,
 	None,
 }
 
@@ -849,6 +876,7 @@ impl TrackerChoice {
 	pub fn as_str(self) -> &'static str {
 		match self {
 			TrackerChoice::Linear => "linear",
+			TrackerChoice::GitHub => "github",
 			TrackerChoice::None => "none",
 		}
 	}
@@ -857,15 +885,28 @@ impl TrackerChoice {
 	pub fn parse(value: &str) -> Option<Self> {
 		match value {
 			"linear" => Some(TrackerChoice::Linear),
+			"github" => Some(TrackerChoice::GitHub),
 			"none" => Some(TrackerChoice::None),
 			_ => None,
 		}
 	}
 }
 
+/// What a project's choice comes to (F34). Mirrors `@factorai/types`
+/// `ProjectTracker`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTracker {
+	/// `None` is no Issues tab.
+	pub tracker: Option<Tracker>,
+	/// The repository its issues are in: `octo/billing`. `None` for Linear, and
+	/// for a project with no remote on the forge that was chosen for it.
+	pub repository: Option<String>,
+}
+
 /// Where an issue stands, in the kinds Linear groups every workflow's own states
-/// into. The state's name is what is shown; this picks its mark and whether the
-/// issue is still open.
+/// into; another tracker's states map onto them. The state's name is what is
+/// shown; this picks its mark and whether the issue is still open.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum IssueStateKind {
@@ -905,28 +946,34 @@ impl IssueStateKind {
 	}
 }
 
-/// One issue, as Linear described it at `fetched_at` (F34). Mirrors
+/// One issue, as its tracker described it at `fetched_at` (F34). Mirrors
 /// `@factorai/types` `Issue`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Issue {
+	pub tracker: Tracker,
+	/// Linear's id for the workspace, or the forge's host.
 	pub workspace_id: String,
-	/// Linear's own id. The key changes when an issue moves to another team.
+	/// The tracker's own id. The key changes when an issue moves to another team
+	/// or its repository is renamed.
 	pub id: String,
-	/// What a human calls it: `BIL-142`.
+	/// What a human calls it: `BIL-142`, or `octo/billing#93`.
 	pub key: String,
 	pub title: String,
 	pub url: String,
 	pub state_name: String,
 	pub state_kind: IssueStateKind,
-	/// Linear's word for it. `None` when the issue has no priority.
+	/// Linear's word for it. `None` when the issue has no priority, and on a
+	/// forge, which has none.
 	pub priority: Option<String>,
+	/// A forge's labels. Empty for Linear, whose cards show the priority.
+	pub labels: Vec<String>,
 	pub assignee: Option<String>,
 	pub assigned_to_me: bool,
 	/// The start of the description, as plain text on one line.
 	pub excerpt: String,
 	pub fetched_at: i64,
-	/// Linear answered and no longer has it, so the rest is the last it said.
+	/// The tracker answered and no longer has it, so the rest is the last it said.
 	pub missing: bool,
 }
 
@@ -987,11 +1034,11 @@ pub enum IssueScope {
 	Project(String),
 }
 
-/// What came of asking Linear. Like [`LinearStatus`], a failure is a state.
+/// What came of asking a tracker. Like [`LinearStatus`], a failure is a state.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct IssueAnswer {
-	pub state: LinearState,
+	pub state: TrackerState,
 	/// What went wrong, in words for the human.
 	pub message: Option<String>,
 	/// What was found, for a search. Empty for a refresh, whose issues are read
@@ -1010,6 +1057,41 @@ pub enum LinearState {
 	Unreachable,
 	/// The keychain, or the file standing in for it, did not give or take the key.
 	KeyUnavailable,
+}
+
+/// Whether a tracker answered, and if not, what stands in the way: Linear's own
+/// states, and those of a forge read through its CLI.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum TrackerState {
+	/// It answered.
+	Connected,
+	/// Linear has no key.
+	NotConnected,
+	KeyRejected,
+	KeyUnavailable,
+	/// The forge's CLI was not found.
+	CliMissing,
+	/// The forge's CLI is not signed in to the repository's host.
+	SignedOut,
+	/// The project has no remote on the forge chosen for it.
+	NoRepository,
+	/// It did not answer, or is limiting requests.
+	Unreachable,
+	/// It answered with something else than issues.
+	Failed,
+}
+
+impl From<LinearState> for TrackerState {
+	fn from(state: LinearState) -> Self {
+		match state {
+			LinearState::NotConnected => TrackerState::NotConnected,
+			LinearState::Connected => TrackerState::Connected,
+			LinearState::KeyRejected => TrackerState::KeyRejected,
+			LinearState::Unreachable => TrackerState::Unreachable,
+			LinearState::KeyUnavailable => TrackerState::KeyUnavailable,
+		}
+	}
 }
 
 /// Where a credential was stored (ADR-0094).
@@ -1317,7 +1399,7 @@ pub enum SettingKey {
 	/// probe.
 	GlabBinaryPath,
 	/// The issue tracker of a project that does not choose its own (F34):
-	/// `linear` or `none`. Unset → Linear once it is connected.
+	/// a [`TrackerChoice`]. Unset → Linear once it is connected.
 	IssuesDefaultTracker,
 }
 
