@@ -51,6 +51,9 @@ the dialog's own ID clears it.
   failed turn ranks as an error, and a session with nothing unread is not a stop.
 - Codex decides whether to report from its terminal. It does not under a VTE
   older than 0.54, and then the title rule applies whole, gaps included.
+- Captured on Linux only. A native Windows session (ADR-0098) reads its PTY
+  through ConPTY, and whether that passes these records on is not checked. If it
+  does not, the title rule applies there.
 - The protocol has no authentication. As with Claude, a report is a hint for
   display. It approves nothing.
 - Title and report are two writes. Between them an approval can read as a

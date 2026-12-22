@@ -3344,6 +3344,7 @@ mod tests {
 	}
 
 	#[test]
+	#[cfg(unix)]
 	fn a_codex_session_blocked_before_its_first_title_says_so() -> anyhow::Result<()> {
 		// ADR-0099. Folder trust opens before Codex sets any title.
 		let (mgr, _, _) = make_manager();
