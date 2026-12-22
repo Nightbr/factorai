@@ -13,7 +13,7 @@ give it.
 
 ## Configuration
 
-1. Open **Settings › Integrations** and unfold the **Linear** card.
+1. Open **Settings › Integrations**. The **Linear** card is open until it is connected.
 2. Press **Create a key**. It opens Linear's **Security & access** settings, where you create a
    personal API key. The **Read** permission is enough.
 3. Paste the key in the card and press **Connect**. factorai checks it with Linear before it keeps
