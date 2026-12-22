@@ -208,3 +208,37 @@ The basename matched the reported child ID plus `.output`. The MCP
 helper held pipes. On macOS, `exec /bin/sleep 12` retained the same
 descriptor pattern and the helper `caffeinate` had neither marker.
 Recheck the pattern after CLI upgrades.
+
+## Codex
+
+Added 2026-12-22 for [ADR-0099](../../specs/adr/0099-codex-reports-its-status-and-the-title-fills-the-gaps.md).
+codex-cli 0.179.0 on Linux x86_64, with the title override factorai uses, a
+disposable home and a scripted Responses server on loopback. No account and no
+API call. The [captures](../../tests/fixtures/codex/0.179.0/status.json) are
+replayed by `cargo test --test codex_fixtures`.
+
+| Case | Title at the checkpoint | OSC 7501 at the checkpoint |
+| --- | --- | --- |
+| Folder trust | none | `startup/trust` is `blocked:permission`, no root |
+| Hook review | none | `startup/hooks` is `blocked:permission`, no root |
+| Command approval | `Action Required` | root `blocked:permission` |
+| `request_user_input` | `Action Required` | root `blocked:question` |
+| `request_user_input_async`, still working | `Action Required` | root `working` |
+| Approval while that question waits | `Action Required`, unchanged | root `blocked:permission` |
+| Turn ends, question unanswered | `Ready` | root `done` |
+| Turn fails | `Ready` | root `error` |
+| Resume | `Ready` | root `idle` |
+
+- Codex sent no query. Nothing was written back except answers to the device
+  attributes and cursor position requests.
+- Title and report are separate writes, in either order. In the captures they are
+  up to 40 ms apart when one event changes both, and the `Working` title comes
+  up to 200 ms after its report.
+- The recorder keeps one title frame of each spinner run.
+- Not captured: an MCP elicitation, a sign-in, the update prompt, an external
+  editor, macOS, and a Codex older than 0.179.0.
+
+```bash
+python3 -B scripts/qa/osc-codex.py --out target/osc-codex.json
+python3 -B scripts/qa/osc-codex.py --case trust --debug --out target/trust.json
+```

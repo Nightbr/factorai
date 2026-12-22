@@ -20,7 +20,14 @@ export const requestText: Record<TerminalAttention, string> = {
 	input: 'Input needed',
 };
 
+/** What goes on under a request, or null when the session is stopped on it. */
+export function underRequest(mark: SessionIndicator): string | null {
+	if (typeof mark === 'string') return null;
+	if (mark.status === 'awaiting_process') return 'Background process running';
+	// Codex asked and works on (ADR-0099).
+	return mark.status === 'working' ? 'Still working' : null;
+}
+
 export function requestTitle(mark: Extract<SessionIndicator, object>): string {
-	const text = requestText[mark.attention];
-	return mark.status === 'awaiting_process' ? `${text} · Background process running` : text;
+	return [requestText[mark.attention], underRequest(mark)].filter(Boolean).join(' · ');
 }

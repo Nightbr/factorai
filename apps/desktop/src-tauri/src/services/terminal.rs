@@ -45,8 +45,9 @@ use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
 use crate::services::ide::ui_state::UiState;
 use crate::services::issues::{AgentLink, SessionNow};
-use crate::services::osc_status::{Activity, Attention, ClaudeStatus, Signal, Source, State};
-use crate::services::osc_title::TitleScanner;
+use crate::services::osc_status::{
+	Activity, Attention, ClaudeStatus, CodexStatus, Signal, Source, State,
+};
 use crate::services::proc_tree::{self, Background};
 use crate::services::terminal_output::OutputWindow;
 
@@ -93,7 +94,8 @@ pub enum TerminalStatus {
 	/// The process is gone.
 	Stopped,
 	/// The PTY is live and its agent has said nothing factorai can read (F30,
-	/// ADR-0060): a Codex session before its first title, or any agent with no
+	/// ADR-0060): a Codex session before its first title or
+	/// report, or any agent with no
 	/// status source. A fourth status and **not a default** — `Working` stays
 	/// the launch state for Claude because its title answers within 300ms; this
 	/// is the honest answer when nothing will. Drawn hollow (DESIGN.md § Status
@@ -2047,8 +2049,8 @@ fn spawn_reader(
 			// Scanning here rather than in the flusher because this is where
 			// bytes first exist, and because the scanner has to be stateful
 			// anyway: a read boundary can fall inside an escape sequence.
-			let mut titles = TitleScanner::default();
 			let mut claude = ClaudeStatus::default();
+			let mut codex_status = CodexStatus::default();
 			let started = Instant::now();
 			let capability = handle.agent.and_then(|a| a.status);
 			drop(handle);
@@ -2062,17 +2064,18 @@ fn spawn_reader(
 						handle_r.last_activity.store(now_ms(), Ordering::Relaxed);
 						match capability {
 							Some(agents::Status::Codex) => {
-								if let Some(payload) = titles.push_payload(&tmp[..n]) {
-									if let Some(next) = codex::classify_title(&payload) {
-										transition_status(
-											&id_r,
-											&handle_r,
-											&on_status,
-											next,
-											Evidence::NONE,
-											None,
-										);
-									}
+								let read = codex_status.push(&tmp[..n]);
+								if let Some(next) = read.source {
+									transition_status(
+										&id_r,
+										&handle_r,
+										&on_status,
+										next,
+										Evidence::NONE,
+										None,
+									);
+								}
+								if let Some(payload) = read.title {
 									try_adopt(&id_r, &handle_r, &payload, &on_adopted);
 								}
 							}
@@ -3338,6 +3341,28 @@ mod tests {
 			);
 			mgr.kill(&id)?;
 		}
+		Ok(())
+	}
+
+	#[test]
+	#[cfg(unix)]
+	fn a_codex_session_blocked_before_its_first_title_says_so() -> anyhow::Result<()> {
+		// ADR-0099. Folder trust opens before Codex sets any title.
+		let (mgr, _, _) = make_manager();
+		let script = r"printf '\033]7501;state=blocked:app=codex:kind=permission:id=startup/trust\033\\'; sleep 15";
+		let mut request = opts(80, 24);
+		request.agent = Some(agents::CODEX.to_string());
+		let id =
+			mgr.spawn_with_argv(request, Some(vec!["/bin/sh".into(), "-c".into(), script.into()]))?;
+		let deadline = Instant::now() + Duration::from_secs(5);
+		let mut live = mgr.list().pop().expect("live");
+		while live.attention.is_none() && Instant::now() < deadline {
+			std::thread::sleep(Duration::from_millis(10));
+			live = mgr.list().pop().expect("live");
+		}
+		mgr.kill(&id)?;
+		assert_eq!(live.attention, Some(Attention::Permission));
+		assert_eq!(live.status, TerminalStatus::WaitingInput);
 		Ok(())
 	}
 

@@ -23,13 +23,13 @@ type SessionKind = Extract<
 >;
 
 /**
- * What a session asks of the human. Claude names a reason (ADR-0082). Codex's
- * title says only that an action is required, for an approval and a question
- * alike (ADR-0097), and that is `action`.
+ * What a session asks of the human. Claude and Codex report a reason (ADR-0082,
+ * ADR-0099). A Codex that sends no report has only its title, which says that an
+ * action is required and not which (ADR-0097), and that is `action`.
  */
 type RequestReason = TerminalAttention | 'action';
 
-/** The decision a live session is blocked on, or null. */
+/** What a live session is asking, or null. */
 function requestOf(live: Pick<LiveEntry, 'attention' | 'signal'>): RequestReason | null {
 	return live.attention ?? (live.signal === 'action_required' ? 'action' : null);
 }
@@ -59,6 +59,10 @@ interface Tracked {
 	projectId: string;
 	status: TerminalStatus;
 	request: RequestReason | null;
+	/** Codex asked a question without stopping, its banner had time to go out,
+	 *  and nothing has settled it since (ADR-0099). An approval can cover it and
+	 *  give way to it again. */
+	asked: boolean;
 	/** When `status` began, as far as this window saw. */
 	since: number;
 	/** True while the status is the seed a fresh spawn starts with, which
@@ -149,6 +153,7 @@ export function createStatusTracker(): {
 			for (const [sessionId, entry] of Object.entries(bySession)) {
 				seen.add(entry.terminalId);
 				const request = requestOf(entry);
+				const asks = request === 'question' && entry.status === 'working';
 				const prev = live.get(entry.terminalId);
 				if (!prev) {
 					live.set(entry.terminalId, {
@@ -156,6 +161,7 @@ export function createStatusTracker(): {
 						projectId: entry.projectId,
 						status: entry.status,
 						request,
+						asked: asks,
 						since: now,
 						seeded: !entry.adopted,
 					});
@@ -171,7 +177,12 @@ export function createStatusTracker(): {
 				// ADR-0082. A request can arrive during boot or over an unchanged
 				// shell. A shell changing under it, or dismissal alone, is quiet.
 				if (request) {
-					if (request !== prev.request || renamed) {
+					// Covered within the window, the question lost its banner to the
+					// approval, so its return is news.
+					const wasAsking = prev.request === 'question' && prev.status === 'working';
+					prev.asked ||= wasAsking && now - prev.since >= COALESCE_MS;
+					const returned = asks && prev.asked;
+					if ((request !== prev.request && !returned) || renamed) {
 						events.push({
 							kind: 'session-blocked',
 							sessionId,
@@ -180,14 +191,17 @@ export function createStatusTracker(): {
 						});
 					}
 				} else if (prev.request === 'action' && entry.status === 'waiting_input') {
-					// Codex keeps its title for a question it asks while working on, and
-					// drops it when the turn ends (ADR-0097): the turn is what ended.
+					// With only its title to go by, Codex reads as waiting while it works
+					// on past a question, so this is the end of that turn (ADR-0097).
 					events.push({ kind: 'session-needs-input', sessionId, projectId: entry.projectId });
-				} else if (!prev.request) {
+				} else if (!prev.request || prev.status === 'working') {
+					// A request over `working` is a question Codex asked without
+					// stopping (ADR-0099). Its turn can still end.
 					const kind = statusEdge(prev, entry.status, now);
 					if (kind) events.push({ kind, sessionId, projectId: entry.projectId });
 				}
 				prev.request = request;
+				if (!request) prev.asked = false;
 				prev.status = entry.status;
 				if (!unchanged) prev.since = now;
 				prev.seeded = false;

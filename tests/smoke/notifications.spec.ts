@@ -103,7 +103,7 @@ test.describe('F31 desktop notifications', () => {
 		});
 	});
 
-	test('@smoke Codex asking for an action is a decision too, with no reason to give', async ({
+	test('@smoke a Codex that reports nothing still asks through its title, with no reason to give', async ({
 		page,
 	}) => {
 		await openWorkingSession(page);
@@ -121,6 +121,30 @@ test.describe('F31 desktop notifications', () => {
 
 		await expect.poll(() => banners(page)).toHaveLength(1);
 		expect((await banners(page))[0]).toMatchObject({ body: 'Decision needed · foo' });
+	});
+
+	test('@smoke a question Codex asks while it works on is announced, and it stays working', async ({
+		page,
+	}) => {
+		await openWorkingSession(page);
+		await lookAway(page);
+
+		await page.evaluate((id) => {
+			window.__FACTORAI_EMIT__?.('terminal:status', {
+				id,
+				status: 'working',
+				attention: 'question',
+				signal: null,
+				lastActivity: Date.now(),
+			});
+		}, TERMINAL_ID);
+
+		await expect.poll(() => banners(page)).toHaveLength(1);
+		expect((await banners(page))[0]).toMatchObject({ body: 'Question to answer · foo' });
+		await page.getByText('Refactor the auth middleware').first().click();
+		const header = page.locator('main header');
+		await expect(header.getByText('Question to answer')).toBeVisible();
+		await expect(header.getByText('Still working')).toBeVisible();
 	});
 
 	test('@smoke a finished turn sends nothing until its switch is on', async ({ page }) => {

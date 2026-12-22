@@ -762,8 +762,10 @@ diamond in the dot's box (F10, ADR-0082). A diamond survives a collapsed
 sidebar and differs from the round mark for an ordinary prompt. Keep the
 request name visible in 12px amber text beside the session title in the
 sidebar and tab, and spell out the request in the session header. Keep the
-title on one line. When both apply, show “Background process running” in
-muted text in the header and include it in the tooltip.
+title on one line. When a command runs under the request, show “Background
+process running” in muted text in the header and include it in the tooltip.
+When the agent works on past its own question (F30), the same place says
+“Still working”.
 The mark is informational. Only the CLI takes an answer.
 
 **Unread replies.** A thin ring around the status dot, waveform or request

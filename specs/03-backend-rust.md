@@ -389,7 +389,7 @@ app_quit_confirmed() -> ()
 //   lastActivity, kind, clientKey, cwd, agent }. Shells have a null sessionId.
 // attention is permission | question | auth | input | null (ADR-0082).
 // signal is idle | done | error | action_required | null (F28, ADR-0084).
-// F31 announces action_required as Codex's request (ADR-0097).
+// action_required is a Codex title with no report, and F31's request (ADR-0097).
 // The three fields travel atomically in terminal:status on any change.
 // Work guards always read status. A request can coexist with awaiting_process.
 // status is `working | awaiting_process | waiting_input | stopped | unknown`
@@ -716,8 +716,8 @@ the chip is labelled with the shell's basename from `shell_name`.
 reap that kills a pane whose own cwd has gone.
 
 5. **Status comes from the live PTY reader** (F10, F30, ADR-0082). The
-   descriptor selects Claude reports with title fallback, Codex titles with
-   ID adoption, or no status capability. The reader runs before buffering for
+   descriptor selects Claude reports with title fallback, Codex reports with
+   titles for ID adoption and fallback (ADR-0099), or no status capability. The reader runs before buffering for
    display. Only that reader can negotiate. A reply is fixed and only the
    first exact query in the first ten seconds of a Claude PTY is eligible.
 

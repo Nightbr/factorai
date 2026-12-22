@@ -1,7 +1,8 @@
 //! Codex CLI (F30, ADR-0060): the four capabilities as this codebase sees
 //! them. Spawn (argv), discovery (every rollout's `cwd`), transcripts (the
 //! rollout reader, mapped onto the same `SessionEvent` the Claude indexer
-//! consumes) and status (the title's `run-state` word).
+//! consumes) and status (its OSC 7501 reports, and the title's `run-state`
+//! word for a Codex that sends none, ADR-0099).
 //!
 //! Every fact below was read at source tag `rust-v0.155.1` and then checked
 //! against real rollouts on 2026-09-22 — the checked ones are recorded in
@@ -129,18 +130,20 @@ pub fn mention_message(cwd: &Path, mentions: &[(PathBuf, Option<(u32, u32)>)]) -
 // Status and adoption, from the title
 // ---------------------------------------------------------------------------
 
-/// What the `run-state` title item says the agent is doing.
+/// What the `run-state` title item says the agent is doing. The reports win
+/// over it when there are any (`osc_status::CodexStatus`, ADR-0099).
 ///
 /// Observed 2026-09-22: `Ready`, then `Ready | <prefix>...`,
 /// `Starting | …`, `Working | … ⠴` (a braille spinner trails while a task runs
 /// and for a while after), back to `Ready | …`. Source adds `Thinking`,
 /// `Waiting` — Codex waiting on the model or a tool, **not** on the human,
 /// hence `Working` here — and `[ ! ] Action Required` when an approval is
-/// pending. The word is matched, never a substring, so the spinner and the id
+/// pending, after a `● ` while the microphone is on. The word is matched, never a substring, so the spinner and the id
 /// cannot vote.
 pub fn classify_title(payload: &str) -> Option<Source> {
 	let trimmed = payload.trim();
 	let state = trimmed.split(" | ").next()?.trim();
+	let state = state.strip_prefix("● ").unwrap_or(state);
 	match state {
 		"Action Required" | "[ ! ] Action Required" | "[ . ] Action Required" => {
 			Some(Source::CodexActionRequired)
