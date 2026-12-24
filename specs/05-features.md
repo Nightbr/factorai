@@ -4951,8 +4951,8 @@ needs the quoting that an absolute path does not:
 | `~user/wt`, `${HOME:-/x}/wt`, any other variable | skipped |
 
 **This is what agents write, not all a shell accepts.** A redirect's `>` starts
-no path, as for an absolute one, and `{~/a,~/b}`, `-C$HOME/wt`,
-`${WT:-$HOME/wt}` and `~/"wt"` are missed. Home paths share the eight slots of
+no path, as for an absolute one, and `{~/a,~/b}`, `-C$HOME/wt` and
+`${WT:-$HOME/wt}` are missed. Home paths share the eight slots of
 `touched_paths` with absolute ones, so they push older entries out as any other
 path does.
 
@@ -4962,6 +4962,26 @@ The quoting is followed for home paths **alone**. Absolute paths are still read
 from inside quotes, comments and here-documents, as they were. A command the
 scan misreads costs a missed path or one more candidate, and every candidate
 still has to land in a registered linked checkout.
+
+**A space the shell keeps is part of the path** (#215). The scan ends a path at
+the first space, so `cd "/home/me/My Projects/wt"` used to give `/home/me/My`,
+which is in no checkout. Where a path starts, the word is now also read as the
+shell would read it, with its quotes joined and its escapes removed:
+
+| Written | Read |
+|---|---|
+| `"/a b/c"`, `'/a b/c'`, `/a\ b/c`, `"--git-dir=/a b/c"` | `/a`, then `/a b/c` |
+| `"$HOME/a b/c"`, `~/a\ b/c` | the same two, in the home directory |
+| `"/a b/$X/c"` | `/a`, then `/a b/`: nothing is looked up |
+| `/a b/c` | `/a` |
+| `"see /a b"`, `bash -c 'cd "/a b"'`, a comment, a here-document | `/a`: no quote there says where the path ends |
+
+**The whole path is added after the cut one and does not replace it.** Most
+quoted strings that start with a path and hold a space are a command or a
+sentence: `sh -c "/wt/a/run --dir /wt/b"`, `echo "/wt/a is up"`. Those keep
+giving what they gave, in the same order. The whole path comes second because
+the latest entry in a linked checkout wins: beside a checkout `/wt/feature`,
+`"/wt/feature x/a.ts"` is in `/wt/feature x`.
 
 **The human's picker is still the floor under all six.** An agent can work in
 two checkouts at once, and no inference can rank them — see "The escape is one
