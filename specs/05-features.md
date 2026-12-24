@@ -6284,6 +6284,11 @@ spelled differently — two identities sharing `ide/` and `projects/`), a relati
 path, and a path that exists as a file. Names are unique per agent, because the
 only place a profile is named is a list read by eye.
 
+**Renaming one** edits the name in its row, opened from the row's menu. Enter
+or leaving the field saves; Escape restores the name and leaves Settings open.
+Every surface that names the profile — the project menu, the session header —
+follows. The directory does not move.
+
 **Deleting one** removes the row and nothing on disk. The directory, its
 credentials and its transcripts stay; re-adding a profile on the same path
 brings its sessions back on the next scan. It is refused while the profile is
