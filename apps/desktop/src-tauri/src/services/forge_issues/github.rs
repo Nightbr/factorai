@@ -233,7 +233,11 @@ fn no_such(path: &str, host: &str) -> Trouble {
 }
 
 /// Run a query. The trouble beside the data is what was withheld from it.
-fn ask(bin: &Path, host: &str, query: &str) -> Result<(Value, Option<Trouble>), Trouble> {
+pub(in crate::services) fn ask(
+	bin: &Path,
+	host: &str,
+	query: &str,
+) -> Result<(Value, Option<Trouble>), Trouble> {
 	let query = format!("query={query}");
 	let args = ["api", "graphql", "--hostname", host, "-f", query.as_str()];
 	let out = forge::run(bin, &args, None, TIMEOUT).map_err(|e| {

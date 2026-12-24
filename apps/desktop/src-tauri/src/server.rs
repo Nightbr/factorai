@@ -355,6 +355,16 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		"forge_pull_requests" => {
 			to_value(forge::forge_pull_requests(s, arg!("checkoutPath")).await?)?
 		}
+		"linked_pull_requests" => {
+			to_value(forge::linked_pull_requests(s, arg!("sessionId")).await?)?
+		}
+		"link_pull_request" => {
+			to_value(forge::link_pull_request(s, arg!("sessionId"), arg!("url")).await?)?
+		}
+		"unlink_pull_request" => {
+			to_value(forge::unlink_pull_request(s, arg!("sessionId"), arg!("url"))?)?
+		}
+		"pull_request_sessions" => to_value(forge::pull_request_sessions(s, arg!("url"))?)?,
 		"get_setting" => to_value(settings::get_setting(s, arg!("key"))?)?,
 		"set_setting" => to_value(settings::set_setting(s, arg!("key"), arg!("value"))?)?,
 		"check_claude_cli" => to_value(settings::check_claude_cli(s, app).await?)?,

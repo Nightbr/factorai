@@ -10,11 +10,12 @@ use crate::agents::{claude, codex};
 use crate::commands::projects::reconcile;
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
-use crate::models::{IndexerPhase, IndexerProgress, SessionsChanged};
+use crate::models::{IndexerPhase, IndexerProgress, PullRequestSource, SessionsChanged};
 use crate::services::issue_keys;
 use crate::services::jsonl::{
 	derive_title, flatten_message_text, title_display, tool_use_paths, EventIter,
 };
+use crate::services::pull_request_links::{self, Finder, Found};
 
 /// Which version of `index_session` wrote a `sessions` row.
 ///
@@ -43,7 +44,9 @@ use crate::services::jsonl::{
 ///     (F21).
 /// 10 — A path in a shell command keeps the spaces its quotes or escapes hold
 ///      (F21).
-const PARSE_VERSION: i64 = 10;
+/// 11 — The pull requests a session created or worked on, into
+///      `session_pull_requests` (F33).
+const PARSE_VERSION: i64 = 11;
 
 /// How many recent paths a session keeps. See migration 0010 for why a list at
 /// all, and why the number is not doing any selecting.
@@ -191,19 +194,29 @@ pub struct Indexed {
 	pub session_id: String,
 	/// It names an issue it did not name before (F34).
 	pub new_keys: bool,
+	/// It links a pull request it did not link before (F33).
+	pub new_pull_requests: bool,
 }
 
 /// The two readers behind one loop: same events, same byte accounting.
 enum Transcript {
-	Claude(EventIter),
+	Claude(EventIter, Finder),
 	Codex(codex::RolloutIter),
 }
 
 impl Transcript {
 	fn complete_bytes(&self) -> u64 {
 		match self {
-			Self::Claude(it) => it.complete_bytes(),
+			Self::Claude(it, _) => it.complete_bytes(),
 			Self::Codex(it) => it.complete_bytes(),
+		}
+	}
+
+	/// The pull requests found so far (F33).
+	fn take_pull_requests(&mut self) -> Vec<Found> {
+		match self {
+			Self::Claude(_, finder) => finder.take(),
+			Self::Codex(it) => it.take_pull_requests(),
 		}
 	}
 }
@@ -212,7 +225,11 @@ impl Iterator for Transcript {
 	type Item = crate::models::SessionEvent;
 	fn next(&mut self) -> Option<Self::Item> {
 		match self {
-			Self::Claude(it) => it.next(),
+			Self::Claude(it, finder) => {
+				let event = it.next()?;
+				finder.read_claude(&event);
+				Some(event)
+			}
 			Self::Codex(it) => it.next(),
 		}
 	}
@@ -531,6 +548,7 @@ impl Indexer {
 
 		let mut changed_ids: Vec<String> = Vec::new();
 		let mut new_keys = false;
+		let mut new_pull_requests = false;
 		for (session_path, parent) in &session_files {
 			if let Some(id) = transcript_id(dir, session_path) {
 				on_disk.insert(id);
@@ -544,6 +562,7 @@ impl Indexer {
 			) {
 				Ok(Some(indexed)) => {
 					new_keys |= indexed.new_keys;
+					new_pull_requests |= indexed.new_pull_requests;
 					changed_ids.push(indexed.session_id);
 				}
 				Ok(None) => {}
@@ -573,7 +592,10 @@ impl Indexer {
 						Some(session_id),
 						&TranscriptSource { agent: &dir.agent, names: &names },
 					) {
-						Ok(Some(indexed)) => changed_ids.push(indexed.session_id),
+						Ok(Some(indexed)) => {
+							new_pull_requests |= indexed.new_pull_requests;
+							changed_ids.push(indexed.session_id);
+						}
 						Ok(None) => {}
 						Err(e) => warn!(path = ?agent_path, error = %e, "sub-agent index failed"),
 					}
@@ -596,6 +618,7 @@ impl Indexer {
 				project_id: dir.project_id.clone(),
 				session_ids: changed_ids,
 				issues: new_keys,
+				pull_requests: new_pull_requests,
 			});
 		}
 		Ok(())
@@ -660,8 +683,10 @@ impl Indexer {
 					tx.prepare("DELETE FROM session_routines WHERE session_id = ?1")?;
 				let mut del_row = tx.prepare("DELETE FROM sessions WHERE id = ?1")?;
 				for id in &gone {
-					// F34's links, which have no foreign key for the same reason.
+					// F34's links and F33's, which have no foreign key for the same
+					// reason.
 					crate::services::issues::forget_session(&tx, id)?;
+					pull_request_links::forget_session(&tx, id)?;
 					del_fts.execute(params![id])?;
 					del_wt.execute(params![id])?;
 					del_rt.execute(params![id])?;
@@ -843,11 +868,13 @@ impl Indexer {
 		}
 
 		let offset = resume.map(|c| c.indexed_bytes as u64).unwrap_or(0);
+		let finder = Finder::starting_at(session_path, offset);
 		let mut events = match source.agent {
 			crate::agents::CODEX => {
-				Transcript::Codex(codex::RolloutIter::open_at(session_path, offset)?)
+				let events = codex::RolloutIter::open_at(session_path, offset)?;
+				Transcript::Codex(events.finding_pull_requests(finder))
 			}
-			_ => Transcript::Claude(EventIter::open_at(session_path, offset)?),
+			_ => Transcript::Claude(EventIter::open_at(session_path, offset)?, finder),
 		};
 		// `by_ref` so the iterator survives the loop: its byte offset is the whole
 		// point.
@@ -976,7 +1003,9 @@ impl Indexer {
 			}
 		};
 
-		let new_keys = self.db.with_mut(|conn| {
+		let pull_requests = events.take_pull_requests();
+
+		let (new_keys, new_pull_requests) = self.db.with_mut(|conn| {
 			let tx = conn.transaction()?;
 			tx.execute(
 				"INSERT INTO sessions(id, discovered_id, title, created_at, updated_at, turn_count, file_mtime, file_size, cwd, subagent_of, last_cwd, touched_paths, parse_version, indexed_bytes, title_kind, transcript_path)
@@ -1016,6 +1045,15 @@ impl Indexer {
 				],
 			)?;
 			let new_keys = issue_keys::remember(&tx, &session_id, &named)?;
+			// A sub-agent's are its session's: the parent is the one a human opens.
+			let session = subagent_of.unwrap_or(&session_id);
+			let mut new_pull_requests = false;
+			for Found { reference, at } in &pull_requests {
+				let at = at.as_deref().and_then(parse_iso).unwrap_or(mtime_ms);
+				let source = PullRequestSource::Transcript;
+				new_pull_requests |=
+					pull_request_links::link(&tx, session, reference, source, at)?;
+			}
 			if parent_changed && subagent_of.is_some() {
 				// Previously misclassified children could have a top-level unread marker and pin.
 				tx.execute("DELETE FROM session_activity WHERE session_id = ?1", [&session_id])?;
@@ -1044,10 +1082,10 @@ impl Indexer {
 				}
 			}
 			tx.commit()?;
-			Ok(new_keys)
+			Ok((new_keys, new_pull_requests))
 		})?;
 
-		Ok(Some(Indexed { session_id, new_keys }))
+		Ok(Some(Indexed { session_id, new_keys, new_pull_requests }))
 	}
 
 	fn emit_progress(&self, processed: u32, total: u32, phase: IndexerPhase) {

@@ -49,6 +49,7 @@ use crate::services::osc_status::{
 	Activity, Attention, ClaudeStatus, CodexStatus, Signal, Source, State,
 };
 use crate::services::proc_tree::{self, Background};
+use crate::services::pull_request_links;
 use crate::services::terminal_output::OutputWindow;
 
 pub type TerminalId = String;
@@ -438,6 +439,14 @@ pub type IssueLink = Arc<
 	dyn Fn(String, String, SessionNow) -> BoxFuture<'static, AppResult<AgentLink>> + Send + Sync,
 >;
 
+/// The project, the URL the agent gave, and the session's id now: what a session's
+/// `linkPullRequest` tool needs (F33). Wired to `session_pull_requests` in `lib.rs`.
+pub type PullRequestLink = Arc<
+	dyn Fn(String, String, SessionNow) -> BoxFuture<'static, AppResult<AgentLink<String>>>
+		+ Send
+		+ Sync,
+>;
+
 /// What `spawn_inner` needs, for either kind of PTY.
 ///
 /// **Not `SpawnOpts` with a flag on it, and not `ShellSpawnOpts` either.** Both
@@ -616,6 +625,7 @@ pub struct TerminalManager {
 	routine_store: Option<RoutineStore>,
 	/// `linkIssue`'s way to Linear; `None` offers no such tool.
 	issue_linker: Option<IssueLinker>,
+	pull_request_link: Option<PullRequestLink>,
 	on_worktree: WorktreeCb,
 	/// What the renderer has on screen, for the bridge's answers (F20).
 	ui: Arc<UiState>,
@@ -655,10 +665,12 @@ impl TerminalManager {
 			on_adopted: Arc::new(move |e| {
 				// Before the event, which is what makes the renderer read them
 				// under the new id.
-				let moved = db
-					.with(|conn| crate::services::issues::adopt(conn, &e.provisional, &e.adopted));
+				let moved = db.with(|conn| {
+					crate::services::issues::adopt(conn, &e.provisional, &e.adopted)?;
+					pull_request_links::adopt(conn, &e.provisional, &e.adopted)
+				});
 				if let Err(error) = moved {
-					warn!(%error, "could not move a session's linked issues to its new id");
+					warn!(%error, "could not move what is linked to a session to its new id");
 				}
 				let _ = app_adopted.emit("session:adopted", e);
 			}),
@@ -683,6 +695,7 @@ impl TerminalManager {
 			worktree_store: None,
 			routine_store: None,
 			issue_linker: None,
+			pull_request_link: None,
 			on_worktree: Arc::new(move |e| {
 				let _ = app_worktree.emit("session:worktree", e);
 			}),
@@ -723,6 +736,7 @@ impl TerminalManager {
 			worktree_store: None,
 			routine_store: None,
 			issue_linker: None,
+			pull_request_link: None,
 			on_worktree: Arc::new(|_| {}),
 			ui: Arc::new(UiState::default()),
 			on_ide_open: Arc::new(|_| {}),
@@ -801,6 +815,12 @@ impl TerminalManager {
 	/// How the `linkIssue` tool reaches Linear (F34).
 	pub fn with_issue_linker(mut self, linker: IssueLinker) -> Self {
 		self.issue_linker = Some(linker);
+		self
+	}
+
+	/// How the `linkPullRequest` tool links (F33).
+	pub fn with_pull_request_link(mut self, link: PullRequestLink) -> Self {
+		self.pull_request_link = Some(link);
 		self
 	}
 
@@ -1169,6 +1189,12 @@ impl TerminalManager {
 			}),
 		};
 		let mut tools = AgentTools::new(routines);
+		if let Some(link) = self.pull_request_link.clone() {
+			let (project, session) = (project_id.to_string(), self.session_now(session_id));
+			tools = tools.with_link_pull_request(Arc::new(move |url| {
+				link(project.clone(), url, session.clone())
+			}));
+		}
 		let offered = self.issue_linker.as_ref().and_then(|l| Some((l, (l.offered)(project_id)?)));
 		if let Some((linker, tracker)) = offered {
 			let (linker, project) = (linker.clone(), project_id.to_string());

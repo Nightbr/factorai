@@ -142,7 +142,7 @@ pub(super) fn describe(
 		format!(" issues(iids: {}, first: 100) {{ nodes {{ iid {FIELDS} }} }}", json!(iids))
 	};
 	let project = format!(" project(fullPath: {}) {{ fullPath{asked} }}", json!(path));
-	let data = ask(bin, repository, &(project + &by_id(beside)))?;
+	let data = ask(bin, &repository.host, &(project + &by_id(beside)))?;
 	let reader = Reader::new(repository, &data, now);
 	let project = &data["project"];
 	let numbered =
@@ -159,7 +159,7 @@ pub(super) fn describe(
 		trouble: reader.signed_out().or_else(|| unread.then(|| no_such(path, &repository.host))),
 	};
 	for ids in others.chunks(IDS_A_QUERY) {
-		let data = match ask(bin, repository, &by_id(ids)) {
+		let data = match ask(bin, &repository.host, &by_id(ids)) {
 			Ok(data) => data,
 			// What came before is still an answer.
 			Err(trouble) => {
@@ -199,7 +199,7 @@ pub(super) fn find(
 			 sort: UPDATED_DESC) {{ nodes {{ {FIELDS} }} }} }}",
 			json!(repository.path)
 		);
-		ask(bin, repository, &project)
+		ask(bin, &repository.host, &project)
 	};
 	let data = if text.is_empty() {
 		search("state: opened")?
@@ -246,10 +246,10 @@ fn signed_out(host: &str) -> Trouble {
 }
 
 /// Run a query. GitLab answers all of it or, for one it does not accept, nothing.
-fn ask(bin: &Path, repository: &Repository, query: &str) -> Result<Value, Trouble> {
+pub(in crate::services) fn ask(bin: &Path, host: &str, query: &str) -> Result<Value, Trouble> {
 	let query = format!("query=query {{ currentUser {{ username }}{query} }}");
-	let host = glab::api_host(&repository.host);
-	let args = ["api", "graphql", "--hostname", host.as_str(), "-f", query.as_str()];
+	let api = glab::api_host(host);
+	let args = ["api", "graphql", "--hostname", api.as_str(), "-f", query.as_str()];
 	let out = forge::run(bin, &args, None, TIMEOUT).map_err(|e| {
 		warn!(error = %e, "glab api did not start");
 		Trouble::new(TrackerState::Failed, e.to_string())
@@ -262,7 +262,7 @@ fn ask(bin: &Path, repository: &Repository, query: &str) -> Result<Value, Troubl
 	if let Some(e) = errors.first() {
 		// A token that expired or was revoked: `Invalid token`.
 		if glab::classify_failure(&e.message) == PullRequestsStatus::SignedOut {
-			return Err(signed_out(&repository.host));
+			return Err(signed_out(host));
 		}
 		let message = format!("GitLab answered: {}", e.message);
 		return Err(Trouble::new(TrackerState::Failed, message));
@@ -271,7 +271,7 @@ fn ask(bin: &Path, repository: &Repository, query: &str) -> Result<Value, Troubl
 		return Ok(data);
 	}
 	Err(match glab::classify_failure(&format!("{}\n{}", out.stderr, out.stdout)) {
-		PullRequestsStatus::SignedOut => signed_out(&repository.host),
+		PullRequestsStatus::SignedOut => signed_out(host),
 		PullRequestsStatus::Unreachable => silent(),
 		_ => Trouble::new(
 			TrackerState::Failed,

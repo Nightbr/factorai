@@ -104,6 +104,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	// The labels of a forge's issue (F34, ADR-0096). One `ADD COLUMN`, so not
 	// standalone.
 	("0028_issue_labels", include_str!("migrations/0028_issue_labels.sql")),
+	// The pull requests linked to a session (F33, ADR-0101).
+	("0029_session_pull_requests", include_str!("migrations/0029_session_pull_requests.sql")),
 ];
 
 /// Migrations that need the connection to themselves, with foreign keys off.

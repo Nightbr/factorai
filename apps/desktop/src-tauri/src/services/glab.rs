@@ -383,6 +383,7 @@ pub(crate) fn merge_requests(
 			status,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests: vec![],
 			message: message.flatten(),
 		};
@@ -392,6 +393,7 @@ pub(crate) fn merge_requests(
 			status: PullRequestsStatus::Ready,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests,
 			message: None,
 		},
@@ -416,6 +418,7 @@ fn failed(branch: Option<String>, message: String) -> PullRequests {
 		status: PullRequestsStatus::Failed,
 		forge: None,
 		branch,
+		repositories: vec![],
 		pull_requests: vec![],
 		message: Some(message),
 	}
@@ -573,6 +576,18 @@ fn parse_mr_list(stdout: &str, source: &str) -> Result<Option<Vec<PullRequest>>,
 			.then_with(|| b.updated_at.cmp(&a.updated_at))
 	});
 	Ok(Some(mrs))
+}
+
+/// What is asked of one merge request that is not looked up by its branch (F33).
+/// Read with [`from_api`].
+pub(crate) const API_FIELDS: &str = "iid title webUrl state draft sourceBranch targetBranch \
+	updatedAt detailedMergeStatus diffStatsSummary { additions deletions } \
+	headPipeline { jobs(first: 100, retried: false) { nodes { \
+	name status webPath startedAt finishedAt allowFailure } } }";
+
+/// One merge request as the API gives it. `None` for a `null`.
+pub(crate) fn from_api(node: serde_json::Value) -> Option<PullRequest> {
+	serde_json::from_value(node).ok().and_then(merge_request)
 }
 
 fn merge_request(raw: RawMr) -> Option<PullRequest> {

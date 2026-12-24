@@ -27,8 +27,9 @@
 
 use factorai_lib::commands::sidebar::SidebarOrder;
 use factorai_lib::models::{
-	IssueAnswer, IssueScope, LinearState, LinkedIssue, Project, SidebarChild, SidebarRow,
-	TrackerChoice, TrackerState,
+	Forge, IssueAnswer, IssueScope, LinearState, LinkedIssue, LinkedPullRequest, Project,
+	PullRequestLinkState, PullRequestSession, PullRequestSource, SessionsChanged, SidebarChild,
+	SidebarRow, TrackerChoice, TrackerState,
 };
 
 fn project() -> Project {
@@ -220,5 +221,55 @@ fn a_linked_issue_matches_the_typescript_type() {
 	assert_eq!(
 		serde_json::to_value(answer).expect("serialize"),
 		serde_json::json!({ "state": "keyRejected", "message": null, "issues": [] })
+	);
+}
+
+#[test]
+fn a_linked_pull_request_matches_the_typescript_type() {
+	let link = LinkedPullRequest {
+		url: "https://gitlab.com/octo/billing/-/merge_requests/42".into(),
+		forge: Forge::GitLab,
+		repository: "octo/billing".into(),
+		number: 42,
+		source: PullRequestSource::Transcript,
+		linked_at: 900,
+		state: PullRequestLinkState::CliMissing,
+		message: Some("glab is not installed.".into()),
+		pull_request: None,
+	};
+	assert_eq!(
+		serde_json::to_value(link).expect("serialize"),
+		serde_json::json!({
+			"url": "https://gitlab.com/octo/billing/-/merge_requests/42",
+			"forge": "gitLab",
+			"repository": "octo/billing",
+			"number": 42,
+			"source": "transcript",
+			"linkedAt": 900,
+			"state": "cliMissing",
+			"message": "glab is not installed.",
+			"pullRequest": null,
+		})
+	);
+	let session = PullRequestSession {
+		session_id: "s1".into(),
+		session_title: "Bill once".into(),
+		project_id: "p1".into(),
+	};
+	assert_eq!(
+		serde_json::to_value(session).expect("serialize"),
+		serde_json::json!({ "sessionId": "s1", "sessionTitle": "Bill once", "projectId": "p1" })
+	);
+	let changed = SessionsChanged {
+		project_id: "p1".into(),
+		session_ids: vec!["s1".into()],
+		issues: false,
+		pull_requests: true,
+	};
+	assert_eq!(
+		serde_json::to_value(changed).expect("serialize"),
+		serde_json::json!({
+			"projectId": "p1", "sessionIds": ["s1"], "issues": false, "pullRequests": true,
+		})
 	);
 }

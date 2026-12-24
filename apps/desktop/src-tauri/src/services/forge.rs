@@ -164,6 +164,12 @@ pub fn pull_requests(
 		None => return status_only(PullRequestsStatus::NoForge, branch),
 	};
 	out.forge = forge;
+	let is_ours = |host: &str| match forge {
+		Some(Forge::GitLab) => glab::is_gitlab_host(host),
+		_ => is_github_host(host),
+	};
+	let remotes = issue_remotes(checkout).into_iter().filter(|remote| is_ours(&remote.host));
+	out.repositories = remotes.map(|remote| remote.path).collect();
 	out
 }
 
@@ -223,6 +229,7 @@ fn github(
 				status: PullRequestsStatus::Failed,
 				forge: None,
 				branch,
+				repositories: vec![],
 				pull_requests: vec![],
 				message: Some(e.to_string()),
 			};
@@ -238,6 +245,7 @@ fn github(
 			status,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests: vec![],
 			message: message.flatten(),
 		};
@@ -248,6 +256,7 @@ fn github(
 			status: PullRequestsStatus::Ready,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests,
 			message: None,
 		},
@@ -255,6 +264,7 @@ fn github(
 			status: PullRequestsStatus::Failed,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests: vec![],
 			message: Some(format!("could not read gh's answer: {e}")),
 		},
@@ -262,7 +272,14 @@ fn github(
 }
 
 pub(crate) fn status_only(status: PullRequestsStatus, branch: Option<String>) -> PullRequests {
-	PullRequests { status, forge: None, branch, pull_requests: vec![], message: None }
+	PullRequests {
+		status,
+		forge: None,
+		branch,
+		repositories: vec![],
+		pull_requests: vec![],
+		message: None,
+	}
 }
 
 /// Whether a remote host is GitHub: `github.com` (and its subdomains, which
@@ -733,6 +750,24 @@ fn parse_pr_list(
 	Ok(prs)
 }
 
+/// What is asked of a pull request through the API (F33), in place of
+/// [`PR_FIELDS`]. Read with [`from_api`].
+pub(crate) const API_FIELDS: &str = "number title url state isDraft headRefName baseRefName \
+	additions deletions updatedAt reviewDecision commits(last: 1) { nodes { commit { \
+	statusCheckRollup { contexts(first: 100) { nodes { \
+	... on CheckRun { name status conclusion detailsUrl startedAt completedAt } \
+	... on StatusContext { context state targetUrl } } } } } } }";
+
+/// One pull request as the API gives it. `None` for a `null`.
+///
+/// `gh pr list` makes a flat list of the last commit's checks; so does this.
+pub(crate) fn from_api(mut node: serde_json::Value) -> Option<PullRequest> {
+	let checks = "/commits/nodes/0/commit/statusCheckRollup/contexts/nodes";
+	let checks = node.pointer_mut(checks).map(serde_json::Value::take);
+	node.as_object_mut()?.insert("statusCheckRollup".into(), checks.unwrap_or_default());
+	serde_json::from_value(node).ok().map(pull_request)
+}
+
 fn pull_request(raw: RawPr) -> PullRequest {
 	let checks: Vec<PullRequestCheck> =
 		raw.status_check_rollup.unwrap_or_default().into_iter().map(check_of).collect();
@@ -1126,12 +1161,16 @@ mod tests {
 		let repo_dir = tmp.path().join("repo");
 		std::fs::create_dir(&repo_dir).unwrap();
 		repo_on_branch(&repo_dir, "git@github.com:octo/repo.git", "feat/session-prs");
+		let repo = Repository::open(&repo_dir).unwrap();
+		repo.remote("upstream", "https://github.com/parent/repo").unwrap();
+		repo.remote("mirror", "https://gitlab.com/octo/repo.git").unwrap();
 		let gh = fake_gh(tmp.path(), &format!("cat '{}'", fixture("pr-list.json").display()));
 
 		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh), None);
 		assert_eq!(out.status, PullRequestsStatus::Ready);
 		assert_eq!(out.branch.as_deref(), Some("feat/session-prs"));
 		assert_eq!(out.pull_requests.len(), 4);
+		assert_eq!(out.repositories, ["parent/repo", "octo/repo"], "the ones on this forge");
 		let args = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
 		assert!(args.contains("--head feat/session-prs"), "{args}");
 		assert!(args.contains("--state all"), "{args}");
