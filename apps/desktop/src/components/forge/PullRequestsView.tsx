@@ -373,7 +373,7 @@ function PullRequestCard({
 				{!pr && link?.message && (
 					<p className="break-words text-muted-foreground text-xs">{link.message}</p>
 				)}
-				<Sessions url={link?.url ?? url} shown={open} />
+				<Sessions url={link?.url ?? url} linked={link !== null} shown={open} />
 				{link && source && (
 					<p className="flex items-center gap-1.5 text-muted-foreground text-xs">
 						<source.icon className="size-3.5 shrink-0" aria-hidden />
@@ -505,7 +505,7 @@ function openWeb(url: string) {
 
 /** The sessions a pull request is linked to, in any project. One that is linked to
  *  none has the sessions of this checkout instead (F33). */
-function Sessions({ url, shown }: { url: string; shown: boolean }) {
+function Sessions({ url, linked, shown }: { url: string; linked: boolean; shown: boolean }) {
 	const { projectId } = useActiveProject();
 	const projectsQ = useQuery({ queryKey: queryKeys.projects(), queryFn: () => cmd.listProjects() });
 	const linkedQ = useQuery({
@@ -514,7 +514,8 @@ function Sessions({ url, shown }: { url: string; shown: boolean }) {
 		enabled: shown,
 	});
 	if (linkedQ.isPending) return null;
-	if (!linkedQ.data || linkedQ.data.length === 0) return <SessionsInCheckout />;
+	// Linked to this session at least, so an empty answer is one from before.
+	if (!linkedQ.data?.length) return linked ? null : <SessionsInCheckout />;
 	const nameOf = (id: string) => projectsQ.data?.find((p) => p.id === id)?.displayName;
 	return (
 		<SessionList
