@@ -4890,7 +4890,8 @@ two names for one directory: a tool's absolute path can carry `..`, and a shell'
 own idea of where it is is the *logical* path, which keeps whatever symlink you
 walked through. `list_sessions` resolves `cwd`, `last_cwd` and every entry of
 `touched_paths` on
-the way out and the table keeps the raw value — `resume_cwd` probes
+the way out, F34 does the same to find the branch of the worktree a session works
+in (#217), and the table keeps the raw value — `resume_cwd` probes
 `encode_path(cwd)` for a transcript, and `claude` encoded the path it was given.
 Resolving on the way in would make that probe miss for exactly the moved
 sessions it exists for.
@@ -8542,8 +8543,9 @@ can be linked to several sessions, and a session to several issues.
   branch is every one Claude Code recorded in the transcript,
   the one a Codex thread started on, and, with the session in front, that of the
   linked worktree it works in (F21). The same Windows checkout can have
-  different case or slashes in Git and in an agent's transcript. Match it
-  as the worktree panel does, keeping Linux paths case-sensitive in WSL.
+  different case or slashes in Git and in an agent's transcript, and any checkout
+  can be reached through a symlink. Match it as the worktree panel does, by its
+  resolved path, keeping Linux paths case-sensitive in WSL.
 - **Its URL is in one of your prompts**: a Linear issue's, or one of the project's
   own repository. The prompt is one you typed while the agent was
   working included. Yours only: not a command's or a tool's output, a skill's text,

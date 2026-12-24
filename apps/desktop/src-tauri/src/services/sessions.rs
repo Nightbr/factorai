@@ -6,6 +6,7 @@
 //! should not hold, so it takes callbacks and these are what they close over.
 //! See its `session_cwd` and `session_worktree` fields.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use rusqlite::{Connection, OptionalExtension as _};
@@ -195,6 +196,31 @@ pub fn worktree(db: &Db, session_id: &str) -> Option<String> {
 	.flatten()
 }
 
+/// One path as the filesystem really names it, or unchanged if it cannot say,
+/// answered from `memo` when it has been asked before.
+///
+/// A path that no longer exists is left alone rather than dropped: it is still
+/// the honest record of where the session ran, and every consumer of these
+/// fields already treats a path it cannot match as "no checkout". A failure is
+/// memoised too — the answer is the same for the rest of this call, and it is
+/// the case a session-heavy workspace has most of.
+pub fn resolve(memo: &mut HashMap<String, String>, path: String) -> String {
+	// A transcript can mention another host. Polling the sidebar must
+	// never start its distribution (ADR-0098).
+	#[cfg(windows)]
+	if crate::services::windows_files::is_wsl_share(std::path::Path::new(&path)) {
+		return path;
+	}
+	if let Some(hit) = memo.get(&path) {
+		return hit.clone();
+	}
+	let resolved = dunce::canonicalize(&path)
+		.map(|p| p.to_string_lossy().to_string())
+		.unwrap_or_else(|_| path.clone());
+	memo.insert(path, resolved.clone());
+	resolved
+}
+
 /// What says which checkout a session works in (F21), as recorded.
 pub struct WorktreeSignals {
 	pub project_path: String,
@@ -203,6 +229,18 @@ pub struct WorktreeSignals {
 	/// Paths its tools named, oldest first.
 	pub touched: Vec<String>,
 	pub last_cwd: Option<String>,
+}
+
+impl WorktreeSignals {
+	/// The same signals with their paths as [`resolve`] names them, which is how git
+	/// names a checkout. `chosen` was resolved when it was stored.
+	pub fn resolved(mut self) -> Self {
+		let mut memo = HashMap::new();
+		let mut resolved = |path| resolve(&mut memo, path);
+		self.touched = self.touched.into_iter().map(&mut resolved).collect();
+		self.last_cwd = self.last_cwd.map(resolved);
+		self
+	}
 }
 
 /// `None` for a session that is not in the index, or in no project.
@@ -370,6 +408,15 @@ mod tests {
 		let tmp = TempDir::new().unwrap();
 		let db = Db::open(&tmp.path().join("data")).expect("open db");
 		(tmp, db)
+	}
+
+	#[cfg(windows)]
+	#[test]
+	fn resolving_a_path_skips_wsl_shares() {
+		let path = r"\\wsl$\Ubuntu\home\user\repository";
+		let mut memo = HashMap::new();
+		assert_eq!(resolve(&mut memo, path.into()), path);
+		assert!(memo.is_empty());
 	}
 
 	/// Inserts the minimum a `sessions` row needs, through a discovery, since the
