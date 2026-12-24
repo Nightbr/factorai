@@ -82,7 +82,15 @@ export function ProfilesSection() {
 
 	const rename = useMutation({
 		mutationFn: ({ id, name }: { id: string; name: string }) => cmd.renameProfile(id, name),
-		onSuccess: () => void refresh(),
+		onSuccess: () => {
+			void refresh();
+			// Projects and sessions carry their profile's name joined in, so theirs is
+			// stale too — and a session header compares it against the default's name,
+			// so a renamed default would badge its own sessions with the old one.
+			void queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
+			void queryClient.invalidateQueries({ queryKey: queryKeys.sidebar() });
+			void queryClient.invalidateQueries({ queryKey: ['sessions'] });
+		},
 		onError: (e) => setFailure(formatError(e)),
 	});
 	const makeDefault = useMutation({
@@ -172,6 +180,7 @@ export function ProfilesSection() {
 														value={profile.name}
 														aria-label="Profile name"
 														data-testid="profile-rename"
+														className="block w-full text-sm"
 														onCommit={(name) => rename.mutate({ id: profile.id, name })}
 														onCancel={() => setRenaming(null)}
 													/>
@@ -278,7 +287,16 @@ export function ProfilesSection() {
 																<MoreHorizontal />
 															</IconButton>
 														</DropdownMenuTrigger>
-														<DropdownMenuContent align="end">
+														{/* Radix returns focus to the trigger as the menu closes, after
+														    `Rename` has mounted the inline editor — which commits on
+														    blur, so it closed before a key could be typed. Only for
+														    Rename: every other exit still wants the trigger back. */}
+														<DropdownMenuContent
+															align="end"
+															onCloseAutoFocus={(e) => {
+																if (renaming === profile.id) e.preventDefault();
+															}}
+														>
 															<DropdownMenuItem
 																onSelect={() => {
 																	setFailure(null);
