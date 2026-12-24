@@ -700,6 +700,18 @@ mod tests {
 		assert_eq!(command_paths(r#"echo "/wt/a is up""#, HOME), ["/wt/a", "/wt/a is up"]);
 	}
 
+	/// `/a:/b` is one token with two starts in it, and the second must not hold up
+	/// the paths after it.
+	#[test]
+	fn command_paths_reads_a_space_after_a_list_of_paths() {
+		assert_eq!(command_paths(r#"P=/a:/b; cd "/c d""#, HOME), ["/a:/b", "/c", "/c d"]);
+	}
+
+	#[test]
+	fn command_paths_skips_a_url_with_an_escaped_space() {
+		assert!(command_paths(r"curl https://example.com/a\ b", HOME).is_empty());
+	}
+
 	/// Inside a sentence, a script, a comment or a heredoc, no quote says where a
 	/// path ends.
 	#[test]
