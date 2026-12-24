@@ -16,7 +16,8 @@ use crate::services::profiles;
 const DEBOUNCE: Duration = Duration::from_millis(1000);
 
 /// How often the thread wakes with nothing to do, to notice a re-arm. Only a
-/// flag is read on such a wake — the profile list is queried when it is set.
+/// flag is read on such a wake — the profile list is queried when it is set —
+/// and the live Codex sessions when [`LIVE_POLL`] is due.
 const IDLE_TICK: Duration = Duration::from_millis(500);
 
 /// How often a wanted root that is not on disk yet is tried again.
@@ -29,6 +30,12 @@ const IDLE_TICK: Duration = Duration::from_millis(500);
 /// row that would keep them in the sidebar is written by the scan the watcher
 /// never triggers, so each one disappears when its terminal closes.
 const RETRY: Duration = Duration::from_secs(5);
+
+/// How often a running Codex session's rollout is compared with what was indexed
+/// (F30 § "Discovery"). Codex keeps the file open while the session runs, and on
+/// macOS a write to an open file is reported only when it is closed. Asked on
+/// every platform: where the events do arrive, the sizes already match.
+const LIVE_POLL: Duration = DEBOUNCE;
 
 /// Ask the watcher to reconcile its roots against the `profiles` table.
 ///
@@ -120,8 +127,15 @@ pub fn spawn(indexer: Arc<Indexer>, control: Arc<Control>) {
 			// stores as we arm them.
 			let mut pending = reconcile(&indexer, &mut debouncer, &mut watched).pending;
 			let mut last_try = Instant::now();
+			let mut last_poll = Instant::now();
 
 			loop {
+				if last_poll.elapsed() >= LIVE_POLL {
+					if let Err(e) = indexer.scan_live_codex() {
+						warn!(error = %e, "live codex scan failed");
+					}
+					last_poll = Instant::now();
+				}
 				match rx.recv_timeout(IDLE_TICK) {
 					Ok(Ok(events)) => {
 						// Root → the project directories under it that changed. Keyed by

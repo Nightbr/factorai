@@ -600,6 +600,7 @@ impl Indexer {
   pub fn with_callbacks(db: Db, on_progress: ProgressCb, on_changed: ChangedCb) -> Self;
   pub fn full_scan(&self) -> AppResult<()>;
   pub fn scan_dir_path(&self, profile_id: &str, dir: &Path) -> AppResult<()>;
+  pub fn scan_live_codex(&self) -> AppResult<()>; // once a second, from the watcher (F30)
 }
 ```
 

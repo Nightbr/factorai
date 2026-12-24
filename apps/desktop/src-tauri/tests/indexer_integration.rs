@@ -1553,6 +1553,54 @@ fn a_codex_worktree_is_recovered_by_the_next_scan() {
 	assert_eq!(after.last().map(String::as_str), Some("/home/alice/worktrees/oak"));
 }
 
+/// macOS says nothing about a write to a file that stays open, and Codex keeps
+/// its rollout open while it runs (F30 § "Discovery").
+#[test]
+fn a_live_codex_session_is_read_without_a_file_event() {
+	use std::io::Write;
+
+	let tmp = TempDir::new().expect("tempdir");
+	let db = open_db(tmp.path());
+	let (_, _, id) = fixture_codex_store(tmp.path(), &db);
+	let live = Arc::new(Mutex::new(HashSet::new()));
+	let (idx, changed) = make_indexer(db.clone(), tmp.path().join(".claude"));
+	let ids = live.clone();
+	let idx = idx.with_live_ids(Arc::new(move || ids.lock().unwrap().clone()));
+	idx.full_scan().expect("scan");
+	let scanned = changed.lock().unwrap().len();
+	let touched = || {
+		let rows = db.with(|conn| {
+			Ok(conn.query_row("SELECT touched_paths FROM sessions WHERE id = ?1", [&id], |r| {
+				r.get::<_, Option<String>>(0)
+			})?)
+		});
+		rows.expect("row").unwrap_or_default()
+	};
+
+	let path = factorai_lib::agents::codex::transcript_path(&tmp.path().join(".codex"), &id)
+		.expect("rollout");
+	let mut open = std::fs::OpenOptions::new().append(true).open(path).expect("open");
+	let line = serde_json::json!({
+		"timestamp": "2099-12-25T09:00:00Z", "type": "event_msg",
+		"payload": { "type": "item_completed", "item": {
+			"type": "CommandExecution", "command": ["/bin/zsh", "-lc", "git status"],
+			"cwd": "file:///home/alice/worktrees/oak",
+		}},
+	});
+	writeln!(open, "{line}").expect("append");
+
+	idx.scan_live_codex().expect("nothing is live");
+	assert!(!touched().contains("oak"), "a session that is not running waits for its event");
+
+	live.lock().unwrap().insert(id.clone());
+	idx.scan_live_codex().expect("live scan");
+	assert!(touched().contains("/home/alice/worktrees/oak"), "{}", touched());
+	assert_eq!(changed.lock().unwrap().len(), scanned + 1);
+
+	idx.scan_live_codex().expect("live scan");
+	assert_eq!(changed.lock().unwrap().len(), scanned + 1, "an unchanged rollout is left alone");
+}
+
 #[test]
 fn unread_codex_replies_use_the_rollout_id_and_follow_its_lifetime() {
 	use factorai_lib::services::activity;

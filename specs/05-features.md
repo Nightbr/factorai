@@ -7711,6 +7711,15 @@ in is `payload.cwd` of its first line, the `session_meta` [source:
   first turn of its first session. A nonrecursive watch on `CODEX_HOME`
   also picks up changes and replacements of `session_index.jsonl`, so a title
   can refresh even when its rollout did not change.
+- **A running session is also polled.** Codex keeps its rollout open for as long
+  as the session runs, and macOS reports a write to an open file only when it is
+  closed [measured: 2026-12-24, FSEvents, Codex 0.179.0]. With the watch alone,
+  the panel, search and turn counts of a live session stood still until it
+  ended. So once a second the watcher compares the rollout of each session with
+  a live terminal against the size the index recorded, and reads the new part
+  when they differ. It needs the session's row, which the event for a *new* file
+  brings: that one arrives while the file is open. A sub-agent has no terminal,
+  so its own rollout waits for an event.
 - **`archived_sessions/` is not walked.** Codex moves a rollout there by
   rename when the user archives it in Codex [source:
   `thread-store/src/local/archive_thread.rs`]; a session the user hid there is

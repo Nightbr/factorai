@@ -180,6 +180,16 @@ impl LinkedDir {
 	}
 }
 
+/// A running Codex session's rollout, and how much of it the index has seen.
+struct LiveRollout {
+	path: PathBuf,
+	indexed_size: i64,
+	subagent_of: Option<String>,
+	discovered_id: i64,
+	project_id: String,
+	config_dir: String,
+}
+
 /// Which agent wrote a transcript, and what its store says from the side
 /// (F30): Codex's thread names live in `session_index.jsonl`, not in the file.
 pub struct TranscriptSource<'a> {
@@ -479,6 +489,64 @@ impl Indexer {
 		for dir in dirs {
 			if let Err(e) = self.index_dir(&dir) {
 				warn!(key = %dir.key, error = %e, "codex name refresh failed");
+			}
+		}
+		Ok(())
+	}
+
+	/// Index the live Codex sessions whose rollout changed size since it was read
+	/// (F30 § "Discovery"). Codex keeps a rollout open for as long as the session
+	/// runs, and macOS reports a write to an open file only when it is closed, so
+	/// no event says that a running session moved on.
+	///
+	/// Only sessions that have a row: a new rollout is reported when it is created.
+	pub fn scan_live_codex(&self) -> AppResult<()> {
+		let live = (self.live_ids)();
+		if live.is_empty() {
+			return Ok(());
+		}
+		let rows = self.db.read(|conn| {
+			let mut stmt = conn.prepare(
+				"SELECT s.transcript_path, s.file_size, s.subagent_of, d.id, d.project_id, p.config_dir
+				   FROM sessions s
+				   JOIN discovered_projects d ON d.id = s.discovered_id
+				   JOIN profiles p ON p.id = d.profile_id
+				  WHERE s.id = ?1 AND p.agent = 'codex' AND d.project_id IS NOT NULL
+				    AND s.transcript_path IS NOT NULL",
+			)?;
+			let mut rows = Vec::new();
+			for id in &live {
+				let row = stmt.query_row([id], |r| {
+					Ok(LiveRollout {
+						path: r.get::<_, String>(0)?.into(),
+						indexed_size: r.get(1)?,
+						subagent_of: r.get(2)?,
+						discovered_id: r.get(3)?,
+						project_id: r.get(4)?,
+						config_dir: r.get(5)?,
+					})
+				});
+				rows.extend(row.optional()?);
+			}
+			Ok(rows)
+		})?;
+		for row in rows {
+			// Gone or unreadable is the next full pass's business, not this one's.
+			let Ok(meta) = std::fs::metadata(&row.path) else { continue };
+			if meta.len() as i64 == row.indexed_size {
+				continue;
+			}
+			let names = codex::thread_names(Path::new(&row.config_dir));
+			let source = TranscriptSource { agent: crate::agents::CODEX, names: &names };
+			let parent = row.subagent_of.as_deref();
+			match self.index_session_if_changed(row.discovered_id, &row.path, parent, &source) {
+				Ok(Some(indexed)) => (self.on_changed)(SessionsChanged {
+					project_id: row.project_id,
+					session_ids: vec![indexed.session_id],
+					issues: indexed.new_keys,
+				}),
+				Ok(None) => {}
+				Err(e) => warn!(path = ?row.path, error = %e, "live codex session index failed"),
 			}
 		}
 		Ok(())
