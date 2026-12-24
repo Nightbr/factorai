@@ -1717,7 +1717,8 @@ fn a_worktree_reached_through_a_symlink_gives_its_branch_too() {
 	let found = [format!("{session_id} BIL-9 branch ")];
 	assert_eq!(noted(&[linked("src")], &cwd), found, "a path its tools named");
 	assert_eq!(noted(&[], &linked("src")), found, "its last directory");
-	assert!(noted(&[linked("out")], &cwd).is_empty(), "a link that leaves the worktree");
+	let out = base.join("trees/x/out").to_string_lossy().into_owned();
+	assert!(noted(&[out], &cwd).is_empty(), "a link that leaves the worktree");
 	// Nothing there to resolve, so both compare as written.
 	let gone = base.join("trees/x/gone.rs").to_string_lossy().into_owned();
 	assert_eq!(noted(std::slice::from_ref(&gone), &cwd), found, "a file that is gone");
