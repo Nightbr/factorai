@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::runtime::{AppHandle, Emitter};
+use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use tracing::{debug, info, warn};
 
@@ -44,9 +45,10 @@ use crate::services::pull_request_links::{self, Finder, Found};
 ///     (F21).
 /// 10 — A path in a shell command keeps the spaces its quotes or escapes hold
 ///      (F21).
-/// 11 — The pull requests a session created or worked on, into
+/// 11 — `touched_paths` reads a Codex session's tool calls (F21, F30).
+/// 12 — The pull requests a session created or worked on, into
 ///      `session_pull_requests` (F33).
-const PARSE_VERSION: i64 = 11;
+const PARSE_VERSION: i64 = 12;
 
 /// How many recent paths a session keeps. See migration 0010 for why a list at
 /// all, and why the number is not doing any selecting.
@@ -145,6 +147,9 @@ pub struct Indexer {
 	on_changed: ChangedCb,
 	live_ids: LiveIdsCb,
 	reap_shells: ReapShellsCb,
+	/// Held while one transcript is read and written. The watcher and a full scan are
+	/// on two threads, and both would append the same new part of a file.
+	indexing: Arc<Mutex<()>>,
 }
 
 /// One agent directory that belongs to a folder in the workspace: everything
@@ -180,6 +185,16 @@ impl LinkedDir {
 	fn is_codex(&self) -> bool {
 		self.agent == crate::agents::CODEX
 	}
+}
+
+/// A running Codex session's rollout, and how much of it the index has seen.
+struct LiveRollout {
+	path: PathBuf,
+	indexed_size: i64,
+	subagent_of: Option<String>,
+	discovered_id: i64,
+	project_id: String,
+	config_dir: String,
 }
 
 /// Which agent wrote a transcript, and what its store says from the side
@@ -264,11 +279,12 @@ impl Indexer {
 			}),
 			live_ids: Arc::new(HashSet::new),
 			reap_shells: Arc::new(|| {}),
+			indexing: Arc::default(),
 		}
 	}
 
 	/// Teach the indexer which sessions are live, so the reap pass can spare
-	/// them. A builder rather than a constructor argument because `setup()`
+	/// them and [`Self::scan_live_codex`] can read them. A builder rather than a constructor argument because `setup()`
 	/// builds the `TerminalManager` alongside this, and neither should have to
 	/// know which is constructed first.
 	pub fn with_live_ids(mut self, live_ids: LiveIdsCb) -> Self {
@@ -292,6 +308,7 @@ impl Indexer {
 			on_changed,
 			live_ids: Arc::new(HashSet::new),
 			reap_shells: Arc::new(|| {}),
+			indexing: Arc::default(),
 		}
 	}
 
@@ -461,11 +478,15 @@ impl Indexer {
 	/// belongs to, and that folder is the key. The watcher hands the file here
 	/// rather than a directory because Codex has no per-folder directory to
 	/// hand.
-	pub fn scan_codex_file(&self, profile_id: &str, path: &Path) -> AppResult<()> {
+	///
+	/// `false` when that line is not written yet. The caller asks again: on macOS
+	/// no event comes for it while Codex holds the file open.
+	pub fn scan_codex_file(&self, profile_id: &str, path: &Path) -> AppResult<bool> {
+		// Asked first, or a line finished between the two would be missed.
+		let starting = codex::is_starting(path);
 		let Some(meta) = codex::read_meta(path) else {
-			// Empty or still being written: the next event brings the rest.
-			debug!(?path, "codex rollout has no session_meta yet");
-			return Ok(());
+			debug!(?path, starting, "codex rollout has no session_meta");
+			return Ok(!starting);
 		};
 		if self.db.with(|conn| discovered_id_for(conn, profile_id, &meta.cwd))?.is_none() {
 			self.discover()?;
@@ -475,12 +496,10 @@ impl Indexer {
 			Ok(conn.query_row(&sql, params![profile_id, meta.cwd], map_linked).optional()?)
 		})?;
 		match linked {
-			Some(dir) => self.index_dir(&dir),
-			None => {
-				debug!(?path, "ignoring a codex rollout outside the workspace");
-				Ok(())
-			}
+			Some(dir) => self.index_dir(&dir)?,
+			None => debug!(?path, "ignoring a codex rollout outside the workspace"),
 		}
+		Ok(true)
 	}
 
 	/// Names live beside the rollouts, so one title-index event can affect
@@ -495,6 +514,65 @@ impl Indexer {
 		for dir in dirs {
 			if let Err(e) = self.index_dir(&dir) {
 				warn!(key = %dir.key, error = %e, "codex name refresh failed");
+			}
+		}
+		Ok(())
+	}
+
+	/// Index the live Codex sessions whose rollout changed size since it was read
+	/// (F30 § "Discovery"). Codex keeps a rollout open for as long as the session
+	/// runs, and macOS reports a write to an open file only when it is closed, so
+	/// no event says that a running session moved on.
+	///
+	/// Only sessions that have a row, which [`Self::scan_codex_file`] gives a new one.
+	pub fn scan_live_codex(&self) -> AppResult<()> {
+		let live = (self.live_ids)();
+		if live.is_empty() {
+			return Ok(());
+		}
+		let rows = self.db.read(|conn| {
+			let mut stmt = conn.prepare(
+				"SELECT s.transcript_path, s.file_size, s.subagent_of, d.id, d.project_id, p.config_dir
+				   FROM sessions s
+				   JOIN discovered_projects d ON d.id = s.discovered_id
+				   JOIN profiles p ON p.id = d.profile_id
+				  WHERE s.id = ?1 AND p.agent = 'codex' AND d.project_id IS NOT NULL
+				    AND s.transcript_path IS NOT NULL",
+			)?;
+			let mut rows = Vec::new();
+			for id in &live {
+				let row = stmt.query_row([id], |r| {
+					Ok(LiveRollout {
+						path: r.get::<_, String>(0)?.into(),
+						indexed_size: r.get(1)?,
+						subagent_of: r.get(2)?,
+						discovered_id: r.get(3)?,
+						project_id: r.get(4)?,
+						config_dir: r.get(5)?,
+					})
+				});
+				rows.extend(row.optional()?);
+			}
+			Ok(rows)
+		})?;
+		for row in rows {
+			// Gone or unreadable is the next full pass's business, not this one's.
+			let Ok(meta) = std::fs::metadata(&row.path) else { continue };
+			if meta.len() as i64 == row.indexed_size {
+				continue;
+			}
+			let names = codex::thread_names(Path::new(&row.config_dir));
+			let source = TranscriptSource { agent: crate::agents::CODEX, names: &names };
+			let parent = row.subagent_of.as_deref();
+			match self.index_session_if_changed(row.discovered_id, &row.path, parent, &source) {
+				Ok(Some(indexed)) => (self.on_changed)(SessionsChanged {
+					project_id: row.project_id,
+					session_ids: vec![indexed.session_id],
+					issues: indexed.new_keys,
+					pull_requests: indexed.new_pull_requests,
+				}),
+				Ok(None) => {}
+				Err(e) => warn!(path = ?row.path, error = %e, "live codex session index failed"),
 			}
 		}
 		Ok(())
@@ -712,6 +790,7 @@ impl Indexer {
 		subagent_of: Option<&str>,
 		source: &TranscriptSource<'_>,
 	) -> AppResult<Option<Indexed>> {
+		let _indexing = self.indexing.lock();
 		let session_id = match source.agent {
 			crate::agents::CODEX => codex::session_id_of(session_path)
 				.ok_or_else(|| AppError::InvalidInput("not a codex rollout filename".into()))?,
@@ -871,8 +950,9 @@ impl Indexer {
 		let finder = Finder::starting_at(session_path, offset);
 		let mut events = match source.agent {
 			crate::agents::CODEX => {
-				let events = codex::RolloutIter::open_at(session_path, offset)?;
-				Transcript::Codex(events.finding_pull_requests(finder))
+				let rollout = codex::RolloutIter::open_at(session_path, offset)?
+					.starting_in(last_cwd.clone());
+				Transcript::Codex(rollout.finding_pull_requests(finder))
 			}
 			_ => Transcript::Claude(EventIter::open_at(session_path, offset)?, finder),
 		};
@@ -942,6 +1022,12 @@ impl Indexer {
 					}
 					fts_rows.push((msg.role.clone(), text));
 				}
+			}
+		}
+		if let Transcript::Codex(rollout) = &mut events {
+			let calls = rollout.take_tool_calls().into();
+			for path in tool_use_paths(&calls, home.as_deref()) {
+				remember_touched(&mut touched_paths, path);
 			}
 		}
 		// Whole lines only — see `EventIter::complete_bytes`. A transcript being

@@ -606,6 +606,7 @@ impl Indexer {
   pub fn with_callbacks(db: Db, on_progress: ProgressCb, on_changed: ChangedCb) -> Self;
   pub fn full_scan(&self) -> AppResult<()>;
   pub fn scan_dir_path(&self, profile_id: &str, dir: &Path) -> AppResult<()>;
+  pub fn scan_live_codex(&self) -> AppResult<()>; // once a second, from the watcher (F30)
 }
 ```
 
@@ -639,6 +640,11 @@ Wraps `notify::RecommendedWatcher` with a debounced channel (500ms,
 implemented with `tokio::sync::mpsc` + a coalescing buffer). Emits batched
 change events. Watches `~/.claude/projects` recursively but ignores
 non-`.jsonl` files.
+
+Once a second it also asks for what no event says: `scan_live_codex`, for the
+running Codex sessions whose rollout grew while it stayed open, and
+`scan_codex_file` again for a new rollout that had no first line yet (F30
+§ "Discovery").
 
 ### `FileWatch`
 

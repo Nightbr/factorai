@@ -80,6 +80,11 @@ impl World {
 		self.claude.join(format!("{session}.jsonl"))
 	}
 
+	fn rollout(&self) -> PathBuf {
+		let folder = self.codex.join("sessions/2026/09/22");
+		folder.join(format!("rollout-2026-09-22T16-11-31-{OTHER}.jsonl"))
+	}
+
 	/// Scan, and whether that announced a new link.
 	fn scan(&self) -> bool {
 		self.changes.lock().expect("lock").clear();
@@ -135,6 +140,18 @@ fn runs(second: u32, id: &str, command: &str) -> Value {
 
 fn prints(second: u32, id: &str, output: &str) -> Value {
 	said(second, "user", &json!([{ "type": "tool_result", "tool_use_id": id, "content": output }]))
+}
+
+/// A line of a Codex rollout.
+fn rollout_line(kind: &str, payload: Value) -> Value {
+	json!({ "timestamp": "1970-01-01T00:00:03Z", "type": kind, "payload": payload })
+}
+
+/// Codex's record of a finished command.
+fn codex_ran(command: &str, output: &str) -> Value {
+	let item = json!({ "type": "CommandExecution", "id": "c", "status": "completed",
+		"command": ["/bin/zsh", "-lc", command], "aggregated_output": output, "exit_code": 0 });
+	rollout_line("event_msg", json!({ "type": "item_completed", "item": item }))
 }
 
 #[test]
@@ -195,22 +212,14 @@ fn a_sub_agents_pull_request_is_its_sessions() {
 #[test]
 fn a_scan_links_what_a_codex_session_created() {
 	let w = world();
-	let line = |kind: &str, payload: Value| json!({ "timestamp": "1970-01-01T00:00:03Z", "type": kind, "payload": payload });
-	let ran = |command: &str, output: &str| {
-		let item = json!({ "type": "CommandExecution", "id": "c", "status": "completed",
-			"command": ["/bin/zsh", "-lc", command], "aggregated_output": output, "exit_code": 0 });
-		line("event_msg", json!({ "type": "item_completed", "item": item }))
-	};
 	let mr = "https://gitlab.com/octo/billing/-/merge_requests/7";
-	let folder = w.codex.join("sessions/2026/09/22");
-	let rollout = folder.join(format!("rollout-2026-09-22T16-11-31-{OTHER}.jsonl"));
 	w.append(
-		&rollout,
+		&w.rollout(),
 		&[
-			line("session_meta", json!({ "id": OTHER, "cwd": w.cwd })),
-			line("event_msg", json!({ "type": "task_started" })),
-			ran("gh pr view 8 --json url --jq .url", &format!("{}\n", pr(8))),
-			ran("glab mr create --fill", &format!("!7 Retry (feat/retry)\n {mr}\n")),
+			rollout_line("session_meta", json!({ "id": OTHER, "cwd": w.cwd })),
+			rollout_line("event_msg", json!({ "type": "task_started" })),
+			codex_ran("gh pr view 8 --json url --jq .url", &format!("{}\n", pr(8))),
+			codex_ran("glab mr create --fill", &format!("!7 Retry (feat/retry)\n {mr}\n")),
 		],
 	);
 	assert!(w.scan());
@@ -219,6 +228,35 @@ fn a_scan_links_what_a_codex_session_created() {
 	let turns: i64 =
 		w.db.with(|conn| Ok(conn.query_row(turns, [OTHER], |row| row.get(0))?)).expect("turns");
 	assert_eq!(turns, 2, "a command is not an event, which are counted (ADR-0083)");
+}
+
+/// A running Codex session is read with no file event to say so (F30 § "Discovery").
+#[test]
+fn a_running_codex_sessions_pull_request_is_announced() {
+	let mut w = world();
+	w.indexer = w.indexer.with_live_ids(Arc::new(|| [OTHER.to_owned()].into()));
+	w.append(&w.rollout(), &[rollout_line("session_meta", json!({ "id": OTHER, "cwd": w.cwd }))]);
+	assert!(!w.scan());
+	w.append(&w.rollout(), &[codex_ran("gh pr create --fill", &format!("{}\n", pr(42)))]);
+	w.indexer.scan_live_codex().expect("live scan");
+	assert_eq!(w.linked(OTHER), ["42 transcript 3000"]);
+	assert!(w.changes.lock().expect("lock").iter().any(|change| change.pull_requests));
+}
+
+/// Version 11 read the same transcripts and linked nothing.
+#[test]
+fn a_transcript_read_before_there_were_links_is_read_again() {
+	let w = world();
+	w.append(&w.claude(SESSION), &[runs(1, "t1", "gh pr create"), prints(2, "t1", &pr(42))]);
+	w.scan();
+	w.db.with(|conn| {
+		conn.execute("DELETE FROM session_pull_requests", [])?;
+		conn.execute("UPDATE sessions SET parse_version = 11", [])?;
+		Ok(())
+	})
+	.expect("age the row");
+	assert!(w.scan());
+	assert_eq!(w.linked(SESSION), ["42 transcript 2000"]);
 }
 
 #[test]

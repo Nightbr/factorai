@@ -207,8 +207,8 @@ pub fn flatten_message_text(content: &serde_json::Value) -> String {
 /// before it existed.
 ///
 /// **Relative paths are dropped rather than joined to the session's cwd.** A
-/// tool's path is relative to wherever *that call* ran, which is not something
-/// the transcript states, and the whole use of this value is deciding which of
+/// tool's path is relative to wherever *that call* ran, which Claude's transcript
+/// does not state, and the whole use of this value is deciding which of
 /// two checkouts a path is inside. A wrong answer there is worse than no answer.
 ///
 /// **A shell command's own paths count too**, and on the evidence they are the
