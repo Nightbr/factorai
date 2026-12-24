@@ -4890,8 +4890,8 @@ two names for one directory: a tool's absolute path can carry `..`, and a shell'
 own idea of where it is is the *logical* path, which keeps whatever symlink you
 walked through. `list_sessions` resolves `cwd`, `last_cwd` and every entry of
 `touched_paths` on
-the way out, F34 does the same to find the branch of the worktree a session works
-in (#217), and the table keeps the raw value — `resume_cwd` probes
+the way out, F34 does the same to the last two to find the branch of the worktree
+a session works in (#217), and the table keeps the raw value — `resume_cwd` probes
 `encode_path(cwd)` for a transcript, and `claude` encoded the path it was given.
 Resolving on the way in would make that probe miss for exactly the moved
 sessions it exists for.

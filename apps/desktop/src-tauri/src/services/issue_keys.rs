@@ -238,9 +238,9 @@ pub fn remember_worktree(db: &Db, session_id: &str, now: i64) -> AppResult<()> {
 	})
 }
 
-/// Match Git and agent spellings of paths that are already resolved, or that name
-/// nothing any more (F21, F34). Native Windows paths accept either separator, in
-/// any case. WSL runs on the Linux host.
+/// Match Git and agent spellings of paths that are already resolved, unless they
+/// name nothing any more or are on a WSL share (F21, F34, ADR-0098). Native Windows
+/// paths accept either separator, in any case. WSL runs on the Linux host.
 fn comparison_path(path: &str) -> Cow<'_, Path> {
 	#[cfg(windows)]
 	{
