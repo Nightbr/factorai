@@ -6,6 +6,7 @@ use tracing::warn;
 
 use crate::error::AppResult;
 use crate::models::SessionEvent;
+use crate::services::shell_home::live_home_prefixes;
 
 /// Streaming line-by-line parser. Malformed lines are logged and skipped —
 /// the schema is undocumented and we'd rather keep going than fail a whole
@@ -271,11 +272,32 @@ pub fn tool_use_paths(content: &serde_json::Value, home: Option<&Path>) -> Vec<S
 /// A redirect's `>` is deliberately *not* a start boundary: `2>/dev/null` is
 /// noise, and while the containment check would drop it anyway, a scan that
 /// does not collect it cannot spend one of the kept slots on it.
+///
+/// **`~/`, `$HOME/` and `${HOME}/` are read as `home`, and only where the shell
+/// would expand them.** That needs the quoting, which [`live_home_prefixes`]
+/// follows. An absolute path stays loose: it is the same path in any quotes.
 fn command_paths(command: &str, home: Option<&str>) -> Vec<String> {
 	let bytes = command.as_bytes();
 	let mut out = Vec::new();
+	// Whatever may stand before one of these also ends a path, so no token runs
+	// over the start of the next.
+	let mut homes =
+		home.map(|_| live_home_prefixes(command)).unwrap_or_default().into_iter().peekable();
 	let mut i = 0;
 	while i < bytes.len() {
+		if let (Some(home), Some(prefix)) = (home, homes.next_if(|prefix| prefix.start == i)) {
+			let start = prefix.end;
+			i = start;
+			while i < bytes.len() && !ends_path(bytes[i]) {
+				i += 1;
+			}
+			let token = command[start..i].trim_end_matches([',', ':', ';', '.']);
+			// Home alone holds every checkout under it, so it distinguishes nothing.
+			if token.len() > 1 {
+				out.push(format!("{}{token}", home.trim_end_matches('/')));
+			}
+			continue;
+		}
 		let drive = starts_drive_path(&bytes[i..]);
 		if (!drive && bytes[i] != b'/') || !starts_path(bytes, i) {
 			i += 1;
@@ -585,6 +607,55 @@ mod tests {
 		);
 		assert_eq!(command_paths("cd /wt/feature-x; ls", None), vec!["/wt/feature-x"]);
 		assert_eq!(command_paths("rg -n foo /wt/feature-x/*.ts", None), vec!["/wt/feature-x/"]);
+	}
+
+	const HOME: Option<&str> = Some("/home/me");
+
+	/// The sixth shape (F21): the same `cd` and `git -C`, spelled from home, so
+	/// that a scan for a leading `/` found nothing at all.
+	#[test]
+	fn command_paths_expands_a_home_relative_path() {
+		let wt = ["/home/me/code/wt"];
+		assert_eq!(command_paths("cd ~/code/wt && git status", HOME), wt);
+		assert_eq!(command_paths("git -C $HOME/code/wt log -1", HOME), wt);
+		assert_eq!(command_paths(r#"git -C "${HOME}/code/wt" log"#, HOME), wt);
+		assert_eq!(command_paths(r#"cd "$HOME"/code/wt; ls"#, HOME), wt);
+		assert_eq!(command_paths("git worktree add -b feat/x ~/code/wt origin/main", HOME), wt);
+		assert_eq!(command_paths("WT=~/code/wt", HOME), wt);
+	}
+
+	/// The latest path wins (F21), so an expanded one keeps its place in the
+	/// command among the absolute ones.
+	#[test]
+	fn command_paths_keeps_the_order_of_a_chain() {
+		assert_eq!(
+			command_paths("cat /etc/hosts && cd ~/a && ls /wt/b; rm $HOME/c/*.log", HOME),
+			["/etc/hosts", "/home/me/a", "/wt/b", "/home/me/c/"]
+		);
+	}
+
+	#[test]
+	fn command_paths_leaves_a_literal_home_alone() {
+		assert!(command_paths(r#"echo '~/wt' "~/wt" '$HOME/wt' \~/wt"#, HOME).is_empty());
+		assert!(command_paths("cd ../wt && ls $HOMEBREW/wt ~user/wt", HOME).is_empty());
+		// Home itself holds every checkout under it and so distinguishes none.
+		assert!(command_paths("ls ~/ $HOME/ ~", HOME).is_empty());
+	}
+
+	/// Quoting is read for home alone. An absolute path in quotes, a comment or a
+	/// heredoc counted before, and an agent may well have meant it.
+	#[test]
+	fn command_paths_reads_absolute_paths_as_it_always_did() {
+		for command in ["bash -c 'cd /wt/a'", "# see /wt/a", "cat <<'EOF'\n/wt/a\nEOF"] {
+			assert_eq!(command_paths(command, HOME), ["/wt/a"], "{command}");
+			assert_eq!(command_paths(command, None), ["/wt/a"], "{command}");
+		}
+	}
+
+	#[test]
+	fn a_home_that_cannot_be_named_expands_nothing() {
+		assert!(command_paths("cd ~/wt", None).is_empty());
+		assert_eq!(command_paths("cd ~/wt", Some("/")), ["/wt"]);
 	}
 
 	#[test]

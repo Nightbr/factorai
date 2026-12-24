@@ -4785,10 +4785,10 @@ under someone who has already built a workflow out of the workaround.
 ### The signals, and the shapes that keep defeating them
 
 **This section was called "why there are only two", and the heading is the
-record of what this feature has cost.** Five shapes of "the agent moved and
+record of what this feature has cost.** Six shapes of "the agent moved and
 factorai did not" have reached a user, each one defeating every signal that
 existed when it arrived; the two the design started with are the first two
-below. The pattern is worth stating plainly for whoever meets the sixth: every
+below. The pattern is worth stating plainly for whoever meets the seventh: every
 signal so far has been *correct* and about the wrong place, so the question to
 ask a new one is not "is this true" but "what is it evidence of".
 
@@ -4931,7 +4931,33 @@ unrelated paths go by. A repeat moves its entry to the end rather than adding
 one, or a session in one worktree would hold eight copies of the same path and
 be back to a window one entry wide.
 
-**The human's picker is still the floor under all five.** An agent can work in
+**A sixth shape was the fifth, spelled from home** (2026-12, #214). The agent
+ran `git worktree add … ~/code/example-worktrees/example` and then
+`cd ~/code/example-worktrees/example && …` for the whole session. The scan
+looked for a leading `/`, so it recorded none of it. `~/path`, `$HOME/path` and
+`${HOME}/path` are now read as paths in the home directory of the host that
+indexes the transcript, which is the host the command ran on. Nothing is run to
+find that out, and a command that sets its own `HOME` is not followed.
+
+**A home path counts only where the shell would have expanded it**, so this one
+needs the quoting that an absolute path does not:
+
+| Written | Read |
+|---|---|
+| `~/wt` at the start of a word, or as the value in `WT=~/wt` | expanded |
+| `$HOME/wt`, `"$HOME/wt"`, `"$HOME"/wt`, and the same with `${HOME}` | expanded |
+| `"~/wt"`, `'~/wt'`, `'$HOME/wt'`, `\~/wt`, `\$HOME/wt`, `--flag=~/wt` | literal, skipped |
+| anything in a comment or a here-document's body | skipped |
+| `~user/wt`, `${HOME:-/x}/wt`, any other variable | skipped |
+
+A here-document's body is skipped even when the shell would expand it: it is
+nearly always a script or a pull request's text, not a place the agent works in.
+The quoting is followed for home paths **alone**. Absolute paths are still read
+from inside quotes, comments and here-documents, as they were. A command the
+scan misreads costs a missed path or one more candidate, and every candidate
+still has to land in a registered linked checkout.
+
+**The human's picker is still the floor under all six.** An agent can work in
 two checkouts at once, and no inference can rank them — see "The escape is one
 control".
 

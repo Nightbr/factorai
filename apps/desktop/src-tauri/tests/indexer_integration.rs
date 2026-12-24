@@ -875,6 +875,56 @@ fn the_paths_a_shell_command_names_are_recorded() {
 	.expect("read row");
 }
 
+/// A worktree named only from home is recorded where it really is, and a session
+/// indexed before that was read is recovered by the next scan (F21).
+///
+/// **The shape that reached a user**: `git worktree add ~/…`, then `cd ~/… && …`
+/// for the rest of the session, with a cwd that never moved.
+#[test]
+fn a_worktree_named_from_home_is_recovered_by_the_next_scan() {
+	let tmp = TempDir::new().unwrap();
+	let db = open_db(tmp.path());
+	let (claude_dir, cwd, project_dir, session_id) = fixture_one_session(tmp.path(), &db);
+
+	let commands = [
+		"git worktree add -b feat/x ~/factorai-214/made origin/main",
+		"cd $HOME/factorai-214/entered && git status",
+		"echo '~/factorai-214/quoted'",
+	];
+	let content = commands
+		.map(|c| serde_json::json!({"type": "tool_use", "name": "Bash", "input": {"command": c}}));
+	let event = serde_json::json!({
+		"type": "assistant", "uuid": "a2", "parentUuid": "a1",
+		"timestamp": "2026-01-01T00:00:09Z", "cwd": cwd,
+		"message": {"role": "assistant", "content": content},
+	});
+	let path = project_dir.join(format!("{session_id}.jsonl"));
+	let existing = std::fs::read_to_string(&path).expect("read session");
+	std::fs::write(&path, format!("{existing}\n{event}")).expect("append");
+
+	let (indexer, _) = make_indexer(db.clone(), claude_dir);
+	indexer.full_scan().expect("first scan");
+	// As the parser before this one left it: nothing found, and stamped as done.
+	db.with_mut(|conn| {
+		let sql = "UPDATE sessions SET parse_version = 8, touched_paths = NULL WHERE id = ?1";
+		conn.execute(sql, params![session_id])?;
+		Ok(())
+	})
+	.expect("age the row");
+	indexer.full_scan().expect("second scan");
+
+	let project_id = only_project(&db).id;
+	let sessions = db
+		.with(|conn| factorai_lib::commands::sessions::list_sessions_in(conn, &project_id))
+		.expect("list sessions");
+	let session = sessions.iter().find(|s| s.id == session_id).expect("the session");
+	let home = dirs::home_dir().expect("a home").to_string_lossy().into_owned();
+	assert_eq!(
+		session.touched_paths,
+		[format!("{home}/factorai-214/made"), format!("{home}/factorai-214/entered")]
+	);
+}
+
 /// A path that reaches a checkout by another name resolves to the checkout's own
 /// name before the renderer ever sees it (F21).
 ///
@@ -968,7 +1018,7 @@ fn a_row_from_an_older_parser_is_reparsed_exactly_once() {
 		// current, so the next scan skips it and the backfill terminates. The
 		// literal tracks `indexer::PARSE_VERSION`, which is private: a test crate
 		// asserting on it by name would make the constant part of the API.
-		assert_eq!(version, 8);
+		assert_eq!(version, 9);
 		Ok(())
 	})
 	.expect("read version");
