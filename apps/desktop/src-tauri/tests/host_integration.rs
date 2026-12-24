@@ -214,6 +214,18 @@ fn media_reads_require_a_published_handle_and_enforce_the_range_limit() {
 	host.quit();
 }
 
+/// The line a shell writes to `path`, once all of it is there. A redirect creates
+/// the file before the command writes to it, so one that exists can be empty.
+fn line_in(path: &std::path::Path) -> String {
+	for _ in 0..100 {
+		if let Some(line) = std::fs::read_to_string(path).ok().filter(|text| text.ends_with('\n')) {
+			return line;
+		}
+		std::thread::sleep(Duration::from_millis(20));
+	}
+	panic!("the shell wrote no line to {}", path.display());
+}
+
 #[test]
 fn a_blocked_paste_does_not_prevent_quitting_the_host() {
 	let home = tempfile::tempdir().expect("home");
@@ -223,14 +235,7 @@ fn a_blocked_paste_does_not_prevent_quitting_the_host() {
 		"terminal_write",
 		json!({"id":id,"data":"stty raw -echo; echo $$ > pid; exec sleep 15\r"}),
 	);
-	let path = home.path().join("pid");
-	for _ in 0..100 {
-		if path.exists() {
-			break;
-		}
-		std::thread::sleep(Duration::from_millis(20));
-	}
-	let pid = std::fs::read_to_string(path).expect("shell ready");
+	let pid = line_in(&home.path().join("pid"));
 	let paste =
 		json!({"id":100,"command":"terminal_write","args":{"id":id,"data":"a".repeat(512*1024)}});
 	writeln!(host.child.stdin.as_mut().expect("stdin"), "{paste}").expect("paste");
@@ -249,14 +254,7 @@ fn quitting_reaps_a_background_process_that_ignores_hangup() {
 		"terminal_write",
 		json!({"id":id,"data":"trap '' HUP TERM; sleep 12 & echo $$ $! > pids; wait\r"}),
 	);
-	let path = home.path().join("pids");
-	for _ in 0..100 {
-		if path.exists() {
-			break;
-		}
-		std::thread::sleep(Duration::from_millis(20));
-	}
-	let pids = std::fs::read_to_string(path).expect("shell ready");
+	let pids = line_in(&home.path().join("pids"));
 	assert_eq!(pids.split_whitespace().count(), 2);
 	host.quit();
 	for pid in pids.split_whitespace() {
