@@ -353,6 +353,22 @@ test.describe('pull requests linked to a session', () => {
 		await expect(page.getByRole('tablist', { name: 'Panel' }).getByRole('tab')).toHaveCount(3);
 	});
 
+	test('the switch in Settings hides the linked ones too', async ({ page }) => {
+		await installMockBridge(page, {
+			...withPullRequests(NONE_ON_BRANCH),
+			forgePullRequests: [RETRY],
+			pullRequestLinks: { [SESSION_ID]: [{ url: RETRY.url, source: 'agent', linkedAt: 1 }] },
+		});
+		await openPanel(page, SESSION);
+		const tabs = page.getByRole('tablist', { name: 'Panel' }).getByRole('tab');
+		await expect(tabs).toHaveCount(4);
+		await page.getByTestId('open-settings').click();
+		await page.getByTestId('settings-nav-integrations').click();
+		await page.getByTestId('settings-show-prs').click();
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(tabs).toHaveCount(3);
+	});
+
 	test('a PR the session just opened shows without a poll', async ({ page }) => {
 		await installMockBridge(page, {
 			...withPullRequests(NONE_ON_BRANCH),
