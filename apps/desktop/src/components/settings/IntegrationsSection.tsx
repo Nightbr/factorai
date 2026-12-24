@@ -146,7 +146,7 @@ export function IntegrationsSection({
 					<SettingRow
 						label="Show pull requests on sessions"
 						htmlFor="settings-show-prs"
-						description="A tab in the panel lists the pull requests (merge requests on GitLab) on the branch of the checkout you are looking at. It asks gh or glab once a minute while the tab is open."
+						description="A tab in the panel lists the pull requests (merge requests on GitLab) on the branch of the checkout you are looking at, and the ones linked to the session. It asks gh or glab once a minute while the tab is open."
 					>
 						<Switch
 							id="settings-show-prs"

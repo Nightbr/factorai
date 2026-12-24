@@ -98,10 +98,10 @@ fn host_signed_in(host: &str) -> Option<bool> {
 	GLAB_HOSTS.read().as_ref()?.hosts.iter().find(|h| h.host == host).map(|h| h.ok)
 }
 
-/// Ask `glab` for its hosts when the cache is missing or stale. `true` when it
-/// was asked, so the caller looks again.
-pub fn refresh_hosts(override_path: Option<&Path>) -> bool {
-	let stale = GLAB_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= HOST_RECHECK);
+/// Ask `glab` for its hosts when the cache is missing or older than `recheck`.
+/// `true` when it was asked, so the caller looks again.
+pub fn refresh_hosts(override_path: Option<&Path>, recheck: Duration) -> bool {
+	let stale = GLAB_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= recheck);
 	if !stale {
 		return false;
 	}
@@ -383,6 +383,7 @@ pub(crate) fn merge_requests(
 			status,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests: vec![],
 			message: message.flatten(),
 		};
@@ -392,6 +393,7 @@ pub(crate) fn merge_requests(
 			status: PullRequestsStatus::Ready,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests,
 			message: None,
 		},
@@ -400,7 +402,7 @@ pub(crate) fn merge_requests(
 		// (when stale) to tell the two apart: `gitlab.com` is known as GitLab
 		// without ever asking.
 		Ok(None) => {
-			refresh_hosts(override_path);
+			refresh_hosts(override_path, HOST_RECHECK);
 			if host_signed_in(&api) == Some(false) {
 				forge::status_only(PullRequestsStatus::SignedOut, branch)
 			} else {
@@ -416,6 +418,7 @@ fn failed(branch: Option<String>, message: String) -> PullRequests {
 		status: PullRequestsStatus::Failed,
 		forge: None,
 		branch,
+		repositories: vec![],
 		pull_requests: vec![],
 		message: Some(message),
 	}
@@ -573,6 +576,18 @@ fn parse_mr_list(stdout: &str, source: &str) -> Result<Option<Vec<PullRequest>>,
 			.then_with(|| b.updated_at.cmp(&a.updated_at))
 	});
 	Ok(Some(mrs))
+}
+
+/// What is asked of one merge request that is not looked up by its branch (F33).
+/// Read with [`from_api`].
+pub(crate) const API_FIELDS: &str = "iid title webUrl state draft sourceBranch targetBranch \
+	updatedAt detailedMergeStatus diffStatsSummary { additions deletions } \
+	headPipeline { jobs(first: 100, retried: false) { nodes { \
+	name status webPath startedAt finishedAt allowFailure } } }";
+
+/// One merge request as the API gives it. `None` for a `null`.
+pub(crate) fn from_api(node: serde_json::Value) -> Option<PullRequest> {
+	serde_json::from_value(node).ok().and_then(merge_request)
 }
 
 fn merge_request(raw: RawMr) -> Option<PullRequest> {

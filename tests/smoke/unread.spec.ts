@@ -321,6 +321,7 @@ test('@smoke a new reply arriving while reading stays unread and leaves the dial
 			projectId: row.projectId,
 			sessionIds: [id],
 			issues: false,
+			pullRequests: false,
 		});
 	}, auth);
 	await emit(page, 'tauri://focus', {});
@@ -408,6 +409,7 @@ test('@smoke alternating replies keep both open session lists in tab order', asy
 					projectId,
 					sessionIds: [id],
 					issues: false,
+					pullRequests: false,
 				});
 			},
 			{ projectId: FOO_ID, id, turns },

@@ -242,6 +242,13 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 					))
 				})
 			},
+		})
+		.with_pull_request_link({
+			let (app, db) = (app.clone(), db.clone());
+			Arc::new(move |project_id, url, session| {
+				let (app, db) = (app.clone(), db.clone());
+				Box::pin(commands::forge::link_for_agent(app, db, project_id, url, session))
+			})
 		});
 	let live = terminals.clone();
 	let reap = terminals.clone();
@@ -382,6 +389,11 @@ pub fn run() {
 		commands::forge::check_glab_cli,
 		commands::forge::validate_glab_binary,
 		commands::forge::forge_pull_requests,
+		commands::forge::linked_pull_requests,
+		commands::forge::link_pull_request,
+		commands::forge::unlink_pull_request,
+		commands::forge::undo_unlink_pull_request,
+		commands::forge::pull_request_sessions,
 		commands::linear::linear_status,
 		commands::linear::linear_connect,
 		commands::linear::linear_disconnect,

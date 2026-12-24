@@ -819,6 +819,19 @@ Written by the indexer, which asks nobody, and turned into `session_issues` rows
 by the tab's refresh. **A row stays once answered**, so that a transcript read
 again does not ask again. It follows its session and goes with it, as a link does.
 
+### `session_pull_requests` — the pull requests linked to a session (migration 0029, F33)
+
+| col          | type     | notes                                                     |
+| ------------ | -------- | --------------------------------------------------------- |
+| session_id   | TEXT     | PK with `url`. No foreign key, as for `session_issues`    |
+| url          | TEXT     | the pull request's own page, spelled one way, `NOCASE`. Its host, repository and number are read from it |
+| source       | TEXT     | `hand`, `transcript` or `agent`                           |
+| linked_at    | INTEGER  | epoch ms. From a transcript, when the line was written    |
+| dismissed_at | INTEGER? | unlinked by hand; the row stays so that only a hand links it again |
+
+**Only the link** (ADR-0101): what the pull request says is read from its forge
+each time. A row follows its session and goes with it, as an issue's link does.
+
 ### `project_trackers` — a project's own issue tracker (migration 0026, F34)
 
 | col        | type    | notes                                       |

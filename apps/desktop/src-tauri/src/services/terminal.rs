@@ -49,6 +49,7 @@ use crate::services::osc_status::{
 	Activity, Attention, ClaudeStatus, CodexStatus, Signal, Source, State,
 };
 use crate::services::proc_tree::{self, Background};
+use crate::services::pull_request_links;
 use crate::services::terminal_output::OutputWindow;
 
 pub type TerminalId = String;
@@ -438,6 +439,14 @@ pub type IssueLink = Arc<
 	dyn Fn(String, String, SessionNow) -> BoxFuture<'static, AppResult<AgentLink>> + Send + Sync,
 >;
 
+/// The project, the URL the agent gave, and the session's id now: what a session's
+/// `linkPullRequest` tool needs (F33). Wired to `session_pull_requests` in `lib.rs`.
+pub type PullRequestLink = Arc<
+	dyn Fn(String, String, SessionNow) -> BoxFuture<'static, AppResult<AgentLink<String>>>
+		+ Send
+		+ Sync,
+>;
+
 /// What `spawn_inner` needs, for either kind of PTY.
 ///
 /// **Not `SpawnOpts` with a flag on it, and not `ShellSpawnOpts` either.** Both
@@ -557,6 +566,14 @@ struct TerminalHandle {
 	agent_tools: Option<AgentToolsServer>,
 }
 
+/// What is linked to a session follows it to the id its agent gave it (ADR-0062).
+fn move_links(db: &crate::db::Db, provisional: &str, adopted: &str) -> AppResult<()> {
+	db.with(|conn| {
+		crate::services::issues::adopt(conn, provisional, adopted)?;
+		pull_request_links::adopt(conn, provisional, adopted)
+	})
+}
+
 #[derive(Clone)]
 pub struct TerminalManager {
 	pub output: Arc<OutputWindow>,
@@ -616,6 +633,7 @@ pub struct TerminalManager {
 	routine_store: Option<RoutineStore>,
 	/// `linkIssue`'s way to Linear; `None` offers no such tool.
 	issue_linker: Option<IssueLinker>,
+	pull_request_link: Option<PullRequestLink>,
 	on_worktree: WorktreeCb,
 	/// What the renderer has on screen, for the bridge's answers (F20).
 	ui: Arc<UiState>,
@@ -655,10 +673,8 @@ impl TerminalManager {
 			on_adopted: Arc::new(move |e| {
 				// Before the event, which is what makes the renderer read them
 				// under the new id.
-				let moved = db
-					.with(|conn| crate::services::issues::adopt(conn, &e.provisional, &e.adopted));
-				if let Err(error) = moved {
-					warn!(%error, "could not move a session's linked issues to its new id");
+				if let Err(error) = move_links(&db, &e.provisional, &e.adopted) {
+					warn!(%error, "could not move what is linked to a session to its new id");
 				}
 				let _ = app_adopted.emit("session:adopted", e);
 			}),
@@ -683,6 +699,7 @@ impl TerminalManager {
 			worktree_store: None,
 			routine_store: None,
 			issue_linker: None,
+			pull_request_link: None,
 			on_worktree: Arc::new(move |e| {
 				let _ = app_worktree.emit("session:worktree", e);
 			}),
@@ -723,6 +740,7 @@ impl TerminalManager {
 			worktree_store: None,
 			routine_store: None,
 			issue_linker: None,
+			pull_request_link: None,
 			on_worktree: Arc::new(|_| {}),
 			ui: Arc::new(UiState::default()),
 			on_ide_open: Arc::new(|_| {}),
@@ -801,6 +819,12 @@ impl TerminalManager {
 	/// How the `linkIssue` tool reaches Linear (F34).
 	pub fn with_issue_linker(mut self, linker: IssueLinker) -> Self {
 		self.issue_linker = Some(linker);
+		self
+	}
+
+	/// How the `linkPullRequest` tool links (F33).
+	pub fn with_pull_request_link(mut self, link: PullRequestLink) -> Self {
+		self.pull_request_link = Some(link);
 		self
 	}
 
@@ -1169,6 +1193,12 @@ impl TerminalManager {
 			}),
 		};
 		let mut tools = AgentTools::new(routines);
+		if let Some(link) = self.pull_request_link.clone() {
+			let (project, session) = (project_id.to_string(), self.session_now(session_id));
+			tools = tools.with_link_pull_request(Arc::new(move |url| {
+				link(project.clone(), url, session.clone())
+			}));
+		}
 		let offered = self.issue_linker.as_ref().and_then(|l| Some((l, (l.offered)(project_id)?)));
 		if let Some((linker, tracker)) = offered {
 			let (linker, project) = (linker.clone(), project_id.to_string());
@@ -1185,6 +1215,12 @@ impl TerminalManager {
 			tools = tools.with_link_issue(tracker, Arc::new(link));
 		}
 		tools
+	}
+
+	/// The id a session answers to now, for one that is known by `id`: another one
+	/// when it runs and its agent has named it since (ADR-0062).
+	pub fn id_now(&self, id: &str) -> String {
+		self.session_now(id)().unwrap_or_else(|| id.to_owned())
 	}
 
 	/// The id a session answers to **when asked**: the one it was spawned with,
@@ -3535,6 +3571,46 @@ mod tests {
 		offered.store(false, Ordering::SeqCst);
 		assert!(call().contains("no longer has an issue tracker"));
 		assert_eq!(*seen.lock().unwrap(), [("p1".to_string(), "BIL-1".to_string())]);
+	}
+
+	#[test]
+	fn an_agent_is_offered_linkpullrequest_for_its_own_session() {
+		let seen = Arc::new(StdMutex::new(Vec::new()));
+		let s = seen.clone();
+		let (mgr, _d, _e) = make_manager();
+		let mgr = mgr.with_pull_request_link(Arc::new(move |project, url, _session| {
+			s.lock().unwrap().push((project, url));
+			Box::pin(async { Ok(AgentLink::Refused("asked".into())) })
+		}));
+		let tools = mgr.agent_tools("s1", "p1", Path::new("/")).into_handler();
+		let body = serde_json::json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params":
+			{ "name": "linkPullRequest", "arguments": { "url": "https://github.com/o/r/pull/4" } } });
+		let runtime = tokio::runtime::Builder::new_current_thread().build().expect("test runtime");
+		let reply = runtime.block_on(tools(body.to_string())).expect("a reply");
+		assert!(reply.contains("asked"), "{reply}");
+		let asked = ("p1".to_string(), "https://github.com/o/r/pull/4".to_string());
+		assert_eq!(*seen.lock().unwrap(), [asked]);
+	}
+
+	#[test]
+	fn what_is_linked_follows_a_session_to_its_agents_id() {
+		let tmp = tempfile::TempDir::new().expect("tempdir");
+		let db = crate::db::Db::open(tmp.path()).expect("db");
+		db.with(|conn| {
+			let url = "https://github.com/octo/billing/pull/42";
+			let pr = pull_request_links::Reference::parse(url).expect("a pull request");
+			let source = crate::models::PullRequestSource::Hand;
+			pull_request_links::link(conn, "provisional", &pr, source, 1)
+		})
+		.expect("link");
+		move_links(&db, "provisional", "own").expect("move");
+		let of: String = db
+			.with(|conn| {
+				let sql = "SELECT session_id FROM session_pull_requests";
+				Ok(conn.query_row(sql, [], |row| row.get(0))?)
+			})
+			.expect("one row");
+		assert_eq!(of, "own");
 	}
 
 	/// One PTY's status events leave in the order its status was written, and

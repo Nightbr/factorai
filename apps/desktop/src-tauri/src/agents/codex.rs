@@ -23,6 +23,7 @@ use crate::agents::codex_calls::tool_calls;
 use crate::agents::{Discovered, CODEX};
 use crate::models::{SessionEvent, SessionMessage};
 use crate::services::osc_status::Source;
+use crate::services::pull_request_links::{Finder, Found};
 use crate::services::terminal::TerminalStatus;
 
 /// Where the rollouts live under `CODEX_HOME`: `sessions/YYYY/MM/DD/`.
@@ -423,6 +424,8 @@ pub struct RolloutIter {
 	reader: BufReader<File>,
 	line_buf: String,
 	complete: u64,
+	/// Fed the lines that are no event too, when it is wanted (F33).
+	pull_requests: Option<Finder>,
 	/// The thread's folder at the line last read, for the calls that name none.
 	cwd: Option<String>,
 	tool_calls: Vec<serde_json::Value>,
@@ -438,6 +441,7 @@ impl RolloutIter {
 			reader: BufReader::with_capacity(64 * 1024, file),
 			line_buf: String::with_capacity(4096),
 			complete: offset,
+			pull_requests: None,
 			cwd: None,
 			tool_calls: Vec::new(),
 		})
@@ -448,6 +452,18 @@ impl RolloutIter {
 	pub fn starting_in(mut self, cwd: Option<String>) -> Self {
 		self.cwd = cwd;
 		self
+	}
+
+	/// Look for the pull requests the rollout links as it is read (F33). Commands
+	/// and what they printed are not events: an event is counted (ADR-0083).
+	pub fn finding_pull_requests(mut self, finder: Finder) -> Self {
+		self.pull_requests = Some(finder);
+		self
+	}
+
+	/// The ones found since this was last asked.
+	pub fn take_pull_requests(&mut self) -> Vec<Found> {
+		self.pull_requests.as_mut().map(Finder::take).unwrap_or_default()
 	}
 
 	/// Bytes consumed as whole lines — see `jsonl::EventIter::complete_bytes`.
@@ -486,6 +502,9 @@ impl Iterator for RolloutIter {
 					match serde_json::from_str::<Line>(trimmed) {
 						Ok(line) => {
 							self.complete += n as u64;
+							if let Some(finder) = &mut self.pull_requests {
+								finder.read_codex(&line.payload, line.timestamp.as_deref());
+							}
 							let calls = tool_calls(&line.kind, &line.payload, self.cwd.as_deref());
 							self.tool_calls.extend(calls);
 							if let Some(ev) = map_line(line) {

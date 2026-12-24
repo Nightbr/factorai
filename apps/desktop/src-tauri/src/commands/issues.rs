@@ -129,7 +129,8 @@ pub async fn link_for_agent(
 	};
 	if matches!(link, AgentLink::Linked(_)) {
 		let session_ids = session().into_iter().collect();
-		let changed = SessionsChanged { project_id, session_ids, issues: false };
+		let changed =
+			SessionsChanged { project_id, session_ids, issues: false, pull_requests: false };
 		let _ = app.emit("sessions:changed", changed);
 	}
 	Ok(link)

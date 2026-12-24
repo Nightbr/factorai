@@ -78,6 +78,7 @@ services/
                       #   state of each (F34). No network
   issue_keys.rs       # the keys a branch or a prompt names, for linear.rs to
                       #   ask about (F34). No network
+  pull_request_links/ # the pull requests linked to a session (F33, ADR-0101)
   git.rs              # repository status, blobs, graph (ADR-0009)
   routines.rs         # the store, the scheduler, and RoutineRunner — the
                       #   wall-clock tick, the cap, catch-up (F22, ADR-0026)
@@ -87,8 +88,8 @@ services/
     mod.rs            #   (F22 slice 3, ADR-0029)
     server.rs         # a streamable-HTTP endpoint per session
     tools.rs          # listRoutines, createRoutine, updateRoutine,
-                      #   setRoutineEnabled, linkIssue (F34) — reaching the agent
-                      #   as mcp__factorai__*
+                      #   setRoutineEnabled, linkIssue (F34), linkPullRequest
+                      #   (F33) — reaching the agent as mcp__factorai__*
   ide/                # the bridge (F20, ADR-0017) — the tools the CLI calls
     mod.rs
     lockfile.rs       # ~/.claude/ide/<port>.lock — the one thing we write there
@@ -511,6 +512,12 @@ validate_gh_binary(path: String) -> ClaudeCliStatus           // the override fi
 check_glab_cli() -> ForgeCliStatus                            // honours gitlab.binary
 validate_glab_binary(path: String) -> ClaudeCliStatus         // the same, for glab
 forge_pull_requests(checkout_path: String) -> PullRequests    // every PR (or MR) whose head is that branch
+// the ones linked to a session (ADR-0101). A link is named by its URL.
+linked_pull_requests(session_id: String) -> Vec<LinkedPullRequest> // asks each forge; latest link first
+link_pull_request(session_id: String, url: String) -> Option<String> // by hand, so it undoes an unlink; why not, or null
+unlink_pull_request(session_id: String, url: String)
+undo_unlink_pull_request(session_id: String, url: String)    // the link as it was; asks no forge
+pull_request_sessions(url: String) -> Vec<PullRequestSession> // linked to it, in any project
 
 // linear (F34, ADR-0094). None of them fails for a refused key, an offline
 // network or a locked keychain: those are states in the payload. The key goes in
@@ -561,7 +568,7 @@ ensure_single_instance_for_update() -> ()
 | Event                  | Payload                              | Source              |
 | ---------------------- | ------------------------------------ | ------------------- |
 | `indexer:progress`     | `{ processed, total, phase }`        | IndexerService      |
-| `sessions:changed`     | `{ projectId, sessionIds: [...], issues }` — `issues`: one names an issue it did not name before (F34) | watcher |
+| `sessions:changed`     | `{ projectId, sessionIds: [...], issues, pullRequests }` — `issues`: one names an issue it did not name before (F34); `pullRequests`: one has a linked pull request it did not have (F33) | watcher |
 | `terminal:data`        | `{ id, epoch, through, bytesB64: base64 }`              | TerminalManager     |
 | `terminal:status`      | `{ id, status, attention, signal, lastActivity }`       | TerminalManager     |
 | `terminal:exit`        | `{ id, code, killed }`               | TerminalManager     |
@@ -1207,7 +1214,8 @@ the tool-result-versus-transport-error distinction, and `initialize`.
 
 **A tool may ask the network**, so the tool server's handler returns a future.
 `linkIssue` (F34) does: `IssueLinker`, closures on `TerminalManager` like
-`RoutineStore`, reaches the `link_for_agent` of the project's tracker. The
+`RoutineStore`, reaches the `link_for_agent` of the project's tracker. So does
+`linkPullRequest` (F33), through `PullRequestLink`. The
 session's id is read after it answers, because a Codex session may take its agent's id meanwhile
 (`session:adopted`), and a session that has ended has none. A link it makes emits
 `sessions:changed`.
@@ -1682,6 +1690,39 @@ picks the forge from the remote's host: a GitHub host, then a GitLab host, then
   timed-out auth check keeps the hosts already known.
   20 seconds, like `gh pr list`.
 - **Tests** run a fake `glab` script against the same fixtures folder.
+
+### `pull_request_links`
+
+`services/pull_request_links/`, F33 and
+[ADR-0101](adr/0101-a-pull-request-is-linked-by-what-made-it-not-by-a-mention.md).
+The `session_pull_requests` table.
+
+- **`Reference::parse`** reads the URL of a pull request or a merge request. Its
+  shape says which forge: `/pull/N` is GitHub's, `/merge_requests/N` GitLab's. It
+  gives every spelling of one page the same URL, and refuses a URL with a password
+  in it, or with a character that no repository name has.
+- **`Finder`** is fed a transcript by the indexer: Claude's events, and for Codex
+  each line's payload, from inside `RolloutIter`. **It adds no event**, because
+  events are counted (ADR-0083). A call and its answer are often in two reads of a
+  growing file, so an answer whose call it has not seen is looked up in the part
+  read before. Only for an answer that has such a URL.
+- **Codex** writes an `item_completed` record of each finished command, with the
+  command and its output together. `function_call` and `function_call_output` are
+  read too, for a rollout without those records.
+- **`linked`** asks about a session's latest 20 links: per host, one `gh api
+  graphql` for all of them, or one `glab api graphql` per five, since GitLab
+  refuses a query over 200 points and a merge request costs 34. Hosts are asked at
+  the same time. The queries run through `forge_issues`' two `ask` functions.
+  A GitLab host that does not answer one query is not sent the next. An error
+  GitHub gives for one of them is that one's, by the error's `path`.
+- **A host is asked only when its CLI knows it.** For one it does not, the caches of
+  `forge` are read again when they are 30 seconds old, and always for a link by hand
+  or by the agent. Any other is `signedOut`, with the command to sign in.
+- **`link_by_hand` and `link_for_agent`** ask the forge first, then for the session's
+  id, which can change meanwhile (ADR-0062), and store the URL the forge answers
+  with. `adopt` and `forget_session` are called where the issues' are.
+- **Tests**: `tests/pull_request_links.rs` scans real stores, and
+  `tests/linked_pull_requests.rs` runs a stub `gh` and `glab`.
 
 ### `secrets`
 

@@ -382,10 +382,10 @@ pub fn delete(
 /// **The same tables, in the same order, as `Indexer::reap_deleted`** — this is
 /// that removal arriving by a different route, and two lists of tables that must
 /// agree is one list waiting to drift. `session_worktrees` (F21),
-/// `session_routines` (F22) and `session_issues` (F34) are here rather than
-/// cascading because none has a foreign key: each is written before the indexer
-/// has seen a transcript, so their lifetime cannot hang off `sessions`
-/// (migrations 0007, 0013, 0026).
+/// `session_routines` (F22), `session_issues` (F34) and `session_pull_requests` (F33)
+/// are here rather than cascading because none has a foreign key: each is written
+/// before the indexer has seen a transcript, so their lifetime cannot hang off
+/// `sessions` (migrations 0007, 0013, 0026, 0029).
 fn drop_rows(db: &Db, session_id: &str) -> AppResult<()> {
 	db.with_mut(|conn| {
 		let tx = conn.transaction()?;
@@ -393,6 +393,7 @@ fn drop_rows(db: &Db, session_id: &str) -> AppResult<()> {
 		tx.execute("DELETE FROM session_worktrees WHERE session_id = ?1", [session_id])?;
 		tx.execute("DELETE FROM session_routines WHERE session_id = ?1", [session_id])?;
 		crate::services::issues::forget_session(&tx, session_id)?;
+		crate::services::pull_request_links::forget_session(&tx, session_id)?;
 		tx.execute("DELETE FROM sessions WHERE id = ?1", [session_id])?;
 		tx.commit()?;
 		Ok(())
@@ -504,6 +505,11 @@ mod tests {
 				"INSERT INTO messages(session_id, role, body) VALUES ('s1', 'user', 'hello')",
 				[],
 			)?;
+			conn.execute(
+				"INSERT INTO session_pull_requests(session_id, url, source, linked_at)
+				 VALUES ('s1', 'https://github.com/octo/billing/pull/42', 'hand', 1)",
+				[],
+			)?;
 			Ok(())
 		})
 		.unwrap();
@@ -525,6 +531,9 @@ mod tests {
 			})
 			.unwrap();
 		assert_eq!(hits, 0, "search must not still find a deleted session");
+		let count = "SELECT count(*) FROM session_pull_requests";
+		let links: i64 = db.with(|conn| Ok(conn.query_row(count, [], |r| r.get(0))?)).unwrap();
+		assert_eq!(links, 0, "nor a pull request list it (F33)");
 	}
 
 	#[test]

@@ -731,6 +731,9 @@ export interface SessionsChangedEvent {
 	/** One of them names an issue it did not name before (F34): there is something
 	 *  new to ask Linear. */
 	issues: boolean;
+	/** One of them has a linked pull request it did not have (F33): there is
+	 *  something new to ask its forge. */
+	pullRequests: boolean;
 }
 
 /**
@@ -1120,6 +1123,9 @@ export interface PullRequests {
 	/** The branch looked up — the upstream's name when the local branch tracks
 	 *  one. Null when detached or not a repository. */
 	branch: string | null;
+	/** The checkout's own repositories, like `github.com/octo/billing`: its remotes',
+	 *  whatever the status. A PR linked from any other is shown with its name. */
+	repositories: string[];
 	/** Open first, then by last update, newest first. */
 	pullRequests: PullRequest[];
 	/** The CLI's own words, for `failed` only. */
@@ -1164,6 +1170,45 @@ export interface PullRequest {
 export type PullRequestState = 'open' | 'closed' | 'merged';
 
 export type ReviewDecision = 'approved' | 'changesRequested' | 'reviewRequired';
+
+/** How a pull request came to be linked to a session (F33, ADR-0101). */
+export type PullRequestSource = 'hand' | 'transcript' | 'agent';
+
+/** A pull request linked to a session, and what its forge says of it now. */
+export interface LinkedPullRequest {
+	/** The link's own, by which it is unlinked. The forge's can differ, when the
+	 *  repository was renamed since. */
+	url: string;
+	forge: Forge;
+	/** `octo/billing`, as the link spells it. */
+	repository: string;
+	number: number;
+	source: PullRequestSource;
+	/** Epoch ms. */
+	linkedAt: number;
+	state: PullRequestLinkState;
+	/** Why there is no `pullRequest`, in words for the human. */
+	message: string | null;
+	/** Set exactly when `state` is `ready`. */
+	pullRequest: PullRequest | null;
+}
+
+export type PullRequestLinkState =
+	| 'ready'
+	/** The forge answered and has none there, or none this login can see. */
+	| 'missing'
+	| 'cliMissing'
+	/** Not signed in to its host, or on a host that neither CLI knows. */
+	| 'signedOut'
+	| 'unreachable'
+	| 'failed';
+
+/** One session a pull request is linked to, in any project (F33). */
+export interface PullRequestSession {
+	sessionId: string;
+	sessionTitle: string;
+	projectId: string;
+}
 
 /** A forge factorai reads through its own CLI (ADR-0082). */
 export type Forge = 'gitHub' | 'gitLab';

@@ -140,4 +140,11 @@ export const queryKeys = {
 	 *  own PRs; and by the branch, so a checkout of another one asks again. */
 	pullRequests: (checkout: string, branch: string | null) =>
 		['pull-requests', checkout, branch] as const,
+	/** `linked_pull_requests` for one session (F33). Under the same prefix, which
+	 *  the refresh button invalidates. */
+	linkedPullRequests: (sessionId: string | null) => ['pull-requests', 'linked', sessionId] as const,
+	everyLinkedPullRequest: () => ['pull-requests', 'linked'] as const,
+	/** `pull_request_sessions` for one pull request, by its URL. */
+	pullRequestSessions: (url: string) => ['pull-requests', 'sessions', url] as const,
+	everyPullRequestSession: () => ['pull-requests', 'sessions'] as const,
 };

@@ -2601,7 +2601,9 @@ status goes to the network.
 
 Under On sessions, first a switch: **Show pull requests on sessions**, on by default,
 in `prefsStore` because only the renderer reads it (ADR-0013). Off, the panel
-has no PR tab and nothing asks `gh` or `glab` about pull requests.
+has no PR tab and nothing asks `gh` or `glab` about pull requests. PRs are still
+linked to their sessions, by the transcript and by the agent, and are there when it
+is on again.
 
 The third card is **Linear** (#93, ADR-0094). There is no CLI to
 lean on, so this is the one place factorai takes a credential: a **personal API
@@ -5665,7 +5667,7 @@ to every agent — because the CLI registers whatever it discovers in
 of that server's tools. F20's tools work because the *CLI* calls them; none of
 them was ever model-facing. So factorai runs a second MCP server under its own
 name, handed to each session at spawn, and that is what these four live on, with
-F34's `linkIssue` beside them. Full reasoning and the evidence are in ADR-0029.
+F34's `linkIssue` and F33's `linkPullRequest` beside them. Full reasoning and the evidence are in ADR-0029.
 
 **It reverses two-thirds of what this section used to record.** Slice 3 was
 written down as full CRUD with no provenance and no off switch, against the
@@ -8292,8 +8294,8 @@ Issue #92; the agreed scope is on the issue.
 
 A session's work usually ends in a pull request, and the agent often opens it
 itself with `gh pr create`. This feature shows, beside the session, the PRs
-for the branch its checkout is on: their state, their checks and their review.
-It only reads.
+for the branch its checkout is on and the ones linked to it: their state, their
+checks and their review. It only reads.
 
 **Out of scope** (owner decision, 2026-12-21, closing #32): creating or merging
 a PR from factorai. Opening a PR is the agent's job, through `gh pr create` or
@@ -8334,8 +8336,40 @@ looking at.
   sees their own cross-repository PRs and not the parent's namesakes. When either
   side is unknown, only PRs whose head is in the base repository are kept.
 
-Two more ways to link a PR to a session come later, in #143: a PR URL the
-session printed into its transcript, and a link added by hand.
+The answer also names the checkout's own **repositories**, its remotes', by host and
+path and in every state, so that a PR of any other can be shown with its name.
+
+### Which PRs are linked to a session
+
+**Decided in [ADR-0101](adr/0101-a-pull-request-is-linked-by-what-made-it-not-by-a-mention.md)**
+(#143). A session can open a PR from another branch, in another repository, or in
+a worktree that is gone. Those are **linked** to it, whatever its checkout is now:
+
+| How | What the card says |
+|---|---|
+| Its transcript: `gh pr create`, `gh pr new`, `glab mr create` or `glab mr new` printed the URL alone on a line, or Claude Code wrote a `pr-link` event | Linked from the transcript |
+| The human pasted the URL in the tab | Linked by hand |
+| The agent called `linkPullRequest`, when asked to or for a PR it works on and did not create | Linked by the agent |
+
+- **A PR that is only mentioned is not linked**: one the agent listed, read or
+  quoted, or whose URL is in a prompt. One command that both creates a PR and lists
+  others by their URL alone links them all.
+- **A sub-agent's PR** is linked to the session that started it.
+- **Unlink holds.** Only the human brings the PR back, with Undo or by its URL, not the
+  transcript, however often it is read, and not the agent, by any URL of it that
+  the session was linked by. The agent has no tool to unlink (ADR-0028).
+- **A link belongs to the session.** It survives a restart, follows the session
+  when its id changes (ADR-0062), and goes when the session is deleted.
+- **Only the link is stored.** What the PR says is read from its forge each time,
+  the latest 20 links of a session at most.
+- **Only a host `gh` or `glab` already knows is asked.** One it is not signed in
+  to is said on the card, with the command that signs in. A link by hand or by the
+  agent asks the CLI again whether it knows the host, and a card does when that is
+  half a minute old, so signing in shows at the next try, poll or refresh.
+- The URL's shape says which forge: `/pull/42` is GitHub's, `/merge_requests/42`
+  GitLab's. A URL of one of its tabs, such as `/pull/42/files`, names the PR.
+  By hand and from the agent, the forge must confirm the PR before it is linked,
+  and the link takes the URL the forge gives.
 
 ### What counts as GitHub
 
@@ -8358,7 +8392,7 @@ app. It answers with one of these states:
 | `ready` | The query ran. The list may still be empty. |
 | `noRepository` | The checkout is not in a git repository. |
 | `detached` | `HEAD` is detached or unborn, so there is no branch to ask about. |
-| `noForge` | The remote is on another host. The panel offers no PR tab. |
+| `noForge` | The remote is on another host. The panel offers no PR tab, unless a PR is linked to the session or was just unlinked from it. |
 | `cliMissing` | The remote is GitHub and no `gh` was found, or GitLab and no `glab`. |
 | `signedOut` | `gh` exits 4, or says to run `gh auth login`. `glab` answers 401, or cannot see the project while signed out of its host. |
 | `unreachable` | No answer in 20 seconds, or a network error. |
@@ -8442,15 +8476,16 @@ Added 2026-12-21 for #142. The same rules, one CLI over; what differs:
 The last tab in the panel (F12, Q18), drawn with the forge's mark
 and named **PR** when names are drawn (its `aria-label` says "Pull
 requests", and its tooltip adds what the dot says); on GitLab, **MR** and "Merge requests", and a card's number reads
-`!42` rather than `#42`. **It exists only on a GitHub or GitLab checkout**: the
+`!42` rather than `#42`. **It exists on a GitHub or GitLab checkout**: the
 answer is one of `ready`, `cliMissing`, `signedOut`, `unreachable`,
-`noDefaultRepo` or `failed`. On `noForge`, `noRepository` or `detached` the
-strip keeps three tabs, and a stored `pr` draws Files until the next forge
-checkout. The switch in Settings ›
+`noDefaultRepo` or `failed`. **It also exists wherever the session in front has a
+linked PR**, drawn then as the forge of the first one. Otherwise, on `noForge`,
+`noRepository` or `detached`, the strip keeps three tabs, and a stored `pr` draws
+Files until the next checkout or session that has the tab. The switch in Settings ›
 Integrations removes it everywhere and stops every call.
 
-Beside the mark, **one dot for the first PR** (owner decision, 2026-12-22): its
-checks while it is open, and how it ended after that.
+Beside the mark, **one dot for the first PR of the list** (owner decision,
+2026-12-22): its checks while it is open, and how it ended after that.
 
 | First PR | Dot |
 |---|---|
@@ -8461,23 +8496,48 @@ checks while it is open, and how it ended after that.
 | Merged | purple (`done`, DESIGN.md) |
 | Closed without merging | grey |
 
-So a tab with no dot is a branch with no PR. **Merged is the one to notice**:
+So a tab with no dot has no PR to describe. **Merged is the one to notice**:
 where one session is one PR, it says the session has nothing left to do. Never
 amber: a running check resolves by itself, and amber is the human's turn
 (DESIGN.md). The tab's tooltip and its description for a screen reader say the
 same in words.
 
-The tab lists **every PR whose head is the branch**, open first and newest
-first, as cards. The first is expanded; the rest are collapsed. A card's row:
-state icon, number, title. **A collapsed card of an open PR adds the dot of its
+The tab lists **every PR whose head is the branch, and every PR linked to the
+session in front**, each once, as cards in one list: open first, then by last
+update, newest first, then the linked ones their forge did not describe. On a
+project page there is no session, so only the branch's. The first is expanded; the
+rest are collapsed. A card's row: state icon, number, title. A PR of a repository
+that is not one of the checkout's own reads `octo/billing#42`, or `team/billing!42`
+on GitLab. **A collapsed card of an open PR adds the dot of its
 checks**, since its list of checks is hidden; an expanded card, or a merged or
 closed PR, draws none. Expanded: the state, `base ← head`,
 lines added and removed, the last update; the review decision (GitHub) or the
 merge status (GitLab) when there is one; **the checks, failures first, then running, then passed, then skipped**,
-each opening its page in the browser when it has an `http(s)` link; the **sessions of this
-project in the same checkout** (headed so: a session records its checkout,
-not its branch), each a link to it, the first five in the
-sidebar's order with a count of the rest; and **Open in browser**.
+each opening its page in the browser when it has an `http(s)` link; its sessions;
+for a linked one, how it was linked and **Unlink**; and **Open in browser**.
+
+**A card's sessions are the ones the PR is linked to**, in any project, under
+*Linked sessions*: each a link to it, latest first, with the project's name when it
+is another one. A PR linked to none lists the **sessions of this project in the same
+checkout** instead (headed so: a session records its checkout, not its branch), the
+first five in the sidebar's order with a count of the rest.
+
+**A linked PR that could not be read** keeps its card: its reference, and expanded,
+the reason, its sessions, **Unlink** and **Open in browser**. The reason is that its
+forge has no such PR or hides it, that the CLI is missing or not signed in, or that
+the forge did not answer.
+
+**After an Unlink the tab says so at its top** (*Unlinked #42*), with **Undo**, which
+gives the link back as it was without asking the forge. The line is there until the
+human leaves the session, and so is the tab, even with nothing else to show. A second
+one adds a second line (owner decision, 2026-12-24: any PR hides the field below, so
+without this a slip had no way back).
+
+**While the tab has no PR to show, a field at its top links one** to the session in
+front: paste a URL, then Enter. The forge is asked, and the field says so. A URL that
+cannot be linked stays in it, with the reason under it. Any PR in the tab hides the
+field, the branch's or a linked one (owner decision, 2026-12-24): a second one is
+linked by asking the agent. There is no field on a project page.
 
 | Answer | The tab says |
 |---|---|
@@ -8499,19 +8559,23 @@ first PR is open, the branch has no PR yet, or the forge did not answer. A
 merged or closed first PR is settled, so the asking stops until the PR tab is in
 front again (owner decision, 2026-12-22).
 
-**While an answer is on its way** — the first one, or a new checkout's or
-branch's — a stored `pr` keeps the PR tab, drawn with a generic pull-request
+**The linked ones are asked about apart**: when the panel opens or another session
+comes to the front, when a link is added or removed, and on the refresh button. A
+session with none asks nobody. Then every 60s while one of them is open or its forge
+did not answer, and with the tab in front, while one could not be read. So a session
+whose linked PRs are all merged or closed costs nothing more.
+
+**While an answer is on its way** — the first one, or a new checkout's,
+branch's or session's — a stored `pr` keeps the PR tab, drawn with a generic pull-request
 mark since the forge is not known yet, and shows *Looking for pull requests…*;
-only a settled answer from no forge moves the panel to Files, and the tab drawn
+only a settled answer from no forge, with nothing linked, moves the panel to Files, and the tab drawn
 selected is always the one whose body is shown. The minute's poll runs only
 while the last answer came from a forge.
 
 **Dropped** (owner decision, 2026-12-21, closing #92): the PR chip on sidebar
 rows and session tabs, to keep them light. It comes back as its own issue if
-it is missed.
-
-**Not yet:** linking a PR to a session from a URL it printed, or by hand
-(#143).
+it is missed. The pull requests of all of a project's sessions on its page, and
+linking one by a search or a number, are not planned (#143).
 
 ---
 

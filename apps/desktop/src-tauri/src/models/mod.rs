@@ -290,6 +290,8 @@ pub struct SessionsChanged {
 	pub session_ids: Vec<String>,
 	/// One of them names an issue it did not name before (F34).
 	pub issues: bool,
+	/// One of them has a linked pull request it did not have before (F33).
+	pub pull_requests: bool,
 }
 
 /// One entry in a project directory listing. Mirrors `@factorai/types`
@@ -1131,6 +1133,10 @@ pub struct PullRequests {
 	/// tracks one, since that is the head GitHub knows. `None` when detached or
 	/// not a repository.
 	pub branch: Option<String>,
+	/// The checkout's own repositories, like `github.com/octo/billing`: its remotes',
+	/// whatever the status. A pull request linked from any other is shown with its
+	/// name.
+	pub repositories: Vec<String>,
 	/// Open first, then by last update, newest first.
 	pub pull_requests: Vec<PullRequest>,
 	/// `gh`'s own words, for `failed` only.
@@ -1189,8 +1195,84 @@ pub enum PullRequestState {
 	Merged,
 }
 
-/// A forge factorai reads through its own CLI (ADR-0082).
+/// How a pull request came to be linked to a session (F33, ADR-0101). Mirrors
+/// `@factorai/types` `PullRequestSource`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PullRequestSource {
+	Hand,
+	/// The session created it, or its agent says that it worked on it.
+	Transcript,
+	/// The agent's `linkPullRequest`.
+	Agent,
+}
+
+impl PullRequestSource {
+	pub fn as_str(self) -> &'static str {
+		match self {
+			PullRequestSource::Hand => "hand",
+			PullRequestSource::Transcript => "transcript",
+			PullRequestSource::Agent => "agent",
+		}
+	}
+
+	pub fn parse(value: &str) -> Self {
+		match value {
+			"transcript" => PullRequestSource::Transcript,
+			"agent" => PullRequestSource::Agent,
+			_ => PullRequestSource::Hand,
+		}
+	}
+}
+
+/// A pull request linked to a session, and what its forge says of it now (F33).
+/// Mirrors `@factorai/types` `LinkedPullRequest`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LinkedPullRequest {
+	/// The link's own, by which it is unlinked. The forge's can differ, when the
+	/// repository was renamed since.
+	pub url: String,
+	pub forge: Forge,
+	/// `octo/billing`, as the link spells it.
+	pub repository: String,
+	pub number: u64,
+	pub source: PullRequestSource,
+	/// Epoch ms.
+	pub linked_at: i64,
+	pub state: PullRequestLinkState,
+	/// Why there is no `pull_request`, in words for the human.
+	pub message: Option<String>,
+	/// `Some` exactly when `state` is `ready`.
+	pub pull_request: Option<PullRequest>,
+}
+
+/// Whether a linked pull request's forge described it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum PullRequestLinkState {
+	Ready,
+	/// The forge answered and has none there, or none this login can see.
+	Missing,
+	CliMissing,
+	/// Not signed in to its host, or on a host that neither CLI knows.
+	SignedOut,
+	Unreachable,
+	Failed,
+}
+
+/// One session a pull request is linked to, in any project (F33). Mirrors
+/// `@factorai/types` `PullRequestSession`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestSession {
+	pub session_id: String,
+	pub session_title: String,
+	pub project_id: String,
+}
+
+/// A forge factorai reads through its own CLI (ADR-0082).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Forge {
 	GitHub,

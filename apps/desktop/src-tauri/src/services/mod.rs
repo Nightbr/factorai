@@ -25,6 +25,7 @@ pub mod osc_status;
 pub mod osc_title;
 pub mod proc_tree;
 pub mod profiles;
+pub mod pull_request_links;
 pub mod reveal;
 pub mod routines;
 pub mod search;

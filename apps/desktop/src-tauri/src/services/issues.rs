@@ -22,15 +22,26 @@ use crate::services::linear;
 /// The id a session has when asked, or `None` once its terminal is gone.
 pub type SessionNow = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
-/// What became of an agent's `linkIssue` (F34).
-#[derive(Debug)]
-pub enum AgentLink {
-	Linked(Issue),
-	Already(Issue),
+/// What became of an agent's `linkIssue` (F34), or of its `linkPullRequest` (F33).
+#[derive(Debug, PartialEq, Eq)]
+pub enum AgentLink<T = Issue> {
+	Linked(T),
+	Already(T),
 	/// The human unlinked it, and that holds.
-	Dismissed(Issue),
+	Dismissed(T),
 	/// No link, and why, for the agent to read.
 	Refused(String),
+}
+
+impl<T> AgentLink<T> {
+	pub fn map<U>(self, to: impl FnOnce(T) -> U) -> AgentLink<U> {
+		match self {
+			AgentLink::Linked(it) => AgentLink::Linked(to(it)),
+			AgentLink::Already(it) => AgentLink::Already(to(it)),
+			AgentLink::Dismissed(it) => AgentLink::Dismissed(to(it)),
+			AgentLink::Refused(why) => AgentLink::Refused(why),
+		}
+	}
 }
 
 /// Whether the human unlinked this issue from this session.

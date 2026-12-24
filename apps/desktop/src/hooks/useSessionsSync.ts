@@ -51,7 +51,7 @@ export function useSessionsSync(): void {
 		let cancelled = false;
 		let unlisten: (() => void) | undefined;
 		events
-			.onSessionsChanged(({ projectId, issues }) => {
+			.onSessionsChanged(({ projectId, issues, pullRequests }) => {
 				void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(projectId) });
 				void queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
 				// A routine's session got indexed, renamed or deleted: the Runs tab
@@ -66,6 +66,17 @@ export function useSessionsSync(): void {
 				if (issues) {
 					void queryClient.invalidateQueries({
 						queryKey: ['issues', 'refresh'],
+						refetchType: focusManager.isFocused() ? 'active' : 'none',
+					});
+				}
+				// A PR's card names the sessions it is linked to (F33). The store
+				// again, and never a forge.
+				void queryClient.invalidateQueries({ queryKey: queryKeys.everyPullRequestSession() });
+				// A PR the session just opened is a question for its forge, so it
+				// waits for the focus as a new issue does.
+				if (pullRequests) {
+					void queryClient.invalidateQueries({
+						queryKey: queryKeys.everyLinkedPullRequest(),
 						refetchType: focusManager.isFocused() ? 'active' : 'none',
 					});
 				}

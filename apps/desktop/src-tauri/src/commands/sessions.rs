@@ -495,6 +495,7 @@ pub fn set_session_pinned(
 				project_id,
 				session_ids: vec![session_id],
 				issues: false,
+				pull_requests: false,
 			},
 		);
 	}
@@ -551,6 +552,7 @@ pub async fn delete_session(
 				project_id,
 				session_ids: vec![session_id],
 				issues: false,
+				pull_requests: false,
 			},
 		);
 	}

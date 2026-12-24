@@ -1,5 +1,5 @@
 //! factorai's own tools, and the only ones the model can actually call
-//! (F22 slice 3, ADR-0029; `linkIssue` is F34).
+//! (F22 slice 3, ADR-0029; `linkIssue` is F34 and `linkPullRequest` is F33).
 //!
 //! **Why these are not on the IDE bridge**, which is where they were first
 //! built: the CLI registers whatever it finds in `~/.claude/ide/` under the
@@ -47,6 +47,11 @@ pub type UpdateRoutine = Arc<dyn Fn(&str, &RoutinePatch) -> AppResult<Routine> +
 /// is bound in here, for the reason [`Routines`] binds the project.
 pub type LinkIssue = Arc<dyn Fn(String) -> BoxFuture<'static, AppResult<AgentLink>> + Send + Sync>;
 
+/// Link the pull request a URL names to this session (F33), and answer with its
+/// name, like `octo/billing#42`.
+pub type LinkPullRequest =
+	Arc<dyn Fn(String) -> BoxFuture<'static, AppResult<AgentLink<String>>> + Send + Sync>;
+
 /// The routines this session may read and write (ADR-0028).
 ///
 /// **The project is baked in, not taken as an argument.** It is resolved at
@@ -78,15 +83,23 @@ pub struct AgentTools {
 	/// `None` when the project has no tracker: the tool is not offered.
 	/// With the tracker it links in, which decides how it is described.
 	link_issue: Option<(Tracker, LinkIssue)>,
+	/// Every session's, whatever its project is on: a pull request is named by its
+	/// URL.
+	link_pull_request: Option<LinkPullRequest>,
 }
 
 impl AgentTools {
 	pub fn new(routines: Routines) -> Self {
-		Self { routines, link_issue: None }
+		Self { routines, link_issue: None, link_pull_request: None }
 	}
 
 	pub fn with_link_issue(mut self, tracker: Tracker, link: LinkIssue) -> Self {
 		self.link_issue = Some((tracker, link));
+		self
+	}
+
+	pub fn with_link_pull_request(mut self, link: LinkPullRequest) -> Self {
+		self.link_pull_request = Some(link);
 		self
 	}
 
@@ -168,7 +181,7 @@ impl AgentTools {
 			"initialize" => {
 				Ok(mcp_wire::initialize_result(&params, SERVER_NAME, Some(&self.instructions())))
 			}
-			"tools/list" => Ok(tools_list(self.link_issue.as_ref().map(|(tracker, _)| *tracker))),
+			"tools/list" => Ok(self.tools_list()),
 			"tools/call" => self.tools_call(&params).await,
 			other => {
 				// `server/discover` arrives first and is optional; answering
@@ -180,6 +193,15 @@ impl AgentTools {
 		};
 
 		Some(mcp_wire::reply(id, result))
+	}
+
+	fn tools_list(&self) -> Value {
+		let mut tools = routine_tools();
+		if let Some(tools) = tools.as_array_mut() {
+			tools.extend(self.link_pull_request.as_ref().map(|_| link_pull_request_tool()));
+			tools.extend(self.link_issue.as_ref().map(|(tracker, _)| link_issue_tool(*tracker)));
+		}
+		json!({ "tools": tools })
 	}
 
 	async fn tools_call(&self, params: &Value) -> Result<Value, Failure> {
@@ -195,6 +217,7 @@ impl AgentTools {
 			"updateRoutine" => Ok(self.update_routine(&args)),
 			"setRoutineEnabled" => Ok(self.set_routine_enabled(&args)),
 			"linkIssue" => Ok(self.link_issue(&args).await),
+			"linkPullRequest" => Ok(self.link_pull_request(&args).await),
 			other => Err(Failure::rpc(METHOD_NOT_FOUND, format!("no such tool: {other}"))),
 		}
 	}
@@ -208,22 +231,19 @@ impl AgentTools {
 		let Some(issue) = args.get("issue").and_then(Value::as_str) else {
 			return tool_error(&format!("linkIssue needs an issue: {}", names_an_issue(*tracker)));
 		};
-		match link(issue.to_string()).await {
-			Ok(AgentLink::Linked(issue)) => {
-				info!("an agent linked an issue to its session");
-				// Not its title: that is somebody else's text, and this is our voice.
-				tool_text(&format!("Linked {} to this session.", issue.key))
-			}
-			Ok(AgentLink::Already(issue)) => {
-				tool_text(&format!("{} is already linked to this session.", issue.key))
-			}
-			Ok(AgentLink::Dismissed(issue)) => tool_error(&format!(
-				"The human unlinked {} from this session, so only they can link it again.",
-				issue.key
-			)),
-			Ok(AgentLink::Refused(why)) => tool_error(&format!("Nothing was linked. {why}")),
-			Err(e) => tool_error(&format!("Nothing was linked: {e}")),
-		}
+		// Not its title: that is somebody else's text, and this is our voice.
+		what_happened(link(issue.to_string()).await.map(|link| link.map(|issue| issue.key)))
+	}
+
+	/// Link a pull request to this session (F33).
+	async fn link_pull_request(&self, args: &Value) -> Value {
+		let Some(link) = &self.link_pull_request else {
+			return tool_error("pull requests cannot be linked to this session");
+		};
+		let Some(url) = args.get("url").and_then(Value::as_str) else {
+			return tool_error("linkPullRequest needs the pull request's url");
+		};
+		what_happened(link(url.to_string()).await)
 	}
 
 	/// This project's schedules, run state included.
@@ -365,6 +385,24 @@ impl AgentTools {
 	}
 }
 
+/// The answer to a link an agent asked for, by the name of what it is to.
+fn what_happened(link: AppResult<AgentLink<String>>) -> Value {
+	match link {
+		Ok(AgentLink::Linked(name)) => {
+			info!("an agent linked something to its session");
+			tool_text(&format!("Linked {name} to this session."))
+		}
+		Ok(AgentLink::Already(name)) => {
+			tool_text(&format!("{name} is already linked to this session."))
+		}
+		Ok(AgentLink::Dismissed(name)) => tool_error(&format!(
+			"The human unlinked {name} from this session, so only they can link it again."
+		)),
+		Ok(AgentLink::Refused(why)) => tool_error(&format!("Nothing was linked. {why}")),
+		Err(e) => tool_error(&format!("Nothing was linked: {e}")),
+	}
+}
+
 /// `openTab` as the wire carries it (ADR-0076 § 5): `None` when the key is
 /// absent, `Some(None)` for `null`, `Some(Some(_))` for a boolean. `Err` is the
 /// answer to send back.
@@ -458,13 +496,14 @@ fn stamp(ms: i64) -> String {
 		.unwrap_or_else(|| format!("{ms}"))
 }
 
-/// The four about routines, and `linkIssue` where the project uses Linear.
+/// The four about routines. [`AgentTools::tools_list`] adds the ones that link.
 ///
 /// There is deliberately no `deleteRoutine`, and its absence is a decision
 /// rather than an omission (ADR-0028). The editor's delete asks first; a tool
 /// call has nobody to ask, and disable is the reversible form of the same act.
 /// No `projectId` argument anywhere either — the project is the session's own,
-/// resolved at spawn. Nor is there an `unlinkIssue`, for the same reason (F34).
+/// resolved at spawn. Nor is there an `unlinkIssue` (F34) or an
+/// `unlinkPullRequest` (F33), for the same reason.
 ///
 /// **Three things here are not decoration**, and each was earned by watching a
 /// real session fail to find these tools at all (2026-08-30):
@@ -483,9 +522,8 @@ fn stamp(ms: i64) -> String {
 ///   false of the rest. The CLI reads it for `isReadOnly()` and
 ///   `isConcurrencySafe()`. Nothing here sets `destructiveHint`, because nothing
 ///   here destroys anything — that is what leaving `deleteRoutine` out bought.
-fn tools_list(issues: Option<Tracker>) -> Value {
-	let mut list = json!({
-		"tools": [
+fn routine_tools() -> Value {
+	json!([
 			{
 				"name": "listRoutines",
 				"description": "The scheduled routines of the project this session is running \
@@ -617,11 +655,12 @@ fn tools_list(issues: Option<Tracker>) -> Value {
 											 factorai routine without deleting it",
 				},
 			},
-		]
-	});
-	if let (Some(tools), Some(tracker)) = (list["tools"].as_array_mut(), issues) {
-		let name = tracker.name();
-		tools.push(json!({
+	])
+}
+
+fn link_issue_tool(tracker: Tracker) -> Value {
+	let name = tracker.name();
+	json!({
 			"name": "linkIssue",
 			"description": format!(
 				"Link a {name} issue to this session, so that the human sees it in factorai \
@@ -648,9 +687,36 @@ fn tools_list(issues: Option<Tracker>) -> Value {
 					 factorai"
 				),
 			},
-		}));
-	}
-	list
+	})
+}
+
+fn link_pull_request_tool() -> Value {
+	json!({
+		"name": "linkPullRequest",
+		"description": "Link a GitHub pull request or a GitLab merge request to this session, so \
+						that the human sees it in factorai beside the conversation. One you \
+						create with `gh pr create` or `glab mr create` is linked already. Call \
+						it when the human asks, and for one that this session works on but did \
+						not create that way. Do not link ones that are only mentioned. It \
+						changes nothing on the forge. There is no way to unlink from here, and \
+						one the human unlinked stays unlinked.",
+		"inputSchema": {
+			"type": "object",
+			"properties": {
+				"url": {
+					"type": "string",
+					"description": "Its URL, like https://github.com/octo/billing/pull/42 or \
+									https://gitlab.com/octo/billing/-/merge_requests/42.",
+				},
+			},
+			"required": ["url"],
+		},
+		"annotations": { "title": "Link a pull request", "readOnlyHint": false },
+		"_meta": {
+			"anthropic/searchHint": "link, attach or associate a GitHub pull request (PR) or \
+									 GitLab merge request (MR) with this session in factorai",
+		},
+	})
 }
 
 /// What `linkIssue` takes, for its schema and for a call without it.
@@ -1323,5 +1389,32 @@ mod tests {
 		assert!(text.contains("human") && failed, "{text}");
 		let (text, failed) = answer(AgentLink::Refused("No such issue.".into()));
 		assert!(text.contains("Nothing was linked") && text.contains("No such") && failed);
+	}
+
+	#[test]
+	fn linkpullrequest_takes_a_url_whatever_the_project_uses() {
+		let url = "https://github.com/octo/billing/pull/42";
+		let link: LinkPullRequest = Arc::new(move |asked| {
+			let link = if asked == url {
+				AgentLink::Linked("octo/billing#42".into())
+			} else {
+				AgentLink::Dismissed(asked)
+			};
+			Box::pin(async { Ok(link) })
+		});
+		let tools = fixture().tools.with_link_pull_request(link);
+		let listed = call(&tools, "tools/list", Value::Null)["result"]["tools"].to_string();
+		assert!(listed.contains("linkPullRequest") && !listed.contains("unlinkPullRequest\""));
+		assert!(!listed.contains("linkIssue") && !listed.contains("\\t"), "{listed}");
+
+		let asks = |arguments: Value| {
+			let args = json!({ "name": "linkPullRequest", "arguments": arguments });
+			tool_result(&call(&tools, "tools/call", args))
+		};
+		let (text, failed) = asks(json!({ "url": url }));
+		assert!(text.contains("Linked octo/billing#42") && !failed, "{text}");
+		let (text, failed) = asks(json!({ "url": "octo/billing#7" }));
+		assert!(text.contains("The human unlinked octo/billing#7") && failed, "{text}");
+		assert!(asks(json!({})).1, "it needs a url");
 	}
 }

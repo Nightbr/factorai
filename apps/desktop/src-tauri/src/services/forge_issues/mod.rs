@@ -24,6 +24,10 @@ use crate::services::issue_keys::{self, Asking};
 use crate::services::issues::{self, AgentLink, SessionNow};
 use crate::services::settings;
 
+/// Asking a forge's API is the same for its pull requests (F33).
+pub(super) use github::ask_in_parts as ask_github;
+pub(super) use gitlab::ask as ask_gitlab;
+
 /// How many issues a search shows.
 const RESULTS: usize = 20;
 
@@ -71,9 +75,9 @@ fn learn(repository: &Repository, name: &str) -> Option<Repository> {
 
 /// Why there is no answer, or only a part of one, in words for the human.
 #[derive(Debug, Clone, PartialEq, Eq)]
-struct Trouble {
-	state: TrackerState,
-	message: String,
+pub(super) struct Trouble {
+	pub(super) state: TrackerState,
+	pub(super) message: String,
 }
 
 impl Trouble {

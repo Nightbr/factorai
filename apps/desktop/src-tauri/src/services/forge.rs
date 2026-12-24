@@ -69,7 +69,7 @@ static GH_HOSTS: RwLock<Option<HostCache>> = parking_lot::const_rwlock(None);
 /// every minute does not spawn `gh auth status` each time, short enough that a
 /// `gh auth login --hostname` for an Enterprise host is noticed without a
 /// restart.
-const HOST_RECHECK: Duration = Duration::from_secs(10 * 60);
+pub(crate) const HOST_RECHECK: Duration = Duration::from_secs(10 * 60);
 
 struct HostCache {
 	hosts: Vec<String>,
@@ -136,7 +136,21 @@ pub fn pull_requests(
 	let Ok(repo) = Repository::discover(checkout) else {
 		return status_only(PullRequestsStatus::NoRepository, None);
 	};
-	let Some(head) = head_branch(&repo) else {
+	let mut out = on_branch(&repo, checkout, gh_override, glab_override);
+	// Whatever the status: a linked one is shown beside any of them (ADR-0101).
+	let remotes = issue_remotes(checkout).into_iter();
+	out.repositories = remotes.map(|r| format!("{}/{}", web_host(&r.host), r.path)).collect();
+	out
+}
+
+/// [`pull_requests`], once there is a repository to ask about.
+fn on_branch(
+	repo: &Repository,
+	checkout: &str,
+	gh_override: Option<&Path>,
+	glab_override: Option<&Path>,
+) -> PullRequests {
+	let Some(head) = head_branch(repo) else {
 		return status_only(PullRequestsStatus::Detached, None);
 	};
 	let branch = Some(head.branch.clone());
@@ -151,29 +165,36 @@ pub fn pull_requests(
 		Some(Forge::GitHub)
 	} else if glab::is_gitlab_host(&host) {
 		Some(Forge::GitLab)
-	} else if refresh_hosts(gh_override) && is_github_host(&host) {
+	} else if refresh_hosts(gh_override, HOST_RECHECK) && is_github_host(&host) {
 		Some(Forge::GitHub)
-	} else if glab::refresh_hosts(glab_override) && glab::is_gitlab_host(&host) {
+	} else if glab::refresh_hosts(glab_override, HOST_RECHECK) && glab::is_gitlab_host(&host) {
 		Some(Forge::GitLab)
 	} else {
 		None
 	};
 	let mut out = match forge {
-		Some(Forge::GitHub) => github(&repo, checkout, &head, gh_override),
-		Some(Forge::GitLab) => glab::merge_requests(&repo, &head, &host, glab_override),
+		Some(Forge::GitHub) => github(repo, checkout, &head, gh_override),
+		Some(Forge::GitLab) => glab::merge_requests(repo, &head, &host, glab_override),
 		None => return status_only(PullRequestsStatus::NoForge, branch),
 	};
 	out.forge = forge;
 	out
 }
 
-/// Ask `gh` for its hosts when the cache is missing or stale. `true` when it
-/// was asked, so the caller looks again; `false` when there is no `gh`, or the
-/// cache is fresh and already said no.
-pub(crate) fn refresh_hosts(gh_override: Option<&Path>) -> bool {
+/// Where a remote's host has its pages: `ssh.github.com` and `altssh.gitlab.com` are
+/// SSH over port 443.
+fn web_host(host: &str) -> &str {
+	let of = |site: &&str| host.strip_suffix(*site).is_some_and(|sub| sub.ends_with('.'));
+	["github.com", "gitlab.com"].into_iter().find(of).unwrap_or(host)
+}
+
+/// Ask `gh` for its hosts when the cache is missing or older than `recheck`. `true`
+/// when it was asked, so the caller looks again; `false` when there is no `gh`, or
+/// the cache is fresh and already said no.
+pub(crate) fn refresh_hosts(gh_override: Option<&Path>, recheck: Duration) -> bool {
 	// The read guard is dropped before the spawn: never hold a lock across a
 	// child's wait.
-	let stale = GH_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= HOST_RECHECK);
+	let stale = GH_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= recheck);
 	if !stale {
 		return false;
 	}
@@ -223,6 +244,7 @@ fn github(
 				status: PullRequestsStatus::Failed,
 				forge: None,
 				branch,
+				repositories: vec![],
 				pull_requests: vec![],
 				message: Some(e.to_string()),
 			};
@@ -238,6 +260,7 @@ fn github(
 			status,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests: vec![],
 			message: message.flatten(),
 		};
@@ -248,6 +271,7 @@ fn github(
 			status: PullRequestsStatus::Ready,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests,
 			message: None,
 		},
@@ -255,6 +279,7 @@ fn github(
 			status: PullRequestsStatus::Failed,
 			forge: None,
 			branch,
+			repositories: vec![],
 			pull_requests: vec![],
 			message: Some(format!("could not read gh's answer: {e}")),
 		},
@@ -262,7 +287,14 @@ fn github(
 }
 
 pub(crate) fn status_only(status: PullRequestsStatus, branch: Option<String>) -> PullRequests {
-	PullRequests { status, forge: None, branch, pull_requests: vec![], message: None }
+	PullRequests {
+		status,
+		forge: None,
+		branch,
+		repositories: vec![],
+		pull_requests: vec![],
+		message: None,
+	}
 }
 
 /// Whether a remote host is GitHub: `github.com` (and its subdomains, which
@@ -733,6 +765,24 @@ fn parse_pr_list(
 	Ok(prs)
 }
 
+/// What is asked of a pull request through the API (F33), in place of
+/// [`PR_FIELDS`]. Read with [`from_api`].
+pub(crate) const API_FIELDS: &str = "number title url state isDraft headRefName baseRefName \
+	additions deletions updatedAt reviewDecision commits(last: 1) { nodes { commit { \
+	statusCheckRollup { contexts(first: 100) { nodes { \
+	... on CheckRun { name status conclusion detailsUrl startedAt completedAt } \
+	... on StatusContext { context state targetUrl } } } } } } }";
+
+/// One pull request as the API gives it. `None` for a `null`.
+///
+/// `gh pr list` makes a flat list of the last commit's checks; so does this.
+pub(crate) fn from_api(mut node: serde_json::Value) -> Option<PullRequest> {
+	let checks = "/commits/nodes/0/commit/statusCheckRollup/contexts/nodes";
+	let checks = node.pointer_mut(checks).map(serde_json::Value::take);
+	node.as_object_mut()?.insert("statusCheckRollup".into(), checks.unwrap_or_default());
+	serde_json::from_value(node).ok().map(pull_request)
+}
+
 fn pull_request(raw: RawPr) -> PullRequest {
 	let checks: Vec<PullRequestCheck> =
 		raw.status_check_rollup.unwrap_or_default().into_iter().map(check_of).collect();
@@ -1126,12 +1176,19 @@ mod tests {
 		let repo_dir = tmp.path().join("repo");
 		std::fs::create_dir(&repo_dir).unwrap();
 		repo_on_branch(&repo_dir, "git@github.com:octo/repo.git", "feat/session-prs");
+		let repo = Repository::open(&repo_dir).unwrap();
+		repo.remote("upstream", "https://github.com/parent/repo").unwrap();
+		repo.remote("mirror", "https://gitlab.com/octo/repo.git").unwrap();
 		let gh = fake_gh(tmp.path(), &format!("cat '{}'", fixture("pr-list.json").display()));
 
 		let out = pull_requests(repo_dir.to_str().unwrap(), Some(&gh), None);
 		assert_eq!(out.status, PullRequestsStatus::Ready);
 		assert_eq!(out.branch.as_deref(), Some("feat/session-prs"));
 		assert_eq!(out.pull_requests.len(), 4);
+		assert_eq!(
+			out.repositories,
+			["github.com/parent/repo", "github.com/octo/repo", "gitlab.com/octo/repo"]
+		);
 		let args = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
 		assert!(args.contains("--head feat/session-prs"), "{args}");
 		assert!(args.contains("--state all"), "{args}");
@@ -1223,10 +1280,11 @@ mod tests {
 		let repo = Repository::open(&repo_dir).unwrap();
 		let head = repo.head().unwrap().peel_to_commit().unwrap().id();
 		repo.set_head_detached(head).unwrap();
-		assert_eq!(
-			pull_requests(repo_dir.to_str().unwrap(), None, None).status,
-			PullRequestsStatus::Detached
-		);
+		repo.remote("work", "ssh://git@ssh.github.com:443/octo/work.git").unwrap();
+		let out = pull_requests(repo_dir.to_str().unwrap(), None, None);
+		assert_eq!(out.status, PullRequestsStatus::Detached);
+		// A linked one can still be of this repository.
+		assert_eq!(out.repositories, ["github.com/octo/repo", "github.com/octo/work"]);
 	}
 
 	#[cfg(unix)]
