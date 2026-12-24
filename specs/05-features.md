@@ -4950,6 +4950,12 @@ needs the quoting that an absolute path does not:
 | anything in a comment or a here-document's body | skipped |
 | `~user/wt`, `${HOME:-/x}/wt`, any other variable | skipped |
 
+**This is what agents write, not all a shell accepts.** A redirect's `>` starts
+no path, as for an absolute one, and `{~/a,~/b}`, `-C$HOME/wt`,
+`${WT:-$HOME/wt}` and `~/"wt"` are missed. Home paths share the eight slots of
+`touched_paths` with absolute ones, so they push older entries out as any other
+path does.
+
 A here-document's body is skipped even when the shell would expand it: it is
 nearly always a script or a pull request's text, not a place the agent works in.
 The quoting is followed for home paths **alone**. Absolute paths are still read

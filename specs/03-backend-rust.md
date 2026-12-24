@@ -49,6 +49,8 @@ services/
   terminal.rs         # TerminalManager — owns PTYs
   osc_title.rs        # session status out of the terminal title (ADR-0015)
   jsonl.rs            # streaming parser for session events
+  shell_home.rs       # which `~/` and `$HOME/` in a command the shell would
+                      #   expand (F21)
   search.rs           # FTS query builder + result hydration
   sessions.rs         # the small `sessions` reads something outside the
                       #   command layer needs — today, a recorded cwd

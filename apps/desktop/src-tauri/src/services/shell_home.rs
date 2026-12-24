@@ -102,7 +102,6 @@ pub fn live_home_prefixes(command: &str) -> Vec<Range<usize>> {
 			b'#' if starts_word(bytes, i) => {
 				i += rest.iter().position(|b| *b == b'\n').unwrap_or(rest.len());
 			}
-			b'<' if rest.starts_with(b"<<<") => i += 3,
 			b'<' if rest.starts_with(b"<<") => {
 				let (heredoc, next) = read_heredoc(bytes, i + 2);
 				heredocs.extend(heredoc);
@@ -164,7 +163,7 @@ fn after_single_quotes(bytes: &[u8], i: usize) -> usize {
 }
 
 /// Read what follows `<<`, and where the scan goes on. `None` when no end word
-/// is there to read.
+/// is there to read, as in a here-string's `<<<`.
 fn read_heredoc(bytes: &[u8], mut i: usize) -> (Option<Heredoc>, usize) {
 	let indented = bytes.get(i) == Some(&b'-');
 	i += usize::from(indented);
@@ -234,6 +233,7 @@ mod tests {
 	fn a_quoted_or_escaped_home_is_literal() {
 		for literal in [
 			r#"echo "~/wt""#,
+			r#"git commit -m "docs: move ~/wt away""#,
 			"echo '~/wt'",
 			"echo '$HOME/wt'",
 			"echo '${HOME}/wt'",
@@ -250,6 +250,13 @@ mod tests {
 		}
 	}
 
+	/// `#` and `<<` are text in double quotes, so neither may hide what follows.
+	#[test]
+	fn double_quotes_open_no_comment_and_no_heredoc() {
+		assert_eq!(live(r#"echo "a # b" && cd ~/wt"#), ["~/wt"]);
+		assert_eq!(live("echo \"a << EOF\"\ncd ~/wt\nEOF"), ["~/wt"]);
+	}
+
 	#[test]
 	fn a_quote_that_closes_gives_the_rest_back() {
 		assert_eq!(live("echo 'a b' && cd ~/wt"), ["~/wt"]);
@@ -264,6 +271,9 @@ mod tests {
 		assert_eq!(live(r#"cat "$(realpath ~/wt)" '~/no'"#), ["~/wt"]);
 		assert_eq!(live(r#"echo "`ls ~/wt`" "~/no""#), ["~/wt`\""]);
 		assert_eq!(live("(cd ~/wt; ls)"), ["~/wt"]);
+		// The inner `)` and the second backtick close one level and no more.
+		assert_eq!(live(r#"echo "$( (ls) ; ls ~/wt)" "a ~/no""#), ["~/wt"]);
+		assert_eq!(live(r#"echo "`ls` a ~/no""#), [""; 0]);
 	}
 
 	#[test]
@@ -293,6 +303,9 @@ mod tests {
 		assert_eq!(live(r#"WT=~/wt; cd "$WT""#), ["~/wt"]);
 		assert_eq!(live(r#"export WT="$HOME/wt""#), [r#"$HOME/wt""#]);
 		assert_eq!(live("git --git-dir=$HOME/wt status"), ["$HOME/wt"]);
+		assert_eq!(live("PATH=/a:$HOME/wt"), ["$HOME/wt"]);
+		assert_eq!(live("ls {$HOME/a,$HOME/b}"), ["$HOME/a,$HOME/b}", "$HOME/b}"]);
+		assert_eq!(live("a=[$HOME/wt]"), ["$HOME/wt]"]);
 	}
 
 	#[test]
@@ -313,6 +326,8 @@ mod tests {
 		assert_eq!(live("cat <<EOF > ~/wt/a\n$HOME/no\nEOF\nls ~/wt"), ["~/wt/a", "~/wt"]);
 		assert_eq!(live("cat <<-\"EOF\"\n\tit's ~/no\n\tEOF\ncd ~/wt"), ["~/wt"]);
 		assert_eq!(live("cat <<A - <<B\n~/no\nA\n~/no\nB\ncd ~/wt"), ["~/wt"]);
+		assert_eq!(live("cat <<\\EOF\nit's ~/no\nEOF\ncd ~/wt"), ["~/wt"]);
+		assert_eq!(live("cat <<EOF\r\nit's ~/no\r\nEOF\r\ncd ~/wt"), ["~/wt"]);
 	}
 
 	/// `<<` that opens no document: a here-string, a shift, a missing end word.
