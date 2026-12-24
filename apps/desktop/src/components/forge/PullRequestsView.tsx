@@ -1,15 +1,18 @@
 import type {
 	CheckStatus,
+	LinkedPullRequest,
 	MergeStatus,
 	PullRequest,
-	PullRequests,
 	PullRequestCheck,
+	PullRequests,
+	PullRequestSource,
 	ReviewDecision,
 } from '@factorai/types';
-import { Button } from '@factorai/ui';
-import { useQuery } from '@tanstack/react-query';
-import { useNavigate } from '@tanstack/react-router';
+import { Button, IconButton, Input } from '@factorai/ui';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useNavigate, useParams } from '@tanstack/react-router';
 import {
+	Bot,
 	ChevronRight,
 	CircleCheck,
 	CircleDashed,
@@ -20,44 +23,160 @@ import {
 	GitPullRequest,
 	GitPullRequestClosed,
 	GitPullRequestDraft,
+	Link,
 	type LucideIcon,
+	ScrollText,
+	Unlink,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
 import { resolveCheckout, useActiveCheckout } from '@hooks/useActiveCheckout';
+import { useActiveProject } from '@hooks/useActiveProject';
 import { usePullRequests } from '@hooks/usePullRequests';
 import { useSettingsModal } from '@hooks/useSettingsModal';
+import { formatError } from '@lib/errors';
 import { formatRelative } from '@lib/format';
 import { type ForgeTerms, forgeTerms } from '@lib/forgeTerms';
 import { samePath } from '@lib/paths';
-import { cardMark, type PullRequestMark } from '@lib/pullRequests';
+import {
+	cardMark,
+	isForgeStatus,
+	type ListedPullRequest,
+	type PullRequestMark,
+} from '@lib/pullRequests';
 import { queryKeys } from '@lib/queryKeys';
 import { openOutside } from '@lib/openOutside';
 import { cmd } from '@lib/tauri';
 
 /**
- * The PR tab: every pull request whose head is this checkout's branch (F33).
+ * The PR tab (F33): every pull request whose head is this checkout's branch, and
+ * every one linked to the session in front, each once.
  *
- * Read-only, like the rest of the panel. Open first, newest first, and the
- * first one expanded — the PR you are working on is almost always the newest
- * open one, and the closed ones under it are history you can still open.
+ * It writes nothing to a forge. Open first, newest first, and the first one
+ * expanded — the PR you are working on is almost always the newest open one, and
+ * the closed ones under it are history you can still open.
  */
 export function PullRequestsView() {
-	const { data } = usePullRequests();
-	if (!data) return <Empty>Looking for pull requests…</Empty>;
-	const terms = forgeTerms(data.forge);
-	if (data.status !== 'ready') return <NotReady data={data} terms={terms} />;
-	if (data.pullRequests.length === 0) {
-		return <Empty>{`No ${terms.item} has ${data.branch ?? 'this branch'} as its head.`}</Empty>;
-	}
-	// The scroll container already gives `py-1 pr-2` (its right padding is the
-	// scrollbar gutter); `py-1 pl-2` here brings every side of a card to 8px.
+	const { sessionId = null } = useParams({ strict: false }) as { sessionId?: string };
+	// Keyed, so that nothing typed or folded for one session shows on the next.
+	return <SessionPullRequests key={sessionId} sessionId={sessionId} />;
+}
+
+function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
+	const queryClient = useQueryClient();
+	const { onBranch, cards, forge, settling, error } = usePullRequests();
+	const view = useRef<HTMLDivElement>(null);
+	const refetch = () =>
+		Promise.all([
+			queryClient.invalidateQueries({ queryKey: queryKeys.linkedPullRequests(sessionId) }),
+			queryClient.invalidateQueries({ queryKey: queryKeys.everyPullRequestSession() }),
+		]);
+	const unlink = useMutation({
+		mutationFn: (link: LinkedPullRequest) => cmd.unlinkPullRequest(sessionId ?? '', link.url),
+		// The button that had the focus is gone, and maybe its card.
+		onSuccess: () => view.current?.focus(),
+		onSettled: refetch,
+	});
+
+	if (cards.length === 0 && settling) return <Empty>Looking for pull requests…</Empty>;
+	const terms = forgeTerms(forge);
+	const failure = unlink.error ?? error;
 	return (
-		<ul className="space-y-1 py-1 pl-2" data-testid="pr-list">
-			{data.pullRequests.map((pr, i) => (
-				<PullRequestCard key={pr.number} pr={pr} terms={terms} defaultOpen={i === 0} />
-			))}
-		</ul>
+		<div ref={view} tabIndex={-1} data-testid="pr-view" className="outline-none">
+			{sessionId && cards.length === 0 && (
+				<LinkField
+					sessionId={sessionId}
+					terms={terms}
+					onLinked={async () => {
+						await refetch();
+						// The field gives way to the card.
+						view.current?.focus();
+					}}
+				/>
+			)}
+			{failure && (
+				<p role="alert" className="px-3 py-1 text-destructive text-xs">
+					{formatError(failure)}
+				</p>
+			)}
+			{onBranch && isForgeStatus(onBranch.status) && onBranch.status !== 'ready' && (
+				<NotReady data={onBranch} terms={terms} />
+			)}
+			{onBranch?.status === 'ready' && cards.length === 0 && (
+				<Empty>{`No ${terms.item} has ${onBranch.branch ?? 'this branch'} as its head.`}</Empty>
+			)}
+			{/* The scroll container already gives `py-1 pr-2` (its right padding is
+			    the scrollbar gutter); `py-1 pl-2` here brings every side of a card to
+			    8px. */}
+			{cards.length > 0 && (
+				<ul className="space-y-1 py-1 pl-2" data-testid="pr-list">
+					{cards.map((card, i) => (
+						<PullRequestCard
+							key={card.url.toLowerCase()}
+							card={card}
+							defaultOpen={i === 0}
+							onUnlink={(link) => unlink.mutate(link)}
+						/>
+					))}
+				</ul>
+			)}
+		</div>
+	);
+}
+
+/**
+ * Link a pull request by its URL (F33). Its forge confirms it before it is linked,
+ * so a URL that cannot be stays in the field, with why under it.
+ */
+function LinkField({
+	sessionId,
+	terms,
+	onLinked,
+}: {
+	sessionId: string;
+	terms: ForgeTerms;
+	onLinked: () => Promise<void>;
+}) {
+	const [url, setUrl] = useState('');
+	const link = useMutation({
+		mutationFn: () => cmd.linkPullRequest(sessionId, url),
+		onSuccess: (refused) => (refused === null ? onLinked() : undefined),
+	});
+	const refused = link.error ? formatError(link.error) : link.data;
+	return (
+		<form
+			className="space-y-1 py-1 pl-2"
+			onSubmit={(e) => {
+				e.preventDefault();
+				if (url.trim() && !link.isPending) link.mutate();
+			}}
+		>
+			<Input
+				aria-label={`Link a ${terms.item}`}
+				aria-invalid={Boolean(refused) || undefined}
+				aria-describedby="pr-link-said"
+				data-testid="pr-link"
+				placeholder={`Paste a ${terms.item} URL to link it`}
+				spellCheck={false}
+				autoComplete="off"
+				className="px-2"
+				// Not `disabled`, which would drop the focus.
+				readOnly={link.isPending}
+				value={url}
+				onChange={(e) => {
+					setUrl(e.target.value);
+					link.reset();
+				}}
+			/>
+			{/* Always there, so that a screen reader is told when it changes. */}
+			<p
+				id="pr-link-said"
+				role="status"
+				className={`break-words px-1 text-xs ${refused ? 'text-destructive' : 'text-muted-foreground'}`}
+			>
+				{link.isPending ? 'Looking it up…' : refused}
+			</p>
+		</form>
 	);
 }
 
@@ -170,91 +289,159 @@ const MERGE: Record<MergeStatus, { label: string; tone: string }> = {
 	blocked: { label: 'Blocked', tone: 'text-secondary-foreground' },
 };
 
+const SOURCE: Record<PullRequestSource, { icon: LucideIcon; label: string }> = {
+	hand: { icon: Link, label: 'Linked by hand' },
+	transcript: { icon: ScrollText, label: 'Linked from the transcript' },
+	agent: { icon: Bot, label: 'Linked by the agent' },
+};
+
+/** What a card says in place of a title its forge did not give. */
+function unread(link: LinkedPullRequest, terms: ForgeTerms): string {
+	switch (link.state) {
+		case 'missing':
+			return 'Not found';
+		case 'cliMissing':
+			return `${terms.cli} is not installed`;
+		case 'signedOut':
+			return 'Not signed in';
+		case 'unreachable':
+			return 'No answer';
+		default:
+			return 'Could not be read';
+	}
+}
+
 function PullRequestCard({
-	pr,
-	terms,
+	card: { url, forge, pr, link, elsewhere },
 	defaultOpen,
+	onUnlink,
 }: {
-	pr: PullRequest;
-	terms: ForgeTerms;
+	card: ListedPullRequest;
 	defaultOpen: boolean;
+	onUnlink: (link: LinkedPullRequest) => void;
 }) {
-	const [open, setOpen] = useState(defaultOpen);
-	const state = STATE[stateOf(pr)];
-	const StateIcon = state.icon;
-	const mark = cardMark(pr, open);
-	const bodyId = `pr-${pr.number}-body`;
+	// Until it is folded or unfolded by hand, a card follows its place in the list,
+	// which the branch's and the linked ones reach one after the other.
+	const [chosen, setChosen] = useState<boolean | null>(null);
+	const open = chosen ?? defaultOpen;
+	const terms = forgeTerms(forge);
+	const state = pr ? STATE[stateOf(pr)] : null;
+	const StateIcon = state?.icon ?? GitPullRequest;
+	const mark = pr && cardMark(pr, open);
+	// Not its number: two repositories can both have a #42.
+	const bodyId = useId();
+	const number = pr?.number ?? link?.number ?? 0;
+	const reference = `${elsewhere ?? ''}${terms.ref(number)}`;
+	const title = pr ? pr.title : link ? unread(link, terms) : '';
+	const source = link && SOURCE[link.source];
 
 	return (
-		<li data-testid={`pr-${pr.number}`} className="rounded border border-border">
+		<li data-testid={`pr-${number}`} className="rounded border border-border">
 			<button
 				type="button"
 				aria-expanded={open}
 				aria-controls={bodyId}
-				onClick={() => setOpen((v) => !v)}
+				onClick={() => setChosen(!open)}
 				className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left"
 			>
 				<ChevronRight
 					className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
 					aria-hidden
 				/>
-				<StateIcon className={`size-4 shrink-0 ${state.tone}`} aria-label={state.label} />
-				<span className="shrink-0 font-mono text-muted-foreground text-xs">
-					{terms.ref(pr.number)}
+				<StateIcon
+					className={`size-4 shrink-0 ${state?.tone ?? 'text-muted-foreground'}`}
+					aria-label={state?.label ?? 'State unknown'}
+				/>
+				{/* A repository's name can be longer than the panel is wide, and the
+				    title says more. */}
+				<span
+					className="max-w-1/2 shrink-0 truncate font-mono text-muted-foreground text-xs"
+					title={elsewhere ? reference : undefined}
+				>
+					{reference}
 				</span>
-				<span className="min-w-0 flex-1 truncate text-sm" title={pr.title}>
-					{pr.title}
+				<span
+					className={`min-w-0 flex-1 truncate text-sm ${pr ? '' : 'text-muted-foreground'}`}
+					title={title}
+				>
+					{title}
 				</span>
 				{mark && <PullRequestDot mark={mark} />}
 			</button>
 			<div id={bodyId} hidden={!open} className="space-y-2 border-border border-t px-2 py-2">
-				{/* Two lines rather than one that wraps: at 288px the branch pair alone
-				    fills a line, and a wrap leaves its separators dangling. */}
-				<p
-					className="truncate font-mono text-muted-foreground text-xs"
-					title={`${pr.baseRef} ← ${pr.headRef}`}
-				>
-					{pr.baseRef} ← {pr.headRef}
-				</p>
-				<p className="flex items-center gap-x-1.5 text-muted-foreground text-xs">
-					<span className={state.tone}>{state.label}</span>
-					<span aria-hidden>·</span>
-					<span className="font-mono">
-						<span className="text-status-working">+{pr.additions}</span>{' '}
-						<span className="text-destructive">−{pr.deletions}</span>
-					</span>
-					<span aria-hidden>·</span>
-					<span>{formatRelative(Date.parse(pr.updatedAt))}</span>
-				</p>
-				{pr.reviewDecision && (
-					<p data-testid={`pr-${pr.number}-review`} className="text-xs">
-						<span className="text-muted-foreground">Review: </span>
-						<span
-							className={
-								pr.reviewDecision === 'approved'
-									? 'text-status-working'
-									: pr.reviewDecision === 'changesRequested'
-										? 'text-destructive'
-										: 'text-secondary-foreground'
-							}
+				{pr && <Details pr={pr} />}
+				{!pr && link?.message && (
+					<p className="break-words text-muted-foreground text-xs">{link.message}</p>
+				)}
+				<Sessions url={link?.url ?? url} shown={open} />
+				{link && source && (
+					<p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+						<source.icon className="size-3.5 shrink-0" aria-hidden />
+						<span className="min-w-0 flex-1 truncate">{source.label}</span>
+						<IconButton
+							aria-label={`Unlink ${reference}`}
+							title="Unlink from this session"
+							onClick={() => onUnlink(link)}
 						>
-							{REVIEW[pr.reviewDecision]}
-						</span>
+							<Unlink />
+						</IconButton>
 					</p>
 				)}
-				{pr.mergeStatus && pr.mergeStatus !== 'draft' && (
-					<p data-testid={`pr-${pr.number}-merge`} className="text-xs">
-						<span className="text-muted-foreground">Merge: </span>
-						<span className={MERGE[pr.mergeStatus].tone}>{MERGE[pr.mergeStatus].label}</span>
-					</p>
-				)}
-				<Checks checks={pr.checks} />
-				<SessionsOnBranch />
-				<Button variant="outline" size="sm" className="gap-1.5" onClick={() => openWeb(pr.url)}>
+				<Button variant="outline" size="sm" className="gap-1.5" onClick={() => openWeb(url)}>
 					<ExternalLink aria-hidden /> Open in browser
 				</Button>
 			</div>
 		</li>
+	);
+}
+
+/** What the forge says of a pull request, under its title. */
+function Details({ pr }: { pr: PullRequest }) {
+	const state = STATE[stateOf(pr)];
+	return (
+		<>
+			{/* Two lines rather than one that wraps: at 288px the branch pair alone
+			    fills a line, and a wrap leaves its separators dangling. */}
+			<p
+				className="truncate font-mono text-muted-foreground text-xs"
+				title={`${pr.baseRef} ← ${pr.headRef}`}
+			>
+				{pr.baseRef} ← {pr.headRef}
+			</p>
+			<p className="flex items-center gap-x-1.5 text-muted-foreground text-xs">
+				<span className={state.tone}>{state.label}</span>
+				<span aria-hidden>·</span>
+				<span className="font-mono">
+					<span className="text-status-working">+{pr.additions}</span>{' '}
+					<span className="text-destructive">−{pr.deletions}</span>
+				</span>
+				<span aria-hidden>·</span>
+				<span>{formatRelative(Date.parse(pr.updatedAt))}</span>
+			</p>
+			{pr.reviewDecision && (
+				<p data-testid={`pr-${pr.number}-review`} className="text-xs">
+					<span className="text-muted-foreground">Review: </span>
+					<span
+						className={
+							pr.reviewDecision === 'approved'
+								? 'text-status-working'
+								: pr.reviewDecision === 'changesRequested'
+									? 'text-destructive'
+									: 'text-secondary-foreground'
+						}
+					>
+						{REVIEW[pr.reviewDecision]}
+					</span>
+				</p>
+			)}
+			{pr.mergeStatus && pr.mergeStatus !== 'draft' && (
+				<p data-testid={`pr-${pr.number}-merge`} className="text-xs">
+					<span className="text-muted-foreground">Merge: </span>
+					<span className={MERGE[pr.mergeStatus].tone}>{MERGE[pr.mergeStatus].label}</span>
+				</p>
+			)}
+			<Checks checks={pr.checks} />
+		</>
 	);
 }
 
@@ -316,15 +503,40 @@ function openWeb(url: string) {
 	if (isWebUrl(url)) openOutside(url);
 }
 
+/** The sessions a pull request is linked to, in any project. One that is linked to
+ *  none has the sessions of this checkout instead (F33). */
+function Sessions({ url, shown }: { url: string; shown: boolean }) {
+	const { projectId } = useActiveProject();
+	const projectsQ = useQuery({ queryKey: queryKeys.projects(), queryFn: () => cmd.listProjects() });
+	const linkedQ = useQuery({
+		queryKey: queryKeys.pullRequestSessions(url),
+		queryFn: () => cmd.pullRequestSessions(url),
+		enabled: shown,
+	});
+	if (linkedQ.isPending) return null;
+	if (!linkedQ.data || linkedQ.data.length === 0) return <SessionsInCheckout />;
+	const nameOf = (id: string) => projectsQ.data?.find((p) => p.id === id)?.displayName;
+	return (
+		<SessionList
+			heading="Linked sessions"
+			sessions={linkedQ.data.map((s) => ({
+				id: s.sessionId,
+				title: s.sessionTitle,
+				projectId: s.projectId,
+				project: s.projectId === projectId ? undefined : nameOf(s.projectId),
+			}))}
+		/>
+	);
+}
+
 /**
- * The sessions in this project working in the same checkout: where the PR came
- * from, a click away (F33). Matched by checkout, not branch, which a session
- * does not record; in the project's main checkout that is every session that
- * ran there, so the heading says checkout.
+ * The sessions in this project working in the same checkout: where the PR
+ * probably came from, a click away (F33). Matched by checkout, not branch, which
+ * a session does not record; in the project's main checkout that is every session
+ * that ran there, so the heading says checkout.
  */
-function SessionsOnBranch() {
+function SessionsInCheckout() {
 	const { projectId, projectRoot, root, worktrees } = useActiveCheckout();
-	const navigate = useNavigate();
 	const sessionsQ = useQuery({
 		queryKey: queryKeys.sessions(projectId ?? ''),
 		queryFn: () => cmd.listSessions(projectId ?? ''),
@@ -339,24 +551,47 @@ function SessionsOnBranch() {
 	// The most recent few: a long-lived checkout such as the project's own has
 	// every session it ever ran, and the card is about the PR, not the history.
 	const shown = here.slice(0, SESSIONS_SHOWN);
-	const more = here.length - shown.length;
+	return (
+		<SessionList
+			heading="Sessions in this checkout"
+			sessions={shown.map((s) => ({ id: s.id, title: s.title, projectId }))}
+			more={here.length - shown.length}
+		/>
+	);
+}
+
+function SessionList({
+	heading,
+	sessions,
+	more = 0,
+}: {
+	heading: string;
+	sessions: { id: string; title: string; projectId: string; project?: string }[];
+	more?: number;
+}) {
+	const navigate = useNavigate();
 	return (
 		<div className="space-y-0.5">
-			<p className="text-muted-foreground text-xs">Sessions in this checkout</p>
+			<p className="text-muted-foreground text-xs">{heading}</p>
 			<ul data-testid="pr-sessions">
-				{shown.map((s) => (
+				{sessions.map((s) => (
 					<li key={s.id}>
 						<button
 							type="button"
-							className="w-full truncate rounded px-0.5 text-left text-secondary-foreground text-xs hover:text-foreground"
+							className="flex w-full items-baseline gap-1.5 rounded px-0.5 text-left text-secondary-foreground text-xs hover:text-foreground"
 							onClick={() =>
 								void navigate({
 									to: '/projects/$projectId/sessions/$sessionId',
-									params: { projectId, sessionId: s.id },
+									params: { projectId: s.projectId, sessionId: s.id },
 								})
 							}
 						>
-							{s.title}
+							<span className="min-w-0 truncate">{s.title || 'Untitled session'}</span>
+							{s.project && (
+								<span className="max-w-1/2 shrink-0 truncate text-muted-foreground">
+									{s.project}
+								</span>
+							)}
 						</button>
 					</li>
 				))}

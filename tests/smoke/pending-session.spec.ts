@@ -116,6 +116,7 @@ async function indexSession(page: Page, title: string): Promise<void> {
 				projectId,
 				sessionIds: [sessionId],
 				issues: false,
+				pullRequests: false,
 			});
 		},
 		{ projectId: ALPHA_ID, sessionId: NEW_ID, sessionTitle: title },

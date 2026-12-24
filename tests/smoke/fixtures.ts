@@ -41,12 +41,18 @@ import type {
 	IssueAnswer,
 	IssueSource,
 	LinearStatus,
+	LinkedPullRequest,
+	PullRequest,
 	PullRequests,
 } from '@factorai/types';
 import { readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
 import type { Page } from '@playwright/test';
+
+type FixturePullRequest = Omit<PullRequest, 'mergeStatus'> & {
+	mergeStatus?: PullRequest['mergeStatus'];
+};
 
 export interface TestFixture {
 	wslHosts?: string[];
@@ -144,12 +150,21 @@ export interface TestFixture {
 	 *  none. */
 	pullRequests?: Record<
 		string,
-		Omit<PullRequests, 'forge' | 'pullRequests'> & {
+		Omit<PullRequests, 'forge' | 'repositories' | 'pullRequests'> & {
 			forge?: PullRequests['forge'];
-			pullRequests: (Omit<PullRequests['pullRequests'][number], 'mergeStatus'> & {
-				mergeStatus?: PullRequests['pullRequests'][number]['mergeStatus'];
-			})[];
+			repositories?: string[];
+			pullRequests: FixturePullRequest[];
 		}
+	>;
+	/** Every PR a forge can describe by its URL (F33): what a link shows, and what
+	 *  one by hand must find. A link to any other is `missing`. */
+	forgePullRequests?: FixturePullRequest[];
+	/** The PRs linked to each session. The link and unlink mocks write back into
+	 *  it. `state` is for one that cannot be read. */
+	pullRequestLinks?: Record<
+		string,
+		(Pick<LinkedPullRequest, 'url' | 'source' | 'linkedAt'> &
+			Partial<Pick<LinkedPullRequest, 'state' | 'message'>>)[]
 	>;
 	gitGraphs?: Record<string, GitGraph>;
 	gitCommits?: Record<string, GitCommitDetail>;

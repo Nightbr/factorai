@@ -16,9 +16,11 @@ import type {
 	IssueSource,
 	LinearStatus,
 	LinkedIssue,
+	LinkedPullRequest,
 	MergeStatus,
 	PullRequest,
 	PullRequests,
+	PullRequestSession,
 	ImageContents,
 	ImportCandidate,
 	IdeOpenFileEvent,
@@ -357,6 +359,20 @@ export const cmd = {
 	 *  those are `status`. */
 	forgePullRequests: (checkoutPath: string) =>
 		invoke<PullRequests>('forge_pull_requests', { checkoutPath }),
+	/** The pull requests linked to a session, each as its forge describes it now
+	 *  (F33). One that could not be read says why: this never rejects for it. */
+	linkedPullRequests: (sessionId: string) =>
+		invoke<LinkedPullRequest[]>('linked_pull_requests', { sessionId }),
+	/** Link by hand, which is also what undoes an unlink. Resolves to why the URL
+	 *  was not linked, or null when it was. */
+	linkPullRequest: (sessionId: string, url: string) =>
+		invoke<string | null>('link_pull_request', { sessionId, url }),
+	/** By the URL of the link, not the forge's. */
+	unlinkPullRequest: (sessionId: string, url: string) =>
+		invoke<void>('unlink_pull_request', { sessionId, url }),
+	/** The sessions a pull request is linked to, in any project. */
+	pullRequestSessions: (url: string) =>
+		invoke<PullRequestSession[]>('pull_request_sessions', { url }),
 	/** One page of the commit graph, lanes already assigned in Rust (F18).
 	 *  `offset` pages through a full re-walk rather than resuming a cursor, so
 	 *  page 4's lanes cannot disagree with page 1's. */
@@ -898,11 +914,14 @@ function mockUuid(seed: string): string {
 	return `${hex}-0000-4000-8000-${hex}00000000`.slice(0, 36);
 }
 
-/** A `PullRequests` as a test writes it: `forge` and each PR's `mergeStatus`
- *  may be left out, and are filled in as GitHub's. */
-type FixturePullRequests = Omit<PullRequests, 'forge' | 'pullRequests'> & {
+type FixturePullRequest = Omit<PullRequest, 'mergeStatus'> & { mergeStatus?: MergeStatus | null };
+
+/** A `PullRequests` as a test writes it: `forge`, `repositories` and each PR's
+ *  `mergeStatus` may be left out, and are filled in as GitHub's. */
+type FixturePullRequests = Omit<PullRequests, 'forge' | 'repositories' | 'pullRequests'> & {
 	forge?: Forge | null;
-	pullRequests: (Omit<PullRequest, 'mergeStatus'> & { mergeStatus?: MergeStatus | null })[];
+	repositories?: string[];
+	pullRequests: FixturePullRequest[];
 };
 
 interface TestFixture {
@@ -997,6 +1016,16 @@ interface TestFixture {
 	/** PRs per checkout path (F33). A checkout with no entry is on no forge.
 	 *  An answer without `forge` is GitHub's. */
 	pullRequests?: Record<string, FixturePullRequests>;
+	/** Every PR a forge can describe by its URL (F33): what a link shows, and what
+	 *  one by hand must find. A link to any other is `missing`. */
+	forgePullRequests?: FixturePullRequest[];
+	/** The PRs linked to each session. The link and unlink mocks write back into
+	 *  it. `state` is for one that cannot be read. */
+	pullRequestLinks?: Record<
+		string,
+		(Pick<LinkedPullRequest, 'url' | 'source' | 'linkedAt'> &
+			Partial<Pick<LinkedPullRequest, 'state' | 'message'>>)[]
+	>;
 	/** Version to report as downloaded and staged, for the F14 update badge.
 	 *  The real updater is a Tauri plugin and inert in the browser, so this is
 	 *  the only way to reach the `ready` state from a test. */
@@ -1074,6 +1103,44 @@ declare global {
 
 function testFixture(): TestFixture | undefined {
 	return typeof window !== 'undefined' ? window.__FACTORAI_TEST__ : undefined;
+}
+
+/** What the URL of a pull request names, as `Reference::parse` reads it. */
+function mockReference(url: string) {
+	const named = url
+		.trim()
+		.match(/^(?:https?:\/\/)?([\w.-]+)\/([\w./-]+?)(?:\/-)?\/(pull|merge_requests)\/(\d+)/);
+	if (!named) return null;
+	const [, host, repository = '', kind, number] = named;
+	const gitLab = kind === 'merge_requests';
+	return {
+		url: `https://${host}/${repository}/${gitLab ? '-/merge_requests' : 'pull'}/${number}`,
+		forge: gitLab ? ('gitLab' as const) : ('gitHub' as const),
+		repository,
+		number: Number(number),
+	};
+}
+
+/** `linked_pull_requests` over the fixture, the latest link first. */
+function mockLinkedPullRequests(
+	fx: TestFixture | undefined,
+	sessionId: string,
+): LinkedPullRequest[] {
+	const links = [...(fx?.pullRequestLinks?.[sessionId] ?? [])];
+	links.sort((a, b) => b.linkedAt - a.linkedAt);
+	return links.flatMap((link) => {
+		const reference = mockReference(link.url);
+		if (!reference) return [];
+		const pr = link.state ? undefined : fx?.forgePullRequests?.find((p) => p.url === link.url);
+		return {
+			...reference,
+			source: link.source,
+			linkedAt: link.linkedAt,
+			state: pr ? 'ready' : (link.state ?? 'missing'),
+			message: pr ? null : (link.message ?? 'gh can see no such pull request.'),
+			pullRequest: pr ? { ...pr, mergeStatus: pr.mergeStatus ?? null } : null,
+		};
+	});
 }
 
 /** `linked_issues` over the fixture: each issue once, latest link first. */
@@ -2070,6 +2137,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 					status: 'noForge',
 					forge: null,
 					branch: null,
+					repositories: [],
 					pullRequests: [],
 					message: null,
 				} as unknown as T;
@@ -2078,11 +2146,55 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			return {
 				...answer,
 				forge: answer.forge !== undefined ? answer.forge : onForge ? 'gitHub' : null,
+				repositories: answer.repositories ?? [],
 				pullRequests: answer.pullRequests.map((pr) => ({
 					...pr,
 					mergeStatus: pr.mergeStatus ?? null,
 				})),
 			} as unknown as T;
+		}
+		case 'linked_pull_requests':
+			return mockLinkedPullRequests(fx, String(args?.sessionId)) as unknown as T;
+		case 'link_pull_request': {
+			const sessionId = String(args?.sessionId);
+			const reference = mockReference(String(args?.url));
+			if (!reference) {
+				return 'That is not the URL of a pull request, like https://github.com/octo/billing/pull/42.' as unknown as T;
+			}
+			const { url, repository, number } = reference;
+			if (!fx?.forgePullRequests?.some((p) => p.url === url)) {
+				return `gh can see no pull request ${repository}#${number} on github.com.` as unknown as T;
+			}
+			const others = (fx.pullRequestLinks?.[sessionId] ?? []).filter((l) => l.url !== url);
+			fx.pullRequestLinks = {
+				...fx.pullRequestLinks,
+				[sessionId]: [{ url, source: 'hand', linkedAt: Date.now() }, ...others],
+			};
+			return null as unknown as T;
+		}
+		case 'unlink_pull_request': {
+			const { sessionId, url } = args as { sessionId: string; url: string };
+			if (fx?.pullRequestLinks) {
+				const links = fx.pullRequestLinks[sessionId] ?? [];
+				fx.pullRequestLinks = {
+					...fx.pullRequestLinks,
+					[sessionId]: links.filter((l) => l.url !== url),
+				};
+			}
+			return undefined as unknown as T;
+		}
+		case 'pull_request_sessions': {
+			const linked = Object.entries(fx?.pullRequestLinks ?? {})
+				.flatMap(([sessionId, links]) => links.map((link) => ({ sessionId, ...link })))
+				.filter((link) => link.url === args?.url)
+				.sort((a, b) => b.linkedAt - a.linkedAt);
+			return linked.flatMap(({ sessionId }): PullRequestSession[] => {
+				const session = Object.values(fx?.sessionsByProject ?? {})
+					.flat()
+					.find((s) => s.id === sessionId);
+				if (!session) return [];
+				return [{ sessionId, sessionTitle: session.title, projectId: session.projectId }];
+			}) as unknown as T;
 		}
 		case 'validate_agent_binary':
 			return agentStatusFor(

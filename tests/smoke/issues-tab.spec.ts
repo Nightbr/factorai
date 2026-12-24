@@ -181,6 +181,7 @@ test.describe('issues tab', () => {
 						projectId: o.projectId,
 						sessionIds: [o.id],
 						issues: o.issues,
+						pullRequests: false,
 					});
 				},
 				{ key, source, issues, id: SESSION_ID, projectId: FOO_ID },

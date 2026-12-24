@@ -162,15 +162,14 @@ function PanelBody() {
 	// project id, which no longer identifies one tree.
 	const { projectId, root, worktree, isLinked, isLoading } = useActiveCheckout();
 	const storedTab = usePanelStore((s) => s.tab);
-	const { data: pullRequests, onForge, settling } = usePullRequests();
-	// A stored `pr` on a checkout with no PR tab draws Files rather than an
-	// empty panel, and comes back by itself on the next forge checkout (F33).
+	const { cards, forge, hasTab, settling } = usePullRequests();
+	// A stored `pr` with no PR tab draws Files rather than an empty panel, and
+	// comes back by itself on the next checkout or session that has one (F33).
 	// While the answer is still on its way it holds, so a checkout switch does
 	// not flash Files for a `gh` or `glab` round trip.
 	const holdPr = storedTab === 'pr' && settling;
-	const showPrTab = onForge || holdPr;
-	const forge = pullRequests?.forge ?? null;
-	const prMark = tabMark(pullRequests);
+	const showPrTab = hasTab || holdPr;
+	const prMark = tabMark(cards[0]?.pr);
 	const terms = forgeTerms(forge);
 	// The same for a stored `issues` in a project with no tracker (F34).
 	const tracker = useIssueTracker();
@@ -260,7 +259,8 @@ function PanelBody() {
 							named={named}
 						/>
 					)}
-					{/* Only on a GitHub or GitLab checkout (F33), drawn as that forge:
+					{/* Only on a GitHub or GitLab checkout, or for a session with a
+					    linked pull request (F33), drawn as that forge:
 					    its mark, and "PR" or "MR" as the drawn name rather than the
 					    label, which is as wide as three of the others. A generic mark while the
 					    first answer is on its way. */}
@@ -335,8 +335,9 @@ function PanelBody() {
 			    one you can leave (F17). */}
 			<SurfaceBoundary
 				name={bodyName[tab]}
-				// Issues are a session's, and two sessions can share a checkout.
-				resetKey={`${tab}:${root ?? ''}:${tab === 'issues' ? activeSessionId : ''}`}
+				// Issues and linked pull requests are a session's, and two sessions can
+				// share a checkout.
+				resetKey={`${tab}:${root ?? ''}:${tab === 'issues' || tab === 'pr' ? activeSessionId : ''}`}
 			>
 				{tab === 'graph' ? (
 					<GraphView />

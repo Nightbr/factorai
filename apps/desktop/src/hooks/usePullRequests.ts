@@ -1,15 +1,25 @@
-import type { PullRequests } from '@factorai/types';
+import type { Forge, PullRequests } from '@factorai/types';
 import { useQuery } from '@tanstack/react-query';
+import { useParams } from '@tanstack/react-router';
+import { useMemo } from 'react';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useGitStatus } from '@hooks/useGitStatus';
-import { isForgeStatus, pollInterval, PR_POLL_MS } from '@lib/pullRequests';
+import {
+	isForgeStatus,
+	linkedPollInterval,
+	type ListedPullRequest,
+	listPullRequests,
+	pollInterval,
+	PR_POLL_MS,
+} from '@lib/pullRequests';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { usePanelStore } from '@store/panelStore';
 import { usePrefsStore } from '@store/prefsStore';
 
 /**
- * The pull requests on the branch of the checkout the panel shows (F33).
+ * The pull requests of the PR tab (F33): the ones on the branch of the checkout
+ * the panel shows, and the ones linked to the session in front.
  *
  * **Asked once when the panel opens, then every minute** while the PR tab is in
  * front, or while its dot can still change behind another tab (`pollInterval`).
@@ -18,27 +28,38 @@ import { usePrefsStore } from '@store/prefsStore';
  * whether there is a PR tab at all: Rust answers `noForge` without starting
  * `gh`, so a checkout on any other host costs one cheap call.
  *
- * Keyed by the branch, so checking out another one (a HEAD change) asks again
- * at once rather than at the next tick.
+ * The branch's are keyed by the branch, so checking out another one (a HEAD
+ * change) asks again at once rather than at the next tick.
+ *
+ * **Two queries, because they are two questions**: the linked ones are the same
+ * whatever checkout the session moves to, and a session with none asks no forge.
  */
 export function usePullRequests(): {
-	data: PullRequests | undefined;
-	/** The checkout's remote is on a forge we read (GitHub or GitLab),
-	 *  whatever its CLI could say about it. */
-	onForge: boolean;
-	/** No answer yet for this checkout and branch, and none failed: the tab
-	 *  cannot be decided either way, so a stored `pr` holds rather than falling
+	/** The branch's own answer, whose status says what is in the way. */
+	onBranch: PullRequests | undefined;
+	/** Both, each once, in the order of the tab. */
+	cards: ListedPullRequest[];
+	/** Whose mark and words the tab has. Null until something names one. */
+	forge: Forge | null;
+	/** There is a PR tab: the checkout's remote is on a forge we read, whatever its
+	 *  CLI could say about it, or the session has a linked PR. */
+	hasTab: boolean;
+	/** One of the two has no answer yet, and did not fail. With nothing to show
+	 *  either, the tab cannot be decided: a stored `pr` holds rather than falling
 	 *  back to Files for the length of a `gh` round trip. */
 	settling: boolean;
+	/** The link store failed. What a forge answers is never one. */
+	error: Error | null;
 } {
 	const { root } = useActiveCheckout();
+	const { sessionId = null } = useParams({ strict: false }) as { sessionId?: string };
 	const show = usePrefsStore((s) => s.showPullRequests);
 	const panelOpen = usePanelStore((s) => s.open);
 	const active = usePanelStore((s) => s.tab === 'pr');
 	const { status } = useGitStatus();
 	const branch = status?.branch ?? null;
 
-	const query = useQuery({
+	const branchQ = useQuery({
 		queryKey: queryKeys.pullRequests(root ?? '', branch),
 		queryFn: () => cmd.forgePullRequests(root ?? ''),
 		// Waits for the git status so the key has its branch: otherwise the first
@@ -51,11 +72,29 @@ export function usePullRequests(): {
 		refetchOnWindowFocus: (q) => active || pollInterval(q.state.data, active) !== false,
 		retry: false,
 	});
+	const linkedQ = useQuery({
+		queryKey: queryKeys.linkedPullRequests(sessionId),
+		queryFn: () => cmd.linkedPullRequests(sessionId ?? ''),
+		enabled: show && panelOpen && sessionId !== null,
+		staleTime: PR_POLL_MS,
+		refetchInterval: (q) => linkedPollInterval(q.state.data, active),
+		// Invalidated while the window was away: the session has a new link.
+		refetchOnWindowFocus: (q) =>
+			q.state.isInvalidated || linkedPollInterval(q.state.data, active) !== false,
+		retry: false,
+	});
 
-	const data = show ? query.data : undefined;
+	const onBranch = show ? branchQ.data : undefined;
+	const linked = show && sessionId !== null ? linkedQ.data : undefined;
+	const cards = useMemo(() => listPullRequests(onBranch, linked ?? []), [onBranch, linked]);
+	const waitsForBranch = onBranch === undefined && !branchQ.isError;
+	const waitsForLinked = sessionId !== null && linked === undefined && !linkedQ.isError;
 	return {
-		data,
-		onForge: data !== undefined && isForgeStatus(data.status),
-		settling: show && data === undefined && !query.isError,
+		onBranch,
+		cards,
+		forge: onBranch?.forge ?? cards[0]?.forge ?? null,
+		hasTab: cards.length > 0 || (onBranch !== undefined && isForgeStatus(onBranch.status)),
+		settling: show && (waitsForBranch || waitsForLinked),
+		error: show ? linkedQ.error : null,
 	};
 }
