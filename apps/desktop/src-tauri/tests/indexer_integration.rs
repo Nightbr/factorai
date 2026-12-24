@@ -1632,6 +1632,19 @@ fn a_codex_thread_names_the_branch_it_started_on() {
 	assert_eq!(issue_keys(&db), [format!("{session_id} BIL-7 branch ")]);
 }
 
+/// Make `main` a repository on `bil-1-main`, with a linked worktree on
+/// `feat/bil-9-x` at `tree`.
+fn add_worktree(main: &Path, tree: &Path) {
+	let git = |args: &[&str]| {
+		let status = std::process::Command::new("git").arg("-C").arg(main).args(args).output();
+		assert!(status.expect("git").status.success(), "{args:?}");
+	};
+	git(&["init", "-q", "-b", "bil-1-main"]);
+	let who = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
+	git(&[&who[..], &["commit", "-q", "--allow-empty", "-m", "x"]].concat());
+	git(&["worktree", "add", "-q", "-b", "feat/bil-9-x", tree.to_str().expect("utf-8")]);
+}
+
 /// An agent that works on a worktree by absolute path has another branch in its
 /// transcript than the one its work is on.
 #[test]
@@ -1642,14 +1655,7 @@ fn the_branch_of_the_worktree_a_session_works_in_is_noted() {
 	let (claude_dir, cwd, _store, session_id) = fixture_one_session(tmp.path(), &db);
 	let (indexer, _) = make_indexer(db.clone(), claude_dir);
 	let tree = tmp.path().canonicalize().expect("tmp").join("trees/x");
-	let git = |args: &[&str]| {
-		let status = std::process::Command::new("git").arg("-C").arg(&cwd).args(args).output();
-		assert!(status.expect("git").status.success(), "{args:?}");
-	};
-	git(&["init", "-q", "-b", "bil-1-main"]);
-	let who = ["-c", "user.name=a", "-c", "user.email=a@example.com"];
-	git(&[&who[..], &["commit", "-q", "--allow-empty", "-m", "x"]].concat());
-	git(&["worktree", "add", "-q", "-b", "feat/bil-9-x", tree.to_str().expect("utf-8")]);
+	add_worktree(&cwd, &tree);
 	indexer.full_scan().expect("scan");
 	let note = || remember_worktree(&db, &session_id, 5).expect("note");
 
@@ -1673,4 +1679,48 @@ fn the_branch_of_the_worktree_a_session_works_in_is_noted() {
 	sessions::clear_worktree(&db, &session_id).expect("clear");
 	note();
 	assert_eq!(issue_keys(&db), [format!("{session_id} BIL-9 branch ")]);
+}
+
+/// Git names a checkout by its resolved path, and an agent by the path it was
+/// given: with `/home/me` a link to `/var/home/me`, the two never share a prefix
+/// (F21, #217).
+#[cfg(unix)]
+#[test]
+fn a_worktree_reached_through_a_symlink_gives_its_branch_too() {
+	use factorai_lib::services::issue_keys::remember_worktree;
+	let tmp = TempDir::new().unwrap();
+	let db = open_db(tmp.path());
+	let (claude_dir, cwd, _store, session_id) = fixture_one_session(tmp.path(), &db);
+	let (indexer, _) = make_indexer(db.clone(), claude_dir);
+	let base = tmp.path().canonicalize().expect("tmp");
+	add_worktree(&cwd, &base.join("trees/x"));
+	std::os::unix::fs::symlink(base.join("trees"), base.join("link")).expect("link");
+	std::fs::create_dir(base.join("trees/x/src")).expect("src");
+	// Inside the worktree, and leading out of it.
+	std::os::unix::fs::symlink(&cwd, base.join("trees/x/out")).expect("link out");
+	indexer.full_scan().expect("scan");
+
+	let linked = |path: &str| base.join("link/x").join(path).to_string_lossy().into_owned();
+	let noted = |touched: &[String], last_cwd: &str| {
+		let touched = serde_json::to_string(touched).expect("json");
+		db.with(|conn| {
+			conn.execute("DELETE FROM session_issue_keys", [])?;
+			let sql = "UPDATE sessions SET touched_paths = ?2, last_cwd = ?3 WHERE id = ?1";
+			conn.execute(sql, params![session_id, touched, last_cwd])?;
+			Ok(())
+		})
+		.expect("signals");
+		remember_worktree(&db, &session_id, 5).expect("note");
+		issue_keys(&db)
+	};
+	let cwd = cwd.to_string_lossy();
+	let found = [format!("{session_id} BIL-9 branch ")];
+	assert_eq!(noted(&[linked("src")], &cwd), found, "a path its tools named");
+	assert_eq!(noted(&[], &linked("src")), found, "its last directory");
+	let out = base.join("trees/x/out").to_string_lossy().into_owned();
+	assert!(noted(&[out], &cwd).is_empty(), "a link that leaves the worktree");
+	// Nothing there to resolve, so both compare as written.
+	let gone = base.join("trees/x/gone.rs").to_string_lossy().into_owned();
+	assert_eq!(noted(std::slice::from_ref(&gone), &cwd), found, "a file that is gone");
+	assert_eq!(noted(&[], &gone), found, "a directory that is gone");
 }

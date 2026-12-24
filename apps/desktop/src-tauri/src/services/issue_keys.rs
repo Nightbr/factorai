@@ -215,11 +215,12 @@ pub fn remember(
 /// never has that branch in its transcript (F21). Only a linked one: the main
 /// checkout's branch now says nothing about a session that ended last week.
 ///
-/// Git is asked with no hold on the database.
+/// The filesystem and Git are asked with no hold on the database.
 pub fn remember_worktree(db: &Db, session_id: &str, now: i64) -> AppResult<()> {
 	let Some(at) = db.read(|conn| sessions::worktree_signals(conn, session_id))? else {
 		return Ok(());
 	};
+	let at = at.resolved();
 	let worktrees = git::worktrees(&at.project_path).unwrap_or_default();
 	let Some(branch) = working_in(&worktrees, &at).and_then(|w| w.branch.as_deref()) else {
 		return Ok(());
@@ -237,8 +238,9 @@ pub fn remember_worktree(db: &Db, session_id: &str, now: i64) -> AppResult<()> {
 	})
 }
 
-/// Match Git and agent spellings without touching the filesystem (F21, F34).
-/// Native Windows paths accept either separator. WSL runs on the Linux host.
+/// Match Git and agent spellings of paths that are already resolved, unless they
+/// name nothing any more or are on a WSL share (F21, F34, ADR-0098). Native Windows
+/// paths accept either separator, in any case. WSL runs on the Linux host.
 fn comparison_path(path: &str) -> Cow<'_, Path> {
 	#[cfg(windows)]
 	{
