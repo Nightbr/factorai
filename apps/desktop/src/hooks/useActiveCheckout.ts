@@ -102,7 +102,7 @@ export function useActiveCheckout(): ActiveCheckout {
 	// Joined to a scalar for the same reason the rest are scalars: `touchedPaths`
 	// is a fresh array on every refetch, so depending on it directly would
 	// re-resolve the checkout on a poll that changed nothing. A newline cannot
-	// appear in one of these paths — the harvest ends a token at whitespace.
+	// appear in one of these paths: the harvest stops at one, in quotes too.
 	const touchedKey = (session?.touchedPaths ?? []).join('\n');
 	const lastCwd = session?.lastCwd ?? null;
 	const cwd = session?.cwd ?? null;

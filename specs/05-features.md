@@ -4958,8 +4958,9 @@ path does.
 
 A here-document's body is skipped even when the shell would expand it: it is
 nearly always a script or a pull request's text, not a place the agent works in.
-The quoting is followed for home paths **alone**. Absolute paths are still read
-from inside quotes, comments and here-documents, as they were. A command the
+Quoting decides whether a home path counts, and never whether an absolute one
+does: those are still read from inside quotes, comments and here-documents, as
+they were. For both it decides where the whole path ends, which is next. A command the
 scan misreads costs a missed path or one more candidate, and every candidate
 still has to land in a registered linked checkout.
 
@@ -4974,7 +4975,8 @@ shell would read it, with its quotes joined and its escapes removed:
 | `"$HOME/a b/c"`, `~/a\ b/c` | the same two, in the home directory |
 | `"/a b/$X/c"` | `/a`, then `/a b/`: nothing is looked up |
 | `/a b/c` | `/a` |
-| `"see /a b"`, `bash -c 'cd "/a b"'`, a comment, a here-document | `/a`: no quote there says where the path ends |
+| `"see /a b"`, `bash -c 'cd "/a b"'`, `bash -c "cd \"/a b\""`, a comment, a here-document | `/a`: no quote there says where the path ends |
+| a quoted word longer than 4096 bytes | `/a`: no path is that long |
 
 **The whole path is added after the cut one and does not replace it.** Most
 quoted strings that start with a path and hold a space are a command or a

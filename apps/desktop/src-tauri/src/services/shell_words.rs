@@ -6,9 +6,11 @@
 //! commands as agents write them: a misread one costs a path missed, or one more
 //! candidate for F21 to compare against the registered checkouts.
 
-use super::jsonl::{ends_path, starts_drive_path, starts_path};
-
 const HOME_VARIABLES: [&[u8]; 2] = [b"$HOME", b"${HOME}"];
+
+/// Linux's `PATH_MAX`. A longer word is a page of quoted text and not a path, and
+/// one with many starts in it would be read to its end from each of them.
+const LONGEST_PATH: usize = 4096;
 
 /// What the scan is inside of. Each substitution starts its own quoting, so
 /// these nest.
@@ -67,13 +69,15 @@ pub fn path_starts(command: &str) -> Vec<PathStart> {
 	let bytes = command.as_bytes();
 	let mut nesting = vec![Within::Command];
 	let mut heredocs = Vec::new();
+	// The byte after the double quote that opened last.
+	let mut opened = 0;
 	let mut i = 0;
 	while i < bytes.len() {
 		let within = nesting.last().copied().unwrap_or(Within::Command);
 		let quoted = within == Within::DoubleQuotes;
 		let rest = &bytes[i..];
 		let quote = quoted.then_some(b'"');
-		if starts_absolute(bytes, i, quote) {
+		if starts_absolute(bytes, i, quoted.then_some(opened)) {
 			starts.push(PathStart { at: i, text: i, quote });
 		}
 		match bytes[i] {
@@ -110,6 +114,7 @@ pub fn path_starts(command: &str) -> Vec<PathStart> {
 					nesting.pop();
 				} else {
 					nesting.push(Within::DoubleQuotes);
+					opened = i + 1;
 				}
 				i += 1;
 			}
@@ -119,7 +124,7 @@ pub fn path_starts(command: &str) -> Vec<PathStart> {
 				let inside = i + 1..end.min(bytes.len());
 				starts.extend(
 					inside
-						.filter(|at| starts_absolute(bytes, *at, Some(b'\'')))
+						.filter(|at| starts_absolute(bytes, *at, Some(i + 1)))
 						.map(|at| PathStart { at, text: at, quote: Some(b'\'') }),
 				);
 				i = end;
@@ -165,12 +170,16 @@ pub fn path_starts(command: &str) -> Vec<PathStart> {
 ///
 /// It stops where the shell would put something else in, at a `$` or a backtick.
 /// A line that ends inside quotes stops it too: that is a script or a message.
-pub fn read_path(command: &str, start: &PathStart) -> String {
+/// `None` when it is longer than any path.
+pub fn read_path(command: &str, start: &PathStart) -> Option<String> {
 	let bytes = command.as_bytes();
 	let mut quote = start.quote;
 	let mut path = Vec::new();
 	let mut i = start.text;
 	while let Some(&byte) = bytes.get(i) {
+		if path.len() > LONGEST_PATH {
+			return None;
+		}
 		let next = bytes.get(i + 1).copied();
 		match (quote, byte) {
 			(Some(open), _) if byte == open => quote = None,
@@ -185,7 +194,7 @@ pub fn read_path(command: &str, start: &PathStart) -> String {
 		}
 		i += 1;
 	}
-	String::from_utf8_lossy(&path).into_owned()
+	Some(String::from_utf8_lossy(&path).into_owned())
 }
 
 /// Does a backslash before `next` stand for `next` alone? In double quotes it
@@ -197,15 +206,76 @@ fn escapes(quote: Option<u8>, next: Option<u8>) -> bool {
 	}
 }
 
-/// Is `i` the first byte of an absolute path? A drive path counts in quotes only:
-/// outside them its backslashes are escapes to one shell and not to another.
-fn starts_absolute(bytes: &[u8], i: usize, quote: Option<u8>) -> bool {
-	let Some(open) = quote else {
+/// Is `i` the first byte of an absolute path? `opened` is the first byte inside
+/// the quotes around it. The quote before `i` is not enough to go by: it can be an
+/// escaped one, as in `bash -c "cd \"/a b\""`.
+///
+/// A drive path counts in quotes only: outside them its backslashes are escapes to
+/// one shell and not to another.
+fn starts_absolute(bytes: &[u8], i: usize, opened: Option<usize>) -> bool {
+	let Some(opened) = opened else {
 		return bytes[i] == b'/' && starts_path(bytes, i);
 	};
-	let before = i.checked_sub(1).map(|at| bytes[at]);
-	(bytes[i] == b'/' || starts_drive_path(&bytes[i..]))
-		&& (before == Some(open) || before == Some(b'='))
+	(bytes[i] == b'/' || starts_drive_path(&bytes[i..])) && (i == opened || bytes[i - 1] == b'=')
+}
+
+pub(super) fn starts_drive_path(bytes: &[u8]) -> bool {
+	matches!(bytes, [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
+}
+
+/// Can a `/` at `i` be the start of a path? Only at the start of the command or
+/// after a character that separates words: see `command_paths` in `jsonl.rs`.
+pub(super) fn starts_path(bytes: &[u8], i: usize) -> bool {
+	if i == 0 {
+		return true;
+	}
+	matches!(
+		bytes[i - 1],
+		b' ' | b'\t'
+			| b'\n'
+			| b'\r'
+			| b'\''
+			| b'"'
+			| b'`'
+			| b'='
+			| b','
+			| b':'
+			| b'('
+			| b'{'
+			| b'['
+	)
+}
+
+/// Does a path token end at this byte? Whitespace and the shell metacharacters
+/// that cannot appear in a path we would go on to compare.
+pub(super) fn ends_path(byte: u8) -> bool {
+	matches!(
+		byte,
+		b' ' | b'\t'
+			| b'\n'
+			| b'\r'
+			| b'\''
+			| b'"'
+			| b'`'
+			| b';'
+			| b'|'
+			| b'&'
+			| b'<'
+			| b'>'
+			| b'$'
+			| b'*'
+			| b'?'
+			| b'('
+			| b')'
+			| b'{'
+			| b'}'
+			| b'['
+			| b']'
+			| b'!'
+			| b'='
+			| b'#'
+			| b'\\'
+	)
 }
 
 /// Is `i` the first byte of a word?
@@ -426,7 +496,7 @@ mod tests {
 
 	/// The first path of a command, as the shell reads it.
 	fn first(command: &str) -> String {
-		path_starts(command).first().map(|start| read_path(command, start)).unwrap_or_default()
+		path_starts(command).first().and_then(|start| read_path(command, start)).unwrap_or_default()
 	}
 
 	#[test]
@@ -443,6 +513,7 @@ mod tests {
 		assert_eq!(first(r#"cd "/a b/$X/c""#), "/a b/");
 		assert_eq!(first(r#"cd "/a b/`x`""#), "/a b/");
 		assert_eq!(first("cd \"/a b\n/c\""), "/a b");
+		assert_eq!(first("cd '/a b\n/c'"), "/a b");
 		assert_eq!(first("cd /a\\\n/c"), "/a");
 		assert_eq!(first("cd /a b"), "/a");
 		assert_eq!(first(r"cd /a\ b;ls"), "/a b");

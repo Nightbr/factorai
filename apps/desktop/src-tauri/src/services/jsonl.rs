@@ -6,7 +6,9 @@ use tracing::warn;
 
 use crate::error::AppResult;
 use crate::models::SessionEvent;
-use crate::services::shell_words::{path_starts, read_path};
+use crate::services::shell_words::{
+	ends_path, path_starts, read_path, starts_drive_path, starts_path,
+};
 
 /// Streaming line-by-line parser. Malformed lines are logged and skipped —
 /// the schema is undocumented and we'd rather keep going than fail a whole
@@ -311,11 +313,12 @@ fn command_paths(command: &str, home: Option<&str>) -> Vec<String> {
 		// splits there, because `:` *is* a start boundary (`PATH=/a:/b`) — and a
 		// session that links an issue tracker would otherwise spend two of the kept
 		// slots on it.
-		let names_something = |path: &str| path.len() > 1 && !path.starts_with("//");
+		let names_something =
+			|path: &str| path.len() > 1 && (in_home.is_some() || !path.starts_with("//"));
 		if names_something(token) {
 			out.push(format!("{root}{token}"));
 		}
-		if let Some(whole) = start.map(|start| read_path(command, &start)) {
+		if let Some(whole) = start.and_then(|start| read_path(command, &start)) {
 			let whole = trim_path(&whole);
 			if whole != token && names_something(whole) {
 				out.push(format!("{root}{whole}"));
@@ -328,65 +331,6 @@ fn command_paths(command: &str, home: Option<&str>) -> Vec<String> {
 /// A path without what a sentence or a chain of commands left at its end.
 fn trim_path(path: &str) -> &str {
 	path.trim_end_matches([',', ':', ';', '.', ' '])
-}
-
-pub(super) fn starts_drive_path(bytes: &[u8]) -> bool {
-	matches!(bytes, [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
-}
-
-/// Can a `/` at `i` be the start of a path? Only at the start of the command or
-/// after a character that separates words — see [`command_paths`].
-pub(super) fn starts_path(bytes: &[u8], i: usize) -> bool {
-	if i == 0 {
-		return true;
-	}
-	matches!(
-		bytes[i - 1],
-		b' ' | b'\t'
-			| b'\n'
-			| b'\r'
-			| b'\''
-			| b'"'
-			| b'`'
-			| b'='
-			| b','
-			| b':'
-			| b'('
-			| b'{'
-			| b'['
-	)
-}
-
-/// Does a path token end at this byte? Whitespace and the shell metacharacters
-/// that cannot appear in a path we would go on to compare.
-pub(super) fn ends_path(byte: u8) -> bool {
-	matches!(
-		byte,
-		b' ' | b'\t'
-			| b'\n'
-			| b'\r'
-			| b'\''
-			| b'"'
-			| b'`'
-			| b';'
-			| b'|'
-			| b'&'
-			| b'<'
-			| b'>'
-			| b'$'
-			| b'*'
-			| b'?'
-			| b'('
-			| b')'
-			| b'{'
-			| b'}'
-			| b'['
-			| b']'
-			| b'!'
-			| b'='
-			| b'#'
-			| b'\\'
-	)
 }
 
 /// Title derivation per specs/02-data-model.md § "Persistence implications".
@@ -669,6 +613,7 @@ mod tests {
 		}
 		assert_eq!(command_paths(r#"X="/a b/c""#, HOME), ["/a", "/a b/c"]);
 		assert_eq!(command_paths(r#"git "--git-dir=/a b/c""#, HOME), ["/a", "/a b/c"]);
+		assert_eq!(command_paths("git '--git-dir=/a b/c'", HOME), ["/a", "/a b/c"]);
 		assert_eq!(command_paths(r#"cd "/a (old)/c""#, HOME), ["/a", "/a (old)/c"]);
 		assert_eq!(command_paths(r#"cd "C:\a b\c""#, HOME), [r"C:\a", r"C:\a b\c"]);
 		assert_eq!(command_paths("ls /a b/c", HOME), ["/a"]);
@@ -679,6 +624,7 @@ mod tests {
 		let both = ["/home/me/a", "/home/me/a b/c"];
 		assert_eq!(command_paths(r#"cd "$HOME/a b/c""#, HOME), both);
 		assert_eq!(command_paths(r"cd ~/a\ b/c", HOME), both);
+		assert_eq!(command_paths(r#"cd $HOME"/a b/c""#, HOME), both);
 		// The `/c` after a closing quote was read before, and lands nowhere.
 		assert_eq!(command_paths(r#"cd "$HOME"/'a b'/c"#, HOME), ["/home/me/a b/c", "/c"]);
 		assert_eq!(command_paths(r#"cd ~/"a b"/c"#, HOME), ["/home/me/a b/c", "/c"]);
@@ -698,6 +644,21 @@ mod tests {
 			["/wt/a/run", "/wt/a/run --dir", "/home/me/b"]
 		);
 		assert_eq!(command_paths(r#"echo "/wt/a is up""#, HOME), ["/wt/a", "/wt/a is up"]);
+	}
+
+	/// Two slashes start a URL's authority, and not after the home directory.
+	#[test]
+	fn command_paths_reads_a_doubled_slash_after_home() {
+		assert_eq!(command_paths("cd ~//wt && ls", HOME), ["/home/me//wt"]);
+		assert_eq!(command_paths(r#"cd "$HOME//a b""#, HOME), ["/home/me//a", "/home/me//a b"]);
+	}
+
+	/// No path is this long, and a page of quoted text with many starts in it
+	/// would be read to its end from each of them.
+	#[test]
+	fn command_paths_leaves_a_page_of_quoted_text_at_the_cut_path() {
+		let page = format!(r#"echo "/a {}""#, "b".repeat(5000));
+		assert_eq!(command_paths(&page, HOME), ["/a"]);
 	}
 
 	/// `/a:/b` is one token with two starts in it, and the second must not hold up
@@ -720,6 +681,8 @@ mod tests {
 			r#"echo "see /a b""#,
 			"echo 'see /a b'",
 			r#"bash -c 'cd "/a b"'"#,
+			r#"bash -c "cd \"/a b\"""#,
+			r"echo $'it\'/a b'",
 			r#"ls # "/a b""#,
 			"cat <<EOF\n\"/a b\"\nEOF",
 		] {
