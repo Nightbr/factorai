@@ -16,6 +16,7 @@ import { HOME, IDS, world } from './world';
 
 const ROOT = `${HOME}/billing-api`;
 const SESSION = `${IDS.billing.slice(0, 8)}-5e55-4000-8000-000000000001`;
+const DOCS_SESSION = `${IDS.docs.slice(0, 8)}-5e55-4000-8000-000000000001`;
 const BRANCH = 'fix/duplicate-invoices';
 const HOUR = 3_600_000;
 
@@ -129,6 +130,53 @@ function reviewedFixture(): TestFixture {
 	};
 }
 
+/** The session also opened one in the docs' repository, which a session there works
+ *  on too. */
+function linkedFixture(): TestFixture {
+	const base = fixture();
+	const [onBranch] = base.pullRequests?.[ROOT]?.pullRequests ?? [];
+	if (!onBranch) throw new Error('the fixture has a pull request');
+	const docs = pr({
+		number: 31,
+		title: 'docs: how webhook retries are billed',
+		url: 'https://github.com/ada/docs-site/pull/31',
+		headRef: 'docs/webhook-retries',
+		additions: 18,
+		deletions: 2,
+		updatedAt: new Date(Date.now() - 0.1 * HOUR).toISOString(),
+		rollup: 'success',
+		checks: [run('build', 'success'), run('links', 'success')],
+	});
+	const now = Date.now();
+	return {
+		...base,
+		pullRequests: {
+			[ROOT]: {
+				status: 'ready',
+				branch: BRANCH,
+				repositories: ['ada/billing-api'],
+				message: null,
+				pullRequests: [onBranch],
+			},
+		},
+		forgePullRequests: [onBranch, docs],
+		pullRequestLinks: {
+			[SESSION]: [
+				{ url: docs.url, source: 'transcript', linkedAt: now - 0.1 * HOUR },
+				{ url: onBranch.url, source: 'transcript', linkedAt: now - 0.4 * HOUR },
+			],
+			[DOCS_SESSION]: [{ url: docs.url, source: 'hand', linkedAt: now - 0.2 * HOUR }],
+		},
+	};
+}
+
+/** A branch nobody has opened one from, and a URL to paste. */
+function unlinkedFixture(): TestFixture {
+	const base = fixture();
+	const none = { status: 'ready' as const, branch: BRANCH, message: null, pullRequests: [] };
+	return { ...base, pullRequests: { [ROOT]: none } };
+}
+
 /** The same checkout, its remote on GitLab: one open MR waiting on approval,
  *  its pipeline's jobs as checks. */
 function gitLabFixture(): TestFixture {
@@ -209,4 +257,24 @@ test('pull requests: a GitLab checkout, its merge request', async ({ page }) => 
 	await page.getByRole('tab', { name: 'Merge requests' }).click();
 	await expect(page.getByTestId('pr-42-merge')).toBeVisible();
 	await shot(page, 'gitlab-merge-requests', await panelDownTo(page, page.getByTestId('pr-list')));
+});
+
+test('pull requests: one the session opened in another repository', async ({ page }) => {
+	await installMockBridge(page, linkedFixture());
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await page.getByRole('tab', { name: 'Pull requests' }).click();
+	await expect(page.getByTestId('pr-31')).toContainText('docs-site');
+	await shot(page, 'pull-requests-linked', await panelDownTo(page, page.getByTestId('pr-list')));
+});
+
+test('pull requests: the field that links one', async ({ page }) => {
+	await installMockBridge(page, unlinkedFixture());
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await page.getByRole('tab', { name: 'Pull requests' }).click();
+	await expect(page.getByTestId('pr-link')).toBeVisible();
+	await shot(page, 'pull-requests-field', await panelDownTo(page, page.getByTestId('pr-view')));
 });
