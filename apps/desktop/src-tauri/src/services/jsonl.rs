@@ -279,8 +279,8 @@ pub fn tool_use_paths(content: &serde_json::Value, home: Option<&Path>) -> Vec<S
 fn command_paths(command: &str, home: Option<&str>) -> Vec<String> {
 	let bytes = command.as_bytes();
 	let mut out = Vec::new();
-	// Whatever may stand before one of these also ends a path, so no token runs
-	// over the start of the next.
+	// A path ends at a `$`, and at whatever may stand before a live `~`, so no
+	// token below runs over the start of one of these.
 	let mut homes =
 		home.map(|_| live_home_prefixes(command)).unwrap_or_default().into_iter().peekable();
 	let mut i = 0;
