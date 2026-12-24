@@ -68,13 +68,26 @@ function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 	const view = useRef<HTMLDivElement>(null);
 	const refetch = () =>
 		Promise.all([
-			queryClient.invalidateQueries({ queryKey: queryKeys.linkedPullRequests(sessionId) }),
+			// Every session's: this one's id can have changed since (ADR-0062).
+			queryClient.invalidateQueries({ queryKey: queryKeys.everyLinkedPullRequest() }),
 			queryClient.invalidateQueries({ queryKey: queryKeys.everyPullRequestSession() }),
 		]);
+	/** For when what had the focus is gone, unless the human has gone elsewhere. */
+	const keepFocus = () => {
+		const at = document.activeElement;
+		if (!at || at === document.body || view.current?.contains(at)) view.current?.focus();
+	};
 	const unlink = useMutation({
-		mutationFn: (link: LinkedPullRequest) => cmd.unlinkPullRequest(sessionId ?? '', link.url),
-		// The button that had the focus is gone, and maybe its card.
-		onSuccess: () => view.current?.focus(),
+		mutationFn: ({ linkedBy }: ListedPullRequest) =>
+			Promise.all(linkedBy.map((url) => cmd.unlinkPullRequest(sessionId ?? '', url))),
+		onSuccess: (_, { linkedBy }) => {
+			// At once: asking again waits for the forges of the links that remain.
+			queryClient.setQueryData<LinkedPullRequest[]>(
+				queryKeys.linkedPullRequests(sessionId),
+				(linked) => linked?.filter((link) => !linkedBy.includes(link.url)),
+			);
+			keepFocus();
+		},
 		onSettled: refetch,
 	});
 
@@ -90,7 +103,7 @@ function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 					onLinked={async () => {
 						await refetch();
 						// The field gives way to the card.
-						view.current?.focus();
+						keepFocus();
 					}}
 				/>
 			)}
@@ -115,7 +128,7 @@ function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 							key={card.url.toLowerCase()}
 							card={card}
 							defaultOpen={i === 0}
-							onUnlink={(link) => unlink.mutate(link)}
+							onUnlink={() => unlink.mutate(card)}
 						/>
 					))}
 				</ul>
@@ -318,7 +331,7 @@ function PullRequestCard({
 }: {
 	card: ListedPullRequest;
 	defaultOpen: boolean;
-	onUnlink: (link: LinkedPullRequest) => void;
+	onUnlink: () => void;
 }) {
 	// Until it is folded or unfolded by hand, a card follows its place in the list,
 	// which the branch's and the linked ones reach one after the other.
@@ -381,7 +394,7 @@ function PullRequestCard({
 						<IconButton
 							aria-label={`Unlink ${reference}`}
 							title="Unlink from this session"
-							onClick={() => onUnlink(link)}
+							onClick={onUnlink}
 						>
 							<Unlink />
 						</IconButton>

@@ -34,7 +34,7 @@ function answer(pullRequests: PullRequest[], status: PullRequests['status'] = 'r
 		status,
 		forge: 'gitHub',
 		branch: 'fix/a',
-		repositories: ['acme/foo'],
+		repositories: ['github.com/acme/foo'],
 		message: null,
 		pullRequests,
 	} as PullRequests;
@@ -88,6 +88,8 @@ describe('listPullRequests', () => {
 		const renamed = link(1, {}, 'acme/old-name');
 		const moved = { ...renamed, pullRequest: link(1).pullRequest };
 		expect(listed(undefined, [link(1), moved])).toEqual([1]);
+		const [card] = listPullRequests(undefined, [link(1), moved]);
+		expect(card?.linkedBy).toEqual([link(1).url, moved.url]);
 	});
 
 	it("names the repository of a PR that is not in one of the checkout's", () => {
@@ -96,9 +98,14 @@ describe('listPullRequests', () => {
 		expect(elsewhere(answer([]), link(1, {}, 'Acme/Foo'))).toEqual([null]);
 		expect(elsewhere(answer([]), link(1, {}, 'acme/web'))).toEqual(['acme/web']);
 		expect(elsewhere(undefined, link(1))).toEqual(['acme/foo']);
-		// The same name on the other forge is another repository.
-		const mr = { ...link(1), forge: 'gitLab' as const };
-		expect(elsewhere(answer([]), mr)).toEqual(['acme/foo']);
+		// The same name on another host is another repository.
+		const url = 'https://github.corp:8443/acme/foo/pull/1';
+		const onCorp = { ...link(1, null), url };
+		expect(elsewhere(answer([]), onCorp)).toEqual(['acme/foo']);
+		const corp = { ...answer([]), repositories: ['github.corp/acme/foo'] };
+		expect(elsewhere(corp, onCorp)).toEqual([null]);
+		// And a checkout with no branch is still of its repositories.
+		expect(elsewhere({ ...answer([], 'detached'), forge: null }, link(1))).toEqual([null]);
 		// A fork's parent, which `gh` was asked about.
 		expect(
 			elsewhere(answer([pr({ url: link(1, {}, 'up/foo').url })]), link(1, {}, 'up/foo')),

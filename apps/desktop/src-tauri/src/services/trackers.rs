@@ -158,12 +158,14 @@ fn repository(
 				break;
 			}
 			match tracker {
-				Tracker::GitHub => {
-					forge::refresh_hosts(settings::gh_binary_override(db).as_deref())
-				}
-				Tracker::GitLab => {
-					glab::refresh_hosts(settings::glab_binary_override(db).as_deref())
-				}
+				Tracker::GitHub => forge::refresh_hosts(
+					settings::gh_binary_override(db).as_deref(),
+					forge::HOST_RECHECK,
+				),
+				Tracker::GitLab => glab::refresh_hosts(
+					settings::glab_binary_override(db).as_deref(),
+					forge::HOST_RECHECK,
+				),
 				Tracker::Linear => false,
 			};
 		}

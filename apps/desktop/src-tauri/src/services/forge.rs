@@ -69,7 +69,7 @@ static GH_HOSTS: RwLock<Option<HostCache>> = parking_lot::const_rwlock(None);
 /// every minute does not spawn `gh auth status` each time, short enough that a
 /// `gh auth login --hostname` for an Enterprise host is noticed without a
 /// restart.
-const HOST_RECHECK: Duration = Duration::from_secs(10 * 60);
+pub(crate) const HOST_RECHECK: Duration = Duration::from_secs(10 * 60);
 
 struct HostCache {
 	hosts: Vec<String>,
@@ -136,7 +136,21 @@ pub fn pull_requests(
 	let Ok(repo) = Repository::discover(checkout) else {
 		return status_only(PullRequestsStatus::NoRepository, None);
 	};
-	let Some(head) = head_branch(&repo) else {
+	let mut out = on_branch(&repo, checkout, gh_override, glab_override);
+	// Whatever the status: a linked one is shown beside any of them (ADR-0101).
+	let remotes = issue_remotes(checkout).into_iter();
+	out.repositories = remotes.map(|r| format!("{}/{}", web_host(&r.host), r.path)).collect();
+	out
+}
+
+/// [`pull_requests`], once there is a repository to ask about.
+fn on_branch(
+	repo: &Repository,
+	checkout: &str,
+	gh_override: Option<&Path>,
+	glab_override: Option<&Path>,
+) -> PullRequests {
+	let Some(head) = head_branch(repo) else {
 		return status_only(PullRequestsStatus::Detached, None);
 	};
 	let branch = Some(head.branch.clone());
@@ -151,35 +165,36 @@ pub fn pull_requests(
 		Some(Forge::GitHub)
 	} else if glab::is_gitlab_host(&host) {
 		Some(Forge::GitLab)
-	} else if refresh_hosts(gh_override) && is_github_host(&host) {
+	} else if refresh_hosts(gh_override, HOST_RECHECK) && is_github_host(&host) {
 		Some(Forge::GitHub)
-	} else if glab::refresh_hosts(glab_override) && glab::is_gitlab_host(&host) {
+	} else if glab::refresh_hosts(glab_override, HOST_RECHECK) && glab::is_gitlab_host(&host) {
 		Some(Forge::GitLab)
 	} else {
 		None
 	};
 	let mut out = match forge {
-		Some(Forge::GitHub) => github(&repo, checkout, &head, gh_override),
-		Some(Forge::GitLab) => glab::merge_requests(&repo, &head, &host, glab_override),
+		Some(Forge::GitHub) => github(repo, checkout, &head, gh_override),
+		Some(Forge::GitLab) => glab::merge_requests(repo, &head, &host, glab_override),
 		None => return status_only(PullRequestsStatus::NoForge, branch),
 	};
 	out.forge = forge;
-	let is_ours = |host: &str| match forge {
-		Some(Forge::GitLab) => glab::is_gitlab_host(host),
-		_ => is_github_host(host),
-	};
-	let remotes = issue_remotes(checkout).into_iter().filter(|remote| is_ours(&remote.host));
-	out.repositories = remotes.map(|remote| remote.path).collect();
 	out
 }
 
-/// Ask `gh` for its hosts when the cache is missing or stale. `true` when it
-/// was asked, so the caller looks again; `false` when there is no `gh`, or the
-/// cache is fresh and already said no.
-pub(crate) fn refresh_hosts(gh_override: Option<&Path>) -> bool {
+/// Where a remote's host has its pages: `ssh.github.com` and `altssh.gitlab.com` are
+/// SSH over port 443.
+fn web_host(host: &str) -> &str {
+	let of = |site: &&str| host.strip_suffix(*site).is_some_and(|sub| sub.ends_with('.'));
+	["github.com", "gitlab.com"].into_iter().find(of).unwrap_or(host)
+}
+
+/// Ask `gh` for its hosts when the cache is missing or older than `recheck`. `true`
+/// when it was asked, so the caller looks again; `false` when there is no `gh`, or
+/// the cache is fresh and already said no.
+pub(crate) fn refresh_hosts(gh_override: Option<&Path>, recheck: Duration) -> bool {
 	// The read guard is dropped before the spawn: never hold a lock across a
 	// child's wait.
-	let stale = GH_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= HOST_RECHECK);
+	let stale = GH_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= recheck);
 	if !stale {
 		return false;
 	}
@@ -1170,7 +1185,10 @@ mod tests {
 		assert_eq!(out.status, PullRequestsStatus::Ready);
 		assert_eq!(out.branch.as_deref(), Some("feat/session-prs"));
 		assert_eq!(out.pull_requests.len(), 4);
-		assert_eq!(out.repositories, ["parent/repo", "octo/repo"], "the ones on this forge");
+		assert_eq!(
+			out.repositories,
+			["github.com/parent/repo", "github.com/octo/repo", "gitlab.com/octo/repo"]
+		);
 		let args = std::fs::read_to_string(tmp.path().join("args.log")).unwrap();
 		assert!(args.contains("--head feat/session-prs"), "{args}");
 		assert!(args.contains("--state all"), "{args}");
@@ -1262,10 +1280,11 @@ mod tests {
 		let repo = Repository::open(&repo_dir).unwrap();
 		let head = repo.head().unwrap().peel_to_commit().unwrap().id();
 		repo.set_head_detached(head).unwrap();
-		assert_eq!(
-			pull_requests(repo_dir.to_str().unwrap(), None, None).status,
-			PullRequestsStatus::Detached
-		);
+		repo.remote("work", "ssh://git@ssh.github.com:443/octo/work.git").unwrap();
+		let out = pull_requests(repo_dir.to_str().unwrap(), None, None);
+		assert_eq!(out.status, PullRequestsStatus::Detached);
+		// A linked one can still be of this repository.
+		assert_eq!(out.repositories, ["github.com/octo/repo", "github.com/octo/work"]);
 	}
 
 	#[cfg(unix)]

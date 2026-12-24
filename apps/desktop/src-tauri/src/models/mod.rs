@@ -1133,8 +1133,9 @@ pub struct PullRequests {
 	/// tracks one, since that is the head GitHub knows. `None` when detached or
 	/// not a repository.
 	pub branch: Option<String>,
-	/// The checkout's own repositories on that forge, like `octo/billing`: its
-	/// remotes'. A pull request linked from any other is shown with its name.
+	/// The checkout's own repositories, like `github.com/octo/billing`: its remotes',
+	/// whatever the status. A pull request linked from any other is shown with its
+	/// name.
 	pub repositories: Vec<String>,
 	/// Open first, then by last update, newest first.
 	pub pull_requests: Vec<PullRequest>,

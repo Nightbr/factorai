@@ -1123,8 +1123,8 @@ export interface PullRequests {
 	/** The branch looked up — the upstream's name when the local branch tracks
 	 *  one. Null when detached or not a repository. */
 	branch: string | null;
-	/** The checkout's own repositories on that forge, like `octo/billing`: its
-	 *  remotes'. A PR linked from any other is shown with its name. */
+	/** The checkout's own repositories, like `github.com/octo/billing`: its remotes',
+	 *  whatever the status. A PR linked from any other is shown with its name. */
 	repositories: string[];
 	/** Open first, then by last update, newest first. */
 	pullRequests: PullRequest[];

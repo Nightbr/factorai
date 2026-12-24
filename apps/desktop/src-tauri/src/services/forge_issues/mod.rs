@@ -25,7 +25,7 @@ use crate::services::issues::{self, AgentLink, SessionNow};
 use crate::services::settings;
 
 /// Asking a forge's API is the same for its pull requests (F33).
-pub(super) use github::ask as ask_github;
+pub(super) use github::ask_in_parts as ask_github;
 pub(super) use gitlab::ask as ask_gitlab;
 
 /// How many issues a search shows.

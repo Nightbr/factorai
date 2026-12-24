@@ -87,7 +87,9 @@ pub async fn link_pull_request(
 	url: String,
 ) -> AppResult<Option<String>> {
 	let (db, now) = (state.db.clone(), crate::epoch_ms());
-	off_main(move || pull_request_links::link_by_hand(&db, &session_id, &url, now)).await
+	let terminals = state.terminals.clone();
+	let session = move || terminals.id_now(&session_id);
+	off_main(move || pull_request_links::link_by_hand(&db, session, &url, now)).await
 }
 
 /// Unlink a pull request by hand, by the URL of its link. It holds: nothing but a
@@ -121,11 +123,39 @@ pub async fn link_for_agent(
 ) -> AppResult<AgentLink<String>> {
 	let (now, of) = (crate::epoch_ms(), session.clone());
 	let link = off_main(move || pull_request_links::link_for_agent(&db, &url, &of, now)).await?;
-	if matches!(link, AgentLink::Linked(_)) {
-		let session_ids = session().into_iter().collect();
-		let changed =
-			SessionsChanged { project_id, session_ids, issues: false, pull_requests: true };
+	if let Some(changed) = news(&link, project_id, &session) {
 		let _ = app.emit("sessions:changed", changed);
 	}
 	Ok(link)
+}
+
+/// What the renderer is told of an agent's link: nothing, when there is no new one.
+fn news(
+	link: &AgentLink<String>,
+	project_id: String,
+	session: &SessionNow,
+) -> Option<SessionsChanged> {
+	matches!(link, AgentLink::Linked(_)).then(|| SessionsChanged {
+		project_id,
+		session_ids: session().into_iter().collect(),
+		issues: false,
+		pull_requests: true,
+	})
+}
+
+#[cfg(test)]
+mod tests {
+	use std::sync::Arc;
+
+	use super::*;
+
+	#[test]
+	fn the_renderer_hears_of_a_link_the_agent_made() {
+		let session: SessionNow = Arc::new(|| Some("s1".into()));
+		let told = |link| news(&link, "p1".into(), &session);
+		let changed = told(AgentLink::Linked("octo/billing#42".into())).expect("news");
+		assert!(changed.pull_requests && !changed.issues);
+		assert_eq!((changed.project_id.as_str(), changed.session_ids), ("p1", vec!["s1".into()]));
+		assert!(told(AgentLink::Already("octo/billing#42".into())).is_none());
+	}
 }

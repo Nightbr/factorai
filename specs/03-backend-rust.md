@@ -1712,10 +1712,14 @@ The `session_pull_requests` table.
   graphql` for all of them, or one `glab api graphql` per five, since GitLab
   refuses a query over 200 points and a merge request costs 34. Hosts are asked at
   the same time. The queries run through `forge_issues`' two `ask` functions.
-- **A host is asked only when its CLI knows it**, after the same refresh of the
-  host caches as `forge`. Any other is `signedOut`, with the command to sign in.
-- **`link_by_hand` and `link_for_agent`** ask the forge first, and store the URL
-  it answers with. `adopt` and `forget_session` are called where the issues' are.
+  A GitLab host that does not answer one query is not sent the next. An error
+  GitHub gives for one of them is that one's, by the error's `path`.
+- **A host is asked only when its CLI knows it.** For one it does not, the caches of
+  `forge` are read again when they are 30 seconds old, and always for a link by hand
+  or by the agent. Any other is `signedOut`, with the command to sign in.
+- **`link_by_hand` and `link_for_agent`** ask the forge first, then for the session's
+  id, which can change meanwhile (ADR-0062), and store the URL the forge answers
+  with. `adopt` and `forget_session` are called where the issues' are.
 - **Tests**: `tests/pull_request_links.rs` scans real stores, and
   `tests/linked_pull_requests.rs` runs a stub `gh` and `glab`.
 

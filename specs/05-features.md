@@ -8336,8 +8336,8 @@ looking at.
   sees their own cross-repository PRs and not the parent's namesakes. When either
   side is unknown, only PRs whose head is in the base repository are kept.
 
-The answer also names the checkout's own **repositories** on that forge, its
-remotes', so that a PR of any other can be shown with its name.
+The answer also names the checkout's own **repositories**, its remotes', by host and
+path and in every state, so that a PR of any other can be shown with its name.
 
 ### Which PRs are linked to a session
 
@@ -8352,17 +8352,20 @@ a worktree that is gone. Those are **linked** to it, whatever its checkout is no
 | The agent called `linkPullRequest`, when asked to or for a PR it works on and did not create | Linked by the agent |
 
 - **A PR that is only mentioned is not linked**: one the agent listed, read or
-  quoted, or whose URL is in a prompt.
+  quoted, or whose URL is in a prompt. One command that both creates a PR and lists
+  others by their URL alone links them all.
 - **A sub-agent's PR** is linked to the session that started it.
 - **Unlink holds.** Only the human's own link brings the PR back, not the
-  transcript, however often it is read, and not the agent. The agent has no tool
-  to unlink (ADR-0028).
+  transcript, however often it is read, and not the agent, by any URL of it that
+  the session was linked by. The agent has no tool to unlink (ADR-0028).
 - **A link belongs to the session.** It survives a restart, follows the session
   when its id changes (ADR-0062), and goes when the session is deleted.
 - **Only the link is stored.** What the PR says is read from its forge each time,
   the latest 20 links of a session at most.
 - **Only a host `gh` or `glab` already knows is asked.** One it is not signed in
-  to is said on the card, with the command that signs in.
+  to is said on the card, with the command that signs in. A link by hand or by the
+  agent asks the CLI again whether it knows the host, and a card does when that is
+  half a minute old, so signing in shows at the next try, poll or refresh.
 - The URL's shape says which forge: `/pull/42` is GitHub's, `/merge_requests/42`
   GitLab's. A URL of one of its tabs, such as `/pull/42/files`, names the PR.
   By hand and from the agent, the forge must confirm the PR before it is linked,

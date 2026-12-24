@@ -159,6 +159,8 @@ export interface TestFixture {
 	/** Every PR a forge can describe by its URL (F33): what a link shows, and what
 	 *  one by hand must find. A link to any other is `missing`. */
 	forgePullRequests?: FixturePullRequest[];
+	/** How long the forges take to answer about the linked ones. */
+	forgeDelayMs?: number;
 	/** The PRs linked to each session. The link and unlink mocks write back into
 	 *  it. `state` is for one that cannot be read. */
 	pullRequestLinks?: Record<

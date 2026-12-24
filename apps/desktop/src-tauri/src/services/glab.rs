@@ -98,10 +98,10 @@ fn host_signed_in(host: &str) -> Option<bool> {
 	GLAB_HOSTS.read().as_ref()?.hosts.iter().find(|h| h.host == host).map(|h| h.ok)
 }
 
-/// Ask `glab` for its hosts when the cache is missing or stale. `true` when it
-/// was asked, so the caller looks again.
-pub fn refresh_hosts(override_path: Option<&Path>) -> bool {
-	let stale = GLAB_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= HOST_RECHECK);
+/// Ask `glab` for its hosts when the cache is missing or older than `recheck`.
+/// `true` when it was asked, so the caller looks again.
+pub fn refresh_hosts(override_path: Option<&Path>, recheck: Duration) -> bool {
+	let stale = GLAB_HOSTS.read().as_ref().is_none_or(|c| c.asked.elapsed() >= recheck);
 	if !stale {
 		return false;
 	}
@@ -402,7 +402,7 @@ pub(crate) fn merge_requests(
 		// (when stale) to tell the two apart: `gitlab.com` is known as GitLab
 		// without ever asking.
 		Ok(None) => {
-			refresh_hosts(override_path);
+			refresh_hosts(override_path, HOST_RECHECK);
 			if host_signed_in(&api) == Some(false) {
 				forge::status_only(PullRequestsStatus::SignedOut, branch)
 			} else {

@@ -24,6 +24,9 @@ export interface ListedPullRequest {
 	pr: PullRequest | null;
 	/** Null for one that is only on the branch. */
 	link: LinkedPullRequest | null;
+	/** The URL of every link that leads to it, which Unlink undoes together: two do
+	 *  when its repository was renamed. */
+	linkedBy: string[];
 	/** Set when it is in a repository that is not one of the checkout's own. */
 	elsewhere: string | null;
 }
@@ -40,20 +43,23 @@ export function listPullRequests(
 	const cards = new Map<string, ListedPullRequest>();
 	for (const pr of onBranch?.pullRequests ?? []) {
 		const forge = onBranch?.forge ?? 'gitHub';
-		cards.set(same(pr.url), { url: pr.url, forge, pr, link: null, elsewhere: null });
+		cards.set(same(pr.url), { url: pr.url, forge, pr, link: null, linkedBy: [], elsewhere: null });
 	}
 	const own = new Set(onBranch?.repositories.map((name) => name.toLowerCase()));
 	for (const link of linked) {
 		const url = link.pullRequest?.url ?? link.url;
 		const here = cards.get(same(url));
-		// Two links can lead to one PR, when its repository was renamed.
-		if (here?.link) continue;
-		const isOwn = onBranch?.forge === link.forge && own.has(link.repository.toLowerCase());
+		if (here?.link) {
+			here.linkedBy.push(link.url);
+			continue;
+		}
+		const isOwn = own.has(`${new URL(link.url).hostname}/${link.repository}`.toLowerCase());
 		cards.set(same(url), {
 			url,
 			forge: link.forge,
 			pr: here?.pr ?? link.pullRequest,
 			link,
+			linkedBy: [link.url],
 			elsewhere: here || isOwn ? null : link.repository,
 		});
 	}

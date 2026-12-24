@@ -1019,6 +1019,8 @@ interface TestFixture {
 	/** Every PR a forge can describe by its URL (F33): what a link shows, and what
 	 *  one by hand must find. A link to any other is `missing`. */
 	forgePullRequests?: FixturePullRequest[];
+	/** How long the forges take to answer about the linked ones. */
+	forgeDelayMs?: number;
 	/** The PRs linked to each session. The link and unlink mocks write back into
 	 *  it. `state` is for one that cannot be read. */
 	pullRequestLinks?: Record<
@@ -1120,6 +1122,10 @@ function mockReference(url: string) {
 		number: Number(number),
 	};
 }
+
+/** The round trip to a forge, as long as the fixture says. */
+const mockForge = (fx: { forgeDelayMs?: number } | undefined) =>
+	new Promise((resolve) => setTimeout(resolve, fx?.forgeDelayMs ?? 0));
 
 /** `linked_pull_requests` over the fixture, the latest link first. */
 function mockLinkedPullRequests(
@@ -2153,9 +2159,14 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				})),
 			} as unknown as T;
 		}
-		case 'linked_pull_requests':
-			return mockLinkedPullRequests(fx, String(args?.sessionId)) as unknown as T;
+		case 'linked_pull_requests': {
+			const linked = mockLinkedPullRequests(fx, String(args?.sessionId));
+			// A session with none asks nobody.
+			if (linked.length > 0) await mockForge(fx);
+			return linked as unknown as T;
+		}
 		case 'link_pull_request': {
+			await mockForge(fx);
 			const sessionId = String(args?.sessionId);
 			const reference = mockReference(String(args?.url));
 			if (!reference) {

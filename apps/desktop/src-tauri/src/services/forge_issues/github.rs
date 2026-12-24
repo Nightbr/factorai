@@ -42,6 +42,16 @@ struct ApiError {
 	r#type: String,
 	#[serde(default)]
 	message: String,
+	/// Down to the field it is about. Not a string where it is a place in a list.
+	#[serde(default)]
+	path: Vec<Value>,
+}
+
+/// Why a part of an answer was withheld.
+pub(in crate::services) struct Withheld {
+	/// The first name of its path in the data, or `None` for all of it.
+	pub(in crate::services) of: Option<String>,
+	pub(in crate::services) trouble: Trouble,
 }
 
 #[derive(Deserialize)]
@@ -232,12 +242,18 @@ fn no_such(path: &str, host: &str) -> Trouble {
 	Trouble::new(TrackerState::Failed, message)
 }
 
-/// Run a query. The trouble beside the data is what was withheld from it.
-pub(in crate::services) fn ask(
+/// Run a query. The trouble beside the data is the first of what was withheld.
+fn ask(bin: &Path, host: &str, query: &str) -> Result<(Value, Option<Trouble>), Trouble> {
+	let (data, withheld) = ask_in_parts(bin, host, query)?;
+	Ok((data, withheld.into_iter().next().map(|w| w.trouble)))
+}
+
+/// Run a query that asks for several things, each of which can be withheld alone.
+pub(in crate::services) fn ask_in_parts(
 	bin: &Path,
 	host: &str,
 	query: &str,
-) -> Result<(Value, Option<Trouble>), Trouble> {
+) -> Result<(Value, Vec<Withheld>), Trouble> {
 	let query = format!("query={query}");
 	let args = ["api", "graphql", "--hostname", host, "-f", query.as_str()];
 	let out = forge::run(bin, &args, None, TIMEOUT).map_err(|e| {
@@ -250,16 +266,20 @@ pub(in crate::services) fn ask(
 	let answer: Option<Answer> = serde_json::from_str(&out.stdout).ok();
 	let (data, errors) = answer.map_or((None, Vec::new()), |a| (a.data, a.errors));
 	// What is not there is a `null` in the data already.
-	let withheld = errors.into_iter().find(|e| e.r#type != "NOT_FOUND").map(|e| {
-		if e.r#type == "RATE_LIMITED" {
+	let withheld = errors.into_iter().filter(|e| e.r#type != "NOT_FOUND").map(|e| {
+		let trouble = if e.r#type == "RATE_LIMITED" {
 			let message = "GitHub is limiting requests from your account. Try again later.";
-			return Trouble::new(TrackerState::Unreachable, message);
-		}
-		Trouble::new(TrackerState::Failed, format!("GitHub answered: {}", e.message))
+			Trouble::new(TrackerState::Unreachable, message)
+		} else {
+			Trouble::new(TrackerState::Failed, format!("GitHub answered: {}", e.message))
+		};
+		Withheld { of: e.path.first().and_then(Value::as_str).map(str::to_owned), trouble }
 	});
+	let withheld: Vec<Withheld> = withheld.collect();
 	if let Some(data) = data.filter(Value::is_object) {
 		return Ok((data, withheld));
 	}
+	let withheld = withheld.into_iter().next().map(|w| w.trouble);
 	Err(withheld.unwrap_or_else(|| match forge::classify_failure(out.code, &out.stderr) {
 		PullRequestsStatus::SignedOut => {
 			Trouble::new(TrackerState::SignedOut, format!("gh is not signed in to {host}."))

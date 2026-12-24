@@ -73,7 +73,7 @@ impl World {
 	}
 
 	fn by_hand(&self, url: &str) -> Option<String> {
-		links::link_by_hand(&self.db, "s1", url, 100).expect("link by hand")
+		links::link_by_hand(&self.db, || "s1".into(), url, 100).expect("link by hand")
 	}
 
 	fn by_agent(&self, url: &str) -> AgentLink<String> {
@@ -183,6 +183,12 @@ fn a_query_stays_under_what_gitlab_accepts() {
 	let counts: Vec<usize> =
 		w.asked("glab").iter().map(|query| query.matches("mergeRequest(").count()).collect();
 	assert_eq!(counts, [5, 2]);
+
+	// A host that is not there is waited for once, not once a query.
+	w.answers("glab", 1, "", "dial tcp: lookup gitlab.com: no such host");
+	let linked = w.linked();
+	assert!(linked.iter().all(|l| l.state == State::Unreachable), "{linked:?}");
+	assert_eq!(w.asked("glab").len(), 3);
 }
 
 #[test]
@@ -212,6 +218,17 @@ fn one_that_cannot_be_read_says_why_beside_the_ones_that_can() {
 	w.answers("gh", 1, &withheld.to_string(), "");
 	assert_eq!(why(&w)[1].0, State::Failed);
 	assert!(why(&w)[1].1.contains("SAML"));
+	// And each has its own reason.
+	let both = json!({
+		"data": { "p0": { "pullRequest": null }, "p1": null },
+		"errors": [
+			{ "type": "FORBIDDEN", "path": ["p1"], "message": "Resource protected by SAML" },
+			{ "type": "NOT_FOUND", "path": ["p0", "pullRequest"], "message": "Could not" },
+		],
+	});
+	w.answers("gh", 1, &both.to_string(), "");
+	let states: Vec<State> = why(&w).into_iter().map(|(state, _)| state).collect();
+	assert_eq!(states, [State::Missing, State::Failed]);
 
 	for (code, stderr, state) in [
 		(4, "To get started with GitHub CLI, please run:  gh auth login", State::SignedOut),
@@ -264,6 +281,13 @@ fn a_host_that_its_cli_does_not_know_is_never_asked() {
 	assert!(w.asked("gh")[0].contains("--hostname github.corp "));
 	// With the port its login has, which a URL need not spell.
 	assert!(w.asked("glab")[0].contains("--hostname gitlab.corp:8443 "));
+
+	// The refusal says how to sign in, and the next try sees that it was done.
+	let new = "https://github.new.example/octo/billing/pull/42";
+	assert!(w.by_hand(new).is_some_and(|why| why.contains("gh auth login")));
+	let known = r#"{"hosts":{"github.new.example":[{"state":"success","active":true,"host":"github.new.example","login":"ada"}]}}"#;
+	std::fs::write(w.tmp.path().join("gh/auth.json"), known).expect("write");
+	assert_eq!(w.by_hand(new), None);
 }
 
 #[test]
@@ -299,8 +323,27 @@ fn an_agent_links_its_own_session_and_cannot_undo_an_unlink() {
 	assert_eq!(w.by_hand(&pr(42)), None);
 	assert_eq!(w.urls(), [pr(42)]);
 
+	// Nor by the old name of a repository, which its transcript linked it by.
+	let old = "https://github.com/octo/bills/pull/42";
+	w.db.with(|conn| Ok(conn.execute("DELETE FROM session_pull_requests", [])?)).expect("forget");
+	w.link(old, 1);
+	w.db.with(|conn| links::unlink(conn, "s1", old, 2)).expect("unlink");
+	assert_eq!(w.by_agent(old), AgentLink::Dismissed(name()));
+	assert!(w.urls().is_empty());
+
 	assert!(matches!(w.by_agent("#42"), AgentLink::Refused(why) if why.contains("not the URL")));
 	let ended: SessionNow = Arc::new(|| None);
 	let late = links::link_for_agent(&w.db, &pr(42), &ended, 1).expect("link");
 	assert!(matches!(late, AgentLink::Refused(why) if why.contains("ended")));
+}
+
+/// A new session can take its agent's id while its forge is asked (ADR-0062).
+#[test]
+fn a_link_by_hand_goes_to_the_id_the_session_has_by_then() {
+	let w = World::new();
+	w.answers("gh", 0, &answer(&json!({ "p0": on_github(42, "OPEN") })), "");
+	let asked = w.tmp.path().join("gh/asked");
+	let now = || if asked.exists() { "own" } else { "provisional" }.to_owned();
+	assert_eq!(links::link_by_hand(&w.db, now, &pr(42), 1).expect("link"), None);
+	assert_eq!(links::linked(&w.db, "own").expect("linked").len(), 1);
 }

@@ -154,7 +154,7 @@ function linkedFixture(): TestFixture {
 			[ROOT]: {
 				status: 'ready',
 				branch: BRANCH,
-				repositories: ['ada/billing-api'],
+				repositories: ['github.com/ada/billing-api'],
 				message: null,
 				pullRequests: [onBranch],
 			},

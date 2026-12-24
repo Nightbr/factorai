@@ -223,7 +223,7 @@ test.describe('pull requests tab', () => {
 const NONE_ON_BRANCH: PullRequests = {
 	status: 'ready',
 	branch: 'main',
-	repositories: ['acme/foo'],
+	repositories: ['github.com/acme/foo'],
 	message: null,
 	pullRequests: [],
 };
@@ -351,6 +351,38 @@ test.describe('pull requests linked to a session', () => {
 		// A project page has no session, so nothing linked and no tab either.
 		await page.goto(PROJECT);
 		await expect(page.getByRole('tablist', { name: 'Panel' }).getByRole('tab')).toHaveCount(3);
+	});
+
+	test('a slow forge holds up neither an unlink nor the focus', async ({ page }) => {
+		await installMockBridge(page, {
+			...withPullRequests(NONE_ON_BRANCH),
+			forgePullRequests: [RETRY, WEB],
+			forgeDelayMs: 3_000,
+			pullRequestLinks: {
+				[SESSION_ID]: [
+					{ url: RETRY.url, source: 'agent', linkedAt: 2 },
+					{ url: WEB.url, source: 'agent', linkedAt: 1 },
+				],
+			},
+		});
+		await openPanel(page, SESSION);
+		await page.getByRole('tab', { name: 'Pull requests' }).click();
+		const cards = page.getByTestId('pr-list').locator('> li');
+		await expect(cards).toHaveCount(2);
+		// Before the forge has answered about the one that stays.
+		await page.getByRole('button', { name: 'Unlink #42' }).click();
+		await expect(cards).toHaveCount(1, { timeout: 1_000 });
+		await page.getByRole('button', { name: 'Unlink acme/web#9' }).click();
+
+		// Someone who has gone on to something else by the time it is linked stays there.
+		const field = page.getByTestId('pr-link');
+		await field.fill(RETRY.url);
+		await field.press('Enter');
+		const elsewhere = page.getByTestId('open-settings');
+		await elsewhere.focus();
+		await expect(page.getByTestId('pr-42')).toBeVisible({ timeout: 10_000 });
+		await expect(field).toHaveCount(0);
+		await expect(elsewhere).toBeFocused();
 	});
 
 	test('the switch in Settings hides the linked ones too', async ({ page }) => {
