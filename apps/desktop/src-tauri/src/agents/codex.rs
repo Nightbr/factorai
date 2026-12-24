@@ -307,6 +307,15 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
 	Some(meta)
 }
 
+/// Whether the first line is still to be written, so that [`read_meta`] can have an
+/// answer later. Codex creates the file, asks git about the folder, and only then
+/// writes the line [source: `rollout/src/recorder.rs`].
+pub fn is_starting(path: &Path) -> bool {
+	let Ok(file) = File::open(path) else { return false };
+	let mut first = Vec::new();
+	BufReader::new(file).read_until(b'\n', &mut first).is_ok() && !first.ends_with(b"\n")
+}
+
 /// Every folder this store holds a thread for, keyed by the folder itself
 /// (F30 § "Discovery"). Codex keeps no per-folder directory; `cwd` inside each
 /// rollout is the only record of where it ran.
@@ -414,6 +423,8 @@ pub struct RolloutIter {
 	reader: BufReader<File>,
 	line_buf: String,
 	complete: u64,
+	/// The thread's folder at the line last read, for the calls that name none.
+	cwd: Option<String>,
 	tool_calls: Vec<serde_json::Value>,
 }
 
@@ -427,8 +438,16 @@ impl RolloutIter {
 			reader: BufReader::with_capacity(64 * 1024, file),
 			line_buf: String::with_capacity(4096),
 			complete: offset,
+			cwd: None,
 			tool_calls: Vec::new(),
 		})
+	}
+
+	/// The folder the thread was in at the offset, which an earlier read found: the
+	/// lines after it say so only when the folder changes.
+	pub fn starting_in(mut self, cwd: Option<String>) -> Self {
+		self.cwd = cwd;
+		self
 	}
 
 	/// Bytes consumed as whole lines — see `jsonl::EventIter::complete_bytes`.
@@ -467,8 +486,12 @@ impl Iterator for RolloutIter {
 					match serde_json::from_str::<Line>(trimmed) {
 						Ok(line) => {
 							self.complete += n as u64;
-							self.tool_calls.extend(tool_calls(&line.kind, &line.payload));
+							let calls = tool_calls(&line.kind, &line.payload, self.cwd.as_deref());
+							self.tool_calls.extend(calls);
 							if let Some(ev) = map_line(line) {
+								if ev.cwd.is_some() {
+									self.cwd.clone_from(&ev.cwd);
+								}
 								return Some(ev);
 							}
 							continue;

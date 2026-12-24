@@ -1561,33 +1561,19 @@ fn a_live_codex_session_is_read_without_a_file_event() {
 
 	let tmp = TempDir::new().expect("tempdir");
 	let db = open_db(tmp.path());
-	let (_, _, id) = fixture_codex_store(tmp.path(), &db);
+	let (_, cwd, id) = fixture_codex_store(tmp.path(), &db);
 	let live = Arc::new(Mutex::new(HashSet::new()));
 	let (idx, changed) = make_indexer(db.clone(), tmp.path().join(".claude"));
 	let ids = live.clone();
 	let idx = idx.with_live_ids(Arc::new(move || ids.lock().unwrap().clone()));
 	idx.full_scan().expect("scan");
 	let scanned = changed.lock().unwrap().len();
-	let touched = || {
-		let rows = db.with(|conn| {
-			Ok(conn.query_row("SELECT touched_paths FROM sessions WHERE id = ?1", [&id], |r| {
-				r.get::<_, Option<String>>(0)
-			})?)
-		});
-		rows.expect("row").unwrap_or_default()
-	};
+	let touched = || touched_by(&db, &id);
 
 	let path = factorai_lib::agents::codex::transcript_path(&tmp.path().join(".codex"), &id)
 		.expect("rollout");
 	let mut open = std::fs::OpenOptions::new().append(true).open(path).expect("open");
-	let line = serde_json::json!({
-		"timestamp": "2099-12-25T09:00:00Z", "type": "event_msg",
-		"payload": { "type": "item_completed", "item": {
-			"type": "CommandExecution", "command": ["/bin/zsh", "-lc", "git status"],
-			"cwd": "file:///home/alice/worktrees/oak",
-		}},
-	});
-	writeln!(open, "{line}").expect("append");
+	open.write_all(codex_command_in("/home/alice/worktrees/oak").as_bytes()).expect("append");
 
 	idx.scan_live_codex().expect("nothing is live");
 	assert!(!touched().contains("oak"), "a session that is not running waits for its event");
@@ -1599,6 +1585,139 @@ fn a_live_codex_session_is_read_without_a_file_event() {
 
 	idx.scan_live_codex().expect("live scan");
 	assert_eq!(changed.lock().unwrap().len(), scanned + 1, "an unchanged rollout is left alone");
+
+	// It names no directory, and neither does the part of the file read with it.
+	let line = serde_json::json!({
+		"timestamp": "2099-12-25T09:00:01Z", "type": "response_item",
+		"payload": { "type": "function_call", "name": "exec_command",
+			"arguments": "{\"cmd\":\"cat /home/alice/worktrees/elm/README.md\"}" },
+	});
+	writeln!(open, "{line}").expect("append");
+	idx.scan_live_codex().expect("live scan");
+	let touched: Vec<String> = serde_json::from_str(&touched()).expect("a json list");
+	assert!(touched[touched.len() - 2].ends_with("elm/README.md"), "{touched:?}");
+	assert_eq!(touched.last().map(String::as_str), cwd.to_str());
+}
+
+/// A command Codex finished in a directory, as a line of its rollout.
+fn codex_command_in(directory: &str) -> String {
+	let line = serde_json::json!({
+		"timestamp": "2099-12-25T09:00:00Z", "type": "event_msg",
+		"payload": { "type": "item_completed", "item": {
+			"type": "CommandExecution", "command": ["/bin/zsh", "-lc", "git status"],
+			"cwd": format!("file://{directory}"),
+		}},
+	});
+	format!("{line}\n")
+}
+
+fn touched_by(db: &Db, id: &str) -> String {
+	db.with(|conn| {
+		Ok(conn
+			.query_row("SELECT touched_paths FROM sessions WHERE id = ?1", [id], |r| {
+				r.get::<_, Option<String>>(0)
+			})
+			.unwrap_or_default())
+	})
+	.expect("read the row")
+	.unwrap_or_default()
+}
+
+fn wait_for_touched(db: &Db, id: &str, path: &str) {
+	let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+	while !touched_by(db, id).contains(path) {
+		assert!(std::time::Instant::now() < deadline, "{path} was never read");
+		std::thread::sleep(std::time::Duration::from_millis(100));
+	}
+}
+
+/// The watcher itself asks (F30 § "Discovery"). The rollout is outside every watched
+/// root, so on no platform does an event help.
+#[test]
+fn the_watcher_polls_a_live_codex_session() {
+	use std::io::Write;
+
+	let tmp = TempDir::new().expect("tempdir");
+	let db = open_db(tmp.path());
+	let (codex, _, id) = fixture_codex_store(tmp.path(), &db);
+	let live = id.clone();
+	let (idx, _) = make_indexer(db.clone(), tmp.path().join(".claude"));
+	let idx = idx.with_live_ids(Arc::new(move || HashSet::from([live.clone()])));
+	idx.full_scan().expect("scan");
+
+	let path = factorai_lib::agents::codex::transcript_path(&codex, &id).expect("rollout");
+	let unwatched = tmp.path().join(path.file_name().expect("name"));
+	std::fs::rename(&path, &unwatched).expect("move the rollout");
+	db.with(|conn| {
+		let to = unwatched.to_str().expect("path");
+		Ok(conn.execute("UPDATE sessions SET transcript_path = ?1 WHERE id = ?2", [to, &id])?)
+	})
+	.expect("follow the move");
+
+	factorai_lib::services::watcher::spawn(Arc::new(idx), Default::default());
+	let mut open = std::fs::OpenOptions::new().append(true).open(&unwatched).expect("open");
+	open.write_all(codex_command_in("/home/alice/worktrees/oak").as_bytes()).expect("append");
+	wait_for_touched(&db, &id, "/home/alice/worktrees/oak");
+}
+
+/// Codex creates the file, asks git about the folder and only then writes the first
+/// line. On macOS the one event is for the empty file.
+#[test]
+fn a_codex_session_whose_first_line_comes_late_is_still_read() {
+	use std::io::Write;
+
+	let tmp = TempDir::new().expect("tempdir");
+	// As macOS names it in an event.
+	let root = tmp.path().canonicalize().expect("canonical tempdir");
+	let db = open_db(&root);
+	let (codex, _, id) = fixture_codex_store(&root, &db);
+	let path = factorai_lib::agents::codex::transcript_path(&codex, &id).expect("rollout");
+	let body = std::fs::read_to_string(&path).expect("read");
+	std::fs::remove_file(&path).expect("not written yet");
+	let (idx, _) = make_indexer(db.clone(), root.join(".claude"));
+	factorai_lib::services::watcher::spawn(Arc::new(idx), Default::default());
+	std::thread::sleep(std::time::Duration::from_millis(500));
+
+	let mut open = std::fs::File::create(&path).expect("create");
+	std::thread::sleep(std::time::Duration::from_millis(2500));
+	open.write_all(body.as_bytes()).expect("write");
+	open.write_all(codex_command_in("/home/alice/worktrees/oak").as_bytes()).expect("append");
+	wait_for_touched(&db, &id, "/home/alice/worktrees/oak");
+}
+
+/// The poll and a scan are on two threads and can reach one rollout together.
+#[test]
+fn two_scans_at_once_read_the_new_part_once() {
+	use std::io::Write;
+
+	let tmp = TempDir::new().expect("tempdir");
+	let db = open_db(tmp.path());
+	let (codex, _, id) = fixture_codex_store(tmp.path(), &db);
+	let live = id.clone();
+	let (idx, _) = make_indexer(db.clone(), tmp.path().join(".claude"));
+	let idx = idx.with_live_ids(Arc::new(move || HashSet::from([live.clone()])));
+	idx.full_scan().expect("scan");
+	let messages = || counts(&db, &id).1;
+	let before = messages();
+
+	let path = factorai_lib::agents::codex::transcript_path(&codex, &id).expect("rollout");
+	let line = serde_json::json!({
+		"timestamp": "2099-12-25T09:00:00Z", "type": "response_item",
+		"payload": { "type": "message", "role": "assistant",
+			"content": [{ "type": "output_text", "text": "Another oak." }] },
+	});
+	let mut open = std::fs::OpenOptions::new().append(true).open(path).expect("open");
+	open.write_all(format!("{line}\n").repeat(2000).as_bytes()).expect("append");
+	let start = std::sync::Barrier::new(4);
+	std::thread::scope(|scope| {
+		for _ in 0..4 {
+			scope.spawn(|| {
+				start.wait();
+				idx.scan_live_codex().expect("scan");
+			});
+		}
+	});
+	assert_eq!(messages(), before + 2000);
 }
 
 #[test]

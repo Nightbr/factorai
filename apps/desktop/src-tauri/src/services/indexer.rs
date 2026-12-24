@@ -3,6 +3,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::runtime::{AppHandle, Emitter};
+use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension};
 use tracing::{debug, info, warn};
 
@@ -143,6 +144,9 @@ pub struct Indexer {
 	on_changed: ChangedCb,
 	live_ids: LiveIdsCb,
 	reap_shells: ReapShellsCb,
+	/// Held while one transcript is read and written. The watcher and a full scan are
+	/// on two threads, and both would append the same new part of a file.
+	indexing: Arc<Mutex<()>>,
 }
 
 /// One agent directory that belongs to a folder in the workspace: everything
@@ -258,11 +262,12 @@ impl Indexer {
 			}),
 			live_ids: Arc::new(HashSet::new),
 			reap_shells: Arc::new(|| {}),
+			indexing: Arc::default(),
 		}
 	}
 
 	/// Teach the indexer which sessions are live, so the reap pass can spare
-	/// them. A builder rather than a constructor argument because `setup()`
+	/// them and [`Self::scan_live_codex`] can read them. A builder rather than a constructor argument because `setup()`
 	/// builds the `TerminalManager` alongside this, and neither should have to
 	/// know which is constructed first.
 	pub fn with_live_ids(mut self, live_ids: LiveIdsCb) -> Self {
@@ -286,6 +291,7 @@ impl Indexer {
 			on_changed,
 			live_ids: Arc::new(HashSet::new),
 			reap_shells: Arc::new(|| {}),
+			indexing: Arc::default(),
 		}
 	}
 
@@ -455,11 +461,15 @@ impl Indexer {
 	/// belongs to, and that folder is the key. The watcher hands the file here
 	/// rather than a directory because Codex has no per-folder directory to
 	/// hand.
-	pub fn scan_codex_file(&self, profile_id: &str, path: &Path) -> AppResult<()> {
+	///
+	/// `false` when that line is not written yet. The caller asks again: on macOS
+	/// no event comes for it while Codex holds the file open.
+	pub fn scan_codex_file(&self, profile_id: &str, path: &Path) -> AppResult<bool> {
+		// Asked first, or a line finished between the two would be missed.
+		let starting = codex::is_starting(path);
 		let Some(meta) = codex::read_meta(path) else {
-			// Empty or still being written: the next event brings the rest.
-			debug!(?path, "codex rollout has no session_meta yet");
-			return Ok(());
+			debug!(?path, starting, "codex rollout has no session_meta");
+			return Ok(!starting);
 		};
 		if self.db.with(|conn| discovered_id_for(conn, profile_id, &meta.cwd))?.is_none() {
 			self.discover()?;
@@ -469,12 +479,10 @@ impl Indexer {
 			Ok(conn.query_row(&sql, params![profile_id, meta.cwd], map_linked).optional()?)
 		})?;
 		match linked {
-			Some(dir) => self.index_dir(&dir),
-			None => {
-				debug!(?path, "ignoring a codex rollout outside the workspace");
-				Ok(())
-			}
+			Some(dir) => self.index_dir(&dir)?,
+			None => debug!(?path, "ignoring a codex rollout outside the workspace"),
 		}
+		Ok(true)
 	}
 
 	/// Names live beside the rollouts, so one title-index event can affect
@@ -499,7 +507,7 @@ impl Indexer {
 	/// runs, and macOS reports a write to an open file only when it is closed, so
 	/// no event says that a running session moved on.
 	///
-	/// Only sessions that have a row: a new rollout is reported when it is created.
+	/// Only sessions that have a row, which [`Self::scan_codex_file`] gives a new one.
 	pub fn scan_live_codex(&self) -> AppResult<()> {
 		let live = (self.live_ids)();
 		if live.is_empty() {
@@ -756,6 +764,7 @@ impl Indexer {
 		subagent_of: Option<&str>,
 		source: &TranscriptSource<'_>,
 	) -> AppResult<Option<Indexed>> {
+		let _indexing = self.indexing.lock();
 		let session_id = match source.agent {
 			crate::agents::CODEX => codex::session_id_of(session_path)
 				.ok_or_else(|| AppError::InvalidInput("not a codex rollout filename".into()))?,
@@ -914,7 +923,8 @@ impl Indexer {
 		let offset = resume.map(|c| c.indexed_bytes as u64).unwrap_or(0);
 		let mut events = match source.agent {
 			crate::agents::CODEX => {
-				Transcript::Codex(codex::RolloutIter::open_at(session_path, offset)?)
+				let rollout = codex::RolloutIter::open_at(session_path, offset)?;
+				Transcript::Codex(rollout.starting_in(last_cwd.clone()))
 			}
 			_ => Transcript::Claude(EventIter::open_at(session_path, offset)?),
 		};

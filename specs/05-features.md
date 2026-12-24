@@ -4880,9 +4880,10 @@ that count would flicker the panel between checkouts on every tool call. A path
 in a *linked* checkout is the opposite: nothing else in the session points there.
 
 **Relative paths are dropped rather than resolved.** A tool's path is relative to
-wherever that call ran, which the transcript does not state, and the entire use
-of this value is deciding which of two checkouts a path is inside. A wrong answer
-there is worse than no answer.
+wherever that call ran, which Claude's transcript does not state, and the entire
+use of this value is deciding which of two checkouts a path is inside. A wrong
+answer there is worse than no answer. Codex's transcript does state it, and its
+relative paths are dropped too: the directory itself is already read.
 
 **Every path is compared resolved, and stored raw.** `git_worktrees` has always
 canonicalized, so the session's side has to as well or the comparison is between
@@ -7724,8 +7725,11 @@ in is `payload.cwd` of its first line, the `session_meta` [source:
   ended. So once a second the watcher compares the rollout of each session with
   a live terminal against the size the index recorded, and reads the new part
   when they differ. It needs the session's row, which the event for a *new* file
-  brings: that one arrives while the file is open. A sub-agent has no terminal,
-  so its own rollout waits for an event.
+  brings: that one arrives while the file is open. It can arrive before the first
+  line does, because Codex creates the file and then asks git about the folder
+  [source: `rollout/src/recorder.rs`]. Such a file is tried again on the same
+  tick until the line is there. A sub-agent has no terminal, so its own rollout
+  waits for an event.
 - **`archived_sessions/` is not walked.** Codex moves a rollout there by
   rename when the user archives it in Codex [source:
   `thread-store/src/local/archive_thread.rs`]; a session the user hid there is
@@ -7776,20 +7780,25 @@ as transcript messages would duplicate the captured turns.
   before a reply is part of what `session_activity` remembers as read (ADR-0083),
   so counting more of them on a reparse would show every Codex session as unread.
   They change no turn count, search result or transcript page.
-- **The record of a finished command is read rather than the call that ran it.**
+- **The record of a finished command is what a code-mode session gives.**
   **[checked, 0.179.0]** With a model in code mode the call is a
   `custom_tool_call` named `exec`, whose input is a JavaScript program. It often
   takes its command and directory from a helper that an earlier program stored, so
   neither is in its text. The `CommandExecution` item that follows holds the final
   `command` and its `cwd`, a `file:` URI. A `FileChange` item holds the absolute
-  path of each file a patch changed. The [two recordings](../tests/fixtures/codex/0.179.0/worktrees/)
+  path of each file a patch changed, and where it moved to. The [two recordings](../tests/fixtures/codex/0.179.0/worktrees/)
   have both kinds of call.
 - **The plain calls are read too**, because a `legacy` history keeps no such items
   [[source](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rollout/src/policy.rs#L247-L298)]:
   the `cmd` or `command` and the `workdir` of a `function_call`, the `action` of a
-  `local_shell_call`, and the file header lines of a patch. An `exec` program is
-  not read, so a session in code mode with a legacy history gives no paths. A
-  command counts once it finishes, and not while it runs.
+  `local_shell_call`, and the file header lines of a patch. A call that names no
+  directory ran in the thread's folder, the latest `cwd` the rollout gave. An
+  `exec` program is not read, so a session in code mode with a legacy history
+  gives no paths.
+- **When a command counts depends on which of the two it is.** Codex writes a
+  plain call before it runs, so its paths count at once, and also when the human
+  then declines it, as for Claude. A command from an `exec` program counts once it
+  finishes.
 - **Messages are read from `response_item` only.** In legacy history mode Codex
   also persists `event_msg` `user_message` / `agent_message` lines [source:
   `rollout/src/policy.rs`]; indexing both would double every message in FTS.
