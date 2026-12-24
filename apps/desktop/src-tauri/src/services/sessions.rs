@@ -410,9 +410,10 @@ mod tests {
 		(tmp, db)
 	}
 
+	/// The Windows job runs the tests with `windows` in their name.
 	#[cfg(windows)]
 	#[test]
-	fn resolving_a_path_skips_wsl_shares() {
+	fn windows_path_resolution_skips_wsl_shares() {
 		let path = r"\\wsl$\Ubuntu\home\user\repository";
 		let mut memo = HashMap::new();
 		assert_eq!(resolve(&mut memo, path.into()), path);
