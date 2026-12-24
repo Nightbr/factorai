@@ -39,7 +39,9 @@ use crate::services::jsonl::{
 ///     by its id, takes that message's title from a later tail.
 /// 7 — The issue keys a session names, into `session_issue_keys` (F34).
 /// 8 — The numbers and URLs of a forge's issues, into the same table.
-const PARSE_VERSION: i64 = 8;
+/// 9 — `touched_paths` reads `~/`, `$HOME/` and `${HOME}/` in shell commands
+///     (F21).
+const PARSE_VERSION: i64 = 9;
 
 /// How many recent paths a session keeps. See migration 0010 for why a list at
 /// all, and why the number is not doing any selecting.
@@ -810,6 +812,9 @@ impl Indexer {
 		// so never moves its own cwd — the shape that reached a user on 2026-08-24,
 		// twice, the second time through `Bash` alone.
 		let mut touched_paths: Vec<String> = Vec::new();
+		// Where a command's `~/` and `$HOME/` lead. The host that indexes a
+		// transcript is the one its commands ran on (ADR-0098).
+		let home = dirs::home_dir();
 		// Issue keys, each with when it was first named (F34).
 		let mut named: HashMap<issue_keys::Named, i64> = HashMap::new();
 		// F10, ADR-0083. Timestamp, absolute event ordinal and index into this batch.
@@ -890,7 +895,7 @@ impl Indexer {
 				}
 			}
 			if let Some(msg) = &ev.message {
-				for path in tool_use_paths(&msg.content) {
+				for path in tool_use_paths(&msg.content, home.as_deref()) {
 					remember_touched(&mut touched_paths, path);
 				}
 				let text = flatten_message_text(&msg.content);
@@ -1151,11 +1156,11 @@ pub fn project_dir_for_event(path: &Path, projects_dir: &Path) -> Option<PathBuf
 /// **A repeat moves rather than duplicates.** A session in a worktree names the
 /// same directory over and over, and eight copies of one path is a window one
 /// entry wide — which would put us back to the single value the list replaced.
-fn remember_touched(touched: &mut Vec<String>, path: &str) {
-	if let Some(pos) = touched.iter().position(|p| p == path) {
+fn remember_touched(touched: &mut Vec<String>, path: String) {
+	if let Some(pos) = touched.iter().position(|p| *p == path) {
 		touched.remove(pos);
 	}
-	touched.push(path.to_string());
+	touched.push(path);
 	if touched.len() > TOUCHED_PATHS_KEPT {
 		touched.remove(0);
 	}

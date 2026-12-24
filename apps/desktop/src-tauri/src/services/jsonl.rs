@@ -6,6 +6,7 @@ use tracing::warn;
 
 use crate::error::AppResult;
 use crate::models::SessionEvent;
+use crate::services::shell_home::live_home_prefixes;
 
 /// Streaming line-by-line parser. Malformed lines are logged and skipped —
 /// the schema is undocumented and we'd rather keep going than fail a whole
@@ -213,7 +214,11 @@ pub fn flatten_message_text(content: &serde_json::Value) -> String {
 /// one `Read`, `Write` or `Edit`, so a harvest of file-tool keys alone found
 /// nothing at all. See [`command_paths`] for how a command string is read, and
 /// why reading it loosely is safe.
-pub fn tool_use_paths(content: &serde_json::Value) -> Vec<&str> {
+///
+/// `home` is where `~/` and `$HOME/` lead on the host that wrote the transcript.
+/// Without one they are skipped.
+pub fn tool_use_paths(content: &serde_json::Value, home: Option<&Path>) -> Vec<String> {
+	let home = home.and_then(Path::to_str);
 	let serde_json::Value::Array(blocks) = content else {
 		return Vec::new();
 	};
@@ -228,13 +233,14 @@ pub fn tool_use_paths(content: &serde_json::Value) -> Vec<&str> {
 			let named = ["file_path", "notebook_path"]
 				.iter()
 				.find_map(|key| input.get(key).and_then(|v| v.as_str()))
-				.filter(|path| path.starts_with('/') || starts_drive_path(path.as_bytes()));
+				.filter(|path| path.starts_with('/') || starts_drive_path(path.as_bytes()))
+				.map(str::to_owned);
 			// `command` is `Bash`'s only input, and the one an agent driving another
 			// checkout by `git -C` and `cd` leaves its evidence in.
 			let commanded = input
 				.get("command")
 				.and_then(|v| v.as_str())
-				.map(command_paths)
+				.map(|command| command_paths(command, home))
 				.unwrap_or_default();
 			named.into_iter().chain(commanded)
 		})
@@ -266,11 +272,32 @@ pub fn tool_use_paths(content: &serde_json::Value) -> Vec<&str> {
 /// A redirect's `>` is deliberately *not* a start boundary: `2>/dev/null` is
 /// noise, and while the containment check would drop it anyway, a scan that
 /// does not collect it cannot spend one of the kept slots on it.
-fn command_paths(command: &str) -> Vec<&str> {
+///
+/// **`~/`, `$HOME/` and `${HOME}/` are read as `home`, and only where the shell
+/// would expand them.** That needs the quoting, which [`live_home_prefixes`]
+/// follows. An absolute path stays loose: it is the same path in any quotes.
+fn command_paths(command: &str, home: Option<&str>) -> Vec<String> {
 	let bytes = command.as_bytes();
 	let mut out = Vec::new();
+	// A path ends at a `$`, and at whatever may stand before a live `~`, so no
+	// token below runs over the start of one of these.
+	let mut homes =
+		home.map(|_| live_home_prefixes(command)).unwrap_or_default().into_iter().peekable();
 	let mut i = 0;
 	while i < bytes.len() {
+		if let (Some(home), Some(prefix)) = (home, homes.next_if(|prefix| prefix.start == i)) {
+			let start = prefix.end;
+			i = start;
+			while i < bytes.len() && !ends_path(bytes[i]) {
+				i += 1;
+			}
+			let token = command[start..i].trim_end_matches([',', ':', ';', '.']);
+			// Home alone holds every checkout under it, so it distinguishes nothing.
+			if token.len() > 1 {
+				out.push(format!("{}{token}", home.trim_end_matches('/')));
+			}
+			continue;
+		}
 		let drive = starts_drive_path(&bytes[i..]);
 		if (!drive && bytes[i] != b'/') || !starts_path(bytes, i) {
 			i += 1;
@@ -289,7 +316,7 @@ fn command_paths(command: &str) -> Vec<&str> {
 		// session that links an issue tracker would otherwise spend two of the kept
 		// slots on it.
 		if token.len() > 1 && !token.starts_with("//") {
-			out.push(token);
+			out.push(token.to_owned());
 		}
 	}
 	out
@@ -495,7 +522,7 @@ mod tests {
 		{ "type":"tool_use","input":{"file_path":r"C:relative"} },
 		]);
 		assert_eq!(
-			super::tool_use_paths(&blocks),
+			super::tool_use_paths(&blocks, None),
 			[r"C:\code\my checkout\main.rs", r"D:\other\checkout", "E:/other"]
 		);
 	}
@@ -525,7 +552,7 @@ mod tests {
 			{"type": "tool_use", "name": "Read", "input": {"file_path": "/wt/feature-x/a.ts"}},
 			{"type": "tool_use", "name": "NotebookEdit", "input": {"notebook_path": "/wt/feature-x/b.ipynb"}}
 		]);
-		assert_eq!(tool_use_paths(&v), vec!["/wt/feature-x/a.ts", "/wt/feature-x/b.ipynb"]);
+		assert_eq!(tool_use_paths(&v, None), vec!["/wt/feature-x/a.ts", "/wt/feature-x/b.ipynb"]);
 	}
 
 	/// Every way the guess can miss, in one place: a block that is not a
@@ -540,7 +567,7 @@ mod tests {
 			{"type": "tool_use", "name": "Read", "input": {"file_path": "src/main.rs"}},
 			{"type": "tool_result", "content": "ok"}
 		]);
-		assert!(tool_use_paths(&v).is_empty());
+		assert!(tool_use_paths(&v, None).is_empty());
 	}
 
 	/// The shape that made the harvest read command lines at all: a session with
@@ -551,7 +578,7 @@ mod tests {
 			{"type": "tool_use", "name": "Bash", "input": {"command": "cd /wt/feature-x && pnpm lint"}},
 			{"type": "tool_use", "name": "Bash", "input": {"command": "git -C /wt/feature-x log -1"}}
 		]);
-		assert_eq!(tool_use_paths(&v), vec!["/wt/feature-x", "/wt/feature-x"]);
+		assert_eq!(tool_use_paths(&v, None), vec!["/wt/feature-x", "/wt/feature-x"]);
 	}
 
 	/// Everything a loose scan of a command line must *not* turn into a path.
@@ -559,14 +586,14 @@ mod tests {
 	/// scan does not spend a kept slot on it in the first place.
 	#[test]
 	fn command_paths_skips_what_is_not_a_path() {
-		assert!(command_paths("sed -n 's/foo/bar/' e2e/playwright.config.ts").is_empty());
-		assert!(command_paths("pnpm test 2>/dev/null").is_empty());
-		assert!(command_paths("echo a/b/c").is_empty());
+		assert!(command_paths("sed -n 's/foo/bar/' e2e/playwright.config.ts", None).is_empty());
+		assert!(command_paths("pnpm test 2>/dev/null", None).is_empty());
+		assert!(command_paths("echo a/b/c", None).is_empty());
 		// The root contains everything and so distinguishes nothing.
-		assert!(command_paths("ls /").is_empty());
+		assert!(command_paths("ls /", None).is_empty());
 		// A real one, from the session this was built from: `:` has to be a start
 		// boundary for `PATH=/a:/b`, which makes a URL look like two paths.
-		assert!(command_paths("gh issue view https://linear.app/x/issue/Y").is_empty());
+		assert!(command_paths("gh issue view https://linear.app/x/issue/Y", None).is_empty());
 	}
 
 	/// The end boundary, in the two shapes that actually appear: a substitution
@@ -575,16 +602,65 @@ mod tests {
 	#[test]
 	fn command_paths_stops_at_shell_punctuation() {
 		assert_eq!(
-			command_paths(r#"cat "$(realpath /wt/feature-x/a.ts)""#),
+			command_paths(r#"cat "$(realpath /wt/feature-x/a.ts)""#, None),
 			vec!["/wt/feature-x/a.ts"]
 		);
-		assert_eq!(command_paths("cd /wt/feature-x; ls"), vec!["/wt/feature-x"]);
-		assert_eq!(command_paths("rg -n foo /wt/feature-x/*.ts"), vec!["/wt/feature-x/"]);
+		assert_eq!(command_paths("cd /wt/feature-x; ls", None), vec!["/wt/feature-x"]);
+		assert_eq!(command_paths("rg -n foo /wt/feature-x/*.ts", None), vec!["/wt/feature-x/"]);
+	}
+
+	const HOME: Option<&str> = Some("/home/me");
+
+	/// The sixth shape (F21): the same `cd` and `git -C`, spelled from home, so
+	/// that a scan for a leading `/` found nothing at all.
+	#[test]
+	fn command_paths_expands_a_home_relative_path() {
+		let wt = ["/home/me/code/wt"];
+		assert_eq!(command_paths("cd ~/code/wt && git status", HOME), wt);
+		assert_eq!(command_paths("git -C $HOME/code/wt log -1", HOME), wt);
+		assert_eq!(command_paths(r#"git -C "${HOME}/code/wt" log"#, HOME), wt);
+		assert_eq!(command_paths(r#"cd "$HOME"/code/wt; ls"#, HOME), wt);
+		assert_eq!(command_paths("git worktree add -b feat/x ~/code/wt origin/main", HOME), wt);
+		assert_eq!(command_paths("WT=~/code/wt", HOME), wt);
+	}
+
+	/// The latest path wins (F21), so an expanded one keeps its place in the
+	/// command among the absolute ones.
+	#[test]
+	fn command_paths_keeps_the_order_of_a_chain() {
+		assert_eq!(
+			command_paths("cat /etc/hosts && cd ~/a && ls /wt/b; rm $HOME/c/*.log", HOME),
+			["/etc/hosts", "/home/me/a", "/wt/b", "/home/me/c/"]
+		);
+	}
+
+	#[test]
+	fn command_paths_leaves_a_literal_home_alone() {
+		assert!(command_paths(r#"echo '~/wt' "~/wt" '$HOME/wt' \~/wt"#, HOME).is_empty());
+		assert!(command_paths("cd ../wt && ls $HOMEBREW/wt ~user/wt", HOME).is_empty());
+		// Home itself holds every checkout under it and so distinguishes none.
+		assert!(command_paths("ls ~/ $HOME/ ~", HOME).is_empty());
+	}
+
+	/// Quoting is read for home alone. An absolute path in quotes, a comment or a
+	/// heredoc counted before, and an agent may well have meant it.
+	#[test]
+	fn command_paths_reads_absolute_paths_as_it_always_did() {
+		for command in ["bash -c 'cd /wt/a'", "# see /wt/a", "cat <<'EOF'\n/wt/a\nEOF"] {
+			assert_eq!(command_paths(command, HOME), ["/wt/a"], "{command}");
+			assert_eq!(command_paths(command, None), ["/wt/a"], "{command}");
+		}
+	}
+
+	#[test]
+	fn a_home_that_cannot_be_named_expands_nothing() {
+		assert!(command_paths("cd ~/wt", None).is_empty());
+		assert_eq!(command_paths("cd ~/wt", Some("/")), ["/wt"]);
 	}
 
 	#[test]
 	fn tool_use_paths_of_a_plain_string_body() {
-		assert!(tool_use_paths(&serde_json::json!("just text")).is_empty());
+		assert!(tool_use_paths(&serde_json::json!("just text"), None).is_empty());
 	}
 
 	#[test]
