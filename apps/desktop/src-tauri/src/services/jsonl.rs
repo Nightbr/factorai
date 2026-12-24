@@ -6,7 +6,9 @@ use tracing::warn;
 
 use crate::error::AppResult;
 use crate::models::SessionEvent;
-use crate::services::shell_home::live_home_prefixes;
+use crate::services::shell_words::{
+	ends_path, path_starts, read_path, starts_drive_path, starts_path,
+};
 
 /// Streaming line-by-line parser. Malformed lines are logged and skipped —
 /// the schema is undocumented and we'd rather keep going than fail a whole
@@ -274,111 +276,61 @@ pub fn tool_use_paths(content: &serde_json::Value, home: Option<&Path>) -> Vec<S
 /// does not collect it cannot spend one of the kept slots on it.
 ///
 /// **`~/`, `$HOME/` and `${HOME}/` are read as `home`, and only where the shell
-/// would expand them.** That needs the quoting, which [`live_home_prefixes`]
-/// follows. An absolute path stays loose: it is the same path in any quotes.
+/// would expand them.** That needs the quoting, which [`path_starts`] follows. An
+/// absolute path stays loose: it is the same path in any quotes.
+///
+/// **A path the shell would read past that end is added whole, right after**, as
+/// `/a b/c` after `/a` for `"/a b/c"`. After, because the latest path that lands
+/// in a checkout wins. Added, because a quoted string that starts with a path is
+/// more often a command or a sentence, and those have to keep what they gave.
 fn command_paths(command: &str, home: Option<&str>) -> Vec<String> {
 	let bytes = command.as_bytes();
 	let mut out = Vec::new();
-	// A path ends at a `$`, and at whatever may stand before a live `~`, so no
-	// token below runs over the start of one of these.
-	let mut homes =
-		home.map(|_| live_home_prefixes(command)).unwrap_or_default().into_iter().peekable();
+	let home = home.map(|home| home.trim_end_matches('/'));
+	let mut starts = path_starts(command).into_iter().peekable();
 	let mut i = 0;
 	while i < bytes.len() {
-		if let (Some(home), Some(prefix)) = (home, homes.next_if(|prefix| prefix.start == i)) {
-			let start = prefix.end;
-			i = start;
-			while i < bytes.len() && !ends_path(bytes[i]) {
-				i += 1;
-			}
-			let token = command[start..i].trim_end_matches([',', ':', ';', '.']);
-			// Home alone holds every checkout under it, so it distinguishes nothing.
-			if token.len() > 1 {
-				out.push(format!("{}{token}", home.trim_end_matches('/')));
-			}
-			continue;
-		}
+		// A token can run over a start, as `/a:/b` does over its second.
+		while starts.next_if(|start| start.at < i).is_some() {}
+		let start = starts.next_if(|start| start.at == i);
+		let in_home = home.filter(|_| start.is_some_and(|start| start.is_in_home()));
 		let drive = starts_drive_path(&bytes[i..]);
-		if (!drive && bytes[i] != b'/') || !starts_path(bytes, i) {
+		if in_home.is_none() && ((!drive && bytes[i] != b'/') || !starts_path(bytes, i)) {
 			i += 1;
 			continue;
 		}
-		let start = i;
+		let root = in_home.unwrap_or_default();
+		i = start.map_or(i, |start| start.text);
+		let text = i;
 		while i < bytes.len() && (!ends_path(bytes[i]) || (drive && bytes[i] == b'\\')) {
 			i += 1;
 		}
 		// Trailing punctuation is sentence noise rather than part of the name — a
 		// path at the end of a `&&` chain or before a comma in prose.
-		let token = command[start..i].trim_end_matches([',', ':', ';', '.']);
-		// `/` alone is the root, which contains everything and so distinguishes
-		// nothing. A token starting `//` is a URL's authority — `https://linear.app/…`
+		let token = trim_path(&command[text..i]);
+		// `/` alone is the root, or home, which contains everything and so
+		// distinguishes nothing. A token starting `//` is a URL's authority — `https://linear.app/…`
 		// splits there, because `:` *is* a start boundary (`PATH=/a:/b`) — and a
 		// session that links an issue tracker would otherwise spend two of the kept
 		// slots on it.
-		if token.len() > 1 && !token.starts_with("//") {
-			out.push(token.to_owned());
+		let names_something =
+			|path: &str| path.len() > 1 && (in_home.is_some() || !path.starts_with("//"));
+		if names_something(token) {
+			out.push(format!("{root}{token}"));
+		}
+		if let Some(whole) = start.and_then(|start| read_path(command, &start)) {
+			let whole = trim_path(&whole);
+			if whole != token && names_something(whole) {
+				out.push(format!("{root}{whole}"));
+			}
 		}
 	}
 	out
 }
 
-fn starts_drive_path(bytes: &[u8]) -> bool {
-	matches!(bytes, [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
-}
-
-/// Can a `/` at `i` be the start of a path? Only at the start of the command or
-/// after a character that separates words — see [`command_paths`].
-fn starts_path(bytes: &[u8], i: usize) -> bool {
-	if i == 0 {
-		return true;
-	}
-	matches!(
-		bytes[i - 1],
-		b' ' | b'\t'
-			| b'\n'
-			| b'\r'
-			| b'\''
-			| b'"'
-			| b'`'
-			| b'='
-			| b','
-			| b':'
-			| b'('
-			| b'{'
-			| b'['
-	)
-}
-
-/// Does a path token end at this byte? Whitespace and the shell metacharacters
-/// that cannot appear in a path we would go on to compare.
-fn ends_path(byte: u8) -> bool {
-	matches!(
-		byte,
-		b' ' | b'\t'
-			| b'\n'
-			| b'\r'
-			| b'\''
-			| b'"'
-			| b'`'
-			| b';'
-			| b'|'
-			| b'&'
-			| b'<'
-			| b'>'
-			| b'$'
-			| b'*'
-			| b'?'
-			| b'('
-			| b')'
-			| b'{'
-			| b'}'
-			| b'['
-			| b']'
-			| b'!'
-			| b'='
-			| b'#'
-			| b'\\'
-	)
+/// A path without what a sentence or a chain of commands left at its end.
+fn trim_path(path: &str) -> &str {
+	path.trim_end_matches([',', ':', ';', '.', ' '])
 }
 
 /// Title derivation per specs/02-data-model.md § "Persistence implications".
@@ -649,6 +601,92 @@ mod tests {
 		for command in ["bash -c 'cd /wt/a'", "# see /wt/a", "cat <<'EOF'\n/wt/a\nEOF"] {
 			assert_eq!(command_paths(command, HOME), ["/wt/a"], "{command}");
 			assert_eq!(command_paths(command, None), ["/wt/a"], "{command}");
+		}
+	}
+
+	/// A space the shell keeps in the path (#215). The cut path stays, and the
+	/// whole one follows it, so that the whole one is the latest.
+	#[test]
+	fn command_paths_reads_a_quoted_or_escaped_space() {
+		for command in [r#"cd "/a b/c" && ls"#, "cd '/a b/c' && ls", r"cd /a\ b/c && ls"] {
+			assert_eq!(command_paths(command, HOME), ["/a", "/a b/c"], "{command}");
+		}
+		assert_eq!(command_paths(r#"X="/a b/c""#, HOME), ["/a", "/a b/c"]);
+		assert_eq!(command_paths(r#"git "--git-dir=/a b/c""#, HOME), ["/a", "/a b/c"]);
+		assert_eq!(command_paths("git '--git-dir=/a b/c'", HOME), ["/a", "/a b/c"]);
+		assert_eq!(command_paths(r#"cd "/a (old)/c""#, HOME), ["/a", "/a (old)/c"]);
+		assert_eq!(command_paths(r#"cd "C:\a b\c""#, HOME), [r"C:\a", r"C:\a b\c"]);
+		assert_eq!(command_paths("ls /a b/c", HOME), ["/a"]);
+	}
+
+	#[test]
+	fn command_paths_reads_a_space_under_home() {
+		let both = ["/home/me/a", "/home/me/a b/c"];
+		assert_eq!(command_paths(r#"cd "$HOME/a b/c""#, HOME), both);
+		assert_eq!(command_paths(r"cd ~/a\ b/c", HOME), both);
+		assert_eq!(command_paths(r#"cd $HOME"/a b/c""#, HOME), both);
+		// The `/c` after a closing quote was read before, and lands nowhere.
+		assert_eq!(command_paths(r#"cd "$HOME"/'a b'/c"#, HOME), ["/home/me/a b/c", "/c"]);
+		assert_eq!(command_paths(r#"cd ~/"a b"/c"#, HOME), ["/home/me/a b/c", "/c"]);
+		assert_eq!(command_paths(r#"cd ~/"code/wt""#, HOME), ["/home/me/code/wt"]);
+	}
+
+	/// Most quoted strings that start with a path and hold a space are not one.
+	/// Whatever they gave before, they still give, and the latest is the same.
+	#[test]
+	fn command_paths_still_reads_a_quoted_command_or_sentence() {
+		assert_eq!(
+			command_paths(r#"sh -c "/wt/a/run --dir /wt/b""#, HOME),
+			["/wt/a/run", "/wt/a/run --dir /wt/b", "/wt/b"]
+		);
+		assert_eq!(
+			command_paths(r#"sh -c "/wt/a/run --dir $HOME/b""#, HOME),
+			["/wt/a/run", "/wt/a/run --dir", "/home/me/b"]
+		);
+		assert_eq!(command_paths(r#"echo "/wt/a is up""#, HOME), ["/wt/a", "/wt/a is up"]);
+	}
+
+	/// Two slashes start a URL's authority, and not after the home directory.
+	#[test]
+	fn command_paths_reads_a_doubled_slash_after_home() {
+		assert_eq!(command_paths("cd ~//wt && ls", HOME), ["/home/me//wt"]);
+		assert_eq!(command_paths(r#"cd "$HOME//a b""#, HOME), ["/home/me//a", "/home/me//a b"]);
+	}
+
+	/// No path is this long, and a page of quoted text with many starts in it
+	/// would be read to its end from each of them.
+	#[test]
+	fn command_paths_leaves_a_page_of_quoted_text_at_the_cut_path() {
+		let page = format!(r#"echo "/a {}""#, "b".repeat(5000));
+		assert_eq!(command_paths(&page, HOME), ["/a"]);
+	}
+
+	/// `/a:/b` is one token with two starts in it, and the second must not hold up
+	/// the paths after it.
+	#[test]
+	fn command_paths_reads_a_space_after_a_list_of_paths() {
+		assert_eq!(command_paths(r#"P=/a:/b; cd "/c d""#, HOME), ["/a:/b", "/c", "/c d"]);
+	}
+
+	#[test]
+	fn command_paths_skips_a_url_with_an_escaped_space() {
+		assert!(command_paths(r"curl https://example.com/a\ b", HOME).is_empty());
+	}
+
+	/// Inside a sentence, a script, a comment or a heredoc, no quote says where a
+	/// path ends.
+	#[test]
+	fn command_paths_reads_up_to_the_space_where_no_quote_holds_the_path() {
+		for command in [
+			r#"echo "see /a b""#,
+			"echo 'see /a b'",
+			r#"bash -c 'cd "/a b"'"#,
+			r#"bash -c "cd \"/a b\"""#,
+			r"echo $'it\'/a b'",
+			r#"ls # "/a b""#,
+			"cat <<EOF\n\"/a b\"\nEOF",
+		] {
+			assert_eq!(command_paths(command, HOME), ["/a"], "{command}");
 		}
 	}
 

@@ -1,4 +1,4 @@
-//! Which `~/` and `$HOME/` in a shell command the shell would expand
+//! Where a path starts in a shell command, and what the shell would read there
 //! (specs/05-features.md § F21).
 //!
 //! **This follows quoting and nothing else.** It runs nothing, looks up no
@@ -6,9 +6,11 @@
 //! commands as agents write them: a misread one costs a path missed, or one more
 //! candidate for F21 to compare against the registered checkouts.
 
-use std::ops::Range;
-
 const HOME_VARIABLES: [&[u8]; 2] = [b"$HOME", b"${HOME}"];
+
+/// Linux's `PATH_MAX`. A longer word is a page of quoted text and not a path, and
+/// one with many starts in it would be read to its end from each of them.
+const LONGEST_PATH: usize = 4096;
 
 /// What the scan is inside of. Each substitution starts its own quoting, so
 /// these nest.
@@ -27,8 +29,31 @@ struct Heredoc {
 	indented: bool,
 }
 
-/// Every home expression that is live, in order: the bytes that stand for the
-/// home directory, up to and not including the `/` that follows.
+/// A path the shell would read, before its words are put together.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PathStart {
+	/// Its first byte, which is that of `~` or `$HOME` when it has one.
+	pub at: usize,
+	/// The first byte of the path's own text: past what stands for the home
+	/// directory, and the same as `at` for an absolute path.
+	pub text: usize,
+	/// The quote that is open at `text`.
+	quote: Option<u8>,
+}
+
+impl PathStart {
+	pub fn is_in_home(&self) -> bool {
+		self.text > self.at
+	}
+}
+
+/// Every place a path starts, in order.
+///
+/// An absolute path in quotes starts one only next to the quote or a flag's `=`,
+/// as in `"/a b"` and `"--git-dir=/a b"`. After a space it is in the middle of a
+/// sentence or of a script, where the closing quote is not the end of the path.
+///
+/// A path in the home directory starts where the shell would expand it:
 ///
 /// - `~` is live only outside every quote, at the start of a word or of an
 ///   assignment's value (`WT=~/wt`).
@@ -38,20 +63,23 @@ struct Heredoc {
 ///   the shell would expand it, because it is a script or a message being written
 ///   and not a place the agent works in.
 ///
-/// As for an absolute path, a redirect's `>` is not the start of a word.
-pub fn live_home_prefixes(command: &str) -> Vec<Range<usize>> {
-	let mut live = Vec::new();
-	if !["~/", "$HOME", "${HOME}"].iter().any(|home| command.contains(home)) {
-		return live;
-	}
+/// A redirect's `>` is not the start of a word.
+pub fn path_starts(command: &str) -> Vec<PathStart> {
+	let mut starts = Vec::new();
 	let bytes = command.as_bytes();
 	let mut nesting = vec![Within::Command];
 	let mut heredocs = Vec::new();
+	// The byte after the double quote that opened last.
+	let mut opened = 0;
 	let mut i = 0;
 	while i < bytes.len() {
 		let within = nesting.last().copied().unwrap_or(Within::Command);
 		let quoted = within == Within::DoubleQuotes;
 		let rest = &bytes[i..];
+		let quote = quoted.then_some(b'"');
+		if starts_absolute(bytes, i, quoted.then_some(opened)) {
+			starts.push(PathStart { at: i, text: i, quote });
+		}
 		match bytes[i] {
 			b'\\' => i += 2,
 			b'$' if rest.starts_with(b"$(") => {
@@ -63,10 +91,12 @@ pub fn live_home_prefixes(command: &str) -> Vec<Range<usize>> {
 					i += 1;
 					continue;
 				};
-				let closing = usize::from(rest.get(name.len()) == Some(&b'"'));
-				let end = name.len() + closing;
-				if rest.get(end) == Some(&b'/') && starts_variable(bytes, i) {
-					live.push(i..i + end);
+				// A quote here closes the one we are in, or opens one.
+				let next_quote = rest.get(name.len()) == Some(&b'"');
+				let text = i + name.len() + usize::from(next_quote);
+				if bytes.get(text) == Some(&b'/') && starts_variable(bytes, i) {
+					let quote = (quoted != next_quote).then_some(b'"');
+					starts.push(PathStart { at: i, text, quote });
 				}
 				// Not past the quote: it still has to open or close.
 				i += name.len();
@@ -84,11 +114,21 @@ pub fn live_home_prefixes(command: &str) -> Vec<Range<usize>> {
 					nesting.pop();
 				} else {
 					nesting.push(Within::DoubleQuotes);
+					opened = i + 1;
 				}
 				i += 1;
 			}
 			_ if quoted => i += 1,
-			b'\'' => i = after_single_quotes(bytes, i),
+			b'\'' => {
+				let end = after_single_quotes(bytes, i);
+				let inside = i + 1..end.min(bytes.len());
+				starts.extend(
+					inside
+						.filter(|at| starts_absolute(bytes, *at, Some(i + 1)))
+						.map(|at| PathStart { at, text: at, quote: Some(b'\'') }),
+				);
+				i = end;
+			}
 			b'(' => {
 				nesting.push(Within::Command);
 				i += 1;
@@ -115,14 +155,127 @@ pub fn live_home_prefixes(command: &str) -> Vec<Range<usize>> {
 			}
 			b'~' => {
 				if rest.starts_with(b"~/") && (starts_word(bytes, i) || starts_value(bytes, i)) {
-					live.push(i..i + 1);
+					starts.push(PathStart { at: i, text: i + 1, quote: None });
 				}
 				i += 1;
 			}
 			_ => i += 1,
 		}
 	}
-	live
+	starts
+}
+
+/// The path that starts at `start`, as the shell would read it: to the end of the
+/// word, its quotes joined and its escapes removed.
+///
+/// It stops where the shell would put something else in, at a `$` or a backtick.
+/// A line that ends inside quotes stops it too: that is a script or a message.
+/// `None` when it is longer than any path.
+pub fn read_path(command: &str, start: &PathStart) -> Option<String> {
+	let bytes = command.as_bytes();
+	let mut quote = start.quote;
+	let mut path = Vec::new();
+	let mut i = start.text;
+	while let Some(&byte) = bytes.get(i) {
+		if path.len() > LONGEST_PATH {
+			return None;
+		}
+		let next = bytes.get(i + 1).copied();
+		match (quote, byte) {
+			(Some(open), _) if byte == open => quote = None,
+			(None, b'\'' | b'"') => quote = Some(byte),
+			(None, b'\\') | (Some(b'"'), b'\\') if escapes(quote, next) => {
+				path.extend(next);
+				i += 1;
+			}
+			(Some(b'"'), b'$' | b'`') | (Some(_), b'\n') => break,
+			(None, _) if ends_path(byte) => break,
+			_ => path.push(byte),
+		}
+		i += 1;
+	}
+	Some(String::from_utf8_lossy(&path).into_owned())
+}
+
+/// Does a backslash before `next` stand for `next` alone? In double quotes it
+/// does for a few characters only, which is what keeps `"C:\a b"` whole.
+fn escapes(quote: Option<u8>, next: Option<u8>) -> bool {
+	match quote {
+		None => next.is_some_and(|byte| byte != b'\n'),
+		Some(_) => matches!(next, Some(b'$' | b'`' | b'"' | b'\\')),
+	}
+}
+
+/// Is `i` the first byte of an absolute path? `opened` is the first byte inside
+/// the quotes around it. The quote before `i` is not enough to go by: it can be an
+/// escaped one, as in `bash -c "cd \"/a b\""`.
+///
+/// A drive path counts in quotes only: outside them its backslashes are escapes to
+/// one shell and not to another.
+fn starts_absolute(bytes: &[u8], i: usize, opened: Option<usize>) -> bool {
+	let Some(opened) = opened else {
+		return bytes[i] == b'/' && starts_path(bytes, i);
+	};
+	(bytes[i] == b'/' || starts_drive_path(&bytes[i..])) && (i == opened || bytes[i - 1] == b'=')
+}
+
+pub(super) fn starts_drive_path(bytes: &[u8]) -> bool {
+	matches!(bytes, [drive, b':', b'/' | b'\\', ..] if drive.is_ascii_alphabetic())
+}
+
+/// Can a `/` at `i` be the start of a path? Only at the start of the command or
+/// after a character that separates words: see `command_paths` in `jsonl.rs`.
+pub(super) fn starts_path(bytes: &[u8], i: usize) -> bool {
+	if i == 0 {
+		return true;
+	}
+	matches!(
+		bytes[i - 1],
+		b' ' | b'\t'
+			| b'\n'
+			| b'\r'
+			| b'\''
+			| b'"'
+			| b'`'
+			| b'='
+			| b','
+			| b':'
+			| b'('
+			| b'{'
+			| b'['
+	)
+}
+
+/// Does a path token end at this byte? Whitespace and the shell metacharacters
+/// that cannot appear in a path we would go on to compare.
+pub(super) fn ends_path(byte: u8) -> bool {
+	matches!(
+		byte,
+		b' ' | b'\t'
+			| b'\n'
+			| b'\r'
+			| b'\''
+			| b'"'
+			| b'`'
+			| b';'
+			| b'|'
+			| b'&'
+			| b'<'
+			| b'>'
+			| b'$'
+			| b'*'
+			| b'?'
+			| b'('
+			| b')'
+			| b'{'
+			| b'}'
+			| b'['
+			| b']'
+			| b'!'
+			| b'='
+			| b'#'
+			| b'\\'
+	)
 }
 
 /// Is `i` the first byte of a word?
@@ -206,13 +359,16 @@ fn after_heredoc(bytes: &[u8], i: usize, heredoc: &Heredoc) -> usize {
 
 #[cfg(test)]
 mod tests {
-	use super::live_home_prefixes;
+	use super::{path_starts, read_path};
 
-	/// The text of each live expression, with what follows it up to a space.
+	/// The text of each live home expression, with what follows it up to a space.
 	fn live(command: &str) -> Vec<&str> {
-		live_home_prefixes(command)
+		path_starts(command)
 			.into_iter()
-			.map(|r| command[r.start..].split([' ', '\n', ';', ')']).next().unwrap_or_default())
+			.filter(|start| start.is_in_home())
+			.map(|start| {
+				command[start.at..].split([' ', '\n', ';', ')']).next().unwrap_or_default()
+			})
 			.collect()
 	}
 
@@ -338,13 +494,39 @@ mod tests {
 		assert_eq!(live("cat <<EOF\ncd ~/wt"), ["~/wt"]);
 	}
 
+	/// The first path of a command, as the shell reads it.
+	fn first(command: &str) -> String {
+		path_starts(command).first().and_then(|start| read_path(command, start)).unwrap_or_default()
+	}
+
+	#[test]
+	fn a_word_is_joined_across_its_quotes() {
+		assert_eq!(first(r#"cd "/a b"'/c d'/e\ f g"#), "/a b/c d/e f");
+		assert_eq!(first(r#"cd "/a \"b\" \$c""#), r#"/a "b" $c"#);
+		assert_eq!(first(r#"cd "C:\a b\c""#), r"C:\a b\c");
+		assert_eq!(first(r"cd 'C:\a b\c'"), r"C:\a b\c");
+		assert_eq!(first(r#"cd "/a (b) & c;""#), "/a (b) & c;");
+	}
+
+	#[test]
+	fn a_word_stops_at_what_is_not_its_own_text() {
+		assert_eq!(first(r#"cd "/a b/$X/c""#), "/a b/");
+		assert_eq!(first(r#"cd "/a b/`x`""#), "/a b/");
+		assert_eq!(first("cd \"/a b\n/c\""), "/a b");
+		assert_eq!(first("cd '/a b\n/c'"), "/a b");
+		assert_eq!(first("cd /a\\\n/c"), "/a");
+		assert_eq!(first("cd /a b"), "/a");
+		assert_eq!(first(r"cd /a\ b;ls"), "/a b");
+	}
+
 	#[test]
 	fn a_command_that_stops_half_way_does_not_panic() {
 		for cut in [
-			"'~/a", "\"~/a", "cat <<", "cat <<'", "~/", "$HOME", "${HOME", "\\", "é~/ü '", "$'",
-			"$(",
+			"'~/a", "\"~/a", "cat <<", "cat <<'", "~/", "$HOME", "${HOME", "\\", "é~/ü '",
+			"\"/é ü", "/a\\", "\"/a\\", "'/a b", "$'", "$(",
 		] {
 			live(cut);
+			first(cut);
 		}
 	}
 }

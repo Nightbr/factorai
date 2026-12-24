@@ -879,7 +879,8 @@ fn the_paths_a_shell_command_names_are_recorded() {
 /// indexed before that was read is recovered by the next scan (F21).
 ///
 /// **The shape that reached a user**: `git worktree add ~/…`, then `cd ~/… && …`
-/// for the rest of the session, with a cwd that never moved.
+/// for the rest of the session, with a cwd that never moved. A folder whose name
+/// has a space comes back whole, after the part before the space (#215).
 #[test]
 fn a_worktree_named_from_home_is_recovered_by_the_next_scan() {
 	let tmp = TempDir::new().unwrap();
@@ -889,6 +890,7 @@ fn a_worktree_named_from_home_is_recovered_by_the_next_scan() {
 	let commands = [
 		"git worktree add -b feat/x ~/factorai-214/made origin/main",
 		"cd $HOME/factorai-214/entered && git status",
+		"cd \"$HOME/factorai-214/two words\" && git status",
 		"echo '~/factorai-214/quoted'",
 	];
 	let content = commands
@@ -906,7 +908,7 @@ fn a_worktree_named_from_home_is_recovered_by_the_next_scan() {
 	indexer.full_scan().expect("first scan");
 	// As the parser before this one left it: nothing found, and stamped as done.
 	db.with_mut(|conn| {
-		let sql = "UPDATE sessions SET parse_version = 8, touched_paths = NULL WHERE id = ?1";
+		let sql = "UPDATE sessions SET parse_version = 9, touched_paths = NULL WHERE id = ?1";
 		conn.execute(sql, params![session_id])?;
 		Ok(())
 	})
@@ -921,7 +923,7 @@ fn a_worktree_named_from_home_is_recovered_by_the_next_scan() {
 	let home = dirs::home_dir().expect("a home").to_string_lossy().into_owned();
 	assert_eq!(
 		session.touched_paths,
-		[format!("{home}/factorai-214/made"), format!("{home}/factorai-214/entered")]
+		["made", "entered", "two", "two words"].map(|name| format!("{home}/factorai-214/{name}"))
 	);
 }
 
@@ -1018,7 +1020,7 @@ fn a_row_from_an_older_parser_is_reparsed_exactly_once() {
 		// current, so the next scan skips it and the backfill terminates. The
 		// literal tracks `indexer::PARSE_VERSION`, which is private: a test crate
 		// asserting on it by name would make the constant part of the API.
-		assert_eq!(version, 9);
+		assert_eq!(version, 10);
 		Ok(())
 	})
 	.expect("read version");

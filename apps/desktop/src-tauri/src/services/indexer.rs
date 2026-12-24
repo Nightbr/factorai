@@ -41,7 +41,9 @@ use crate::services::jsonl::{
 /// 8 — The numbers and URLs of a forge's issues, into the same table.
 /// 9 — `touched_paths` reads `~/`, `$HOME/` and `${HOME}/` in shell commands
 ///     (F21).
-const PARSE_VERSION: i64 = 9;
+/// 10 — A path in a shell command keeps the spaces its quotes or escapes hold
+///      (F21).
+const PARSE_VERSION: i64 = 10;
 
 /// How many recent paths a session keeps. See migration 0010 for why a list at
 /// all, and why the number is not doing any selecting.
