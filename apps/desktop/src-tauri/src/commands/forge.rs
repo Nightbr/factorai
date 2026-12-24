@@ -103,6 +103,16 @@ pub fn unlink_pull_request(
 	state.db.with(|conn| pull_request_links::unlink(conn, &session_id, &url, crate::epoch_ms()))
 }
 
+/// Take back an unlink, by the URL of its link: the PR tab's Undo.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub fn undo_unlink_pull_request(
+	state: State<'_, AppState>,
+	session_id: String,
+	url: String,
+) -> AppResult<()> {
+	state.db.with(|conn| pull_request_links::undo_unlink(conn, &session_id, &url))
+}
+
 /// The sessions a pull request is linked to, in any project.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn pull_request_sessions(

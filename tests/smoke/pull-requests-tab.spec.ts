@@ -310,17 +310,30 @@ test.describe('pull requests linked to a session', () => {
 		await expect(page.getByTestId('pr-link')).toHaveCount(0);
 		await expect(cards.nth(0)).toContainText('Linked by the agent');
 
+		// With another PR in the tab there is no field, so Undo is the way back.
+		await page.getByRole('button', { name: 'Unlink #42' }).click();
+		await expect(cards).toHaveCount(2);
+		await expect(page.getByTestId('pr-view')).toContainText('Unlinked #42');
+		await page.getByRole('button', { name: 'Undo, link #42 again' }).click();
+		await expect(cards).toHaveCount(3);
+		await expect(cards.nth(0)).toContainText('Linked by the agent');
+		await expect(page.getByTestId('pr-view')).not.toContainText('Unlinked');
+		// Until the session is left.
+		await page.getByRole('button', { name: 'Unlink #42' }).click();
+
 		// The sessions of a PR are its own, in whichever project.
-		await cards
-			.nth(2)
+		const web = page.getByTestId('pr-9');
+		await web
 			.getByRole('button', { name: /acme\/web#9/ })
 			.first()
 			.click();
-		await expect(cards.nth(2)).toContainText('Linked from the transcript');
-		const sessions = cards.nth(2).getByTestId('pr-sessions').getByRole('listitem');
+		await expect(web).toContainText('Linked from the transcript');
+		const sessions = web.getByTestId('pr-sessions').getByRole('listitem');
 		await expect(sessions).toHaveText(['Draw the deliveryzulu', 'Refactor the auth middleware']);
 		await sessions.first().getByRole('button').click();
 		await expect(page).toHaveURL(new RegExp(`${ZULU_ID}/sessions/zulu-1`));
+		await expect(web).toBeVisible();
+		await expect(page.getByTestId('pr-view')).not.toContainText('Unlinked');
 	});
 
 	test('a session with a linked PR has the tab off a forge, and keeps one it cannot read', async ({
@@ -344,10 +357,17 @@ test.describe('pull requests linked to a session', () => {
 		await expect(card).toContainText(message);
 		await expect(card.getByRole('button', { name: 'Open in browser' })).toBeVisible();
 
-		// It was the tab's only reason to be there.
+		// It was the tab's only reason to be there, and so is taking it back.
 		await card.getByRole('button', { name: 'Unlink team/svc!7' }).click();
-		await expect(tab).toHaveCount(0);
-		await expect(page.getByRole('tab', { name: 'Files' })).toHaveAttribute('aria-selected', 'true');
+		await expect(card).toHaveCount(0);
+		await expect(tab).toHaveAttribute('aria-selected', 'true');
+		const undo = page.getByRole('button', { name: 'Undo, link team/svc!7 again' });
+		await undo.click();
+		await expect(card).toContainText('Linked from the transcript');
+		await expect(undo).toHaveCount(0);
+		await card.getByRole('button', { name: 'Unlink team/svc!7' }).click();
+		await expect(undo).toBeVisible();
+
 		// A project page has no session, so nothing linked and no tab either.
 		await page.goto(PROJECT);
 		await expect(page.getByRole('tablist', { name: 'Panel' }).getByRole('tab')).toHaveCount(3);

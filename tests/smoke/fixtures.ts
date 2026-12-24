@@ -166,7 +166,7 @@ export interface TestFixture {
 	pullRequestLinks?: Record<
 		string,
 		(Pick<LinkedPullRequest, 'url' | 'source' | 'linkedAt'> &
-			Partial<Pick<LinkedPullRequest, 'state' | 'message'>>)[]
+			Partial<Pick<LinkedPullRequest, 'state' | 'message'>> & { dismissed?: boolean })[]
 	>;
 	gitGraphs?: Record<string, GitGraph>;
 	gitCommits?: Record<string, GitCommitDetail>;

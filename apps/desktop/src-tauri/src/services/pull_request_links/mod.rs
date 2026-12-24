@@ -102,7 +102,8 @@ pub(crate) struct Link {
 
 /// Link a pull request to a session. Returns whether that changed anything.
 ///
-/// **By hand is the only way back from an unlink by hand**, as for issues (F34).
+/// **By hand is the only way back from an unlink by hand**, as for issues (F34):
+/// this one or [`undo_unlink`].
 /// The others leave a row that is there alone, dismissed or not.
 pub fn link(
 	conn: &Connection,
@@ -133,6 +134,15 @@ pub fn unlink(conn: &Connection, session_id: &str, url: &str, now: i64) -> AppRe
 		"UPDATE session_pull_requests SET dismissed_at = ?3
 		 WHERE session_id = ?1 AND url = ?2 AND dismissed_at IS NULL",
 		params![session_id, url, now],
+	)?;
+	Ok(())
+}
+
+/// Take back an unlink, by hand: the link is as it was, and no forge is asked.
+pub fn undo_unlink(conn: &Connection, session_id: &str, url: &str) -> AppResult<()> {
+	conn.execute(
+		"UPDATE session_pull_requests SET dismissed_at = NULL WHERE session_id = ?1 AND url = ?2",
+		[session_id, url],
 	)?;
 	Ok(())
 }

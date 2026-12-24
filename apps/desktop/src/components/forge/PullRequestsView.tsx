@@ -47,6 +47,7 @@ import {
 import { queryKeys } from '@lib/queryKeys';
 import { openOutside } from '@lib/openOutside';
 import { cmd } from '@lib/tauri';
+import { type Unlinked, useUnlinkedStore } from '@store/unlinkedStore';
 
 /**
  * The PR tab (F33): every pull request whose head is this checkout's branch, and
@@ -64,7 +65,8 @@ export function PullRequestsView() {
 
 function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 	const queryClient = useQueryClient();
-	const { onBranch, cards, forge, settling, error } = usePullRequests();
+	const { onBranch, cards, unlinked, forge, settling, error } = usePullRequests();
+	const { add, remove } = useUnlinkedStore();
 	const view = useRef<HTMLDivElement>(null);
 	const refetch = () =>
 		Promise.all([
@@ -77,15 +79,28 @@ function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 		const at = document.activeElement;
 		if (!at || at === document.body || view.current?.contains(at)) view.current?.focus();
 	};
+	/** At once: asking again waits for the forges of every link. */
+	const showLinked = (change: (linked: LinkedPullRequest[]) => LinkedPullRequest[]) =>
+		queryClient.setQueryData<LinkedPullRequest[]>(
+			queryKeys.linkedPullRequests(sessionId),
+			(linked) => linked && change(linked),
+		);
 	const unlink = useMutation({
-		mutationFn: ({ linkedBy }: ListedPullRequest) =>
-			Promise.all(linkedBy.map((url) => cmd.unlinkPullRequest(sessionId ?? '', url))),
-		onSuccess: (_, { linkedBy }) => {
-			// At once: asking again waits for the forges of the links that remain.
-			queryClient.setQueryData<LinkedPullRequest[]>(
-				queryKeys.linkedPullRequests(sessionId),
-				(linked) => linked?.filter((link) => !linkedBy.includes(link.url)),
-			);
+		mutationFn: ({ links }: Unlinked) =>
+			Promise.all(links.map(({ url }) => cmd.unlinkPullRequest(sessionId ?? '', url))),
+		onSuccess: (_, one) => {
+			showLinked((linked) => linked.filter(({ url }) => !one.links.some((l) => l.url === url)));
+			if (sessionId) add(sessionId, one);
+			keepFocus();
+		},
+		onSettled: refetch,
+	});
+	const undo = useMutation({
+		mutationFn: ({ links }: Unlinked) =>
+			Promise.all(links.map(({ url }) => cmd.undoUnlinkPullRequest(sessionId ?? '', url))),
+		onSuccess: (_, one) => {
+			showLinked((linked) => [...linked, ...one.links]);
+			remove(one);
 			keepFocus();
 		},
 		onSettled: refetch,
@@ -93,7 +108,7 @@ function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 
 	if (cards.length === 0 && settling) return <Empty>Looking for pull requests…</Empty>;
 	const terms = forgeTerms(forge);
-	const failure = unlink.error ?? error;
+	const failure = unlink.error ?? undo.error ?? error;
 	return (
 		<div ref={view} tabIndex={-1} data-testid="pr-view" className="outline-none">
 			{sessionId && cards.length === 0 && (
@@ -107,6 +122,24 @@ function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 					}}
 				/>
 			)}
+			{/* Always there, so that a screen reader is told when it changes. */}
+			<div role="status">
+				{unlinked.map((one) => (
+					<p key={one.links[0]?.url} className="flex items-center gap-2 px-3 py-1 text-xs">
+						<span className="min-w-0 flex-1 truncate text-muted-foreground" title={one.reference}>
+							Unlinked {one.reference}
+						</span>
+						<Button
+							variant="outline"
+							size="sm"
+							aria-label={`Undo, link ${one.reference} again`}
+							onClick={() => undo.mutate(one)}
+						>
+							Undo
+						</Button>
+					</p>
+				))}
+			</div>
 			{failure && (
 				<p role="alert" className="px-3 py-1 text-destructive text-xs">
 					{formatError(failure)}
@@ -128,7 +161,7 @@ function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 							key={card.url.toLowerCase()}
 							card={card}
 							defaultOpen={i === 0}
-							onUnlink={() => unlink.mutate(card)}
+							onUnlink={(reference) => unlink.mutate({ reference, links: card.links })}
 						/>
 					))}
 				</ul>
@@ -331,7 +364,8 @@ function PullRequestCard({
 }: {
 	card: ListedPullRequest;
 	defaultOpen: boolean;
-	onUnlink: () => void;
+	/** With the card's reference, which the tab says it unlinked. */
+	onUnlink: (reference: string) => void;
 }) {
 	// Until it is folded or unfolded by hand, a card follows its place in the list,
 	// which the branch's and the linked ones reach one after the other.
@@ -394,7 +428,7 @@ function PullRequestCard({
 						<IconButton
 							aria-label={`Unlink ${reference}`}
 							title="Unlink from this session"
-							onClick={onUnlink}
+							onClick={() => onUnlink(reference)}
 						>
 							<Unlink />
 						</IconButton>

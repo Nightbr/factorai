@@ -37,7 +37,8 @@ A sub-agent's pull request is linked to the session that started it.
 to its own session only, and there is no tool to unlink, for the reasons of
 [ADR-0028](0028-an-agent-schedules-work-but-does-not-unschedule-it.md).
 
-**An unlink holds.** The row stays, dismissed, and only a link by hand undoes it.
+**An unlink holds.** The row stays, dismissed, and only the human undoes it: with the
+tab's Undo, or with a link by hand.
 
 **Only the link is stored.** What a pull request says is read from its forge each
 time, as the branch's are.

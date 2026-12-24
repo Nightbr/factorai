@@ -8355,7 +8355,7 @@ a worktree that is gone. Those are **linked** to it, whatever its checkout is no
   quoted, or whose URL is in a prompt. One command that both creates a PR and lists
   others by their URL alone links them all.
 - **A sub-agent's PR** is linked to the session that started it.
-- **Unlink holds.** Only the human's own link brings the PR back, not the
+- **Unlink holds.** Only the human brings the PR back, with Undo or by its URL, not the
   transcript, however often it is read, and not the agent, by any URL of it that
   the session was linked by. The agent has no tool to unlink (ADR-0028).
 - **A link belongs to the session.** It survives a restart, follows the session
@@ -8392,7 +8392,7 @@ app. It answers with one of these states:
 | `ready` | The query ran. The list may still be empty. |
 | `noRepository` | The checkout is not in a git repository. |
 | `detached` | `HEAD` is detached or unborn, so there is no branch to ask about. |
-| `noForge` | The remote is on another host. The panel offers no PR tab, unless a PR is linked to the session. |
+| `noForge` | The remote is on another host. The panel offers no PR tab, unless a PR is linked to the session or was just unlinked from it. |
 | `cliMissing` | The remote is GitHub and no `gh` was found, or GitLab and no `glab`. |
 | `signedOut` | `gh` exits 4, or says to run `gh auth login`. `glab` answers 401, or cannot see the project while signed out of its host. |
 | `unreachable` | No answer in 20 seconds, or a network error. |
@@ -8526,6 +8526,12 @@ first five in the sidebar's order with a count of the rest.
 the reason, its sessions, **Unlink** and **Open in browser**. The reason is that its
 forge has no such PR or hides it, that the CLI is missing or not signed in, or that
 the forge did not answer.
+
+**After an Unlink the tab says so at its top** (*Unlinked #42*), with **Undo**, which
+gives the link back as it was without asking the forge. The line is there until the
+human leaves the session, and so is the tab, even with nothing else to show. A second
+one adds a second line (owner decision, 2026-12-24: any PR hides the field below, so
+without this a slip had no way back).
 
 **While the tab has no PR to show, a field at its top links one** to the session in
 front: paste a URL, then Enter. The forge is asked, and the field says so. A URL that

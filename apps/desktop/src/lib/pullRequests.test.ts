@@ -89,7 +89,7 @@ describe('listPullRequests', () => {
 		const moved = { ...renamed, pullRequest: link(1).pullRequest };
 		expect(listed(undefined, [link(1), moved])).toEqual([1]);
 		const [card] = listPullRequests(undefined, [link(1), moved]);
-		expect(card?.linkedBy).toEqual([link(1).url, moved.url]);
+		expect(card?.links.map((l) => l.url)).toEqual([link(1).url, moved.url]);
 	});
 
 	it("names the repository of a PR that is not in one of the checkout's", () => {

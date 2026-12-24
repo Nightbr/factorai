@@ -392,6 +392,7 @@ pub fn run() {
 		commands::forge::linked_pull_requests,
 		commands::forge::link_pull_request,
 		commands::forge::unlink_pull_request,
+		commands::forge::undo_unlink_pull_request,
 		commands::forge::pull_request_sessions,
 		commands::linear::linear_status,
 		commands::linear::linear_connect,

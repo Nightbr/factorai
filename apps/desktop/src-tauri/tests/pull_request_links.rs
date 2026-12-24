@@ -268,6 +268,10 @@ fn an_unlink_holds_until_a_hand_links_it_again() {
 	w.scan();
 	w.unlink(SESSION, &pr(42));
 	assert!(w.linked(SESSION).is_empty());
+	// Undo gives it back as it was.
+	w.db.with(|conn| links::undo_unlink(conn, SESSION, &pr(42))).expect("undo");
+	assert_eq!(w.linked(SESSION), ["42 transcript 2000"]);
+	w.unlink(SESSION, &pr(42));
 
 	// Neither a second mention nor reading the whole file again brings it back.
 	w.append(&path, &[json!({ "type": "pr-link", "prUrl": pr(42) })]);

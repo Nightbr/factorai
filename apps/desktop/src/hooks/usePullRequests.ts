@@ -1,7 +1,7 @@
 import type { Forge, PullRequests } from '@factorai/types';
 import { useQuery } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
-import { useMemo } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useGitStatus } from '@hooks/useGitStatus';
 import {
@@ -16,6 +16,7 @@ import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { usePanelStore } from '@store/panelStore';
 import { usePrefsStore } from '@store/prefsStore';
+import { type Unlinked, useUnlinkedStore } from '@store/unlinkedStore';
 
 /**
  * The pull requests of the PR tab (F33): the ones on the branch of the checkout
@@ -39,10 +40,12 @@ export function usePullRequests(): {
 	onBranch: PullRequests | undefined;
 	/** Both, each once, in the order of the tab. */
 	cards: ListedPullRequest[];
+	/** The ones just unlinked from this session, which **Undo** gives back. */
+	unlinked: Unlinked[];
 	/** Whose mark and words the tab has. Null until something names one. */
 	forge: Forge | null;
 	/** There is a PR tab: the checkout's remote is on a forge we read, whatever its
-	 *  CLI could say about it, or the session has a linked PR. */
+	 *  CLI could say about it, or the session has a linked PR, or just had one. */
 	hasTab: boolean;
 	/** One of the two has no answer yet, and did not fail. With nothing to show
 	 *  either, the tab cannot be decided: a stored `pr` holds rather than falling
@@ -84,16 +87,29 @@ export function usePullRequests(): {
 		retry: false,
 	});
 
+	const { enter, sessionId: entered, unlinked: undoable } = useUnlinkedStore();
+	useEffect(() => enter(sessionId), [enter, sessionId]);
+
 	const onBranch = show ? branchQ.data : undefined;
 	const linked = show && sessionId !== null ? linkedQ.data : undefined;
 	const cards = useMemo(() => listPullRequests(onBranch, linked ?? []), [onBranch, linked]);
+	// Not one that was linked again another way, by its URL in the field.
+	const unlinked = useMemo(() => {
+		if (!show || entered !== sessionId) return [];
+		const isLinked = (url: string) => linked?.some((link) => link.url === url);
+		return undoable.filter(({ links }) => !links.some((link) => isLinked(link.url)));
+	}, [show, entered, sessionId, undoable, linked]);
 	const waitsForBranch = onBranch === undefined && !branchQ.isError;
 	const waitsForLinked = sessionId !== null && linked === undefined && !linkedQ.isError;
 	return {
 		onBranch,
 		cards,
-		forge: onBranch?.forge ?? cards[0]?.forge ?? null,
-		hasTab: cards.length > 0 || (onBranch !== undefined && isForgeStatus(onBranch.status)),
+		unlinked,
+		forge: onBranch?.forge ?? cards[0]?.forge ?? unlinked[0]?.links[0]?.forge ?? null,
+		hasTab:
+			cards.length > 0 ||
+			unlinked.length > 0 ||
+			(onBranch !== undefined && isForgeStatus(onBranch.status)),
 		settling: show && (waitsForBranch || waitsForLinked),
 		error: show ? linkedQ.error : null,
 	};

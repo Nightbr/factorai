@@ -370,6 +370,9 @@ export const cmd = {
 	/** By the URL of the link, not the forge's. */
 	unlinkPullRequest: (sessionId: string, url: string) =>
 		invoke<void>('unlink_pull_request', { sessionId, url }),
+	/** Take back an unlink: the link is as it was, and no forge is asked. */
+	undoUnlinkPullRequest: (sessionId: string, url: string) =>
+		invoke<void>('undo_unlink_pull_request', { sessionId, url }),
 	/** The sessions a pull request is linked to, in any project. */
 	pullRequestSessions: (url: string) =>
 		invoke<PullRequestSession[]>('pull_request_sessions', { url }),
@@ -1026,7 +1029,7 @@ interface TestFixture {
 	pullRequestLinks?: Record<
 		string,
 		(Pick<LinkedPullRequest, 'url' | 'source' | 'linkedAt'> &
-			Partial<Pick<LinkedPullRequest, 'state' | 'message'>>)[]
+			Partial<Pick<LinkedPullRequest, 'state' | 'message'>> & { dismissed?: boolean })[]
 	>;
 	/** Version to report as downloaded and staged, for the F14 update badge.
 	 *  The real updater is a Tauri plugin and inert in the browser, so this is
@@ -1132,7 +1135,7 @@ function mockLinkedPullRequests(
 	fx: TestFixture | undefined,
 	sessionId: string,
 ): LinkedPullRequest[] {
-	const links = [...(fx?.pullRequestLinks?.[sessionId] ?? [])];
+	const links = (fx?.pullRequestLinks?.[sessionId] ?? []).filter((link) => !link.dismissed);
 	links.sort((a, b) => b.linkedAt - a.linkedAt);
 	return links.flatMap((link) => {
 		const reference = mockReference(link.url);
@@ -2183,13 +2186,15 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			};
 			return null as unknown as T;
 		}
-		case 'unlink_pull_request': {
+		case 'unlink_pull_request':
+		case 'undo_unlink_pull_request': {
 			const { sessionId, url } = args as { sessionId: string; url: string };
+			const dismissed = name === 'unlink_pull_request';
 			if (fx?.pullRequestLinks) {
 				const links = fx.pullRequestLinks[sessionId] ?? [];
 				fx.pullRequestLinks = {
 					...fx.pullRequestLinks,
-					[sessionId]: links.filter((l) => l.url !== url),
+					[sessionId]: links.map((l) => (l.url === url ? { ...l, dismissed } : l)),
 				};
 			}
 			return undefined as unknown as T;
@@ -2197,7 +2202,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'pull_request_sessions': {
 			const linked = Object.entries(fx?.pullRequestLinks ?? {})
 				.flatMap(([sessionId, links]) => links.map((link) => ({ sessionId, ...link })))
-				.filter((link) => link.url === args?.url)
+				.filter((link) => link.url === args?.url && !link.dismissed)
 				.sort((a, b) => b.linkedAt - a.linkedAt);
 			return linked.flatMap(({ sessionId }): PullRequestSession[] => {
 				const session = Object.values(fx?.sessionsByProject ?? {})

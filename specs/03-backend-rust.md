@@ -516,6 +516,7 @@ forge_pull_requests(checkout_path: String) -> PullRequests    // every PR (or MR
 linked_pull_requests(session_id: String) -> Vec<LinkedPullRequest> // asks each forge; latest link first
 link_pull_request(session_id: String, url: String) -> Option<String> // by hand, so it undoes an unlink; why not, or null
 unlink_pull_request(session_id: String, url: String)
+undo_unlink_pull_request(session_id: String, url: String)    // the link as it was; asks no forge
 pull_request_sessions(url: String) -> Vec<PullRequestSession> // linked to it, in any project
 
 // linear (F34, ADR-0094). None of them fails for a refused key, an offline

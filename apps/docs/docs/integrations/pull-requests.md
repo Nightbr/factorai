@@ -69,7 +69,8 @@ gone. It is linked to the session, and stays in its tab wherever the session wor
 />
 
 Each card says which of these linked it. **Unlink** removes the link from the session, and only you can
-put it back.
+put it back: press **Undo** at the top of the tab before you leave the session, or paste the URL
+again.
 
 A session with a linked pull request has the tab on any project, on GitHub or GitLab or not. A pull
 request of another repository shows that repository's name, as in `ada/docs-site#31`.
