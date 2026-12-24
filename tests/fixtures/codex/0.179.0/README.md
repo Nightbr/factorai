@@ -57,9 +57,27 @@ checks the spinner setting before rendering an approval.
 local model. It holds the OSC 0 and OSC 7501 frames of ten cases. The thread
 ids are random and belong to deleted sessions.
 
+## Worktrees
+
+[`worktrees/`](worktrees/) holds two threads, recorded on 2026-12-24 on macOS with
+`codex exec`, a disposable home and a scripted Responses server on loopback. No
+account and no API call. The commands and patches really ran. Each thread starts
+in `/home/alice/code/trees`, never moves its own directory, creates a linked
+worktree and edits a file there. Each also reads a file of a second worktree,
+`cedar`, and names it inside a patch.
+
+| Thread | Bundled model definition | Calls |
+| --- | --- | --- |
+| `…d96b12` | `gpt-6.3-astra`, code mode only | `custom_tool_call` / `exec`, a JavaScript program. The worktree is `red maple`, with a space. |
+| `…45a872` | `gpt-5.5` | `function_call` / `exec_command`, `custom_tool_call` / `apply_patch`. The worktree is `maple`. |
+
+Every command and patch is followed by its `item_completed` record, before its
+output. Drop those lines and the second thread is what a `legacy` history holds.
+No bundled model offered `local_shell_call`.
+
 ## Sanitization
 
-The three rollouts retain the actual line order, timestamps, ordinals,
+The rollouts retain the actual line order, timestamps, ordinals,
 thread and turn IDs, record kinds, message text from this exercise and
 tool input and output. The working directory became `/home/alice/code/trees`.
 Account and Git details, internal metadata, model configuration, tool

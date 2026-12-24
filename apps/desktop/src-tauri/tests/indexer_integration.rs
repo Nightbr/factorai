@@ -1020,7 +1020,7 @@ fn a_row_from_an_older_parser_is_reparsed_exactly_once() {
 		// current, so the next scan skips it and the backfill terminates. The
 		// literal tracks `indexer::PARSE_VERSION`, which is private: a test crate
 		// asserting on it by name would make the constant part of the API.
-		assert_eq!(version, 10);
+		assert_eq!(version, 11);
 		Ok(())
 	})
 	.expect("read version");
@@ -1461,6 +1461,96 @@ fn a_codex_image_title_uses_the_users_words_and_tracks_index_only_renames() {
 	);
 	idx.scan_codex_names(&profile_id).expect("refresh after marker-only title");
 	assert_eq!(title(), ("Reply with exactly the word: pong".into(), "derived".into()));
+}
+
+/// F21. A Codex session that worked in a linked worktree says so, and one indexed
+/// before that was read is recovered by the next scan, with nothing else about it
+/// changed: the reply that was read stays read.
+#[test]
+fn a_codex_worktree_is_recovered_by_the_next_scan() {
+	use factorai_lib::services::activity;
+
+	let tmp = TempDir::new().expect("tempdir");
+	let db = open_db(tmp.path());
+	let (idx, _) = make_indexer(db.clone(), tmp.path().join(".claude"));
+	let store = tmp.path().join(".codex");
+	let day = store.join("sessions/2026/12/24");
+	std::fs::create_dir_all(&day).expect("mkdir sessions");
+	let cwd = make_folder(tmp.path(), "trees");
+	let fixture = Path::new(env!("CARGO_MANIFEST_DIR"))
+		.join("../../../tests/fixtures/codex/0.179.0/worktrees");
+	for entry in std::fs::read_dir(fixture).expect("recordings") {
+		let src = entry.expect("entry").path();
+		let body = std::fs::read_to_string(&src).expect("read rollout");
+		let body = body
+			.replace("/home/alice/code/trees", cwd.to_str().expect("path"))
+			// Later than the moment this database started to count replies (F10).
+			.replace("\"timestamp\":\"2026-", "\"timestamp\":\"2099-");
+		std::fs::write(day.join(src.file_name().expect("name")), body).expect("write rollout");
+	}
+	factorai_lib::services::profiles::ensure_default_for(&db, "codex", &store).expect("profile");
+	add_project_in(&db, cwd.to_str().expect("path")).expect("add project");
+	idx.full_scan().expect("first scan");
+	for reply in db.read(activity::list).expect("unread") {
+		assert!(db.with(|conn| activity::mark_viewed(conn, &reply)).expect("view"));
+	}
+
+	let rows = || {
+		db.with(|conn| {
+			let mut stmt = conn.prepare(
+				"SELECT s.id, s.title, s.turn_count, s.touched_paths,
+				        (SELECT group_concat(body, '|') FROM messages WHERE session_id = s.id)
+				   FROM sessions s ORDER BY s.id",
+			)?;
+			let rows = stmt.query_map([], |r| {
+				Ok((
+					(r.get::<_, String>(0)?, r.get::<_, String>(1)?, r.get::<_, i64>(2)?),
+					r.get::<_, Option<String>>(3)?.unwrap_or_default(),
+					r.get::<_, String>(4)?,
+				))
+			})?;
+			Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
+		})
+		.expect("rows")
+	};
+	let first = rows();
+	assert_eq!(first.len(), 2);
+	for ((_, title, events), touched, messages) in &first {
+		let touched: Vec<String> = serde_json::from_str(touched).expect("a json list");
+		assert!(touched.last().is_some_and(|p| p.ends_with("maple/README.md")), "{touched:?}");
+		// What the reader counted before it kept tool calls: two for the folder, one
+		// for the turn, the prompt and the reply.
+		assert_eq!(*events, 5);
+		assert_eq!(title, "Make a worktree called maple and edit the readme there.");
+		assert_eq!(messages, &format!("{title}|Maple is ready."));
+	}
+
+	// As the parser before this one left it: nothing found, and stamped as done.
+	db.with_mut(|conn| {
+		conn.execute("UPDATE sessions SET parse_version = 10, touched_paths = NULL", [])?;
+		Ok(())
+	})
+	.expect("age the rows");
+	idx.full_scan().expect("second scan");
+	assert_eq!(rows(), first);
+	assert!(db.read(activity::list).expect("list").is_empty(), "read stays read");
+
+	// A resume appends to the same file, and only the tail is read.
+	let id = &first[0].0 .0;
+	let path = factorai_lib::agents::codex::transcript_path(&store, id).expect("rollout");
+	let line = serde_json::json!({
+		"timestamp": "2099-12-25T09:00:00Z", "type": "event_msg",
+		"payload": { "type": "item_completed", "item": {
+			"type": "CommandExecution", "command": ["/bin/zsh", "-lc", "git status"],
+			"cwd": "file:///home/alice/worktrees/oak",
+		}},
+	});
+	let body = std::fs::read_to_string(&path).expect("read");
+	std::fs::write(&path, format!("{body}{line}\n")).expect("append");
+	idx.full_scan().expect("tail scan");
+	let after: Vec<String> = serde_json::from_str(&rows()[0].1).expect("a json list");
+	assert!(after.iter().any(|p| p.ends_with("maple/README.md")), "{after:?}");
+	assert_eq!(after.last().map(String::as_str), Some("/home/alice/worktrees/oak"));
 }
 
 #[test]

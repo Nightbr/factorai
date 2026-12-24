@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use tracing::warn;
 
+use crate::agents::codex_calls::tool_calls;
 use crate::agents::{Discovered, CODEX};
 use crate::models::{SessionEvent, SessionMessage};
 use crate::services::osc_status::Source;
@@ -403,6 +404,7 @@ pub fn thread_names(codex_dir: &Path) -> HashMap<String, String> {
 /// | `response_item` / `message` role `user` or `assistant` | a message; `input_text` / `output_text` blocks become `text` |
 /// | `turn_context` | `cwd` |
 /// | `event_msg` / `task_started` | one turn |
+/// | a tool call, or the record of a finished one | no event: see [`RolloutIter::take_tool_calls`] |
 /// | everything else | skipped, whole line |
 ///
 /// Developer messages (Codex's injected instructions) are dropped, and a user
@@ -412,6 +414,7 @@ pub struct RolloutIter {
 	reader: BufReader<File>,
 	line_buf: String,
 	complete: u64,
+	tool_calls: Vec<serde_json::Value>,
 }
 
 impl RolloutIter {
@@ -424,12 +427,23 @@ impl RolloutIter {
 			reader: BufReader::with_capacity(64 * 1024, file),
 			line_buf: String::with_capacity(4096),
 			complete: offset,
+			tool_calls: Vec::new(),
 		})
 	}
 
 	/// Bytes consumed as whole lines — see `jsonl::EventIter::complete_bytes`.
 	pub fn complete_bytes(&self) -> u64 {
 		self.complete
+	}
+
+	/// The tool calls on the lines read so far, as `tool_use` blocks for
+	/// `jsonl::tool_use_paths` (F21).
+	///
+	/// **Not events, on purpose.** The number of events before a reply is part of
+	/// what `session_activity` remembers as read (ADR-0083). A reparse that counted
+	/// more of them would show every Codex session as unread.
+	pub fn take_tool_calls(&mut self) -> Vec<serde_json::Value> {
+		std::mem::take(&mut self.tool_calls)
 	}
 }
 
@@ -453,6 +467,7 @@ impl Iterator for RolloutIter {
 					match serde_json::from_str::<Line>(trimmed) {
 						Ok(line) => {
 							self.complete += n as u64;
+							self.tool_calls.extend(tool_calls(&line.kind, &line.payload));
 							if let Some(ev) = map_line(line) {
 								return Some(ev);
 							}

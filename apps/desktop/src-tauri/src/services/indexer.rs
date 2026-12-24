@@ -43,7 +43,8 @@ use crate::services::jsonl::{
 ///     (F21).
 /// 10 — A path in a shell command keeps the spaces its quotes or escapes hold
 ///      (F21).
-const PARSE_VERSION: i64 = 10;
+/// 11 — `touched_paths` reads a Codex session's tool calls (F21, F30).
+const PARSE_VERSION: i64 = 11;
 
 /// How many recent paths a session keeps. See migration 0010 for why a list at
 /// all, and why the number is not doing any selecting.
@@ -915,6 +916,12 @@ impl Indexer {
 					}
 					fts_rows.push((msg.role.clone(), text));
 				}
+			}
+		}
+		if let Transcript::Codex(rollout) = &mut events {
+			let calls = rollout.take_tool_calls().into();
+			for path in tool_use_paths(&calls, home.as_deref()) {
+				remember_touched(&mut touched_paths, path);
 			}
 		}
 		// Whole lines only — see `EventIter::complete_bytes`. A transcript being

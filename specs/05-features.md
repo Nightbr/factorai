@@ -4785,10 +4785,10 @@ under someone who has already built a workflow out of the workaround.
 ### The signals, and the shapes that keep defeating them
 
 **This section was called "why there are only two", and the heading is the
-record of what this feature has cost.** Six shapes of "the agent moved and
+record of what this feature has cost.** Seven shapes of "the agent moved and
 factorai did not" have reached a user, each one defeating every signal that
 existed when it arrived; the two the design started with are the first two
-below. The pattern is worth stating plainly for whoever meets the seventh: every
+below. The pattern is worth stating plainly for whoever meets the eighth: every
 signal so far has been *correct* and about the wrong place, so the question to
 ask a new one is not "is this true" but "what is it evidence of".
 
@@ -4985,7 +4985,29 @@ giving what they gave, in the same order. The whole path comes second because
 the latest entry in a linked checkout wins: beside a checkout `/wt/feature`,
 `"/wt/feature x/a.ts"` is in `/wt/feature x`.
 
-**The human's picker is still the floor under all six.** An agent can work in
+**A seventh shape was every one of these, in Codex** (2026-12, #213). The signals
+above were read from Claude's `tool_use` blocks. The Codex reader skipped tool
+calls, so a Codex session that created a worktree and worked there kept
+`touched_paths` empty, and both its cwds correctly named the checkout it started
+in. The panel stayed on `main` after the pull request was open.
+
+**A Codex session's commands and patches are now read by the same rules.** What
+differs is where they are found, which is F30's to say (§ "Transcripts"), and one
+fact Claude does not give: the directory each command ran in. **That directory
+counts after the paths in the command**, so it is the latest of them:
+
+| A command that ran in | and names | The panel shows |
+|---|---|---|
+| the main checkout | worktree B | B, even if the command only looks at it |
+| worktree A | nothing | A |
+| worktree A | a file in worktree B | A |
+
+Three things in a Codex transcript name paths and are not read: what a tool
+answered, the text inside a patch, and a message to a sub-agent. A session reads
+its own transcript only, so a parent does not follow a worktree that only its
+sub-agent works in. That is the same for Claude.
+
+**The human's picker is still the floor under all seven.** An agent can work in
 two checkouts at once, and no inference can rank them — see "The escape is one
 control".
 
@@ -7721,18 +7743,38 @@ use snake_case. The reader maps the following fields.
 | `response_item` / `message` with `role: user` or `role: assistant` | A transcript message with `input_text` or `output_text` blocks. |
 | `turn_context` | `cwd` updates `last_cwd`. |
 | `event_msg` / `task_started` | One turn. `task_complete` does not increment it again. |
+| `event_msg` / `item_completed` with a `CommandExecution` or `FileChange` item | Paths for F21, not an event. See below. |
+| `response_item` / `function_call`, `local_shell_call`, or `custom_tool_call` named `apply_patch` | The same. |
 | Other records and items | Skipped as whole lines. |
 
 In particular `turn_started` and `turn_complete` are
 [deserialization aliases](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/protocol.rs#L1589-L1603).
 A tool can appear as `function_call`, `local_shell_call` or
 `custom_tool_call`. The 0.179.0 fixture recorded `custom_tool_call` and
-`custom_tool_call_output` around the HTTP call. The reader skips them.
+`custom_tool_call_output` around the HTTP call. Neither is a transcript message.
 Inside `event_msg` / `item_completed`, a separate
 [turn item enum](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/protocol/src/items.rs#L56-L91)
 preserves `UserMessage`, `McpToolCall` and `AgentMessage`. Counting those
 as transcript messages would duplicate the captured turns.
 
+- **Tool calls give F21 its paths, and are not events.** The number of events
+  before a reply is part of what `session_activity` remembers as read (ADR-0083),
+  so counting more of them on a reparse would show every Codex session as unread.
+  They change no turn count, search result or transcript page.
+- **The record of a finished command is read rather than the call that ran it.**
+  **[checked, 0.179.0]** With a model in code mode the call is a
+  `custom_tool_call` named `exec`, whose input is a JavaScript program. It often
+  takes its command and directory from a helper that an earlier program stored, so
+  neither is in its text. The `CommandExecution` item that follows holds the final
+  `command` and its `cwd`, a `file:` URI. A `FileChange` item holds the absolute
+  path of each file a patch changed. The [two recordings](../tests/fixtures/codex/0.179.0/worktrees/)
+  have both kinds of call.
+- **The plain calls are read too**, because a `legacy` history keeps no such items
+  [[source](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/rollout/src/policy.rs#L247-L298)]:
+  the `cmd` or `command` and the `workdir` of a `function_call`, the `action` of a
+  `local_shell_call`, and the file header lines of a patch. An `exec` program is
+  not read, so a session in code mode with a legacy history gives no paths. A
+  command counts once it finishes, and not while it runs.
 - **Messages are read from `response_item` only.** In legacy history mode Codex
   also persists `event_msg` `user_message` / `agent_message` lines [source:
   `rollout/src/policy.rs`]; indexing both would double every message in FTS.
