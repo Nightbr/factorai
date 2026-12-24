@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 
 pub mod claude;
 pub mod codex;
+mod codex_calls;
 
 /// The `discovered_projects.agent` / `profiles.agent` value for Claude Code.
 /// One constant so the string is spelled once.

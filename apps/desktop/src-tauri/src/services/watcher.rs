@@ -16,7 +16,8 @@ use crate::services::profiles;
 const DEBOUNCE: Duration = Duration::from_millis(1000);
 
 /// How often the thread wakes with nothing to do, to notice a re-arm. Only a
-/// flag is read on such a wake — the profile list is queried when it is set.
+/// flag is read on such a wake — the profile list is queried when it is set —
+/// and the live Codex sessions when [`LIVE_POLL`] is due.
 const IDLE_TICK: Duration = Duration::from_millis(500);
 
 /// How often a wanted root that is not on disk yet is tried again.
@@ -29,6 +30,41 @@ const IDLE_TICK: Duration = Duration::from_millis(500);
 /// row that would keep them in the sidebar is written by the scan the watcher
 /// never triggers, so each one disappears when its terminal closes.
 const RETRY: Duration = Duration::from_secs(5);
+
+/// How often a running Codex session's rollout is compared with what was indexed
+/// (F30 § "Discovery"). Codex keeps the file open while the session runs, and on
+/// macOS a write to an open file is reported only when it is closed. Asked on
+/// every platform: where the events do arrive, the sizes already match.
+const LIVE_POLL: Duration = DEBOUNCE;
+
+/// What the watcher asks for itself because no event says it.
+struct LivePoll {
+	last: Instant,
+	/// New rollouts, by profile, whose first line was not written when their event
+	/// came. Nothing can be said about them until it is.
+	starting: HashSet<(String, PathBuf)>,
+}
+
+impl LivePoll {
+	fn when_due(&mut self, indexer: &Indexer) {
+		if self.last.elapsed() < LIVE_POLL {
+			return;
+		}
+		self.starting.retain(|(profile_id, path)| !scan_rollout(indexer, profile_id, path));
+		if let Err(e) = indexer.scan_live_codex() {
+			warn!(error = %e, "live codex scan failed");
+		}
+		self.last = Instant::now();
+	}
+}
+
+/// `false` when the rollout has to be asked about again.
+fn scan_rollout(indexer: &Indexer, profile_id: &str, path: &Path) -> bool {
+	indexer.scan_codex_file(profile_id, path).unwrap_or_else(|e| {
+		warn!(?path, error = %e, "codex reindex failed");
+		true
+	})
+}
 
 /// Ask the watcher to reconcile its roots against the `profiles` table.
 ///
@@ -120,8 +156,10 @@ pub fn spawn(indexer: Arc<Indexer>, control: Arc<Control>) {
 			// stores as we arm them.
 			let mut pending = reconcile(&indexer, &mut debouncer, &mut watched).pending;
 			let mut last_try = Instant::now();
+			let mut poll = LivePoll { last: Instant::now(), starting: HashSet::new() };
 
 			loop {
+				poll.when_due(&indexer);
 				match rx.recv_timeout(IDLE_TICK) {
 					Ok(Ok(events)) => {
 						// Root → the project directories under it that changed. Keyed by
@@ -140,12 +178,12 @@ pub fn spawn(indexer: Arc<Indexer>, control: Arc<Control>) {
 							}
 							// A Codex root is a `sessions/` tree: the file itself is the
 							// unit, and its first line says which folder it belongs to.
-							if let Some((root, (profile_id, _))) =
+							if let Some((_, (profile_id, _))) =
 								watched.iter().find(|(root, (_, kind))| {
 									*kind == WatchKind::CodexRollouts && path.starts_with(root)
 								}) {
-								if let Err(e) = indexer.scan_codex_file(profile_id, path) {
-									warn!(path = ?path, root = ?root, error = %e, "codex reindex failed");
+								if !scan_rollout(&indexer, profile_id, path) {
+									poll.starting.insert((profile_id.clone(), path.clone()));
 								}
 								continue;
 							}

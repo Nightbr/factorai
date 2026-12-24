@@ -19,6 +19,7 @@ use std::path::{Path, PathBuf};
 use serde::Deserialize;
 use tracing::warn;
 
+use crate::agents::codex_calls::tool_calls;
 use crate::agents::{Discovered, CODEX};
 use crate::models::{SessionEvent, SessionMessage};
 use crate::services::osc_status::Source;
@@ -306,6 +307,15 @@ pub fn read_meta(path: &Path) -> Option<Meta> {
 	Some(meta)
 }
 
+/// Whether the first line is still to be written, so that [`read_meta`] can have an
+/// answer later. Codex creates the file, asks git about the folder, and only then
+/// writes the line [source: `rollout/src/recorder.rs`].
+pub fn is_starting(path: &Path) -> bool {
+	let Ok(file) = File::open(path) else { return false };
+	let mut first = Vec::new();
+	BufReader::new(file).read_until(b'\n', &mut first).is_ok() && !first.ends_with(b"\n")
+}
+
 /// Every folder this store holds a thread for, keyed by the folder itself
 /// (F30 § "Discovery"). Codex keeps no per-folder directory; `cwd` inside each
 /// rollout is the only record of where it ran.
@@ -403,6 +413,7 @@ pub fn thread_names(codex_dir: &Path) -> HashMap<String, String> {
 /// | `response_item` / `message` role `user` or `assistant` | a message; `input_text` / `output_text` blocks become `text` |
 /// | `turn_context` | `cwd` |
 /// | `event_msg` / `task_started` | one turn |
+/// | a tool call, or the record of a finished one | no event: see [`RolloutIter::take_tool_calls`] |
 /// | everything else | skipped, whole line |
 ///
 /// Developer messages (Codex's injected instructions) are dropped, and a user
@@ -412,6 +423,9 @@ pub struct RolloutIter {
 	reader: BufReader<File>,
 	line_buf: String,
 	complete: u64,
+	/// The thread's folder at the line last read, for the calls that name none.
+	cwd: Option<String>,
+	tool_calls: Vec<serde_json::Value>,
 }
 
 impl RolloutIter {
@@ -424,12 +438,31 @@ impl RolloutIter {
 			reader: BufReader::with_capacity(64 * 1024, file),
 			line_buf: String::with_capacity(4096),
 			complete: offset,
+			cwd: None,
+			tool_calls: Vec::new(),
 		})
+	}
+
+	/// The folder the thread was in at the offset, which an earlier read found: the
+	/// lines after it say so only when the folder changes.
+	pub fn starting_in(mut self, cwd: Option<String>) -> Self {
+		self.cwd = cwd;
+		self
 	}
 
 	/// Bytes consumed as whole lines — see `jsonl::EventIter::complete_bytes`.
 	pub fn complete_bytes(&self) -> u64 {
 		self.complete
+	}
+
+	/// The tool calls on the lines read so far, as `tool_use` blocks for
+	/// `jsonl::tool_use_paths` (F21).
+	///
+	/// **Not events, on purpose.** The number of events before a reply is part of
+	/// what `session_activity` remembers as read (ADR-0083). A reparse that counted
+	/// more of them would show every Codex session as unread.
+	pub fn take_tool_calls(&mut self) -> Vec<serde_json::Value> {
+		std::mem::take(&mut self.tool_calls)
 	}
 }
 
@@ -453,7 +486,12 @@ impl Iterator for RolloutIter {
 					match serde_json::from_str::<Line>(trimmed) {
 						Ok(line) => {
 							self.complete += n as u64;
+							let calls = tool_calls(&line.kind, &line.payload, self.cwd.as_deref());
+							self.tool_calls.extend(calls);
 							if let Some(ev) = map_line(line) {
+								if ev.cwd.is_some() {
+									self.cwd.clone_from(&ev.cwd);
+								}
 								return Some(ev);
 							}
 							continue;

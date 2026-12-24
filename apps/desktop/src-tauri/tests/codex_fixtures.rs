@@ -2,9 +2,10 @@
 use std::path::{Path, PathBuf};
 
 use factorai_lib::agents::codex;
+use factorai_lib::services::jsonl::{flatten_message_text, tool_use_paths};
 use factorai_lib::services::osc_status::{Attention, CodexStatus, Signal, Source};
 use factorai_lib::services::proc_tree::Background;
-use factorai_lib::services::{jsonl::flatten_message_text, terminal::TerminalStatus};
+use factorai_lib::services::terminal::TerminalStatus;
 
 fn store() -> PathBuf {
 	Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures/codex/0.179.0")
@@ -55,6 +56,62 @@ fn the_renamed_thread_keeps_both_turns_and_stale_index_entries_stay_hidden() -> 
 			"CEDAR",
 		]
 	);
+	Ok(())
+}
+
+/// F21. Each recording drives a linked worktree from a cwd that never moves: one
+/// through `exec` programs, one through direct calls. Both also read a file of
+/// another worktree, and patch in a line that names it.
+#[test]
+fn a_recorded_session_names_the_worktree_it_worked_in_last() -> anyhow::Result<()> {
+	let folder = store().join("worktrees");
+	let mut seen = Vec::new();
+	for entry in std::fs::read_dir(folder)? {
+		let path = entry?.path();
+		// The same session from a `legacy` history, which has no record of a finished
+		// command, is read from its plain calls.
+		let text = std::fs::read_to_string(&path)?;
+		let legacy = tempfile::NamedTempFile::new()?;
+		let kept: Vec<_> = text.lines().filter(|l| !l.contains("item_completed")).collect();
+		std::fs::write(legacy.path(), kept.join("\n"))?;
+
+		let read = |path: &Path| -> anyhow::Result<Vec<String>> {
+			let mut rollout = codex::RolloutIter::open_at(path, 0)?;
+			let cwds: Vec<_> = rollout.by_ref().filter_map(|e| e.cwd).collect();
+			assert!(cwds.iter().all(|cwd| cwd == "/home/alice/code/trees"));
+			let calls = rollout.take_tool_calls().into();
+			Ok(tool_use_paths(&calls, Some(Path::new("/home/alice"))))
+		};
+		seen.push((read(&path)?, read(legacy.path())?));
+	}
+	seen.sort();
+	let [(direct, direct_legacy), (program, program_legacy)] = seen.as_slice() else {
+		anyhow::bail!("two recordings");
+	};
+	let trees = "/home/alice/code/trees";
+	let cedar = "/home/alice/worktrees/cedar/README.md";
+	let maple = "/home/alice/worktrees/maple";
+	let edited = "/home/alice/worktrees/maple/README.md";
+	assert_eq!(direct_legacy, &[maple, trees, cedar, maple, edited]);
+	assert_eq!(
+		direct,
+		&[maple, trees, maple, trees, cedar, maple, cedar, maple, edited, edited],
+		"the call, then the record of it"
+	);
+	let red = "/home/alice/worktrees/red maple";
+	assert_eq!(
+		program,
+		&[
+			"/home/alice/worktrees/red",
+			red,
+			trees,
+			cedar,
+			red,
+			red,
+			"/home/alice/worktrees/red maple/README.md",
+		]
+	);
+	assert!(program_legacy.is_empty(), "a JavaScript program is not read");
 	Ok(())
 }
 
