@@ -71,6 +71,41 @@ test.describe('profiles', () => {
 		await expect(modal.getByTestId('profile-row-profile-2')).toBeVisible();
 	});
 
+	// The editor is opened by a menu, and a Radix menu returns focus to its trigger
+	// as it closes. `InlineEdit` commits on blur, so that handed-back focus closed
+	// the editor before a key could be typed. Typed through `page.keyboard` rather
+	// than `fill`, which would focus the field itself and hide the bug.
+	test('@smoke a profile is renamed from its menu', async ({ page }) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/?settings=profiles');
+
+		const modal = page.getByTestId('settings-modal');
+		const row = modal.getByTestId('profile-row-profile-default');
+		const editor = modal.getByTestId('profile-rename');
+
+		await modal.getByTestId('profile-menu-profile-default').click();
+		await page.getByRole('menuitem', { name: 'Rename' }).click();
+		await expect(page.getByRole('menu')).toHaveCount(0);
+		await expect(editor).toBeFocused();
+		await page.keyboard.type('Personal');
+		await page.keyboard.press('Enter');
+
+		await expect(editor).toHaveCount(0);
+		await expect(row).toContainText('Personal');
+
+		// Escape abandons the edit, and only the edit: closing Settings with it
+		// would throw away unsaved drafts in every other section.
+		await modal.getByTestId('profile-menu-profile-default').click();
+		await page.getByRole('menuitem', { name: 'Rename' }).click();
+		await expect(page.getByRole('menu')).toHaveCount(0);
+		await expect(editor).toBeFocused();
+		await page.keyboard.type('Nope');
+		await page.keyboard.press('Escape');
+		await expect(editor).toHaveCount(0);
+		await expect(modal).toBeVisible();
+		await expect(row).toContainText('Personal');
+	});
+
 	test('@smoke a project is pointed at a profile from either side', async ({ page }) => {
 		await installMockBridge(page, {
 			...fixtureOneProjectOneSession(),

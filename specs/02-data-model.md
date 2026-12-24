@@ -413,7 +413,9 @@ out, because every path in `git_worktrees` has already been through it and the
 renderer decides which checkout a session is in by comparing the two — a path
 that reaches the same directory by another name (a `..` hop, a symlink a shell
 walked through and kept in its logical cwd) matches no checkout at all, and the
-panel then sits silently on the project. It cannot be done on the way *in*:
+panel then sits silently on the project. F34 resolves the last two the same way
+before it looks for the worktree whose branch names an issue. It cannot be done on
+the way *in*:
 `resume_cwd` probes for a transcript at `encode_path(cwd)` and `claude` encoded
 the path it was given, so a resolved twin would make that probe miss for exactly
 the moved sessions it exists for.

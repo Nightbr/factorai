@@ -11,6 +11,7 @@ use crate::models::{SearchHit, SessionEvent, SessionPage, SessionSummary};
 use crate::services::activity;
 use crate::services::jsonl::EventIter;
 use crate::services::search;
+use crate::services::sessions::resolve;
 use crate::state::AppState;
 
 #[cfg_attr(feature = "desktop", tauri::command)]
@@ -279,31 +280,6 @@ fn resolve_paths(rows: &mut [SessionSummary]) {
 /// session list over it would trade a wrong panel root for no panel at all.
 fn touched(stored: Option<String>) -> Vec<String> {
 	stored.and_then(|json| serde_json::from_str::<Vec<String>>(&json).ok()).unwrap_or_default()
-}
-
-/// One path as the filesystem really names it, or unchanged if it cannot say,
-/// answered from `memo` when it has been asked before.
-///
-/// A path that no longer exists is left alone rather than dropped: it is still
-/// the honest record of where the session ran, and every consumer of these
-/// fields already treats a path it cannot match as "no checkout". A failure is
-/// memoised too — the answer is the same for the rest of this call, and it is
-/// the case a session-heavy workspace has most of.
-fn resolve(memo: &mut HashMap<String, String>, path: String) -> String {
-	// A transcript can mention another host. Polling the sidebar must
-	// never start its distribution (ADR-0098).
-	#[cfg(windows)]
-	if crate::services::windows_files::is_wsl_share(std::path::Path::new(&path)) {
-		return path;
-	}
-	if let Some(hit) = memo.get(&path) {
-		return hit.clone();
-	}
-	let resolved = dunce::canonicalize(&path)
-		.map(|p| p.to_string_lossy().to_string())
-		.unwrap_or_else(|_| path.clone());
-	memo.insert(path, resolved.clone());
-	resolved
 }
 
 /// Read the **last** `limit` events from a session. Default 100. The
@@ -594,13 +570,4 @@ fn transcript_path(
 		Some(parent) => claude::subagent_transcript_path(claude_dir, key, parent, session_id),
 		None => claude::transcript_path_by_key(claude_dir, key, session_id),
 	}
-}
-
-#[cfg(all(test, windows))]
-#[test]
-fn windows_session_refresh_skips_wsl_paths() {
-	let path = r"\\wsl$\Ubuntu\home\user\repository";
-	let mut memo = HashMap::new();
-	assert_eq!(resolve(&mut memo, path.into()), path);
-	assert!(memo.is_empty());
 }

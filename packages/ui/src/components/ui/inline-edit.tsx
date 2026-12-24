@@ -116,6 +116,7 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 				value={draft}
 				aria-label={ariaLabel}
 				data-testid={testId}
+				data-inline-edit=""
 				placeholder={placeholder}
 				onChange={(e) => setDraft(e.target.value)}
 				onBlur={commit}
