@@ -505,6 +505,11 @@ mod tests {
 				"INSERT INTO messages(session_id, role, body) VALUES ('s1', 'user', 'hello')",
 				[],
 			)?;
+			conn.execute(
+				"INSERT INTO session_pull_requests(session_id, url, source, linked_at)
+				 VALUES ('s1', 'https://github.com/octo/billing/pull/42', 'hand', 1)",
+				[],
+			)?;
 			Ok(())
 		})
 		.unwrap();
@@ -526,6 +531,9 @@ mod tests {
 			})
 			.unwrap();
 		assert_eq!(hits, 0, "search must not still find a deleted session");
+		let count = "SELECT count(*) FROM session_pull_requests";
+		let links: i64 = db.with(|conn| Ok(conn.query_row(count, [], |r| r.get(0))?)).unwrap();
+		assert_eq!(links, 0, "nor a pull request list it (F33)");
 	}
 
 	#[test]
