@@ -50,6 +50,9 @@ ask, and here a transcript says which.
 
 - A pull request that a Codex session only edited is not linked. Codex has no
   `pr-link`. The agent can link it, and so can the human.
+- A command is read for what it runs, not for what it prints. One that creates a
+  pull request and also lists others by their URL alone on a line, as
+  `gh pr list --jq '.[].url'` does, links them all.
 - One made without either CLI, through an MCP server or the browser, is linked
   only if Claude Code writes a `pr-link` for it.
 - Every transcript is read again once, at the first launch.

@@ -18,14 +18,41 @@ use super::Reference;
 use crate::models::SessionEvent;
 use crate::services::jsonl::flatten_message_text;
 
-const CREATES: [&str; 4] = ["gh pr create", "gh pr new", "glab mr create", "glab mr new"];
-
+/// Whether a command runs `gh pr create`, `glab mr create` or their `new`, also with
+/// the repository named in between.
 fn creates(command: &str) -> bool {
-	CREATES.iter().any(|create| command.contains(create))
+	let words: Vec<&str> = command.split_whitespace().filter(|word| *word != "\\").collect();
+	(0..words.len()).any(|at| {
+		// `$(gh`, `/usr/bin/gh`.
+		let word = words[at];
+		let start = word.rfind(|c: char| !c.is_ascii_alphanumeric()).map_or(0, |i| i + 1);
+		let kind = match word.get(start..) {
+			Some("gh") => "pr",
+			Some("glab") => "mr",
+			_ => return false,
+		};
+		// Right after a quote it is what the command looks for or says, unless it is
+		// a shell's script: `sh -c 'gh pr create'`.
+		let is_script = |flag: &&str| flag.starts_with('-') && flag.ends_with('c');
+		let quoted = word[..start].ends_with(['\'', '"']);
+		if quoted && !at.checked_sub(1).is_some_and(|before| is_script(&words[before])) {
+			return false;
+		}
+		let mut rest = words[at + 1..].iter();
+		let mut next = || loop {
+			match *rest.next()? {
+				"-R" | "--repo" => _ = rest.next(),
+				flag if flag.starts_with("--repo=") || flag.starts_with("-R=") => {}
+				word => return Some(word.trim_end_matches(|c: char| !c.is_ascii_alphanumeric())),
+			}
+		};
+		next() == Some(kind) && matches!(next(), Some("create" | "new"))
+	})
 }
 
 /// The pull requests a command printed **alone on a line**, which is how both
-/// CLIs print the one they made. What else the same command listed is not alone.
+/// CLIs print the one they made. A command that also lists others that way, as
+/// `--jq .url` does, links them all (ADR-0101).
 fn printed(output: &str) -> impl Iterator<Item = Reference> + '_ {
 	output.lines().map(str::trim).filter(|line| line.contains("://")).filter_map(Reference::parse)
 }
@@ -83,15 +110,14 @@ impl Finder {
 		if item["type"] != "CommandExecution" {
 			return;
 		}
-		let words = item["command"].as_array().into_iter().flatten().filter_map(Value::as_str);
-		if creates(&words.collect::<Vec<_>>().join(" ")) {
+		if script(&item["command"]).is_some_and(|command| creates(&command)) {
 			self.keep(printed(item["aggregated_output"].as_str().unwrap_or_default()), at);
 		}
 	}
 
 	fn read(&mut self, block: &Value, at: Option<&str>) {
 		if let Some((id, command)) = call(block) {
-			if creates(command) {
+			if creates(&command) {
 				self.creating.insert(id.to_owned());
 			}
 		}
@@ -120,7 +146,7 @@ impl Finder {
 		let mut line = Vec::new();
 		while lines.read_until(b'\n', &mut line).is_ok_and(|read| read > 0) {
 			let text = String::from_utf8_lossy(&line);
-			if text.contains(id) && creates(&text) && is_creating(&text, id) {
+			if text.contains(id) && is_creating(&text, id) {
 				return true;
 			}
 			line.clear();
@@ -134,14 +160,29 @@ fn is_creating(line: &str, id: &str) -> bool {
 	let Ok(line) = serde_json::from_str::<Value>(line) else { return false };
 	let blocks = line["message"]["content"].as_array().into_iter().flatten();
 	let mut calls = blocks.chain(std::iter::once(&line["payload"])).filter_map(call);
-	calls.any(|(of, command)| of == id && creates(command))
+	calls.any(|(of, command)| of == id && creates(&command))
 }
 
-/// A command an agent ran: the call's id, and the command or what holds it.
-fn call(block: &Value) -> Option<(&str, &str)> {
+/// A command an agent ran: the call's id, and the command.
+fn call(block: &Value) -> Option<(&str, String)> {
 	match block["type"].as_str()? {
-		"tool_use" => Some((block["id"].as_str()?, block["input"]["command"].as_str()?)),
-		"function_call" => Some((block["call_id"].as_str()?, block["arguments"].as_str()?)),
+		"tool_use" => Some((block["id"].as_str()?, script(&block["input"]["command"])?)),
+		"function_call" => {
+			let arguments = serde_json::from_str::<Value>(block["arguments"].as_str()?).ok()?;
+			let command = arguments.get("cmd").unwrap_or(&arguments["command"]);
+			Some((block["call_id"].as_str()?, script(command)?))
+		}
+		_ => None,
+	}
+}
+
+/// A command as text, which an agent can also give as an argument list.
+fn script(command: &Value) -> Option<String> {
+	match command {
+		Value::String(script) => Some(script.clone()),
+		Value::Array(words) => {
+			Some(words.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(" "))
+		}
 		_ => None,
 	}
 }
@@ -199,6 +240,35 @@ mod tests {
 	}
 
 	#[test]
+	fn a_command_creates_when_it_runs_the_cli() {
+		for command in [
+			"gh pr create --fill",
+			"cd /x && GH_TOKEN=y /opt/homebrew/bin/gh pr new",
+			"URL=$(gh pr create --fill); echo $URL",
+			"gh pr -R octo/web create",
+			"gh -R octo/web pr create",
+			"gh pr --repo=octo/web \\\n  create",
+			"bash -lc \"gh pr create\"",
+			"glab mr create -f",
+			"(glab mr new)",
+		] {
+			assert!(creates(command), "{command}");
+		}
+		for command in [
+			"grep -rn 'gh pr create' docs; gh pr list --json url --jq '.[].url'",
+			"rg \"gh pr create\"",
+			"gh pr view 42 --json url",
+			"gh mr create",
+			"glab pr create",
+			"laugh pr create",
+			"gh pr",
+			"",
+		] {
+			assert!(!creates(command), "{command}");
+		}
+	}
+
+	#[test]
 	fn a_url_that_is_only_mentioned_is_not() {
 		let mut finder = Finder::default();
 		claude(&mut finder, bash("t1", "gh pr list --json url --jq '.[].url'"));
@@ -240,12 +310,16 @@ mod tests {
 		// As an argument list, with no shell.
 		assert_eq!(codex(&mut finder, ran(json!(["gh", "pr", "create"]))), ["octo/billing#42"]);
 
-		let arguments = json!({ "cmd": "gh pr create --fill" }).to_string();
-		let ran_as_call =
-			json!({ "type": "function_call", "call_id": "c1", "arguments": arguments });
-		assert!(codex(&mut finder, ran_as_call).is_empty());
-		let answer = json!({ "type": "function_call_output", "call_id": "c1", "output": URL });
-		assert_eq!(codex(&mut finder, answer), ["octo/billing#42"]);
+		for arguments in [
+			json!({ "cmd": "gh pr create --fill" }),
+			json!({ "command": ["bash", "-lc", "gh pr create --fill"] }),
+		] {
+			let arguments = arguments.to_string();
+			let call = json!({ "type": "function_call", "call_id": "c1", "arguments": arguments });
+			assert!(codex(&mut finder, call).is_empty());
+			let answer = json!({ "type": "function_call_output", "call_id": "c1", "output": URL });
+			assert_eq!(codex(&mut finder, answer), ["octo/billing#42"]);
+		}
 	}
 
 	#[test]
