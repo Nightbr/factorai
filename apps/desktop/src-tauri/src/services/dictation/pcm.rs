@@ -79,11 +79,13 @@ pub fn pieces(mut samples: &[f32]) -> Vec<&[f32]> {
 	out
 }
 
-/// How far above the background a voice stands.
-const VOICE_DB: f32 = 8.0;
+/// How far above the background a voice stands at the least. Low on purpose:
+/// words that are dropped are worse than one nobody said, which can be seen in
+/// the draft. At 8 dB, one phrase in eight was dropped over loud noise.
+const VOICE_DB: f32 = 4.0;
 
 /// Whether somebody may be speaking in `samples`: for a tenth of a second they
-/// are well above their own background. Steady noise is not, nor is a click.
+/// are above their own background. Steady noise is not, nor is a click.
 pub fn has_voice(samples: &[f32]) -> bool {
 	let loudness: Vec<f32> =
 		samples.as_chunks::<{ WINDOW / 2 }>().0.iter().map(|w| decibels(w)).collect();

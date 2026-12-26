@@ -8989,9 +8989,11 @@ Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. Changing language
 within one dictation can cost words. Recordings over 30 seconds are recognised in
 pieces, cut at the quietest moment near the end of each.
 
-**Silence.** Whisper answers silence, a click or a fan with words nobody said, a
-"Thank you." most often. A piece in which nothing stands 8 dB above its own
-background for a tenth of a second is not given to it. Parakeet answers those
+**Silence.** Whisper answers silence, a click or a hiss with words nobody said, a
+"Thank you." most often. A piece in which nothing stands 4 dB above its own
+background for a tenth of a second is not given to it. Noise that comes and goes
+can still get a word out of it, which is then in the draft to be seen: the check
+is set to let that through rather than to drop speech. Parakeet answers noise
 with nothing by itself. Neither can write punctuation alone into the draft.
 
 **When it cannot.** The line above the composer says why, until it is dismissed:

@@ -72,5 +72,6 @@ process when an assertion fails. factorai's process holds every live agent.
   factorai asks only when somebody dictates for the first time.
 - **Whisper is slow without Metal**: several seconds for each message on Linux and
   Windows. Settings says so beside it.
-- **A voice that barely rises above steady noise is lost to Whisper**, under 8 dB.
-  Our noisiest recordings of speech stand 9 dB and more above theirs.
+- **Whisper can still put a word in the draft for a noise that comes and goes.**
+  The check rejects silence, clicks and steady noise. Set higher it also rejected
+  speech: at 8 dB, 12% of one-second phrases over loud noise against 1% at 4 dB.
