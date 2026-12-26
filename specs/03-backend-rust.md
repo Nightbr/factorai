@@ -28,7 +28,6 @@ commands/
   linear.rs           # linear_status, linear_connect, linear_disconnect (F34)
   issues.rs           # linked issues, search, link/unlink, the tracker (F34)
   routines.rs         # list/create/update/delete/set_enabled/run_now
-                      #   (+ list_skills — slice 2, planned)
   memory.rs           # list_plans, read_plan — PLANNED, roadmap item 2 (#14).
                       #   read_claude_md/write_claude_md dropped: F26 makes
                       #   every text file editable through write_file
@@ -82,7 +81,8 @@ services/
   git.rs              # repository status, blobs, graph (ADR-0009)
   routines.rs         # the store, the scheduler, and RoutineRunner — the
                       #   wall-clock tick, the cap, catch-up (F22, ADR-0026)
-  skills.rs           # the read-only scan of .claude/skills — PLANNED, F22
+  skills.rs           # the skills a session can run, as its own CLI lists them
+                      #   (F3, ADR-0107)
   mcp_wire.rs         # JSON-RPC + the MCP envelope, shared by both servers
   agent_tools/        # factorai's own MCP server — the tools the MODEL calls
     mod.rs            #   (F22 slice 3, ADR-0029)
@@ -372,10 +372,6 @@ routine_pending_fires() -> Vec<FireEvent>
 // exactly those. Same columns and mapper as `list_sessions`.
 list_routine_runs(filter: RoutineRunsFilter { project_id?, routine_id?,
                   deleted_routines, limit, offset }) -> Vec<SessionSummary>
-// Name + description per skill, from `<project>/.claude/skills/` and
-// `~/.claude/skills/`. A read-only scan (ADR-0004); the editor's list beside the
-// prompt field is its only caller.
-list_skills(project_id: String) -> Vec<SkillInfo>
 
 // terminal
 start_session(project_id: String) -> SessionId          // see "Session ids" below
@@ -386,6 +382,11 @@ terminal_write(id: TerminalId, data: String) -> ()
 // shutdown, prompt status and unsubmitted terminal input at the writer.
 // No automatic retry.
 send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mention>) -> ()
+// F3, ADR-0107. What the session's own CLI says it can run: { name,
+// description, argument_hint?, aliases, source }. Starts a short-lived process
+// in the session's folder and profile. Rejects unless the agent is live and has
+// been past its startup dialogs.
+list_skills(session_id: String) -> Vec<Skill>
 // F3, ADR-0103. A single step of an explicit answer. observed carries the
 // terminal id, epoch and cumulative position last parsed by xterm. Require
 // the same output position, live agent, blocking question and last call.

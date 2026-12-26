@@ -1,18 +1,11 @@
 import type { DirEntry } from '@factorai/types';
-import { Button, cn } from '@factorai/ui';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Folder, CornerDownRight } from 'lucide-react';
-import {
-	useId,
-	useState,
-	useLayoutEffect,
-	useRef,
-	type KeyboardEvent,
-	type RefObject,
-	type SyntheticEvent,
-} from 'react';
+import { useId, useState, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
 import { chatDirectory } from './chatDirectory';
+import { SuggestionMenu, SuggestionNote, SuggestionOption } from './SuggestionMenu';
+import { useCaret } from './useCaret';
 import { reasonOf } from '@lib/errors';
 import { useChatStore } from '@store/chatStore';
 
@@ -30,6 +23,7 @@ export function useFileSuggestions(
 ) {
 	const id = useId();
 	const [lookup, setLookup] = useState<Lookup | null>(null);
+	const placeCaret = useCaret(field);
 	const token = lookup ? text.slice(lookup.start + 1, lookup.end) : '';
 	const prefix = token.slice(0, token.lastIndexOf('/') + 1);
 	const filter = token.slice(prefix.length).toLowerCase();
@@ -50,8 +44,6 @@ export function useFileSuggestions(
 		)
 		.slice(0, 30);
 	const selected = options[lookup?.index ?? 0];
-	const current = useRef<HTMLButtonElement>(null);
-	useLayoutEffect(() => current.current?.scrollIntoView({ block: 'nearest' }), [selected]);
 
 	function close() {
 		setLookup(null);
@@ -69,6 +61,8 @@ export function useFileSuggestions(
 			) ||
 			(end < el.value.length && !/\s/.test(el.value[end])) ||
 			before.slice(start).includes('\n') ||
+			// A later word that starts with `/` is a skill or another path.
+			/\s\//.test(before.slice(start)) ||
 			before.slice(start).split('/').length > 24
 		)
 			return close();
@@ -89,11 +83,11 @@ export function useFileSuggestions(
 		const end = lookup.start + replacement.length;
 		try {
 			if (!descend) store.attach(sessionId, [{ path: entry.path }]);
+			placeCaret(end);
 			store.edit(sessionId, {
 				text: text.slice(0, lookup.start) + replacement + text.slice(lookup.end),
 			});
 			setLookup(descend ? { start: lookup.start, end, index: 0 } : null);
-			requestAnimationFrame(() => field.current?.setSelectionRange(end, end));
 		} catch (error) {
 			store.edit(sessionId, { error: reasonOf(error) });
 			close();
@@ -133,47 +127,37 @@ export function useFileSuggestions(
 				}
 			: {},
 		menu: lookup && (
-			<div className="absolute bottom-full left-0 z-10 mb-2 w-full max-w-sm overflow-hidden rounded-lg border border-border bg-popover p-1 text-popover-foreground shadow-md">
-				<div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
-					<span className="truncate">{prefix || 'Project files'}</span>
-					<span className="shrink-0">Tab to browse · Enter to attach</span>
-				</div>
-				<div className="max-h-44 overflow-y-auto" id={id} role="listbox" aria-label="Project files">
-					{options.map((entry, i) => (
-						<Button
-							key={entry.path}
-							variant="ghost"
-							size="sm"
-							role="option"
-							aria-selected={entry === selected}
-							id={`${id}-${i}`}
-							ref={entry === selected ? current : null}
-							tabIndex={-1}
-							className={cn(
-								'flex w-full justify-start gap-2 rounded-sm px-2 font-normal',
-								entry === selected && 'bg-secondary',
-							)}
-							onMouseDown={(e) => e.preventDefault()}
-							onClick={() => choose(entry, false)}
-						>
-							{entry.isDir ? <Folder /> : <FileIcon fileName={entry.name} />}
-							<span className="truncate">{entry.name}</span>
-							{entry.isDir && (
-								<CornerDownRight className="ml-auto text-muted-foreground" aria-hidden />
-							)}
-						</Button>
-					))}
-					{!options.length && (
-						<p className="px-2 py-1.5 text-xs text-muted-foreground">
-							{listing.isPending
-								? 'Looking up files…'
-								: listing.isError
-									? 'Cannot read this folder'
-									: 'No matches. Escape keeps the text.'}
-						</p>
-					)}
-				</div>
-			</div>
+			<SuggestionMenu
+				id={id}
+				label="Project files"
+				title={prefix || undefined}
+				hint="Tab to browse · Enter to attach"
+				className="max-w-sm"
+			>
+				{options.map((entry, i) => (
+					<SuggestionOption
+						key={entry.path}
+						id={`${id}-${i}`}
+						selected={entry === selected}
+						onChoose={() => choose(entry, false)}
+					>
+						{entry.isDir ? <Folder /> : <FileIcon fileName={entry.name} />}
+						<span className="truncate">{entry.name}</span>
+						{entry.isDir && (
+							<CornerDownRight className="ml-auto text-muted-foreground" aria-hidden />
+						)}
+					</SuggestionOption>
+				))}
+				{!options.length && (
+					<SuggestionNote>
+						{listing.isPending
+							? 'Looking up files…'
+							: listing.isError
+								? 'Cannot read this folder'
+								: 'No matches. Escape keeps the text.'}
+					</SuggestionNote>
+				)}
+			</SuggestionMenu>
 		),
 	};
 }

@@ -422,6 +422,7 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 			terminal::send_chat(s, arg!("id"), arg!("sessionId"), arg!("text"), arg!("mentions"))
 				.await?,
 		)?,
+		"list_skills" => to_value(terminal::list_skills(s, arg!("sessionId")).await?)?,
 		"terminal_write" => to_value(terminal::terminal_write(s, arg!("id"), arg!("data")).await?)?,
 		"terminal_resize" => {
 			to_value(terminal::terminal_resize(s, arg!("id"), arg!("cols"), arg!("rows")).await?)?

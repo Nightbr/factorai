@@ -862,6 +862,25 @@ Type `@` at a word boundary to look up files. Use the same bounded directory
 listings as the tree. Arrows select, Tab enters a directory, Enter attaches
 the highlighted item, and Escape leaves a literal mention. Choosing an item
 removes only the lookup text and stages a reference. A lookup never sends.
+
+Type `/` at a word boundary to look up the skills this session can run, as its
+own CLI lists them (ADR-0107). Codex also opens the list with `$`. Show each
+skill's name, argument hint, source and description. Leave out the CLI's
+built-in commands, which can open a dialog that only Terminal shows, and skills
+a person cannot call. Match names and aliases, prefixes first. Arrows select.
+Enter, Tab or a click inserts the call the CLI reads, `/name` or `$name`, with a
+space for arguments. Escape leaves the text. A second `/` makes it a path and
+closes the list.
+
+**Enter belongs to the message whenever the list has nothing to add**: the call
+is already complete, no skill matches, the list is loading, or it failed. A
+match from the middle of a name is offered without being selected, so `/help`
+goes to the CLI while Tab or an arrow still reaches `team:ask-for-help`. So is
+every match for one of the CLI's own commands typed in full: `/plugin` is not
+`plugin-authoring`. Ask the CLI on the first `/`, then keep the answer per
+agent, profile and folder and refresh it when it is over a minute old. When it
+cannot answer, say why.
+
 Offer removable references and a way to inspect a file before sending. Send paths with optional inclusive line numbers
 alongside the text, once, on explicit submission. Recheck existence and F20
 scope, including linked worktrees and symlinks, in the backend. No file
@@ -936,8 +955,8 @@ v1 event viewer:
 > sub-agent transcript view — both cheap to render and bounded.
 
 **Backend.** Chat uses `read_chat`, `read_chat_image`, `send_chat`,
-`chat_question_input` and `chat_image_input` (ADR-0102, ADR-0103, ADR-0104,
-ADR-0106).
+`chat_question_input`, `chat_image_input` and `list_skills` (ADR-0102, ADR-0103,
+ADR-0104, ADR-0106, ADR-0107).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed
@@ -5747,12 +5766,12 @@ routines while writing one.
   "(app default)" beside it — the number in the box is the one that will be used,
   and editing it is what makes it this routine's own.
 - **The skills list sits beside the prompt field.** Clicking a skill inserts
-  `/name` at the cursor. Sources are the project's `.claude/skills/` and the
-  user's `~/.claude/skills/`, name and description read from each `SKILL.md`
-  frontmatter — a read-only scan, so ADR-0004 is untouched. The descriptions are
-  the point: the question a routine author has is *what can I call from here*,
-  not how to save keystrokes. A `/`-triggered autocomplete inside the textarea
-  is a later improvement, tracked, and deliberately not the first version.
+  `/name` at the cursor. The names and descriptions come from the CLI, as in
+  Chat (ADR-0107), once this editor can tell that the project's folder is
+  trusted. The descriptions are the point: the question a routine author has is
+  *what can I call from here*, not how to save keystrokes. A `/`-triggered
+  autocomplete inside the textarea is a later improvement, tracked, and
+  deliberately not the first version.
 - **Three switches**: enabled, catch-up with its window, and *Open in a tab*.
   Catch-up has an **app-wide default in settings** (a `SettingRow` in F11's
   modal, stored in the SQLite `settings` table because Rust reads it — ADR-0013)

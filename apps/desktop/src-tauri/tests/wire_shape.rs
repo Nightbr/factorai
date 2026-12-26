@@ -273,3 +273,36 @@ fn a_linked_pull_request_matches_the_typescript_type() {
 		})
 	);
 }
+
+#[test]
+fn a_skill_matches_the_typescript_type() {
+	use factorai_lib::services::skills::{Skill, SkillSource};
+	let skill = Skill {
+		name: "deploy".into(),
+		description: "Ship it.".into(),
+		argument_hint: Some("[env]".into()),
+		aliases: vec!["ship".into()],
+		source: SkillSource::Project,
+	};
+	assert_eq!(
+		serde_json::to_value(skill).unwrap(),
+		serde_json::json!({
+			"name": "deploy",
+			"description": "Ship it.",
+			"argumentHint": "[env]",
+			"aliases": ["ship"],
+			"source": "project",
+		})
+	);
+	let sources = [
+		SkillSource::User,
+		SkillSource::Plugin,
+		SkillSource::Synced,
+		SkillSource::Bundled,
+		SkillSource::Other,
+	];
+	assert_eq!(
+		serde_json::to_value(sources).unwrap(),
+		serde_json::json!(["user", "plugin", "synced", "bundled", "other"])
+	);
+}

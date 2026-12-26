@@ -41,6 +41,7 @@ import type {
 	TerminalId,
 	TerminalStatusDto,
 	SidebarRow,
+	Skill,
 	ForgeCliStatus,
 	Issue,
 	IssueAnswer,
@@ -100,6 +101,9 @@ export interface TestFixture {
 	/** What `read_chat_image` answers, by `<row key>:<index>`. */
 	chatImages?: Record<string, string>;
 	chatFailure?: string;
+	/** What the session's CLI lists for the composer (F3, ADR-0107).
+	 *  `'pending'` never answers. */
+	skills?: Skill[] | 'pending';
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };

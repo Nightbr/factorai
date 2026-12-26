@@ -24,6 +24,17 @@ A session is one agent process (`claude` or `codex`) and its transcript; see [Ag
 - **Restart**: when the process exits on its own, its output stays and **Restart** replaces `×`.
   Clicking a stopped tab also restarts it.
 
+## Calling a skill in Chat
+
+In a session's **Chat** view, type `/` to see the skills the session can run, with what each one
+does: the project's, your own, and those from plugins, claude.ai and the agent itself. Keep typing to
+filter, then press `Enter` or `Tab` to put the skill in your message. Nothing is sent until you send
+it.
+
+- It works anywhere in the message, and `Esc` closes the list.
+- In a Codex session `$` opens it too, and the message gets the `$name` that Codex expects.
+- Built-in commands such as `/compact` are not in the list. Type them in full and send.
+
 ## Dictating a message
 
 In a session's **Chat** view, press the microphone beside **Attach** or `Mod+Shift+D`, speak, then

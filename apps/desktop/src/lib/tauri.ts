@@ -75,6 +75,7 @@ import type {
 	UiSnapshot,
 	SidebarOrder,
 	SidebarRow,
+	Skill,
 	AgentId,
 	SessionAdoptedEvent,
 	Spawned,
@@ -170,6 +171,10 @@ export const cmd = {
 	listSessions: (projectId: string) => invoke<SessionSummary[]>('list_sessions', { projectId }),
 	readChat: (sessionId: string, before: number | null) =>
 		invoke<ChatPage>('read_chat', { sessionId, before }),
+	/** The skills a running session can call, from its own CLI (F3, ADR-0107).
+	 *  Starts a process, so ask once and cache. Rejects for a session that is
+	 *  not running or has not reached its first prompt. */
+	listSkills: (sessionId: string) => invoke<Skill[]>('list_skills', { sessionId }),
 	/** One image a tool returned, as a `data:` URL (F3). `key` is the result
 	 *  row's, `index` its place among that row's images. */
 	readChatImage: (sessionId: string, key: string, index: number) =>
@@ -1039,6 +1044,8 @@ interface TestFixture {
 	 *  rejects, as an image the webview cannot show does. */
 	chatImages?: Record<string, string>;
 	chatFailure?: string;
+	/** What the session's CLI lists. `'pending'` never answers. */
+	skills?: Skill[] | 'pending';
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };
@@ -1567,6 +1574,9 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				fx?.chatPages?.[key] ?? { rows: [], before: null, skipped: false },
 			) as unknown as T;
 		}
+		case 'list_skills':
+			if (fx?.skills === 'pending') return new Promise<T>(() => {});
+			return (fx?.skills ?? []) as unknown as T;
 		case 'read_chat_image': {
 			const url = fx?.chatImages?.[`${String(args?.key)}:${String(args?.index)}`];
 			if (!url) throw { kind: 'InvalidInput', message: 'not a displayable image' };

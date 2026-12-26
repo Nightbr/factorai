@@ -7,6 +7,7 @@ import {
 	fixtureSessionInAWorktree,
 	fixtureTwoSessionsOneProject,
 	installMockBridge,
+	type TestFixture,
 } from './fixtures';
 
 const session = 'session-uuid-001';
@@ -734,6 +735,205 @@ test('@smoke @ lookup walks the tree, attaches with Enter and leaves literal tex
 	await expect(field).toHaveValue('mail me@example.org @vendor/');
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 	expect(await calls(page, 'list_dir')).not.toContainEqual({ path: `${root}/vendor`, root });
+});
+
+const skills = [
+	{
+		name: 'deploy-preview',
+		description: 'Build the branch and post its address.',
+		argumentHint: '[branch]',
+		aliases: [],
+		source: 'project',
+	},
+	{
+		name: 'team:ask-for-help',
+		description: 'Write a question a teammate can answer.',
+		argumentHint: null,
+		aliases: ['ask-for-help'],
+		source: 'plugin',
+	},
+	{
+		name: 'code-review',
+		description: 'Review the current diff.',
+		argumentHint: null,
+		aliases: ['review'],
+		source: 'bundled',
+	},
+] satisfies TestFixture['skills'];
+
+async function startWithSkills(
+	page: Page,
+	more: Pick<TestFixture, 'skills' | 'commandFails'> = {},
+	agent: 'claude' | 'codex' = 'claude',
+) {
+	await installMockBridge(page, {
+		...fixture(),
+		skills,
+		settings: { agentDefault: agent },
+		...more,
+	});
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await showView(page, 'Chat');
+	await status(page);
+	return {
+		field: page.getByRole('textbox', { name: 'Message' }),
+		list: page.getByRole('listbox', { name: 'Skills' }),
+	};
+}
+
+test('@smoke / lists the skills, filters them and inserts one without sending', async ({
+	page,
+}) => {
+	const { field, list } = await startWithSkills(page);
+	await expect(field).toHaveAttribute('placeholder', /\/ for skills/);
+	expect(await calls(page, 'list_skills')).toHaveLength(0);
+	await field.pressSequentially('Please /');
+	await expect(list.getByRole('option')).toHaveCount(3);
+	const first = list.getByRole('option', { name: /deploy-preview/ });
+	await expect(first).toHaveAttribute('aria-selected', 'true');
+	await expect(first).toContainText('[branch]');
+	await expect(first).toContainText('Project');
+	await expect(first).toContainText('Build the branch and post its address.');
+	await field.press('ArrowUp');
+	await expect(list.getByRole('option', { name: /code-review/ })).toHaveAttribute(
+		'aria-selected',
+		'true',
+	);
+	await field.pressSequentially('rev');
+	await expect(list.getByRole('option')).toHaveCount(2);
+	await expect(list.getByRole('option').first()).toContainText('code-review');
+	await field.press('Enter');
+	await expect(field).toHaveValue('Please /code-review ');
+	await expect(list).toHaveCount(0);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await field.pressSequentially('now, then /ask');
+	await list.getByRole('option', { name: /team:ask-for-help/ }).click();
+	await expect(field).toHaveValue('Please /code-review now, then /team:ask-for-help ');
+	await expect(field).toBeFocused();
+	expect(await calls(page, 'list_skills')).toEqual([{ sessionId: session }]);
+	await field.press('Enter');
+	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
+});
+
+/** Whether the skill list was ever drawn over an empty message. */
+async function everListed(page: Page) {
+	return page.evaluate(() => (window as unknown as { listedOverEmpty: boolean }).listedOverEmpty);
+}
+
+async function watchEmptyList(page: Page) {
+	await page.evaluate(() => {
+		const seen = window as unknown as { listedOverEmpty: boolean };
+		seen.listedOverEmpty = false;
+		new MutationObserver(() => {
+			const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+			if (field?.value === '' && document.querySelector('[role="listbox"][aria-label="Skills"]'))
+				seen.listedOverEmpty = true;
+		}).observe(document.body, { childList: true, subtree: true });
+	});
+}
+
+test('@smoke Enter sends a finished skill, a built-in command and a path as typed', async ({
+	page,
+}) => {
+	const { field, list } = await startWithSkills(page, {
+		skills: [...skills, { ...skills[0], name: 'compact-notes' }],
+	});
+	await watchEmptyList(page);
+	const sent = async (text: string, listed: number) => {
+		const before = (await calls(page, 'send_chat')).length;
+		await field.pressSequentially(text);
+		await expect(list.getByRole('option')).toHaveCount(listed);
+		await field.press('Enter');
+		await expect.poll(() => calls(page, 'send_chat')).toHaveLength(before + 1);
+		expect((await calls(page, 'send_chat'))[before]).toMatchObject({ text });
+		await expect(field).toHaveValue('');
+		expect(await everListed(page)).toBe(false);
+	};
+	await sent('/deploy-preview', 1);
+	// The CLI's own command, though a skill starts with its name.
+	await sent('/compact', 1);
+	await sent('/model', 0);
+	// Text that only looks like a file lookup does not take the key.
+	await sent('ask @bob /compact', 1);
+	// Found inside a name, so it is offered and not chosen.
+	await sent('/help', 1);
+	await sent('/home/alice', 0);
+	await field.pressSequentially('/help');
+	await field.press('Tab');
+	await expect(field).toHaveValue('/team:ask-for-help ');
+	await field.fill('');
+	await field.pressSequentially('/dep');
+	await field.press('Escape');
+	await expect(list).toHaveCount(0);
+	await expect(field).toHaveValue('/dep');
+});
+
+test('@smoke Codex opens the skills with / or $ and always gets $name', async ({ page }) => {
+	const { field, list } = await startWithSkills(page, {}, 'codex');
+	for (const typed of ['/dep', '$dep', '/deploy-preview']) {
+		await field.fill('');
+		await field.pressSequentially(typed);
+		await expect(list.getByRole('option')).toHaveCount(1);
+		await field.press('Enter');
+		await expect(field).toHaveValue('$deploy-preview ');
+	}
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke a file name earlier in the message leaves / to the skills', async ({ page }) => {
+	const { field, list } = await startWithSkills(page);
+	await field.pressSequentially('See @README.md /dep');
+	await expect(list.getByRole('option')).toHaveCount(1);
+	await expect(page.getByRole('listbox')).toHaveCount(1);
+	await field.press('Enter');
+	await expect(field).toHaveValue('See @README.md /deploy-preview ');
+});
+
+test('@smoke typing on after a choice stays in place when a frame is late', async ({ page }) => {
+	const { field } = await startWithSkills(page);
+	await page.evaluate(() => {
+		window.requestAnimationFrame = (run) =>
+			window.setTimeout(() => run(performance.now()), 200) as unknown as number;
+	});
+	const typeOn = async (first: string, then: string) => {
+		await field.press('Enter');
+		await field.pressSequentially(first);
+		await page.waitForTimeout(300);
+		await field.pressSequentially(then);
+	};
+	await field.pressSequentially('/dep');
+	await expect(page.getByRole('option', { name: /deploy-preview/ })).toBeVisible();
+	await typeOn('now', ' please');
+	await expect(field).toHaveValue('/deploy-preview now please');
+	await field.fill('');
+	await field.pressSequentially('Read @README');
+	await expect(page.getByRole('option', { name: 'README.md' })).toBeVisible();
+	await typeOn('first', ' please');
+	await expect(field).toHaveValue('Read first please');
+});
+
+test('@smoke a skill list that is slow never holds the message', async ({ page }) => {
+	const { field, list } = await startWithSkills(page, { skills: 'pending' });
+	await watchEmptyList(page);
+	await field.pressSequentially('/deploy');
+	await expect(list).toContainText('Looking up skills…');
+	await expect(page.getByText('to insert')).toHaveCount(0);
+	await field.press('Enter');
+	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
+	await expect(field).toHaveValue('');
+	await expect(list).toHaveCount(0);
+	expect(await everListed(page)).toBe(false);
+});
+
+test('@smoke a skill list that fails says why, and typing goes on', async ({ page }) => {
+	const { field, list } = await startWithSkills(page, {
+		commandFails: { list_skills: { kind: 'Process', message: 'Claude Code did not start.' } },
+	});
+	await field.pressSequentially('/deploy');
+	await expect(list).toContainText('Cannot list skills. Claude Code did not start.');
+	await field.press('Enter');
+	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
 });
 
 test('@smoke new records follow the reader, with readable questions and opt-in checkout links', async ({
