@@ -2016,7 +2016,7 @@ impl TerminalManager {
 		input: &super::chat::QuestionInput,
 	) -> AppResult<()> {
 		let changed = || AppError::InvalidInput("The question changed. Check Terminal.".into());
-		let data = input.bytes()?;
+		let data = input.bytes(rollout)?;
 		let agent = if rollout { agents::CODEX } else { agents::CLAUDE };
 		let handle =
 			self.terminals.get(&observed.id).map(|h| Arc::clone(&h)).ok_or_else(changed)?;

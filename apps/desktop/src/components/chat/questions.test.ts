@@ -80,7 +80,12 @@ describe('live Chat questions (ADR-0103)', () => {
 			expect(questionsFor({ ...call, ...patch }, 'claude')).toBeNull();
 	});
 	it('checks the question, every option, cursor and footer', () => {
-		expect(matchQuestion(claude, screen)).toEqual({ index: 0, focus: 0, checked: [], custom: '' });
+		expect(matchQuestion(claude, screen)).toMatchObject({
+			index: 0,
+			focus: 0,
+			checked: [],
+			custom: '',
+		});
 		for (const [before, after] of [
 			['Coverage', 'Planning'],
 			['Which test first?', 'Allow edits?'],
@@ -116,7 +121,12 @@ describe('live Chat questions (ADR-0103)', () => {
 			'❯    Next',
 			'↑/↓ to navigate · enter to confirm · esc to cancel',
 		];
-		expect(matchQuestion(set, lines)).toEqual({ index: 0, focus: 3, checked: [0], custom: '' });
+		expect(matchQuestion(set, lines)).toMatchObject({
+			index: 0,
+			focus: 3,
+			checked: [0],
+			custom: '',
+		});
 		const review = [
 			'Ask  Coverage ✔ Store ✔ Submit',
 			'Coverage: Concurrent',
@@ -200,7 +210,12 @@ describe('a question the CLI shows and has not recorded (ADR-0106)', () => {
 			...claude,
 			questions: [autonomy, { ...q, header: 'Order book', question: 'Which upgrades?' }],
 		};
-		expect(matchQuestion(set, gutter)).toEqual({ index: 0, focus: 0, checked: [], custom: '' });
+		expect(matchQuestion(set, gutter)).toMatchObject({
+			index: 0,
+			focus: 0,
+			checked: [],
+			custom: '',
+		});
 	});
 
 	it('reads the question, its choices and its place from the screen', () => {
@@ -274,5 +289,113 @@ describe('a question the CLI shows and has not recorded (ADR-0106)', () => {
 		);
 		const fresh = collectQuestion(two, other);
 		expect(fresh.questions.filter((item) => item.question)).toEqual([other.question]);
+	});
+});
+
+// Screens Claude Code 2.1.358 and Codex 0.180.0 drew after an arrow key.
+describe('going back to an answered question (ADR-0108)', () => {
+	const set: QuestionSet = {
+		...claude,
+		questions: [q, { ...q, header: 'Store', question: 'Where?', multiSelect: true }],
+	};
+	const back = (rows: string[], footer = 'enter to select') => [
+		'  Ask  Coverage ✔   Store   Submit',
+		'  Which test first?',
+		...rows,
+		`  ↑/↓ to navigate · ←/→ to switch · ${footer} · esc to cancel`,
+	];
+
+	it('reads the choice that was given, and one that was typed', () => {
+		const listed = back(['    1. Concurrent', '  ❯ 2. Restart ✔', '    3. Type something else']);
+		expect(matchQuestion(set, listed)).toMatchObject({ focus: 1, checked: [1], custom: '' });
+		const typed = back(['  ❯ 1. Concurrent', '    2. Restart', '    3. My own way ✔']);
+		expect(matchQuestion(set, typed)).toMatchObject({
+			checked: [2],
+			custom: 'My own way',
+			typing: false,
+		});
+		// The words stay on the screen after another choice replaces them.
+		const kept = back(['  ❯ 1. Concurrent ✔', '    2. Restart', '    3. My own way']);
+		expect(matchQuestion(set, kept)).toMatchObject({ checked: [0], custom: 'My own way' });
+		const open = back(
+			['    1. Concurrent', '    2. Restart', '  ❯ 3. My own way  ✔'],
+			'enter to submit',
+		);
+		expect(matchQuestion(set, open)).toMatchObject({ custom: 'My own way', typing: true });
+		const many = [
+			'  Ask  Coverage   Store ✔   Submit',
+			'  Where?',
+			'  ❯ 1. [ ] Concurrent',
+			'    2. [✔] Restart',
+			'    3. [✔] A shelf',
+			'       Next',
+			'  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel',
+		];
+		expect(matchQuestion(set, many)).toMatchObject({ checked: [1, 2], custom: 'A shelf' });
+	});
+
+	it('does not take unknown words on the last choice for an answer', () => {
+		const rows = ['  ❯ 1. Concurrent', '    2. Restart', '    3. Always allow'];
+		expect(matchQuestion(set, back(rows))).toBeNull();
+	});
+
+	it('knows an answered question for the one it already read', () => {
+		const first = back(['  ❯ 1. Concurrent', '    2. Restart', '    3. Type something else']);
+		const found = readQuestion(first, 0);
+		if (!found) throw new Error('unreadable');
+		const read = collectQuestion(null, found);
+		const again = readQuestion(
+			first.map((l) => l.replace('Restart', 'Restart ✔')),
+			0,
+		);
+		if (!again) throw new Error('unreadable');
+		expect(collectQuestion(read, again)).toBe(read);
+	});
+
+	it('matches a review with a skipped question only as not answered', () => {
+		const review = [
+			'  Ask  Coverage   Store ✔   Submit',
+			'  Coverage:  Not answered',
+			'  Store:     Restart',
+			'  ❯ 1. Submit answers',
+			'    2. Cancel',
+			'  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel',
+		];
+		expect(matchQuestion(set, review, ['', 'Restart'])?.index).toBe(2);
+		expect(matchQuestion(set, review, ['Concurrent', 'Restart'])).toBeNull();
+		const result: ChatRow = { ...call, kind: 'result', text: 'Answered: "Where?"="Restart".' };
+		expect(recordedAnswers(set, result)).toEqual(['', 'Restart']);
+		expect(recordedAnswers(set, { ...result, text: '"Another?"="Restart"' })).toEqual([]);
+	});
+
+	it('counts what Codex still wants, and tells a kept note from an open one', () => {
+		const codex: QuestionSet = {
+			...set,
+			agent: 'codex',
+			questions: set.questions.map((item) => ({ ...item, multiSelect: false })),
+		};
+		const lines = [
+			'  Question 1/2 (2 unanswered)',
+			'  Which test first?',
+			'    1. Concurrent         Use two workers.',
+			'    2. Restart            Replay.',
+			'  › 3. None of the above  Optionally, add details in notes (tab)',
+			'  › My notes',
+		];
+		const kept = matchQuestion(codex, [
+			...lines,
+			'  tab or esc to clear notes | enter to submit answer | ←/→ to navigate questions',
+		]);
+		expect(kept).toMatchObject({
+			checked: [2],
+			custom: 'My notes',
+			typing: false,
+			unanswered: 2,
+		});
+		const open = matchQuestion(codex, [
+			...lines,
+			'  tab or esc to clear notes | enter to submit answer',
+		]);
+		expect(open?.typing).toBe(true);
 	});
 });

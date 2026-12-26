@@ -124,15 +124,24 @@ impl ChatImageBatch {
 pub enum QuestionInput {
 	Choice(u8),
 	Down,
+	/// To the question before or after this one (ADR-0108).
+	Previous,
+	Next,
+	/// Remove a custom answer that was given before (ADR-0108).
+	Clear,
 	Confirm,
 	Text(String),
 }
 
 impl QuestionInput {
-	pub fn bytes(&self) -> AppResult<Vec<u8>> {
+	pub fn bytes(&self, rollout: bool) -> AppResult<Vec<u8>> {
 		match self {
 			Self::Choice(n @ 1..=9) => Ok(vec![b'0' + *n]),
 			Self::Down => Ok(b"\x1b[B".to_vec()),
+			Self::Previous => Ok(b"\x1b[D".to_vec()),
+			Self::Next => Ok(b"\x1b[C".to_vec()),
+			// Codex has a key for its notes. Claude Code edits a line of text.
+			Self::Clear => Ok(vec![if rollout { b'\t' } else { 0x15 }]),
 			Self::Confirm => Ok(vec![b'\r']),
 			Self::Text(text)
 				if !text.trim().is_empty()
@@ -720,10 +729,14 @@ mod tests {
 			Text("\x1b[201~".into()),
 			Text("x".repeat(1025)),
 		] {
-			assert!(input.bytes().is_err());
+			assert!(input.bytes(false).is_err());
 		}
-		assert_eq!(Choice(2).bytes()?, b"2");
-		assert_eq!(Text("test".into()).bytes()?, b"\x1b[200~test\x1b[201~");
+		assert_eq!(Choice(2).bytes(false)?, b"2");
+		assert_eq!(Text("test".into()).bytes(false)?, b"\x1b[200~test\x1b[201~");
+		assert_eq!(Previous.bytes(true)?, b"\x1b[D");
+		assert_eq!(Next.bytes(true)?, b"\x1b[C");
+		assert_eq!(Clear.bytes(false)?, b"\x15");
+		assert_eq!(Clear.bytes(true)?, b"\t");
 		Ok(())
 	}
 

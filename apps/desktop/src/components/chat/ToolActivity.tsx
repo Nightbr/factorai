@@ -28,7 +28,7 @@ import { useChatFile } from './ChatLinks';
 import { ChatMarkdown } from './ChatMarkdown';
 import { OutputImage } from './OutputImage';
 import { copy } from './copy';
-import { questionsFor, recordedAnswers } from './questions';
+import { NOT_ANSWERED, questionsFor, recordedAnswers } from './questions';
 import {
 	type Code,
 	type PlanStep,
@@ -299,9 +299,9 @@ const ToolRow = memo(function ToolRow({
 					{answers.length > 0 && (
 						<span
 							className="ml-auto max-w-[50%] shrink-0 truncate font-medium text-foreground"
-							title={answers.join(' · ')}
+							title={answers.filter(Boolean).join(' · ')}
 						>
-							{answers.join(' · ')}
+							{answers.filter(Boolean).join(' · ')}
 						</span>
 					)}
 					{trailing && (
@@ -316,7 +316,7 @@ const ToolRow = memo(function ToolRow({
 						{set.questions.map((q, i) => (
 							<div key={q.question}>
 								<dt className="text-xs text-muted-foreground">{q.question}</dt>
-								<dd className="[overflow-wrap:anywhere]">{answers[i]}</dd>
+								<dd className="[overflow-wrap:anywhere]">{answers[i] || NOT_ANSWERED}</dd>
 							</div>
 						))}
 					</dl>

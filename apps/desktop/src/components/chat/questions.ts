@@ -50,16 +50,16 @@ function question(input: unknown): Question | null {
 	};
 }
 
-// Show only the answers the CLI actually recorded. If the result shape
+// Show only the answers the CLI actually recorded, with an empty one for a
+// question that was skipped (ADR-0108). If the result shape
 // changes, its original text is still available in the disclosure (F3).
 export function recordedAnswers(set: QuestionSet, result: ChatRow): string[] {
 	if (result.failed || result.truncated || result.callId !== set.callId) return [];
 	if (set.agent === 'claude') {
 		const pairs = [...result.text.matchAll(/"([^"\n]+)"="([^"\n]+)"/g)];
-		return pairs.length === set.questions.length &&
-			pairs.every((m, i) => m[1] === set.questions[i].question)
-			? pairs.map((m) => m[2])
-			: [];
+		const given = new Map(pairs.map((m) => [m[1], m[2]]));
+		const answers = set.questions.map((q) => given.get(q.question) ?? '');
+		return pairs.length > 0 && answers.filter(Boolean).length === pairs.length ? answers : [];
 	}
 	try {
 		const value: unknown = JSON.parse(result.text);
@@ -86,7 +86,7 @@ export function recordedAnswers(set: QuestionSet, result: ChatRow): string[] {
 			const values: string[] = item.answers;
 			answers.push(values.map((v) => v.replace(/^user_note: /, '')).join(', '));
 		}
-		return answers;
+		return answers.some(Boolean) ? answers : [];
 	} catch {
 		return [];
 	}
@@ -134,13 +134,20 @@ export function questionsFor(row: ChatRow, agent: AgentId | null): QuestionSet |
 export interface QuestionScreen {
 	index: number;
 	focus: number;
+	/** The choices the CLI marks as given. A custom answer is the last one. */
 	checked: number[];
 	custom: string;
+	/** Keys go into a custom answer, arrows included. */
+	typing: boolean;
+	/** Codex counts these. Claude Code lists them on its review screen. */
+	unanswered: number;
 }
 
 const flat = (s: string) => s.replace(/\s+/g, '');
 const choice = /^(?:([❯›])\s*)?(\d+)\.\s+(?:\[([ ✔])\]\s+)?(.+)$/;
 const OTHER = 'Type something else';
+const GIVEN = /\s*✔$/;
+export const NOT_ANSWERED = 'Not answered';
 
 // Claude Code drops hints from the left of its footer in a narrow pane.
 const hints = {
@@ -215,12 +222,19 @@ export function matchQuestion(
 	) {
 		if (
 			!title.endsWith('Submit') ||
-			answers.length !== set.questions.length ||
-			set.questions.some((q, i) => !answers[i] || !q.header) ||
-			flat(asked) !== flat(set.questions.map((q, i) => `${q.header}:${answers[i]}`).join(' '))
+			set.questions.some((q) => !q.header) ||
+			flat(asked) !==
+				flat(set.questions.map((q, i) => `${q.header}:${answers[i] || NOT_ANSWERED}`).join(' '))
 		)
 			return null;
-		return { index: set.questions.length, focus: 0, checked: [], custom: '' };
+		return {
+			index: set.questions.length,
+			focus: 0,
+			checked: [],
+			custom: '',
+			typing: false,
+			unanswered: 0,
+		};
 	}
 	const index = set.questions.findIndex((q) => flat(q.question) === flat(asked));
 	const q = set.questions[index];
@@ -241,14 +255,16 @@ export function matchQuestion(
 				custom = text.slice(2);
 			continue;
 		}
-		const [, marker, n, check, label] = item;
+		const [, marker, n, check, shown] = item;
 		if (Number(n) !== count + 1 || q.multiSelect !== (check !== undefined)) return null;
 		if (marker) {
 			if (focus !== -1 || marker !== (claude ? '❯' : '›')) return null;
 			focus = count;
 		}
-		if (check === '✔') checked.push(count);
 		const option = q.options[count];
+		const given = claude && shown !== option?.label && GIVEN.test(shown);
+		const label = given ? shown.replace(GIVEN, '') : shown;
+		if (given || check === '✔') checked.push(count);
 		if (option) {
 			if (
 				claude
@@ -262,11 +278,17 @@ export function matchQuestion(
 		count++;
 	}
 	if (count !== q.options.length + 1 || focus === -1) return null;
-	if (custom && focus < q.options.length) return null;
-	if (claude && custom && !hint.includes(q.multiSelect ? 'enter to confirm' : 'enter to submit'))
-		return null;
+	const typing = claude
+		? hint.includes(q.multiSelect ? 'enter to confirm' : 'enter to submit')
+		: hint.startsWith('tab or esc') && !hint.includes('←/→');
+	// Codex can hold a note on a listed choice. Chat never makes one.
+	if (custom && focus < q.options.length && (typing || !claude)) return null;
+	// Only an answer already given can leave its own words on the last choice.
+	if (claude && custom && !typing && !q.multiSelect && !checked.length) return null;
 	if (!claude && hint.startsWith('tab or esc') && !custom) return null;
-	return { index, focus, checked, custom };
+	if (!claude && custom) checked.push(q.options.length);
+	const unanswered = claude ? 0 : Number(/\((\d+) unanswered/.exec(title)?.[1] ?? 0);
+	return { index, focus, checked, custom, typing, unanswered };
 }
 
 interface ReadQuestion {
@@ -284,7 +306,7 @@ export function readQuestion(screen: string[], tab: number | null): ReadQuestion
 	const single = /^Ask · (.+)$/.exec(prompt.title);
 	const tabs = single ? [single[1]] : prompt.title.split(/\s{2,}/).slice(1);
 	if (!single && tabs.pop() !== 'Submit') return null;
-	const headers = tabs.map((t) => t.replace(/\s*✔$/, ''));
+	const headers = tabs.map((t) => t.replace(GIVEN, ''));
 	const index = single ? 0 : tab;
 	if (index === null || !headers[index] || headers.length > 6) return null;
 	const items: { label: string; description: string }[] = [];
@@ -295,7 +317,7 @@ export function readQuestion(screen: string[], tab: number | null): ReadQuestion
 			const [, , n, check, label] = item;
 			multiSelect ??= check !== undefined;
 			if (Number(n) !== items.length + 1 || multiSelect !== (check !== undefined)) return null;
-			items.push({ label, description: '' });
+			items.push({ label: label.replace(GIVEN, ''), description: '' });
 		} else if (last) last.description = `${last.description} ${text}`.trim();
 	}
 	// Its own last choice is what tells a question from an approval.

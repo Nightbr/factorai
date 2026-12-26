@@ -389,7 +389,8 @@ send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mentio
 // F3, ADR-0103. A single step of an explicit answer. observed carries the
 // terminal id, epoch and cumulative position last parsed by xterm. Require
 // the same output position, live agent, blocking question and last call.
-// Input kinds are choice (1–9), down, text (single line) and confirm.
+// Input kinds are choice (1–9), down, previous, next, text (single line),
+// clear and confirm. clear is Ctrl+U in Claude Code and Tab in Codex (ADR-0108).
 // No call_id is a question Claude Code shows and has not recorded (ADR-0106).
 // Refuse that for Codex, and once the transcript ends in a question.
 chat_question_input(session_id: String, observed: TerminalOutputAck, call_id: Option<String>, input: QuestionInput) -> ()

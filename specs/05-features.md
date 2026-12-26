@@ -839,7 +839,12 @@ For a verified live question show the choices and descriptions in Chat
 custom single-line reply and multiple choices when the question allows
 them. Keep each choice local until the user presses the answer button.
 Advance one question at a time and preserve the CLI's final review when
-it has one. Show the recorded result when it arrives. Claude Code can show a
+it has one. With several questions offer previous and next arrows beside the
+count, and the left and right keys outside a text field (ADR-0108). An arrow
+answers nothing. Keep an unsent choice for the return, and start from the
+answer the CLI already has. The review marks a skipped question "Not
+answered". Codex has no review, so hold its last answer until the others are
+given. Show the recorded result when it arrives. Claude Code can show a
 question long before it records it. When the record is missing, read the
 question from the live prompt and offer the same card (ADR-0106). Preserve the ordinary
 message draft throughout. No interactive answers on older pages, unmatched
