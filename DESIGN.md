@@ -772,6 +772,14 @@ a guide at its chevron's centre. Opening a row puts one bordered card under it,
 split by hairlines into labelled parts, each with a copy action. A plan is a
 list of check marks in that card, with the current step in medium weight.
 
+A background task's notice is a 28px row on the same grid, with no chevron
+because nothing opens. Its glyph takes the tool rows' glyph column and says how
+the task ended, in the pull request checks' marks: a `working` green check, a
+destructive cross, a muted slash for one that was stopped, a muted bell for
+news of one still going. The words are the CLI's own. The task's name takes the
+secondary foreground and truncates before the outcome does. Other notices, such
+as an interruption, stay centred.
+
 Fenced code uses one quiet surface with its
 language and copy action above a horizontally scrollable code sample.
 Colour the sample with the file viewer's syntax theme, so code reads the same

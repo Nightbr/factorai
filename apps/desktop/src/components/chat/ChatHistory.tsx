@@ -6,6 +6,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useStat
 import { ChatLinks, UserMessage } from './ChatLinks';
 import { ChatMarkdown } from './ChatMarkdown';
 import { QuestionCard } from './QuestionCard';
+import { TaskNotice } from './TaskNotice';
 import { ToolGroup, type ToolEntry } from './ToolActivity';
 import { copy } from './copy';
 import { describeCall } from './tools';
@@ -39,12 +40,18 @@ function toBlocks(rows: ChatRow[]): Block[] {
 	const blocks: Block[] = [];
 	const calls = new Map<string, ToolEntry>();
 	let speaker: ChatRow['kind'] | null = null;
+	let midTurn = false;
 	for (const row of rows) {
 		if (row.kind !== 'call' && row.kind !== 'result') {
 			blocks.push({ key: row.key, message: row, continued: row.kind === speaker });
+			// News of a background task that lands between the agent's calls and its
+			// next words is part of that turn, so the agent is not named again.
+			if (row.task && midTurn) continue;
 			speaker = row.kind;
+			midTurn = false;
 			continue;
 		}
+		midTurn = true;
 		const match = row.kind === 'result' && row.callId && calls.get(row.callId);
 		if (match && !match.result) {
 			match.result = row;
@@ -75,6 +82,7 @@ const Message = memo(function Message({
 }) {
 	const clock = usePrefsStore((s) => s.clock24);
 	const time = Date.parse(row.timestamp ?? '');
+	if (row.task) return <TaskNotice row={row} task={row.task} />;
 	if (row.kind === 'notice')
 		return (
 			<p className="self-center text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">

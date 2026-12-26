@@ -247,7 +247,9 @@ get_session_tail(session_id: String, limit: usize) -> SessionPage
 // ChatPage carries chronological rows and an optional earlier boundary.
 // Row kinds are user, assistant, call, result and notice (an interruption, or
 // the summary of a background task's notification). A result with no callId is
-// what the human's own command printed.
+// what the human's own command printed. task is on a background task's notice:
+// completed, failed, stopped, or update for one that has not ended.
+// Claude's queued_command attachments, from the human or a task, are rows too.
 // Surface public text blocks only. On user rows with attached images,
 // imageCount counts image blocks. Never return the image contents.
 // A page holds up to 24 messages and 96 rows, tool calls included. A row's
