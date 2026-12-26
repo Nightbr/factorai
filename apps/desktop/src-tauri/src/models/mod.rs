@@ -1614,3 +1614,27 @@ pub struct RoutineInput {
 	#[serde(default)]
 	pub open_tab: Option<bool>,
 }
+
+/// Where the speech model is (F35). Mirrors `@factorai/types` `DictationModel`.
+#[cfg(feature = "desktop")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DictationModel {
+	Missing,
+	Downloading,
+	Ready,
+}
+
+/// Whether dictation can start, and what is missing if not (F35). Mirrors
+/// `@factorai/types` `DictationStatus`.
+#[cfg(feature = "desktop")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DictationStatus {
+	pub model: DictationModel,
+	/// Of the download that is running, 0 without one.
+	pub received_bytes: u64,
+	pub size_bytes: u64,
+	/// Why this computer cannot run the model. `None` when it can.
+	pub unsupported: Option<String>,
+}

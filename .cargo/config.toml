@@ -1,0 +1,6 @@
+# The speech engine tunes itself to the machine that builds it unless told not
+# to, and a release built on a new CI runner would then crash on older
+# processors. Without this it targets AVX2 on x86-64, which
+# `services::dictation` checks for before it starts one (ADR-0105).
+[env]
+TRANSCRIBE_CMAKE_ARGS = "-DGGML_NATIVE=OFF"

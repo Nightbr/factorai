@@ -422,6 +422,8 @@ pub fn route(local: impl Fn(Invoke) -> bool) -> impl Fn(Invoke) -> bool {
 		let Some(host) = webview.try_state::<Remote>() else { return local(invoke) };
 		match command {
 			"app_quit_confirmed" | "focus_window" => return local(invoke),
+			// The microphone and the model are on this side (F35).
+			dictation if dictation.starts_with("dictation_") => return local(invoke),
 			"webview_crash_notice" => invoke.resolver.resolve(Value::Null),
 			"probe_media" => {
 				let InvokeBody::Json(args) = invoke.message.payload() else { return false };

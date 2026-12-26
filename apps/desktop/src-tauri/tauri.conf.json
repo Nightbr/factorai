@@ -35,7 +35,9 @@
 			"appimage"
 		],
 		"macOS": {
-			"hardenedRuntime": true
+			"hardenedRuntime": true,
+			"entitlements": "Entitlements.plist",
+			"minimumSystemVersion": "11.0"
 		},
 		"linux": {
 			"appimage": {
