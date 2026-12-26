@@ -4,6 +4,9 @@ pub mod agent_tools;
 pub mod aws_config;
 pub mod chat;
 pub mod child_env;
+// The microphone is the desktop's, whichever host the sessions run on (F35).
+#[cfg(feature = "desktop")]
+pub mod dictation;
 pub mod file_watch;
 pub mod files;
 pub mod forge;

@@ -73,7 +73,8 @@ No telemetry, no factorai account, no cloud service. factorai drives the CLIs
 you already logged into and never touches their credentials. A Linear key goes
 to Windows Credential Manager, the macOS login keychain or the Linux Secret
 Service. Linux hosts, including WSL, use a user-only file if no keychain is
-available. Closing the window kills every agent it started.
+available. Dictation turns speech into text on your computer, with a model you
+download once from Hugging Face. Closing the window kills every agent it started.
 
 ## Install
 

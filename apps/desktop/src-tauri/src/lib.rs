@@ -314,6 +314,11 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 
 #[cfg(feature = "desktop")]
 pub fn run() {
+	// Speech recognition is this binary started again (ADR-0105). Before
+	// anything else: that process has no window, database or log.
+	if services::dictation::ran_as_child() {
+		return;
+	}
 	tracing_subscriber::fmt()
 		.with_env_filter(
 			tracing_subscriber::EnvFilter::try_from_default_env()
@@ -432,6 +437,14 @@ pub fn run() {
 		commands::terminal::shell_kill_for_project,
 		commands::terminal::shell_name,
 		commands::terminal::app_quit_confirmed,
+		commands::dictation::dictation_status,
+		commands::dictation::dictation_microphones,
+		commands::dictation::dictation_download_model,
+		commands::dictation::dictation_cancel_download,
+		commands::dictation::dictation_delete_model,
+		commands::dictation::dictation_start,
+		commands::dictation::dictation_stop,
+		commands::dictation::dictation_cancel,
 		commands::webview::webview_crash_notice,
 		commands::webview::focus_window,
 	];
@@ -462,11 +475,14 @@ pub fn run() {
 		// ADR-0079). The renderer decides and sends; nothing in Rust fires one.
 		.plugin(tauri_plugin_notification::init())
 		.setup(|app| {
+			let data_dir = app.path().app_data_dir().expect("failed to resolve app_data_dir");
+			// Before the host, because a WSL window has no `AppState` and still has
+			// the microphone (F35).
+			app.manage(Arc::new(services::dictation::Dictation::new(data_dir.clone())));
 			#[cfg(any(windows, debug_assertions))]
 			if host::setup(app) {
 				return Ok(());
 			}
-			let data_dir = app.path().app_data_dir().expect("failed to resolve app_data_dir");
 			#[cfg(feature = "terminal-bench")]
 			terminal_bench::install(app, &data_dir)?;
 			let state = start_host(app.handle().clone(), data_dir, &app.config().identifier);

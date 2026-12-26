@@ -1514,3 +1514,54 @@ export interface ProfileInput {
  *  re-reads profiles off it, which is what makes a new profile's sessions appear
  *  at all. */
 export type ProfilesChangedEvent = Record<string, never>;
+
+/** The speech models there are (F35). Mirrors the Rust enum. */
+export type SpeechModelId = 'parakeet' | 'whisper';
+
+/** Where a speech model is (F35). Mirrors the Rust enum. */
+export type SpeechModelState = 'missing' | 'downloading' | 'ready';
+
+/** One speech model on this computer (F35). Mirrors the Rust struct. */
+export interface SpeechModelStatus {
+	id: SpeechModelId;
+	state: SpeechModelState;
+	/** Of the download that is running, 0 without one. */
+	receivedBytes: number;
+	sizeBytes: number;
+}
+
+/** Whether dictation can start, and what is missing if not (F35). Mirrors the
+ *  Rust struct, and is `dictation:model`'s payload. */
+export interface DictationStatus {
+	/** The recommended one first. */
+	models: SpeechModelStatus[];
+	/** Why this computer cannot run them. Null when it can. */
+	unsupported: string | null;
+}
+
+/** How to dictate (F35). Mirrors the Rust struct. */
+export interface DictationOptions {
+	model: SpeechModelId;
+	/** The code of the language spoken. Null lets the model tell. */
+	language: string | null;
+	/** A `Microphone`'s id. Null for the system's default. */
+	microphone: string | null;
+}
+
+/** A microphone there is now (F35). Mirrors the Rust struct. */
+export interface Microphone {
+	id: string;
+	name: string;
+}
+
+/** `dictation:level` — how loud the microphone is, from 0 to 1. */
+export interface DictationLevelEvent {
+	id: string;
+	level: number;
+}
+
+/** `dictation:ended` — the microphone closed by itself. What it heard until
+ *  then is still there to stop for. */
+export interface DictationEndedEvent {
+	id: string;
+}

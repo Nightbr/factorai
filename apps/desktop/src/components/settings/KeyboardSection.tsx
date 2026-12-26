@@ -44,6 +44,8 @@ function isDigitsRefusal(value: string): value is DigitsRefusal {
 interface KeyboardSectionProps {
 	/** The draft's overrides, and the only thing this section edits. */
 	value: KeymapOverrides;
+	/** The row to open at, for a section that sends the human here. */
+	focus?: ShortcutAction;
 	onChange: (next: KeymapOverrides) => void;
 }
 
@@ -57,7 +59,7 @@ interface KeyboardSectionProps {
  * The rows are the platform's: macOS never shows Quit, because its menu owns
  * `Cmd+Q` and the webview never sees the key.
  */
-export function KeyboardSection({ value, onChange }: KeyboardSectionProps) {
+export function KeyboardSection({ value, focus, onChange }: KeyboardSectionProps) {
 	const platform = currentPlatform();
 	const keymap = mergeKeymap(value);
 	const [recordingFor, setRecordingFor] = useState<ShortcutAction | null>(null);
@@ -163,6 +165,7 @@ export function KeyboardSection({ value, onChange }: KeyboardSectionProps) {
 								size="sm"
 								data-testid={`shortcut-${spec.action}`}
 								className="min-w-24 font-mono text-xs"
+								autoFocus={spec.action === focus}
 								onClick={() => record(spec.action)}
 							>
 								{recording

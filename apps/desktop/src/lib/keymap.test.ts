@@ -367,6 +367,7 @@ describe('the palette reads the same registry (F32, ADR-0087)', () => {
 			'openTerminal',
 			'addProject',
 			'goToRoutines',
+			'dictate',
 			'switchTheme',
 			'openSettings',
 			'quit',

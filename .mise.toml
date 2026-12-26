@@ -2,6 +2,7 @@
 node = "24"
 pnpm = "10"
 rust = "1.100.1" # same as rust-toolchain.toml, which it overrides (ADR-0078)
+cmake = "4.5.2" # builds the speech engine (ADR-0105)
 
 [env]
 NODE_ENV = "development"

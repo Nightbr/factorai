@@ -2648,6 +2648,27 @@ to a permission the OS will not report (F31 § "Permission"). `prefsStore`,
 because only the renderer reads them. The issue this came from put the switch
 in Sessions; the owner asked for a section of its own.
 
+**Dictation.** Added 2026-12-26 with F35, after Notifications. Five rows:
+
+- **Dictation**, on by default. Off, Chat has no microphone button and the
+  shortcut does nothing. The rows below keep their values and are disabled, except
+  for deleting a model, which is when its disk space is wanted back.
+- **Shortcut** shows the keys in force, an unsaved edit included. **Edit** opens
+  Keyboard with that row focused, so there is one place that records a chord.
+- **Microphone**: the system default, or one of those connected. The list is read
+  again each time it opens. One that was chosen and is not connected keeps its
+  name in the row, which says that the default is used until it is back.
+- **Speech model**: two radio rows, each with what it is for, its maker and
+  licence, and **Download** with its size, the progress with **Cancel**, or
+  **Delete**. These write as you click, like Profiles, and leave no dot. Which
+  model is chosen waits for Save. Choosing one does not download it, and
+  downloading one does not choose it.
+- **Language**: what Whisper is told, **Detect automatically** by default. It is
+  disabled for Parakeet, which takes no hint, and keeps its value meanwhile.
+
+On a computer that cannot run the models only the first row is there, off and
+disabled, and says why.
+
 **Appearance.** One switch, added 2026-08-29: **24-hour clock**, on by default.
 Off shows AM/PM. It is what every surface that prints a clock reads — a
 routine's schedule, its next run, the graph's absolute timestamps and the
@@ -4294,6 +4315,7 @@ section that edits them.
 | `Mod + PageUp`       | Previous tab                              |
 | `Mod + 1` … `Mod + 9` | Session tab 1–8 by position; 9 is the last tab |
 | `Mod + Shift + E`    | Toggle the file panel                     |
+| `Mod + Shift + D`    | Dictate a message, in Chat (F35)          |
 | `Mod + ,`            | Open settings                             |
 | `Mod + Q`            | Quit — the menu's on macOS, a binding on Linux and Windows |
 | unbound              | New session in…, Toggle the sidebar, Open a terminal, Add a project, Go to Routines, Switch theme |
@@ -8903,3 +8925,81 @@ window has focus is asked about at once. A search asks after a 250 ms pause in t
 **Out of scope:** OAuth (#176), several workspaces, two trackers in
 one project, searching across repositories, writing to a tracker, starting a session from an issue, and linking keys that are merely
 mentioned in a transcript.
+
+## F35 — Dictation
+
+Speak a message in Chat (F3) instead of typing it. Speech becomes text on this
+computer (ADR-0105). **It writes the draft and never sends it**: what an agent is
+told stays the human's decision.
+
+**Starting.** The microphone button beside Attach, `Mod+Shift+D`, or **Dictate a
+message** in the command palette. The action exists only while a Chat composer is
+on screen. Tapping the shortcut starts a dictation and tapping it again ends it.
+Holding it for 300 ms or more is push-to-talk: letting go of any key of the chord
+ends it. macOS never reports a letter released while Command is down, so waiting
+for the letter would never end.
+
+**While it runs** the composer's row of actions becomes the dictation's: what it
+is doing, how loud the microphone is, how long it has been open, **Cancel** and
+**Done**. "Listening" appears once the microphone is live, not when it was asked
+for. The draft stays editable. `Enter` is Done, and the next `Enter` sends.
+
+| It ends by | The words |
+|---|---|
+| Done, `Enter`, the shortcut, letting go | go into the draft |
+| leaving the composer: another session, Terminal, another page | go into the draft where it started, at the end |
+| five minutes, or the microphone being unplugged | go into the draft |
+| Cancel, also while transcribing | are forgotten |
+| closing or reloading the window | are forgotten |
+
+**The microphone is never open without the row that closes it on screen**, which
+is why leaving the composer ends a dictation. There is one at a time.
+
+**Placing.** At the caret, or over the selection, with a space on a side that needs
+one and none before punctuation or after an opening bracket. The caret goes after
+the words, so a second dictation goes on from the first. Focus is not taken back
+from wherever it went meanwhile. A draft whose session took its agent's id
+(ADR-0062) keeps the words coming to it.
+
+**The speech models.** Two, each downloaded once. Settings chooses (F11), and
+nothing chooses for the human, not even when only the other one is downloaded.
+
+| | Parakeet v3, the default | Whisper large v3 turbo |
+|---|---|---|
+| Download | 463 MB | 845 MB |
+| Languages | 25 European ones | about 100 |
+| Words wrong in 20 noisy sentences | French 1.8%, English 0% | French 2.7%, English 1.0% |
+| A 5 second message, on Apple silicon | 0.1 s | 0.4 s |
+| The same on four processor cores | 0.2 s | 4.4 s |
+
+Dictating without the chosen one opens a line above the composer that says so
+and offers **Download**. The same line shows the progress with **Cancel**, and
+then offers **Dictate**: the microphone does not open by itself when a download
+ends. A download that fails, is cancelled or is not the expected file leaves
+nothing on disk, and starts again from the beginning.
+
+**The microphone** is the one chosen in Settings, or the system's default when
+none is or when that one is not connected.
+
+**Languages.** Both models tell the language by themselves. Whisper can be told
+which it is, for when it guesses wrong. Parakeet knows Bulgarian,
+Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek,
+Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian,
+Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. Changing language
+within one dictation can cost words. Recordings over 30 seconds are recognised in
+pieces, cut at the quietest moment near the end of each.
+
+**Silence.** Whisper answers silence, a click or a hiss with words nobody said, a
+"Thank you." most often. A piece in which nothing stands 4 dB above its own
+background for a tenth of a second is not given to it. Noise that comes and goes
+can still get a word out of it, which is then in the draft to be seen: the check
+is set to let that through rather than to drop speech. Parakeet answers noise
+with nothing by itself. Neither can write punctuation alone into the draft.
+
+**When it cannot.** The line above the composer says why, until it is dismissed:
+no speech was heard, no microphone, another application holds it, permission was
+refused and where to give it, or the engine stopped. The button is disabled, with
+the reason as its title, on a processor without AVX2.
+
+**Out of scope:** dictating into Terminal, text that appears while you speak, a
+custom vocabulary and rewriting what was said.

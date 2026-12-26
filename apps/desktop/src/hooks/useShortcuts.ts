@@ -23,8 +23,11 @@ export function useKeymap(): Keymap {
 
 /** What a call site does when its action fires. Absent means "not mine" — a
  *  handler map is a subset, so the shell and the tab strip can each claim the
- *  actions they own without knowing about the other's. */
-type ShortcutHandlers = Partial<Record<ShortcutAction, (digit?: number) => void>>;
+ *  actions they own without knowing about the other's. `event` is the key press,
+ *  and absent when the command palette ran the action. */
+type ShortcutHandlers = Partial<
+	Record<ShortcutAction, (digit?: number, event?: KeyboardEvent) => void>
+>;
 
 interface ShortcutOptions {
 	/** Only fire while this element, or something inside it, has focus. How a
@@ -78,7 +81,7 @@ export function useShortcuts(handlers: ShortcutHandlers, options: ShortcutOption
 			if (!hotkey) continue;
 			defs.push({
 				hotkey,
-				callback: () => handlersRef.current[spec.action]?.(),
+				callback: (event) => handlersRef.current[spec.action]?.(undefined, event),
 				options: { ignoreInputs: !spec.overTerminal },
 			});
 		}

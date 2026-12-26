@@ -1,3 +1,4 @@
+import type { Microphone, SpeechModelId } from '@factorai/types';
 import type { KeymapOverrides } from '@lib/keymap';
 import type { NotificationKindOverrides } from '@lib/notifications';
 import type { ThemePref } from '@lib/theme';
@@ -111,6 +112,16 @@ interface PrefsState {
 	 *  queried anyway, and the tab explains why. Renderer-only, since only the
 	 *  renderer decides whether to ask (ADR-0013). */
 	showPullRequests: boolean;
+	/** Offer dictation in Chat (F35): the microphone button and its shortcut.
+	 *  **On by default**: nothing listens, and nothing is downloaded, before the
+	 *  human asks. Rust is handed the three below with each dictation. */
+	dictationEnabled: boolean;
+	dictationModel: SpeechModelId;
+	/** The language spoken, as Whisper codes it. Null lets the model tell. */
+	dictationLanguage: string | null;
+	/** Null for the system's default. With its name, so that Settings can still
+	 *  say which one it was while it is unplugged. */
+	dictationMicrophone: Microphone | null;
 
 	/** The diff footer's own toggle (F13), which sets the same value the Editor
 	 *  section defaults: flipping it there is a choice about how you read diffs,
@@ -150,6 +161,10 @@ const DEFAULT_PREFS: Prefs = {
 	// Nothing overridden: each kind's default is its row in `NOTIFICATION_KINDS`.
 	notifyKinds: {},
 	showPullRequests: true,
+	dictationEnabled: true,
+	dictationModel: 'parakeet',
+	dictationLanguage: null,
+	dictationMicrophone: null,
 };
 
 export const usePrefsStore = create<PrefsState>()(
@@ -185,6 +200,10 @@ export const usePrefsStore = create<PrefsState>()(
 				notifyEnabled: s.notifyEnabled,
 				notifyKinds: s.notifyKinds,
 				showPullRequests: s.showPullRequests,
+				dictationEnabled: s.dictationEnabled,
+				dictationModel: s.dictationModel,
+				dictationLanguage: s.dictationLanguage,
+				dictationMicrophone: s.dictationMicrophone,
 			}),
 		},
 	),
@@ -207,5 +226,9 @@ export function currentPrefs(): Prefs {
 		notifyEnabled: s.notifyEnabled,
 		notifyKinds: s.notifyKinds,
 		showPullRequests: s.showPullRequests,
+		dictationEnabled: s.dictationEnabled,
+		dictationModel: s.dictationModel,
+		dictationLanguage: s.dictationLanguage,
+		dictationMicrophone: s.dictationMicrophone,
 	};
 }

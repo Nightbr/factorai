@@ -22,6 +22,11 @@ desktop = [
   "dep:tauri-plugin-notification",
   "dep:webkit2gtk",
   "dep:gtk",
+  "dep:transcribe-cpp",
+  "dep:cpal",
+  "dep:block2",
+  "dep:objc2",
+  "dep:objc2-av-foundation",
 ]
 
 [lib]
@@ -101,6 +106,10 @@ tempfile = "3"
 # implementation of the same thing.
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Dictation (F35, ADR-0105): the speech engine, C++ built with CMake, and the
+# microphone. `.cargo/config.toml` holds the engine's CPU floor.
+transcribe-cpp = { optional = true, version = "0.6.0" }
+cpal = { optional = true, version = "0.18.2" }
 
 # WebKitGTK's `web-process-terminated`, which is the only warning we get that
 # the renderer has died (ADR-0059). The same version wry already builds — the
@@ -126,6 +135,10 @@ zbus = { version = "6", default-features = false }
 # to read the system's certificates.
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework = "3"
+# Asking for the microphone (F35). The versions tauri already builds.
+block2 = { optional = true, version = "0.6.2" }
+objc2 = { optional = true, version = "0.6.4" }
+objc2-av-foundation = { optional = true, version = "0.3.2", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
 
 # ConPTY, kill-on-close jobs and private IDE lockfiles (ADR-0098).
 [target.'cfg(windows)'.dependencies]

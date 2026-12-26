@@ -19,7 +19,7 @@ Install and sign in to [Claude Code](https://claude.com/claude-code) (`claude au
 
 | Platform | What you get |
 | --- | --- |
-| macOS | Universal `.dmg` (Apple Silicon and Intel), signed and notarized. Drag `factorai.app` to Applications. |
+| macOS | Universal `.dmg` (Apple Silicon and Intel), signed and notarized, for macOS 11 or later. Drag `factorai.app` to Applications. |
 | Linux | x86-64 `.AppImage`. Make it executable and run it. Needs glibc 2.39+: Ubuntu 24.04+, Debian 13+, Fedora 40+. |
 | Windows x64 | Run `factorai_<version>_x64-setup.exe` on Windows 10 21H2 or Windows 11 with WebView2. It installs for your user. WSL 2 is optional. |
 

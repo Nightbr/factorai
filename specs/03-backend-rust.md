@@ -386,6 +386,19 @@ chat_question_input(session_id: String, observed: TerminalOutputAck, call_id: St
 // step. Paste one quoted path without Enter. Submit only after the last
 // image, on a fresh output position with the same PTY and ready prompt.
 chat_image_input(session_id: String, observed: TerminalOutputAck, batch: ChatImageBatch) -> ()
+
+// dictation (F35, ADR-0105). Desktop only: `services::dictation` is Tauri state
+// of its own, outside `AppState`, and a WSL window answers these itself.
+// A model is parakeet | whisper.
+dictation_status() -> DictationStatus          // models: [{ id, state: missing | downloading | ready, received_bytes, size_bytes }], unsupported?
+dictation_microphones() -> Vec<Microphone>     // { id, name } of those connected. Opens none
+dictation_download_model(model) -> ()          // resolves when it is there, or was cancelled
+dictation_cancel_download(model) -> ()
+dictation_delete_model(model) -> ()            // ends a dictation that is using it
+dictation_start(id: String, options: DictationOptions) -> () // resolves once the microphone is live. `id` is the renderer's; options: model, language?, microphone?
+dictation_stop(id: String) -> String           // what was said, empty when nothing was
+dictation_cancel(id: Option<String>) -> ()     // None: whichever there is, for a renderer that has just loaded
+
 terminal_output_ack(acks: Vec<TerminalOutputAck>) -> ()
 terminal_output_resume(ids: Vec<TerminalId>, epoch: String) -> ()
 terminal_output_focus(id: TerminalId) -> ()
@@ -601,6 +614,9 @@ ensure_single_instance_for_update() -> ()
 | `terminal:data`        | `{ id, epoch, through, bytesB64: base64 }`              | TerminalManager     |
 | `terminal:status`      | `{ id, status, attention, signal, lastActivity }`       | TerminalManager     |
 | `terminal:exit`        | `{ id, code, killed }`               | TerminalManager     |
+| `dictation:level`      | `{ id, level }` | the microphone, every 80 ms while it is open; `level` is 0 to 1 (F35) |
+| `dictation:ended`      | `{ id }` | the microphone closed by itself. `dictation_stop` still answers (F35) |
+| `dictation:model`      | `DictationStatus` | every change to a speech model, and a download five times a second (F35) |
 | `session:adopted`      | `{ id, provisional, adopted, projectId }` | TerminalManager — a Codex session took its agent's id (F30, ADR-0062) |
 | `session:worktree`     | `{ sessionId, path, branch }`        | IDE bridge (F21)    |
 | `routine:fire`         | `{ routineId, routineName, projectId, sessionId, prompt, cwd, openTab }` | RoutineRunner (F22). `openTab` is already resolved against the app-wide default (ADR-0076) |

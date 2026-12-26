@@ -640,6 +640,11 @@ too loud for a mark repeated once per expanded project.
   reads as ours in colour and as Monaco in density, deliberately, and it is the
   only control in the app that does.
 
+- **A choice whose options carry their own actions** is a list of bordered rows,
+  6px apart, not a select: a radio glyph, the name at 14px, what it is for at
+  12px muted, and the action at the end. The chosen row takes the question card's
+  amber border and wash. Settings' two speech models are the one use.
+
 ### Menus (Dropdown and Context)
 
 - **Row:** 28px, 4px vertical padding, a 28px indicator gutter on the left, 4px
@@ -775,7 +780,11 @@ Truncate branch, profile and checkout names before session controls.
 Keep the composer on the same measure below
 the scroll region, with a single focus ring around the field and its
 actions. File references use the chip shape and expose their full path
-on hover. An attached image shows a small, uncropped thumbnail next to
+on hover. While dictating, the actions' row becomes the dictation's, at the same
+height: a primary microphone, its state, a 4px level bar in primary on the
+secondary fill, the time in tabular figures, then Cancel and Done. The bar
+follows the voice and nothing else in the row moves. A notice about dictation
+is one 28px line above the composer, with its action at the end. An attached image shows a small, uncropped thumbnail next to
 its name. Use the same removal control as a reference and identify images
 from outside the checkout in a second line.
 
