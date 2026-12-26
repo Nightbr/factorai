@@ -1,7 +1,7 @@
-import type { AgentId, ChatRow, UnreadSession } from '@factorai/types';
+import type { AgentId, ChatPage, ChatRow, UnreadSession } from '@factorai/types';
 import { Button, IconButton, cn } from '@factorai/ui';
-import { useQuery } from '@tanstack/react-query';
-import { ArrowDown, ChevronUp, Copy, MessageSquare, User } from 'lucide-react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { ArrowDown, Copy, MessageSquare, User } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatLinks, UserMessage } from './ChatLinks';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -9,6 +9,7 @@ import { QuestionCard, UnrecordedQuestion } from './QuestionCard';
 import { TaskNotice } from './TaskNotice';
 import { ToolGroup, type ToolEntry } from './ToolActivity';
 import { copy } from './copy';
+import { joinPage, prependPage } from './timeline';
 import { describeCall } from './tools';
 import { useTerminalStore } from '@store/terminalStore';
 import { emptyDraft, useChatStore } from '@store/chatStore';
@@ -168,10 +169,8 @@ interface Props {
 }
 
 export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Props) {
-	const [pages, setPages] = useState<number[]>([]);
 	const [following, setFollowing] = useState(true);
-	// Held here and not in each row: a call that joins a run changes parent, and
-	// a page the reader comes back to is mounted again.
+	// Held here and not in each row: a call that joins a run changes parent.
 	const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
 	const onOpen = useCallback((keys: string[], open: boolean) => {
 		setOpened((now) => {
@@ -184,7 +183,6 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 			return next;
 		});
 	}, []);
-	const before = pages.at(-1) ?? null;
 	const working = useTerminalStore((s) => s.bySession[sessionId]?.status === 'working');
 	const questionTerminal = useTerminalStore((s) => {
 		const live = s.bySession[sessionId];
@@ -192,42 +190,85 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 	});
 	const unread = useUnreadSession(sessionId);
 	const pane = useRef<HTMLDivElement>(null);
+	/** The scroll height before earlier messages joined. */
+	const height = useRef<number | null>(null);
+	const client = useQueryClient();
+	const queryKey = ['chat', projectId, sessionId];
 	const history = useQuery({
-		queryKey:
-			before === null ? ['chat', projectId, sessionId] : ['chat-history', sessionId, before],
-		queryFn: () => cmd.readChat(sessionId, before),
-		enabled: indexed && (before !== null || following),
+		queryKey,
+		queryFn: () => cmd.readChat(sessionId, null),
+		enabled: indexed && following,
 		retry: false,
 		gcTime: 0,
-		refetchOnWindowFocus: before === null,
+		refetchOnWindowFocus: true,
+		structuralSharing: (held, next) => joinPage(held as ChatPage | undefined, next as ChatPage),
 	});
 	const page = history.data;
 	const blocks = useMemo(() => toBlocks(page?.rows ?? []), [page]);
 	// On the first Codex turn, adoption and the index event can both arrive
 	// before the question lands in the rollout. Catch up only while a
-	// blocking question is missing from the page the user is following (F3).
+	// blocking question is missing from the conversation the user follows (F3).
 	const last = page?.rows.at(-1);
 	const missingQuestion =
 		last?.kind !== 'call' ||
 		(last.name !== 'request_user_input' && last.name !== 'AskUserQuestion');
 	// The backend looks the session up in the index before it takes an answer.
-	const unrecorded = indexed && agent === 'claude' && before === null && missingQuestion;
+	const unrecorded = indexed && agent === 'claude' && missingQuestion;
 	const { refetch } = history;
 	useEffect(() => {
-		if (!indexed || !questionTerminal || !following || before !== null || !missingQuestion) return;
+		if (!indexed || !questionTerminal || !following || !missingQuestion) return;
 		const timers = [250, 1000, 3000].map((ms) =>
 			window.setTimeout(() => void refetch({ cancelRefetch: false }), ms),
 		);
 		return () => timers.forEach((timer) => clearTimeout(timer));
-	}, [before, following, indexed, missingQuestion, questionTerminal, refetch]);
-	const earlier = page?.before;
+	}, [following, indexed, missingQuestion, questionTerminal, refetch]);
+	const before = page?.before ?? null;
+	const top = useRef<HTMLDivElement>(null);
+	const {
+		mutate: loadEarlier,
+		isPending: loadingEarlier,
+		error: earlierError,
+	} = useMutation({
+		mutationFn: (boundary: number) => cmd.readChat(sessionId, boundary),
+		onSuccess: (earlier, boundary) => {
+			const held = client.getQueryData<ChatPage>(queryKey);
+			// The latest page can have replaced what this one was read for.
+			if (held?.before !== boundary) return;
+			height.current = pane.current?.scrollHeight ?? null;
+			// The latest page was not read again, so this must not look fresh to a
+			// reader who comes back to the end.
+			client.setQueryData(queryKey, prependPage(held, earlier), { updatedAt: 0 });
+		},
+	});
+	// Earlier messages join before the reader reaches the top, and until they
+	// fill the pane. Each read observes again, because a page with little to
+	// show leaves the marker in view.
+	useEffect(() => {
+		const marker = top.current;
+		if (before === null || !marker || loadingEarlier || earlierError) return;
+		const observer = new IntersectionObserver(
+			([entry]) => {
+				if (entry.isIntersecting) loadEarlier(before);
+			},
+			{ root: pane.current, rootMargin: '400px 0px' },
+		);
+		observer.observe(marker);
+		return () => observer.disconnect();
+	}, [before, earlierError, loadEarlier, loadingEarlier]);
 	const latest = page?.rows
 		.slice()
 		.reverse()
 		.find((r) => r.kind === 'assistant');
 	useLayoutEffect(() => {
 		const el = pane.current;
-		if (!el || !following) return;
+		const was = height.current;
+		height.current = null;
+		if (!el) return;
+		if (!following) {
+			// Keep the reader's place. WebKit does not anchor the scroll itself.
+			if (was !== null) el.scrollTop += el.scrollHeight - was;
+			return;
+		}
 		const follow = () => {
 			el.scrollTop = el.scrollHeight;
 		};
@@ -240,14 +281,11 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 	useLayoutEffect(
 		() =>
 			useChatStore.subscribe((now, previous) => {
-				if (previous.drafts[sessionId]?.pending && now.drafts[sessionId] === emptyDraft) go([]);
+				if (previous.drafts[sessionId]?.pending && now.drafts[sessionId] === emptyDraft)
+					setFollowing(true);
 			}),
 		[sessionId],
 	);
-	function go(next: number[]) {
-		setFollowing(true);
-		setPages(next);
-	}
 	return (
 		<div className="relative min-h-0 flex-1">
 			<div
@@ -255,10 +293,11 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 				role="region"
 				aria-label="Conversation"
 				// Browser scroll anchoring during line reflow can look like a manual
-				// scroll before ResizeObserver pins the latest reply (F3).
+				// scroll before ResizeObserver pins the latest reply (F3). It would
+				// also move the reader twice when earlier messages join.
 				className={cn(
 					'h-full overflow-y-auto overscroll-contain px-3 focus-visible:outline-none',
-					following && '[overflow-anchor:none]',
+					(following || loadingEarlier) && '[overflow-anchor:none]',
 				)}
 				onScroll={(e) => {
 					const el = e.currentTarget;
@@ -266,16 +305,19 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 				}}
 			>
 				<div className="mx-auto flex min-h-full max-w-3xl select-text flex-col gap-2 py-3">
-					{earlier != null && (
-						<Button
-							className="self-center text-xs"
-							variant="quiet"
-							size="sm"
-							onClick={() => go([...pages, earlier])}
-						>
-							<ChevronUp />
-							Earlier messages
-						</Button>
+					{before !== null && (
+						<div ref={top} className="text-center text-xs text-muted-foreground">
+							{earlierError ? (
+								<div role="alert">
+									Could not read earlier messages. {reasonOf(earlierError)}
+									<Button variant="quiet" size="sm" onClick={() => loadEarlier(before)}>
+										Retry
+									</Button>
+								</div>
+							) : (
+								'Loading earlier messages…'
+							)}
+						</div>
 					)}
 					{page?.skipped && (
 						<p className="text-center text-xs text-muted-foreground">
@@ -292,17 +334,14 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 					) : history.isLoading ? (
 						<p className="m-auto text-muted-foreground text-sm">Loading conversation…</p>
 					) : (
-						!page?.rows.length && (
+						!page?.rows.length &&
+						before === null && (
 							<div className="m-auto flex flex-col items-center gap-2 text-center">
 								<MessageSquare className="size-6 text-muted-foreground" />
 								<p className="text-sm font-medium">
-									{earlier
-										? 'No messages on this page'
-										: working
-											? 'Waiting for the conversation…'
-											: 'Start a conversation'}
+									{working ? 'Waiting for the conversation…' : 'Start a conversation'}
 								</p>
-								{!earlier && !working && (
+								{!working && (
 									<p className="text-sm text-muted-foreground">
 										Ask {agentName(agent) || 'the agent'} a question. Drop files on the message or
 										type @ to attach.
@@ -321,10 +360,10 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 										agent={agent}
 										row={block.message}
 										continued={block.continued}
-										activity={before === null && block.message === latest ? unread : undefined}
+										activity={block.message === latest ? unread : undefined}
 									/>
 								);
-							const current = before === null && block === blocks.at(-1);
+							const current = block === blocks.at(-1);
 							const group = (
 								<ToolGroup
 									key={block.key}
@@ -359,25 +398,14 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 							terminalId={questionTerminal}
 						/>
 					)}
-					{before !== null && (
-						<Button
-							className="self-center text-xs"
-							variant="quiet"
-							size="sm"
-							onClick={() => go(pages.slice(0, -1))}
-						>
-							Newer messages
-							<ArrowDown />
-						</Button>
-					)}
 				</div>
 			</div>
-			{(!following || before !== null) && (
+			{!following && (
 				<Button
 					className="absolute bottom-3 right-6 gap-1 text-xs"
 					size="sm"
 					variant="outline"
-					onClick={() => go([])}
+					onClick={() => setFollowing(true)}
 				>
 					<ArrowDown />
 					Latest

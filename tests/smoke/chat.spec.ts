@@ -43,6 +43,24 @@ function fixture() {
 	};
 }
 
+/** Replies `from` to `to`, each a few lines tall. */
+const replies = (from: number, to: number) =>
+	Array.from({ length: to - from }, (_, i) =>
+		row(`${from + i}`, 'assistant', `Reply ${from + i}.\n\nFirst line.\n\nSecond line.`),
+	);
+
+/** Sixty replies in three pages, the latest taller than the pane. */
+function longFixture() {
+	return {
+		...fixture(),
+		chatPages: {
+			[session]: { before: 40, skipped: false, rows: replies(40, 60) },
+			[`${session}:40`]: { before: 20, skipped: false, rows: replies(20, 40) },
+			[`${session}:20`]: { before: null, skipped: false, rows: replies(0, 20) },
+		},
+	};
+}
+
 /** The header's view select. Its name is part of the one in Settings. */
 const view = (page: Page) => page.getByRole('combobox', { name: 'Session view', exact: true });
 
@@ -51,8 +69,8 @@ async function showView(page: Page, name: 'Terminal' | 'Chat') {
 	await page.getByRole('option', { name, exact: true }).click();
 }
 
-async function start(page: Page) {
-	await installMockBridge(page, fixture());
+async function start(page: Page, data: TestFixture = fixture()) {
+	await installMockBridge(page, data);
 	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 	await showView(page, 'Chat');
@@ -118,7 +136,7 @@ test('@smoke the Chat default leaves a sub-agent read-only on a direct link', as
 	expect(await calls(page, 'read_chat')).toHaveLength(0);
 });
 
-test('@smoke Chat reads and pages a conversation while one terminal keeps receiving output', async ({
+test('@smoke Chat reads a whole conversation while one terminal keeps receiving output', async ({
 	page,
 }) => {
 	await start(page);
@@ -134,9 +152,8 @@ test('@smoke Chat reads and pages a conversation while one terminal keeps receiv
 	await expect(chat.locator('details')).toHaveCount(1);
 	await chat.locator('summary').click();
 	await expect(chat.locator('details')).toContainText('const ttl = 60');
-	await chat.getByText('Earlier messages').click();
-	await expect(chat).toContainText('Look at middleware.');
-	await chat.getByText('Newer messages').click();
+	// The latest page does not fill the pane, so the one before it joins it.
+	await expect(chat.getByRole('article').first()).toContainText('Look at middleware.');
 	await expect(chat.locator('strong')).toHaveText('token');
 	await page.evaluate(
 		(id) => window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa('still connected') }),
@@ -146,6 +163,62 @@ test('@smoke Chat reads and pages a conversation while one terminal keeps receiv
 	await expect(page.locator('.xterm-rows').first()).toContainText('still connected');
 	expect(await calls(page, 'terminal_spawn')).toHaveLength(1);
 	expect(await calls(page, 'terminal_kill')).toHaveLength(0);
+});
+
+test('@smoke earlier messages join the conversation and keep the reader in place', async ({
+	page,
+}) => {
+	await start(page, longFixture());
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const reply = (n: number) => chat.getByText(`Reply ${n}.`, { exact: true });
+	const scroll = (top: number) => chat.evaluate((el, top) => el.scrollTo({ top }), top);
+	const boundaries = async () => (await calls(page, 'read_chat')).map((args) => args?.before);
+	await expect(reply(59)).toBeInViewport();
+	expect(new Set(await boundaries())).toEqual(new Set([null]));
+
+	// The read starts before the top, and what is on screen does not move.
+	const top = (el: Element) => el.getBoundingClientRect().top;
+	await scroll(300);
+	const place = await reply(43).evaluate(top);
+	await expect(reply(20)).toBeAttached();
+	expect(Math.abs((await reply(43).evaluate(top)) - place)).toBeLessThan(2);
+	await expect(reply(40)).toHaveCount(1);
+	await expect(chat.getByText('Claude Code', { exact: true })).toHaveCount(1);
+
+	// The latest page moves on. The reader who returns still has one timeline.
+	await page.evaluate(
+		({ projectId, session, rows }) => {
+			const pages = window.__FACTORAI_TEST__?.chatPages;
+			if (pages) pages[session] = { before: 50, skipped: false, rows };
+			window.__FACTORAI_EMIT__?.('sessions:changed', { projectId });
+		},
+		{ projectId: FOO_ID, session, rows: replies(50, 70) },
+	);
+	await expect(reply(69)).toHaveCount(0);
+	await chat.locator('..').getByRole('button', { name: 'Latest' }).click();
+	await expect(reply(69)).toBeInViewport();
+	await expect(reply(45)).toHaveCount(1);
+	await expect(reply(20)).toHaveCount(1);
+
+	// A failed read says so and waits for the reader.
+	const fail = (reason?: string) =>
+		page.evaluate((reason) => {
+			const data = window.__FACTORAI_TEST__;
+			if (data) data.commandFails = reason ? { read_chat: { kind: 'Io', message: reason } } : {};
+		}, reason);
+	await fail('The disk is gone');
+	await scroll(0);
+	await expect(chat.getByRole('alert')).toContainText('The disk is gone');
+	const reads = (await boundaries()).length;
+	await scroll(200);
+	await scroll(0);
+	expect(await boundaries()).toHaveLength(reads);
+	await fail();
+	await chat.getByRole('button', { name: 'Retry' }).click();
+	await expect(reply(0)).toBeAttached();
+	await expect(chat.getByRole('alert')).toHaveCount(0);
+	await expect(chat.getByText('Loading earlier messages…')).toHaveCount(0);
+	await expect(chat.getByRole('article')).toHaveCount(70);
 });
 
 test('@smoke Chat colours code like the viewer and copies it unchanged', async ({ page }) => {
@@ -636,6 +709,7 @@ test('@smoke a background task and a command the human ran do not read as typed 
 }) => {
 	const data = fixture();
 	const summary = 'Background command "Run the suite" completed (exit code 0)';
+	data.chatPages[session].before = null;
 	data.chatPages[session].rows = [
 		row('1', 'user', '!git pull'),
 		row('2', 'result', 'Already up to date.'),
@@ -1441,20 +1515,22 @@ test('@smoke Codex cannot send early, and an old note is removed before a new ch
 });
 
 test('@smoke sending from older history returns to the latest conversation', async ({ page }) => {
-	await start(page);
+	await start(page, longFixture());
 	await status(page);
-	await page.getByText('Earlier messages').click();
 	const chat = page.getByRole('region', { name: 'Conversation' });
-	await expect(chat).toContainText('Look at middleware.');
+	const latest = chat.getByText('Reply 59.', { exact: true });
+	await expect(latest).toBeInViewport();
+	await chat.evaluate((el) => el.scrollTo({ top: 0 }));
+	await expect(chat.getByText('Reply 20.', { exact: true })).toBeAttached();
 	await page.evaluate(
 		(projectId) => window.__FACTORAI_EMIT__?.('sessions:changed', { projectId }),
 		FOO_ID,
 	);
-	await expect(chat).toContainText('Look at middleware.');
+	await expect(latest).not.toBeInViewport();
 	const field = page.getByRole('textbox', { name: 'Message' });
 	await field.fill('Show me the fix');
 	await field.press('Enter');
-	await expect(chat.locator('strong')).toHaveText('token');
+	await expect(latest).toBeInViewport();
 	expect(await calls(page, 'send_chat')).toHaveLength(1);
 });
 

@@ -16,7 +16,7 @@ use crate::agents::codex;
 use crate::error::{AppError, AppResult};
 
 const WINDOW: u64 = 1024 * 1024;
-/// How far a window with nothing to show may widen. Claude Code writes a tool's
+/// How far a window may widen to fill its page. Claude Code writes a tool's
 /// image twice in one record, so a screenshot can be longer than `WINDOW` (F3).
 const RECORD: u64 = 16 * WINDOW;
 /// Messages on a page. Each one is parsed as Markdown.
@@ -24,6 +24,9 @@ const PAGE: usize = 24;
 /// Rows on a page, tool calls included. Chat folds those into a line per run,
 /// so a page cut at 24 rows of tools was a page with nothing to read (F3).
 const ROWS: usize = 96;
+/// Rows a page may reach so that it starts at a message. A run of tools cut in
+/// two reads as two runs (F3).
+const RUN: usize = 2 * ROWS;
 const TEXT: usize = 16 * 1024;
 const MAX_IMAGE: u64 = 8 * 1024 * 1024;
 /// Where pasted images wait to be sent, in the app's data directory.
@@ -591,15 +594,22 @@ pub fn read(path: &Path, rollout: bool, before: Option<u64>) -> AppResult<ChatPa
 	let end = before.unwrap_or(length).min(length);
 	let mut window = WINDOW;
 	loop {
-		let page = read_window(&mut file, rollout, end, window)?;
-		if !page.rows.is_empty() || page.before.is_none() || window >= RECORD {
+		let (page, full) = read_window(&mut file, rollout, end, window)?;
+		if full || page.before.is_none() || window >= RECORD {
 			return Ok(page);
 		}
 		window *= 4;
 	}
 }
 
-fn read_window(file: &mut File, rollout: bool, end: u64, window: u64) -> AppResult<ChatPage> {
+/// The page that ends at `end`, and whether it stopped because it was full and
+/// not because the window ran out.
+fn read_window(
+	file: &mut File,
+	rollout: bool,
+	end: u64,
+	window: u64,
+) -> AppResult<(ChatPage, bool)> {
 	let start = end.saturating_sub(window);
 	file.seek(SeekFrom::Start(start))?;
 	let mut buf = vec![0; (end - start) as usize];
@@ -607,6 +617,7 @@ fn read_window(file: &mut File, rollout: bool, end: u64, window: u64) -> AppResu
 	let mut rows = Vec::new();
 	let mut messages = 0;
 	let mut skipped = false;
+	let mut full = false;
 	let mut cursor = end;
 	for line in buf.rsplit(|b| *b == b'\n') {
 		let offset = cursor - line.len() as u64;
@@ -620,22 +631,26 @@ fn read_window(file: &mut File, rollout: bool, end: u64, window: u64) -> AppResu
 			break;
 		}
 		let mut batch = project(line, offset, rollout);
-		messages += batch.iter().filter(|r| !matches!(r.kind, Kind::Call | Kind::Result)).count();
-		if !rows.is_empty() && (messages > PAGE || rows.len() + batch.len() > ROWS) {
+		if !rows.is_empty() && rows.len() + batch.len() > RUN {
+			full = true;
 			break;
 		}
-		if batch.len() > ROWS {
-			batch.truncate(ROWS);
+		if batch.len() > RUN {
+			batch.truncate(RUN);
 			skipped = true;
 		}
+		// A record holds one message at most, and it comes before its calls.
+		let message = batch.first().is_some_and(|r| !matches!(r.kind, Kind::Call | Kind::Result));
+		messages += usize::from(message);
 		rows.extend(batch.into_iter().rev());
 		cursor = offset.saturating_sub(1);
-		if messages == PAGE || rows.len() == ROWS {
+		if message && (messages == PAGE || rows.len() >= ROWS) {
+			full = true;
 			break;
 		}
 	}
 	rows.reverse();
-	Ok(ChatPage { rows, before: (cursor > 0).then_some(cursor), skipped })
+	Ok((ChatPage { rows, before: (cursor > 0).then_some(cursor), skipped }, full))
 }
 
 /// One image of a human's message or a tool's result, as a `data:` URL. The
@@ -1127,17 +1142,48 @@ mod tests {
 		let call = json!({"type":"assistant","message":{"role":"assistant","content":[
 			{"type":"tool_use","id":"c","name":"Bash","input":{"command":"ls"}}
 		]}});
-		writeln!(file, "{}", json!({"type":"user","message":{"role":"user","content":"Go"}}))?;
-		for _ in 0..ROWS - 1 {
+		let said = |text: &str| json!({"type":"user","message":{"role":"user","content":text}});
+		writeln!(file, "{}", said("Before"))?;
+		writeln!(file, "{}", said("Go"))?;
+		for _ in 0..ROWS {
+			writeln!(file, "{call}")?;
+		}
+		// The run is longer than a page, and still starts at its message.
+		let page = read(file.path(), false, None)?;
+		assert_eq!(page.rows.len(), ROWS + 1);
+		assert_eq!(page.rows[0].text, "Go");
+		let earlier = read(file.path(), false, page.before)?;
+		assert_eq!(earlier.rows.len(), 1);
+		assert_eq!(earlier.rows[0].text, "Before");
+		for _ in 0..ROWS {
 			writeln!(file, "{call}")?;
 		}
 		let page = read(file.path(), false, None)?;
-		assert_eq!(page.rows.len(), ROWS);
-		assert_eq!(page.rows[0].text, "Go");
-		writeln!(file, "{call}")?;
-		let page = read(file.path(), false, None)?;
-		assert_eq!(page.rows.len(), ROWS);
+		assert_eq!(page.rows.len(), RUN);
 		assert!(page.before.is_some());
+		Ok(())
+	}
+
+	#[test]
+	fn a_few_large_records_do_not_end_a_page_early() -> AppResult<()> {
+		let data = B64.encode(b"\x89PNG\r\n\x1a\n".repeat(WINDOW as usize / 16));
+		let mut file = tempfile::NamedTempFile::new()?;
+		for n in 0..6 {
+			let content = json!([
+				{"type":"text","text":n.to_string()},
+				{"type":"image","source":{"type":"base64","data":data}}
+			]);
+			writeln!(
+				file,
+				"{}",
+				json!({"type":"user","message":{"role":"user","content":content}})
+			)?;
+		}
+		assert!(file.as_file().metadata()?.len() > 3 * WINDOW);
+		let page = read(file.path(), false, None)?;
+		assert_eq!(page.rows.len(), 6);
+		assert_eq!(page.before, None);
+		assert!(!page.skipped);
 		Ok(())
 	}
 

@@ -752,9 +752,18 @@ the terminal connected and preserves scrollback. A sub-agent remains read-only.
 Keep the view per open tab and the unsent draft per session in memory,
 including across Codex id adoption. Opening Chat reads the latest conversation once the session is
 indexed. Follow new records at the bottom, leave a reader of earlier messages
-in place and offer a way back to the latest. Page backwards in bounded windows.
-Widen a window that would show nothing, up to 16 MiB: Claude Code writes a
-tool's image twice in one record, so one screenshot can fill a window.
+in place and offer a way back to the latest.
+
+The conversation is one timeline, read backwards in bounded pages. An earlier
+page joins above the rows on screen and never replaces them. It is read before
+the reader reaches the top, or at once when the rows do not fill the pane, and
+what is on screen does not move. Say so when it cannot be read, and wait for
+the reader to retry. A page starts at a message, so a run of tools is not cut
+in two. Widen a window until its page is full, up to 16 MiB: Claude Code writes
+a tool's image twice in one record, so a few screenshots can fill a window.
+Rows stay when the latest page moves on. When more arrived than one page holds,
+start again from the latest page rather than hide a gap.
+
 Show the speaker and time, render assistant Markdown with the unread reader's
 web link and image rules, and fold tool activity into disclosures. Summarise
 a question in plain language and retain its input in the disclosure. Name the
@@ -854,7 +863,7 @@ answered". Codex has no review, so hold its last answer until the others are
 given. Show the recorded result when it arrives. Claude Code can show a
 question long before it records it. When the record is missing, read the
 question from the live prompt and offer the same card (ADR-0106). Preserve the ordinary
-message draft throughout. No interactive answers on older pages, unmatched
+message draft throughout. No interactive answers on earlier questions, unmatched
 prompts, title-only signals, permission requests or sign-in dialogs.
 On interruption or a changed prompt offer Terminal with no automatic retry.
 

@@ -254,13 +254,14 @@ get_session_tail(session_id: String, limit: usize) -> SessionPage
 // the images the transcript holds, which leave no placeholder in the text. A
 // user row can be images alone, with no text. Never return the image contents
 // here: read_chat_image does, one at a time.
-// A page holds up to 24 messages and 96 rows, tool calls included. A row's
+// A page holds up to 24 messages. It ends at the first message past 96 rows,
+// tool calls included, and at 192 rows whatever they are. A row's
 // text is at most 16 KiB. A longer JSON input has its long fields shortened,
 // so it still parses. failed is Claude's is_error, or what the head of a Codex
 // output says. patch is on the result of an applied edit: Claude's
 // structuredPatch as unified diff hunks.
 // Resolve the indexed file by id. Bound bytes read and text returned. A 1 MiB
-// window with no rows in it widens, up to 16 MiB.
+// window that does not fill its page widens, up to 16 MiB.
 read_chat(session_id: String, before: Option<u64>) -> ChatPage
 // F3. One image of a user or result row, as a data: URL. key is the row's, index its
 // place among that row's images. Reads one record, at most 16 MiB. The type
