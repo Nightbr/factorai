@@ -327,6 +327,7 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 							const group = (
 								<ToolGroup
 									key={block.key}
+									sessionId={sessionId}
 									entries={block.entries}
 									current={current}
 									working={working}

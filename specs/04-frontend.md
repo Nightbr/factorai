@@ -222,8 +222,9 @@ reading Chat. Focus the composer on entry and restore xterm focus on return.
 Keep drafts out of localStorage and PTY output out of React.
 `tools.ts` turns a call into words, a file, a diff or a plan, with no React in
 it. `ToolActivity.tsx` draws the rows and the folded runs. A closed row renders
-no body. `ChatHistory` holds which rows are open, by row key, because a call
-that joins a run changes parent.
+no body, so `OutputImage.tsx` asks for a tool's image only once its row is
+open, and keeps no copy after it closes. `ChatHistory` holds which rows are
+open, by row key, because a call that joins a run changes parent.
 Seed the view from `defaultSessionView` on first visit and discard the
 tab's view on close. A saved preference change leaves open views alone.
 Dictation (F35) is `useDictation` in the composer over `dictationStore`, which

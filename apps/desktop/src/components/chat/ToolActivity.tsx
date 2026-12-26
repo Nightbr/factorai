@@ -20,12 +20,13 @@ import {
 	FileText,
 	Wrench,
 } from 'lucide-react';
-import { memo } from 'react';
+import { memo, type ReactNode } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
 import { HighlightedCode } from '@components/viewer/HighlightedCode';
 import { basename } from '@lib/paths';
 import { useChatFile } from './ChatLinks';
 import { ChatMarkdown } from './ChatMarkdown';
+import { OutputImage } from './OutputImage';
 import { copy } from './copy';
 import { questionsFor, recordedAnswers } from './questions';
 import {
@@ -76,11 +77,14 @@ function Section({
 	truncated,
 	code,
 	prose,
+	images,
 }: {
 	label: string;
 	truncated: boolean;
 	code: Code;
 	prose?: boolean;
+	/** What came back beside the text, or in place of it. */
+	images?: ReactNode;
 }) {
 	const { source, language, firstLine } = code;
 	// Lines that must stay aligned scroll sideways. Everything else wraps.
@@ -102,35 +106,40 @@ function Section({
 					</IconButton>
 				)}
 			</div>
-			<div className="max-h-72 overflow-auto px-2.5 pb-2 text-secondary-foreground">
-				{!source ? (
-					<p className="text-muted-foreground">Nothing recorded</p>
-				) : prose ? (
-					<ChatMarkdown text={source} />
-				) : (
-					<div className="flex min-w-fit gap-3 font-mono leading-relaxed">
-						{firstLine !== undefined && (
-							<div
-								aria-hidden
-								className="shrink-0 select-none whitespace-pre text-right text-muted-foreground/60"
-							>
-								{source
-									.split('\n')
-									.map((_, i) => firstLine + i)
-									.join('\n')}
-							</div>
-						)}
-						<pre
-							className={cn(
-								'm-0',
-								rigid ? 'whitespace-pre' : 'w-0 grow whitespace-pre-wrap [overflow-wrap:anywhere]',
+			{(source || !images) && (
+				<div className="max-h-72 overflow-auto px-2.5 pb-2 text-secondary-foreground">
+					{!source ? (
+						<p className="text-muted-foreground">Nothing recorded</p>
+					) : prose ? (
+						<ChatMarkdown text={source} />
+					) : (
+						<div className="flex min-w-fit gap-3 font-mono leading-relaxed">
+							{firstLine !== undefined && (
+								<div
+									aria-hidden
+									className="shrink-0 select-none whitespace-pre text-right text-muted-foreground/60"
+								>
+									{source
+										.split('\n')
+										.map((_, i) => firstLine + i)
+										.join('\n')}
+								</div>
 							)}
-						>
-							<HighlightedCode source={source} language={language} />
-						</pre>
-					</div>
-				)}
-			</div>
+							<pre
+								className={cn(
+									'm-0',
+									rigid
+										? 'whitespace-pre'
+										: 'w-0 grow whitespace-pre-wrap [overflow-wrap:anywhere]',
+								)}
+							>
+								<HighlightedCode source={source} language={language} />
+							</pre>
+						</div>
+					)}
+				</div>
+			)}
+			{images && <div className="grid justify-items-start gap-2 px-2.5 pb-2.5">{images}</div>}
 		</section>
 	);
 }
@@ -166,10 +175,28 @@ const INPUT_LABELS: Partial<Record<ToolKind, string>> = {
 };
 
 /** Mounted only while the row is open: most calls are never read. */
-function ToolBody({ row, result, call }: ToolEntry & { call: ToolCall }) {
+function ToolBody({
+	row,
+	result,
+	call,
+	sessionId,
+}: ToolEntry & { call: ToolCall; sessionId: string }) {
 	const patch = result?.patch;
 	const input: Code | null = patch ? { source: patch, language: 'diff' } : call.input;
 	const output = outputCode(row, result);
+	const answer = result ?? row;
+	const count = answer.kind === 'result' ? (answer.imageCount ?? 0) : 0;
+	const name = call.file ? basename(call.file) : 'Image';
+	const images = Array.from({ length: count }, (_, index) => (
+		<OutputImage
+			key={index}
+			sessionId={sessionId}
+			rowKey={answer.key}
+			index={index}
+			name={count > 1 ? `${name} (${index + 1} of ${count})` : name}
+			description={call.file ?? call.target}
+		/>
+	));
 	return (
 		<div className="mx-3 mt-1 mb-2 overflow-hidden rounded-md border border-border bg-card text-xs">
 			{call.steps.length > 0 ? (
@@ -186,8 +213,9 @@ function ToolBody({ row, result, call }: ToolEntry & { call: ToolCall }) {
 			{output && call.steps.length === 0 && (
 				<Section
 					label={call.kind === 'agent' ? 'Report' : 'Output'}
-					truncated={(result ?? row).truncated}
+					truncated={answer.truncated}
 					code={output}
+					images={count > 0 && images}
 					prose={call.kind === 'agent' && !result?.failed}
 				/>
 			)}
@@ -203,10 +231,11 @@ function ToolBody({ row, result, call }: ToolEntry & { call: ToolCall }) {
 const ToolRow = memo(function ToolRow({
 	row,
 	result,
+	sessionId,
 	live = false,
 	open,
 	onOpen,
-}: ToolEntry & { live?: boolean; open: boolean; onOpen: OnOpen }) {
+}: ToolEntry & { sessionId: string; live?: boolean; open: boolean; onOpen: OnOpen }) {
 	const call = describeCall(row);
 	const file = useChatFile(call.file, call.line);
 	const state = toolState(row, result, live);
@@ -292,7 +321,7 @@ const ToolRow = memo(function ToolRow({
 						))}
 					</dl>
 				)}
-				{open && <ToolBody row={row} result={result} call={call} />}
+				{open && <ToolBody row={row} result={result} call={call} sessionId={sessionId} />}
 			</details>
 			{/* A sibling of the disclosure, never a child: a control inside a
 			    summary is two controls in one to a screen reader. */}
@@ -316,12 +345,14 @@ const FOLD = 3;
 /** The calls between two messages. Finished ones fold into a sentence. One
  *  that runs, or waits for the human, stays in view (F3). */
 export function ToolGroup({
+	sessionId,
 	entries,
 	current,
 	working,
 	opened,
 	onOpen,
 }: {
+	sessionId: string;
 	entries: ToolEntry[];
 	/** These are the conversation's latest rows. */
 	current: boolean;
@@ -335,6 +366,7 @@ export function ToolGroup({
 		items.map(({ row, result }) => (
 			<ToolRow
 				key={row.key}
+				sessionId={sessionId}
 				row={row}
 				result={result}
 				live={working && waiting.length > 0 && !result}
