@@ -438,6 +438,7 @@ pub fn run() {
 		commands::terminal::shell_name,
 		commands::terminal::app_quit_confirmed,
 		commands::dictation::dictation_status,
+		commands::dictation::dictation_microphones,
 		commands::dictation::dictation_download_model,
 		commands::dictation::dictation_cancel_download,
 		commands::dictation::dictation_delete_model,

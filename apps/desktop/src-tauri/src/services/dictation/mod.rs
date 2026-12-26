@@ -1,4 +1,4 @@
-//! Dictation (F35, ADR-0105): the microphone, a speech model on this computer
+//! Dictation (F35, ADR-0105): a microphone, a speech model on this computer
 //! and the text it hears. Nothing recorded is written to disk or sent anywhere.
 //!
 //! It belongs to the window and not to a host: with a WSL backend the
@@ -15,40 +15,57 @@ use std::sync::Arc;
 use parking_lot::Mutex;
 use tokio::sync::Notify;
 
-pub use microphone::Heard;
+pub use microphone::{microphones, Heard};
 pub use transcriber::ran_as_child;
 
 use crate::commands::off_main;
 use crate::error::{AppError, AppResult};
-use crate::models::DictationStatus;
+use crate::models::{DictationOptions, DictationStatus, SpeechModelId};
 use microphone::Recording;
-use speech_model::{SpeechModel, PARAKEET};
+use speech_model::{SpeechModel, PARAKEET, WHISPER};
 use transcriber::Transcriber;
 
 /// The one dictation there can be. `work` is there while the microphone is: not
 /// yet while it opens, and no longer while the text is made.
 struct Active {
 	id: String,
+	model: SpeechModelId,
 	cancel: Arc<Notify>,
 	work: Option<(Recording, Transcriber)>,
 }
 
 pub struct Dictation {
-	pub model: SpeechModel,
+	/// The recommended one first.
+	models: [SpeechModel; 2],
 	active: Mutex<Option<Active>>,
 }
 
 impl Dictation {
 	pub fn new(data_dir: PathBuf) -> Self {
 		Self {
-			model: SpeechModel::new(data_dir.join("models"), PARAKEET),
+			models: [PARAKEET, WHISPER].map(|m| SpeechModel::new(data_dir.join("models"), m)),
 			active: Mutex::new(None),
 		}
 	}
 
 	pub fn status(&self) -> DictationStatus {
-		let (model, received_bytes, size_bytes) = self.model.status();
-		DictationStatus { model, received_bytes, size_bytes, unsupported: unsupported() }
+		let models = self.models.iter().map(SpeechModel::status).collect();
+		DictationStatus { models, unsupported: unsupported() }
+	}
+
+	pub fn model(&self, id: SpeechModelId) -> AppResult<&SpeechModel> {
+		self.models
+			.iter()
+			.find(|m| m.id() == id)
+			.ok_or_else(|| AppError::NotFound("No such speech model.".into()))
+	}
+
+	/// Delete a model, and end the dictation that is using it.
+	pub fn delete(&self, id: SpeechModelId) -> AppResult<()> {
+		if self.active.lock().as_ref().is_some_and(|a| a.model == id) {
+			self.cancel(None);
+		}
+		self.model(id)?.delete()
 	}
 
 	/// Open the microphone. `id` is the renderer's name for this dictation, so
@@ -56,6 +73,7 @@ impl Dictation {
 	pub async fn start(
 		&self,
 		id: String,
+		options: DictationOptions,
 		notify: impl Fn(Heard) + Send + 'static,
 	) -> AppResult<()> {
 		self.cancel(None);
@@ -63,15 +81,16 @@ impl Dictation {
 			return Err(AppError::Process(reason));
 		}
 		let model = self
-			.model
+			.model(options.model)?
 			.ready()
 			.ok_or_else(|| AppError::NotFound("Download the speech model first.".into()))?;
-		let opening = Active { id: id.clone(), cancel: Arc::default(), work: None };
+		let opening =
+			Active { id: id.clone(), model: options.model, cancel: Arc::default(), work: None };
 		*self.active.lock() = Some(opening);
 		let work = async {
 			off_main(microphone::ask).await?;
-			let transcriber = Transcriber::spawn(&model)?;
-			let recording = off_main(move || Recording::start(notify)).await?;
+			let transcriber = Transcriber::spawn(&model, options.language.as_deref())?;
+			let recording = off_main(move || Recording::start(options.microphone, notify)).await?;
 			Ok((recording, transcriber))
 		};
 		let opened = work.await;
@@ -138,11 +157,15 @@ fn unsupported() -> Option<String> {
 mod tests {
 	use super::*;
 
+	fn options() -> DictationOptions {
+		DictationOptions { model: SpeechModelId::Whisper, language: None, microphone: None }
+	}
+
 	#[tokio::test]
 	async fn without_a_model_nothing_opens_the_microphone() {
 		let tmp = tempfile::tempdir().expect("tempdir");
 		let dictation = Dictation::new(tmp.path().into());
-		assert!(dictation.start("a".into(), |_| ()).await.is_err());
+		assert!(dictation.start("a".into(), options(), |_| ()).await.is_err());
 		assert!(dictation.active.lock().is_none());
 		assert_eq!(dictation.stop("a").await.expect("nothing to stop"), "");
 	}
@@ -150,11 +173,24 @@ mod tests {
 	#[tokio::test]
 	async fn a_late_cancel_does_not_reach_the_next_dictation() {
 		let dictation = Dictation::new(PathBuf::new());
-		let next = Active { id: "next".into(), cancel: Arc::default(), work: None };
+		let model = SpeechModelId::Whisper;
+		let next = Active { id: "next".into(), model, cancel: Arc::default(), work: None };
 		*dictation.active.lock() = Some(next);
 		dictation.cancel(Some("previous"));
 		assert!(dictation.active.lock().is_some());
 		dictation.cancel(None);
+		assert!(dictation.active.lock().is_none());
+	}
+	#[test]
+	fn deleting_a_model_ends_only_the_dictation_that_uses_it() {
+		let tmp = tempfile::tempdir().expect("tempdir");
+		let dictation = Dictation::new(tmp.path().into());
+		let model = SpeechModelId::Whisper;
+		let one = Active { id: "one".into(), model, cancel: Arc::default(), work: None };
+		*dictation.active.lock() = Some(one);
+		dictation.delete(SpeechModelId::Parakeet).expect("delete");
+		assert!(dictation.active.lock().is_some());
+		dictation.delete(model).expect("delete");
 		assert!(dictation.active.lock().is_none());
 	}
 }

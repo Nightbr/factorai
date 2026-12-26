@@ -6,9 +6,10 @@ use std::sync::Arc;
 use serde_json::json;
 use tauri::{AppHandle, Emitter as _, State};
 
+use super::off_main;
 use crate::error::AppResult;
-use crate::models::DictationStatus;
-use crate::services::dictation::{Dictation, Heard};
+use crate::models::{DictationOptions, DictationStatus, Microphone, SpeechModelId};
+use crate::services::dictation::{microphones, Dictation, Heard};
 
 type Service<'a> = State<'a, Arc<Dictation>>;
 
@@ -17,13 +18,22 @@ pub fn dictation_status(dictation: Service<'_>) -> DictationStatus {
 	dictation.status()
 }
 
+#[tauri::command]
+pub async fn dictation_microphones() -> AppResult<Vec<Microphone>> {
+	off_main(microphones).await
+}
+
 /// Returns once the model is there or the download was cancelled. Progress is
 /// `dictation:model`, for the settings row and the composer alike.
 #[tauri::command]
-pub async fn dictation_download_model(app: AppHandle, dictation: Service<'_>) -> AppResult<()> {
+pub async fn dictation_download_model(
+	app: AppHandle,
+	dictation: Service<'_>,
+	model: SpeechModelId,
+) -> AppResult<()> {
 	let service = dictation.inner().clone();
 	dictation
-		.model
+		.model(model)?
 		.download(move || {
 			let _ = app.emit("dictation:model", service.status());
 		})
@@ -31,23 +41,32 @@ pub async fn dictation_download_model(app: AppHandle, dictation: Service<'_>) ->
 }
 
 #[tauri::command]
-pub fn dictation_cancel_download(dictation: Service<'_>) {
-	dictation.model.cancel();
+pub fn dictation_cancel_download(dictation: Service<'_>, model: SpeechModelId) -> AppResult<()> {
+	dictation.model(model)?.cancel();
+	Ok(())
 }
 
 #[tauri::command]
-pub fn dictation_delete_model(app: AppHandle, dictation: Service<'_>) -> AppResult<()> {
-	dictation.cancel(None);
-	dictation.model.delete()?;
+pub fn dictation_delete_model(
+	app: AppHandle,
+	dictation: Service<'_>,
+	model: SpeechModelId,
+) -> AppResult<()> {
+	dictation.delete(model)?;
 	let _ = app.emit("dictation:model", dictation.status());
 	Ok(())
 }
 
 #[tauri::command]
-pub async fn dictation_start(app: AppHandle, dictation: Service<'_>, id: String) -> AppResult<()> {
+pub async fn dictation_start(
+	app: AppHandle,
+	dictation: Service<'_>,
+	id: String,
+	options: DictationOptions,
+) -> AppResult<()> {
 	let of = id.clone();
 	dictation
-		.start(id, move |heard| {
+		.start(id, options, move |heard| {
 			let _ = match heard {
 				Heard::Level(level) => {
 					app.emit("dictation:level", json!({ "id": of, "level": level }))

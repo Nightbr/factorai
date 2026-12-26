@@ -31,11 +31,13 @@ pub struct Transcriber(Child);
 
 impl Transcriber {
 	/// Started with the recording, so the model loads while the human speaks.
-	pub fn spawn(model: &Path) -> AppResult<Self> {
+	/// `language` is a hint for the models that take one.
+	pub fn spawn(model: &Path, language: Option<&str>) -> AppResult<Self> {
 		let mut command = Command::new(std::env::current_exe()?);
 		command
 			.arg(FLAG)
 			.arg(model)
+			.args(language)
 			.stdin(Stdio::piped())
 			.stdout(Stdio::piped())
 			.stderr(Stdio::null())
@@ -73,7 +75,8 @@ pub fn ran_as_child() -> bool {
 		return false;
 	}
 	let Some(model) = args.next() else { return true };
-	let answer = match transcribe(Path::new(&model), std::io::stdin().lock()) {
+	let language = args.next().and_then(|l| l.into_string().ok());
+	let answer = match transcribe(Path::new(&model), language, std::io::stdin().lock()) {
 		Ok(text) => Answer::Text(text),
 		Err(e) => Answer::Error(format!("{e:#}")),
 	};
@@ -83,20 +86,30 @@ pub fn ran_as_child() -> bool {
 	true
 }
 
-fn transcribe(model: &Path, mut input: impl Read) -> anyhow::Result<String> {
+fn transcribe(
+	model: &Path,
+	language: Option<String>,
+	mut input: impl Read,
+) -> anyhow::Result<String> {
 	transcribe_cpp::disable_logging();
 	let model = Model::load(model).context("The speech model could not be opened")?;
+	let whisper = model.arch() == "whisper";
 	let mut session = model.session().context("The speech model could not start")?;
+	let options = RunOptions { language: language.filter(|_| whisper), ..Default::default() };
 	let samples = read_samples(&mut input)?;
 	let mut said = Vec::new();
 	// Under a tenth of a second there is no word, and too little to decode.
 	let shortest = pcm::RATE as usize / 10;
 	for piece in pcm::pieces(&samples).into_iter().filter(|p| p.len() >= shortest) {
-		let heard =
-			session.run(piece, &RunOptions::default()).context("Speech recognition failed")?;
+		// Whisper answers silence with a "Thank you." nobody said, and is sure of
+		// it. Parakeet answers with nothing, and hears better than this check.
+		if whisper && !pcm::has_voice(piece) {
+			continue;
+		}
+		let heard = session.run(piece, &options).context("Speech recognition failed")?;
 		said.push(heard.text.trim().to_owned());
 	}
-	said.retain(|s| !s.is_empty());
+	said.retain(|s| s.contains(char::is_alphanumeric));
 	Ok(said.join(" "))
 }
 
@@ -126,8 +139,8 @@ mod tests {
 
 	#[test]
 	fn a_missing_model_is_a_reason_and_not_a_crash() {
-		let error =
-			transcribe(Path::new("/nowhere/model.gguf"), [].as_slice()).expect_err("no model");
+		let error = transcribe(Path::new("/nowhere/model.gguf"), None, [].as_slice())
+			.expect_err("no model");
 		assert!(error.to_string().contains("could not be opened"), "{error}");
 	}
 }

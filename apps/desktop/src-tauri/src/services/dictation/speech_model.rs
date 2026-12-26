@@ -1,4 +1,4 @@
-//! The speech model on disk (F35): one file, fetched when the human asks.
+//! A speech model on disk (F35): one file, fetched when the human asks.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -11,11 +11,12 @@ use tokio::sync::Notify;
 use tracing::warn;
 
 use crate::error::{AppError, AppResult};
-use crate::models::DictationModel;
+use crate::models::{SpeechModelId, SpeechModelState, SpeechModelStatus};
 
 /// One published file. The revision is in the URL and the hash is checked, so
 /// what runs is what was chosen here whatever the host serves later (ADR-0105).
 pub struct Source {
+	pub id: SpeechModelId,
 	pub url: &'static str,
 	pub file: &'static str,
 	pub bytes: u64,
@@ -25,11 +26,24 @@ pub struct Source {
 /// NVIDIA Parakeet TDT 0.6B v3 (CC BY 4.0), quantized. 25 European languages,
 /// told apart by the model itself.
 pub const PARAKEET: Source = Source {
+	id: SpeechModelId::Parakeet,
 	url: "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/\
 		d8d8c32cb2017c57e5307767343e97870f8a7f53/parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
 	file: "parakeet-tdt-0.6b-v3-Q4_K_M.gguf",
 	bytes: 485_425_504,
 	sha256: "b68557be1e3c40207fd7c4bd9d63f1d3316b963f15325bfb0cc16a8bb0ffd181",
+};
+
+/// OpenAI Whisper large-v3-turbo (MIT), quantized. About a hundred languages,
+/// and much slower than Parakeet without a GPU. The smaller files of the same
+/// model are slower still there, and make more mistakes in French.
+pub const WHISPER: Source = Source {
+	id: SpeechModelId::Whisper,
+	url: "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/\
+		18ada752005f5fddef499256f9a458d0b37a203a/whisper-large-v3-turbo-Q8_0.gguf",
+	file: "whisper-large-v3-turbo-Q8_0.gguf",
+	bytes: 886_381_728,
+	sha256: "257aa7ec9121c22c167d5e2c49e3e76b4ba0e6e27ebc13074eba0a80f8190220",
 };
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
@@ -65,15 +79,23 @@ impl SpeechModel {
 		whole.then_some(path)
 	}
 
-	/// The state, the bytes received and the bytes there are.
-	pub fn status(&self) -> (DictationModel, u64, u64) {
+	pub fn id(&self) -> SpeechModelId {
+		self.source.id
+	}
+
+	pub fn status(&self) -> SpeechModelStatus {
 		let received = self.download.lock().as_ref().map(|d| d.received);
 		let state = match received {
-			Some(_) => DictationModel::Downloading,
-			None if self.ready().is_some() => DictationModel::Ready,
-			None => DictationModel::Missing,
+			Some(_) => SpeechModelState::Downloading,
+			None if self.ready().is_some() => SpeechModelState::Ready,
+			None => SpeechModelState::Missing,
 		};
-		(state, received.unwrap_or(0), self.source.bytes)
+		SpeechModelStatus {
+			id: self.source.id,
+			state,
+			received_bytes: received.unwrap_or(0),
+			size_bytes: self.source.bytes,
+		}
 	}
 
 	/// Fetch the model. Returns when it is there, or when it was cancelled.
@@ -196,7 +218,9 @@ mod tests {
 	}
 
 	fn model(dir: &Path, url: &'static str, bytes: u64) -> SpeechModel {
-		SpeechModel::new(dir.join("models"), Source { url, file: "m.gguf", bytes, sha256: HELLO })
+		let id = SpeechModelId::Parakeet;
+		let source = Source { id, url, file: "m.gguf", bytes, sha256: HELLO };
+		SpeechModel::new(dir.join("models"), source)
 	}
 
 	fn files(dir: &Path) -> usize {
@@ -207,18 +231,19 @@ mod tests {
 	async fn a_verified_file_is_ready_and_can_be_deleted() {
 		let tmp = tempfile::tempdir().expect("tempdir");
 		let model = model(tmp.path(), serve("hello", false), 5);
-		assert_eq!(model.status(), (DictationModel::Missing, 0, 5));
+		assert_eq!(model.status().state, SpeechModelState::Missing);
+		assert_eq!(model.status().size_bytes, 5);
 		let reports = AtomicU32::new(0);
 		let count = || {
 			reports.fetch_add(1, Ordering::Relaxed);
 		};
 		model.download(count).await.expect("download");
 		assert!(reports.load(Ordering::Relaxed) >= 2);
-		assert_eq!(model.status().0, DictationModel::Ready);
+		assert_eq!(model.status().state, SpeechModelState::Ready);
 		assert_eq!(files(tmp.path()), 1);
 		model.delete().expect("delete");
 		model.delete().expect("deleting nothing is fine");
-		assert_eq!(model.status().0, DictationModel::Missing);
+		assert_eq!(model.status().state, SpeechModelState::Missing);
 	}
 
 	#[tokio::test]
@@ -227,7 +252,7 @@ mod tests {
 			let tmp = tempfile::tempdir().expect("tempdir");
 			let model = model(tmp.path(), serve(body, false), 5);
 			assert!(model.download(|| ()).await.is_err(), "{body}");
-			assert_eq!(model.status().0, DictationModel::Missing);
+			assert_eq!(model.status().state, SpeechModelState::Missing);
 			assert_eq!(files(tmp.path()), 0);
 		}
 	}
@@ -237,15 +262,15 @@ mod tests {
 		let tmp = tempfile::tempdir().expect("tempdir");
 		let model = model(tmp.path(), serve("hell", true), 5);
 		let stop = async {
-			while model.status().1 == 0 {
+			while model.status().received_bytes == 0 {
 				tokio::time::sleep(Duration::from_millis(5)).await;
 			}
-			assert_eq!(model.status().0, DictationModel::Downloading);
+			assert_eq!(model.status().state, SpeechModelState::Downloading);
 			model.cancel();
 		};
 		let (outcome, ()) = tokio::join!(model.download(|| ()), stop);
 		outcome.expect("a cancel is not a failure");
-		assert_eq!(model.status().0, DictationModel::Missing);
+		assert_eq!(model.status().state, SpeechModelState::Missing);
 		assert_eq!(files(tmp.path()), 0);
 	}
 }

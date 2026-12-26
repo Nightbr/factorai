@@ -1615,14 +1615,36 @@ pub struct RoutineInput {
 	pub open_tab: Option<bool>,
 }
 
-/// Where the speech model is (F35). Mirrors `@factorai/types` `DictationModel`.
+/// The speech models there are (F35). Mirrors `@factorai/types` `SpeechModelId`.
+#[cfg(feature = "desktop")]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SpeechModelId {
+	Parakeet,
+	Whisper,
+}
+
+/// Where a speech model is (F35). Mirrors `@factorai/types` `SpeechModelState`.
 #[cfg(feature = "desktop")]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub enum DictationModel {
+pub enum SpeechModelState {
 	Missing,
 	Downloading,
 	Ready,
+}
+
+/// One speech model on this computer (F35). Mirrors `@factorai/types`
+/// `SpeechModelStatus`.
+#[cfg(feature = "desktop")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SpeechModelStatus {
+	pub id: SpeechModelId,
+	pub state: SpeechModelState,
+	/// Of the download that is running, 0 without one.
+	pub received_bytes: u64,
+	pub size_bytes: u64,
 }
 
 /// Whether dictation can start, and what is missing if not (F35). Mirrors
@@ -1631,10 +1653,29 @@ pub enum DictationModel {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct DictationStatus {
-	pub model: DictationModel,
-	/// Of the download that is running, 0 without one.
-	pub received_bytes: u64,
-	pub size_bytes: u64,
-	/// Why this computer cannot run the model. `None` when it can.
+	pub models: Vec<SpeechModelStatus>,
+	/// Why this computer cannot run them. `None` when it can.
 	pub unsupported: Option<String>,
+}
+
+/// How to dictate: the renderer's preferences (F35, ADR-0013). Mirrors
+/// `@factorai/types` `DictationOptions`.
+#[cfg(feature = "desktop")]
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DictationOptions {
+	pub model: SpeechModelId,
+	/// The code of the language spoken. `None` lets the model tell.
+	pub language: Option<String>,
+	/// A [`Microphone`]'s id. `None` for the system's default.
+	pub microphone: Option<String>,
+}
+
+/// A microphone there is now (F35). Mirrors `@factorai/types` `Microphone`.
+#[cfg(feature = "desktop")]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Microphone {
+	pub id: String,
+	pub name: String,
 }

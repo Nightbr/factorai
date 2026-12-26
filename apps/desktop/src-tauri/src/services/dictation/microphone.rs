@@ -1,4 +1,4 @@
-//! The system's default microphone, held open for one dictation and no longer.
+//! A microphone, held open for one dictation and no longer.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
@@ -13,6 +13,7 @@ use tracing::warn;
 
 use super::pcm;
 use crate::error::{AppError, AppResult};
+use crate::models::Microphone;
 
 /// A recording stops itself here: a microphone somebody forgot is closed.
 const LONGEST: Duration = Duration::from_secs(5 * 60);
@@ -37,14 +38,18 @@ pub struct Recording {
 
 impl Recording {
 	/// Blocks until the microphone is live, so "listening" is true once shown.
-	pub fn start(notify: impl Fn(Heard) + Send + 'static) -> AppResult<Self> {
+	/// `microphone` is a [`Microphone`]'s id, or none for the system's default.
+	pub fn start(
+		microphone: Option<String>,
+		notify: impl Fn(Heard) + Send + 'static,
+	) -> AppResult<Self> {
 		let samples = Arc::new(Mutex::new(Vec::new()));
 		let (stop, stopped) = channel();
 		let (ready, opened) = channel();
 		let into = samples.clone();
 		let thread = std::thread::Builder::new().name("dictation".into()).spawn(move || {
 			let lost = Arc::new(AtomicBool::new(false));
-			match open(into.clone(), lost.clone()) {
+			match open(microphone.as_deref(), into.clone(), lost.clone()) {
 				// The stream stays on the thread that opened it, which some
 				// platforms ask for, and closes with it.
 				Ok((_stream, rate)) => {
@@ -93,6 +98,27 @@ fn listen(
 	}
 }
 
+fn find(id: &str) -> Option<cpal::Device> {
+	cpal::default_host().device_by_id(&id.parse().ok()?)
+}
+
+/// The microphones there are now. Listing them opens none, and asks nobody.
+pub fn microphones() -> AppResult<Vec<Microphone>> {
+	let devices = cpal::default_host()
+		.input_devices()
+		.map_err(|e| AppError::Process(format!("The microphones could not be listed: {e}")))?;
+	let mut found: Vec<Microphone> = Vec::new();
+	for device in devices {
+		let (Ok(id), Ok(about)) = (device.id(), device.description()) else { continue };
+		let name = about.name().to_owned();
+		// ALSA has several entries for one device.
+		if found.iter().all(|m| m.name != name) {
+			found.push(Microphone { id: id.to_string(), name });
+		}
+	}
+	Ok(found)
+}
+
 fn no_microphone() -> AppError {
 	AppError::Process("No microphone was found.".into())
 }
@@ -102,7 +128,11 @@ type Samples = Arc<Mutex<Vec<f32>>>;
 /// What keeps the samples coming for as long as it is held.
 type Source = Box<dyn std::any::Any>;
 
-fn open(samples: Samples, lost: Arc<AtomicBool>) -> AppResult<(Source, u32)> {
+fn open(
+	microphone: Option<&str>,
+	samples: Samples,
+	lost: Arc<AtomicBool>,
+) -> AppResult<(Source, u32)> {
 	#[cfg(debug_assertions)]
 	if let Some(recording) = stand_in(&samples)? {
 		return Ok((recording, pcm::RATE));
@@ -115,7 +145,11 @@ fn open(samples: Samples, lost: Arc<AtomicBool>) -> AppResult<(Source, u32)> {
 			_ => format!("The microphone could not be opened: {e}"),
 		})
 	};
-	let device = cpal::default_host().default_input_device().ok_or_else(no_microphone)?;
+	// One that is not plugged in today gives way to the default.
+	let device = microphone
+		.and_then(find)
+		.or_else(|| cpal::default_host().default_input_device())
+		.ok_or_else(no_microphone)?;
 	let config = device.default_input_config().map_err(failed)?;
 	let rate = config.sample_rate();
 	let stream = match config.sample_format() {
@@ -271,5 +305,14 @@ mod tests {
 		assert_eq!(heard(Vec::new(), pcm::RATE, true), [Heard::Level(0.0), Heard::Ended]);
 		let forgotten = vec![0.0; LONGEST.as_secs() as usize * 10];
 		assert_eq!(heard(forgotten, 10, false), [Heard::Level(0.0), Heard::Ended]);
+	}
+	/// On a machine without a microphone there is nothing to list.
+	#[test]
+	fn a_listed_microphone_is_found_by_its_id_and_an_unknown_one_is_not() {
+		for microphone in microphones().unwrap_or_default() {
+			assert!(find(&microphone.id).is_some(), "{microphone:?}");
+		}
+		assert!(find("").is_none());
+		assert!(find("unknown:microphone").is_none());
 	}
 }

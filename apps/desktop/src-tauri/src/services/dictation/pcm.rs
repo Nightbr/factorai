@@ -79,10 +79,29 @@ pub fn pieces(mut samples: &[f32]) -> Vec<&[f32]> {
 	out
 }
 
+/// How far above the background a voice stands.
+const VOICE_DB: f32 = 8.0;
+
+/// Whether somebody may be speaking in `samples`: for a tenth of a second they
+/// are well above their own background. Steady noise is not, nor is a click.
+pub fn has_voice(samples: &[f32]) -> bool {
+	let loudness: Vec<f32> =
+		samples.as_chunks::<{ WINDOW / 2 }>().0.iter().map(|w| decibels(w)).collect();
+	let mut sorted = loudness.clone();
+	sorted.sort_by(f32::total_cmp);
+	let Some(background) = sorted.get(sorted.len() / 10) else { return false };
+	let voice = (background + VOICE_DB).max(-60.0);
+	loudness.windows(2).any(|pair| pair.iter().all(|db| *db > voice))
+}
+
 /// How loud `samples` are, from 0 at -60 dB to 1 at -10 dB: the range a voice
 /// moves in, so the meter moves with it.
 pub fn level(samples: &[f32]) -> f32 {
-	((20.0 * rms(samples).max(1e-6).log10() + 60.0) / 50.0).clamp(0.0, 1.0)
+	((decibels(samples) + 60.0) / 50.0).clamp(0.0, 1.0)
+}
+
+fn decibels(samples: &[f32]) -> f32 {
+	20.0 * rms(samples).max(1e-6).log10()
 }
 
 fn rms(samples: &[f32]) -> f32 {
@@ -137,5 +156,30 @@ mod tests {
 		assert_eq!(level(&[0.0; 100]), 0.0);
 		assert!((0.4..0.9).contains(&level(&[0.03; 100])));
 		assert_eq!(level(&[0.9; 100]), 1.0);
+	}
+	#[test]
+	fn a_voice_is_told_from_silence_noise_and_clicks() {
+		let noise = |level: f32| -> Vec<f32> {
+			let mut seed = 1u32;
+			(0..2 * RATE)
+				.map(|_| {
+					seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+					(seed as f32 / u32::MAX as f32 - 0.5) * level
+				})
+				.collect()
+		};
+		assert!(!has_voice(&[]));
+		assert!(!has_voice(&vec![0.0; 2 * RATE as usize]));
+		assert!(!has_voice(&noise(0.001)));
+		assert!(!has_voice(&noise(0.2)));
+
+		let mut click = noise(0.01);
+		click[RATE as usize..][..80].fill(0.5);
+		assert!(!has_voice(&click));
+
+		let mut spoken = noise(0.01);
+		let word = tone(200.0, RATE, 0.2);
+		spoken[RATE as usize..][..word.len()].copy_from_slice(&word);
+		assert!(has_voice(&spoken));
 	}
 }
