@@ -36,6 +36,7 @@ pub mod settings;
 #[cfg_attr(windows, path = "shell_path_windows.rs")]
 pub mod shell_path;
 pub mod shell_words;
+pub mod skills;
 pub mod sops;
 pub mod terminal;
 pub mod terminal_output;

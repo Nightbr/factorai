@@ -423,6 +423,7 @@ pub fn run() {
 		commands::terminal::terminal_output_focus,
 		commands::terminal::terminal_write,
 		commands::terminal::send_chat,
+		commands::terminal::list_skills,
 		commands::terminal::chat_image_input,
 		commands::sessions::chat_question_input,
 		commands::terminal::terminal_resize,

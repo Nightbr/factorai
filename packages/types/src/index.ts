@@ -783,6 +783,20 @@ export interface ChatImageBatch {
 	staged: number;
 }
 
+/** Where a skill comes from. `other` is a source this version does not know. */
+export type SkillSource = 'project' | 'user' | 'plugin' | 'synced' | 'bundled' | 'other';
+
+/** A skill the session's own CLI says it can run (F3, ADR-0106). Mirrors
+ *  `services::skills::Skill`. */
+export interface Skill {
+	/** What the CLI answers to, without the `/` or `$` in front. */
+	name: string;
+	description: string;
+	argumentHint: string | null;
+	aliases: string[];
+	source: SkillSource;
+}
+
 /** One user-directed step for the observed question screen (F3, ADR-0103). */
 export type QuestionInput =
 	| { kind: 'choice'; value: number }

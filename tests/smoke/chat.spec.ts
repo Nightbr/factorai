@@ -1,3 +1,4 @@
+import type { Skill } from '@factorai/types';
 import { expect, test, type Page } from '@playwright/test';
 import {
 	FOO_ID,
@@ -7,6 +8,7 @@ import {
 	fixtureSessionInAWorktree,
 	fixtureTwoSessionsOneProject,
 	installMockBridge,
+	type TestFixture,
 } from './fixtures';
 
 const session = 'session-uuid-001';
@@ -645,6 +647,143 @@ test('@smoke @ lookup walks the tree, attaches with Enter and leaves literal tex
 	await expect(field).toHaveValue('mail me@example.org @vendor/');
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 	expect(await calls(page, 'list_dir')).not.toContainEqual({ path: `${root}/vendor`, root });
+});
+
+const skills: Skill[] = [
+	{
+		name: 'deploy-preview',
+		description: 'Build the branch and post its address.',
+		argumentHint: '[branch]',
+		aliases: [],
+		source: 'project',
+	},
+	{
+		name: 'team:ask-for-help',
+		description: 'Write a question a teammate can answer.',
+		argumentHint: null,
+		aliases: ['ask-for-help'],
+		source: 'plugin',
+	},
+	{
+		name: 'code-review',
+		description: 'Review the current diff.',
+		argumentHint: null,
+		aliases: ['review'],
+		source: 'bundled',
+	},
+];
+
+async function startWithSkills(
+	page: Page,
+	more: Pick<TestFixture, 'skills' | 'commandFails'> = {},
+	agent: 'claude' | 'codex' = 'claude',
+) {
+	await installMockBridge(page, {
+		...fixture(),
+		skills,
+		settings: { agentDefault: agent },
+		...more,
+	});
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await showView(page, 'Chat');
+	await status(page);
+	return {
+		field: page.getByRole('textbox', { name: 'Message' }),
+		list: page.getByRole('listbox', { name: 'Skills' }),
+	};
+}
+
+test('@smoke / lists the skills, filters them and inserts one without sending', async ({
+	page,
+}) => {
+	const { field, list } = await startWithSkills(page);
+	await expect(field).toHaveAttribute('placeholder', /\/ for skills/);
+	expect(await calls(page, 'list_skills')).toHaveLength(0);
+	await field.pressSequentially('Please /');
+	await expect(list.getByRole('option')).toHaveCount(3);
+	const first = list.getByRole('option', { name: /deploy-preview/ });
+	await expect(first).toHaveAttribute('aria-selected', 'true');
+	await expect(first).toContainText('[branch]');
+	await expect(first).toContainText('Project');
+	await expect(first).toContainText('Build the branch and post its address.');
+	await field.press('ArrowUp');
+	await expect(list.getByRole('option', { name: /code-review/ })).toHaveAttribute(
+		'aria-selected',
+		'true',
+	);
+	await field.pressSequentially('rev');
+	await expect(list.getByRole('option')).toHaveCount(2);
+	await expect(list.getByRole('option').first()).toContainText('code-review');
+	await field.press('Enter');
+	await expect(field).toHaveValue('Please /code-review ');
+	await expect(list).toHaveCount(0);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await field.pressSequentially('now, then /ask');
+	await list.getByRole('option', { name: /team:ask-for-help/ }).click();
+	await expect(field).toHaveValue('Please /code-review now, then /team:ask-for-help ');
+	await expect(field).toBeFocused();
+	expect(await calls(page, 'list_skills')).toEqual([{ sessionId: session }]);
+	await field.press('Enter');
+	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
+});
+
+test('@smoke Enter sends a finished skill, a built-in command and a path as typed', async ({
+	page,
+}) => {
+	const { field, list } = await startWithSkills(page);
+	const sent = async (text: string, listed: number) => {
+		const before = (await calls(page, 'send_chat')).length;
+		await field.pressSequentially(text);
+		await expect(list.getByRole('option')).toHaveCount(listed);
+		await field.press('Enter');
+		await expect.poll(() => calls(page, 'send_chat')).toHaveLength(before + 1);
+		expect((await calls(page, 'send_chat'))[before]).toMatchObject({ text });
+		await expect(field).toHaveValue('');
+	};
+	await sent('/deploy-preview', 1);
+	await sent('/compact', 0);
+	// Found inside a name, so it is offered and not chosen.
+	await sent('/help', 1);
+	await sent('/home/alice', 0);
+	await field.pressSequentially('/help');
+	await field.press('Tab');
+	await expect(field).toHaveValue('/team:ask-for-help ');
+	await field.fill('');
+	await field.pressSequentially('/dep');
+	await field.press('Escape');
+	await expect(list).toHaveCount(0);
+	await expect(field).toHaveValue('/dep');
+});
+
+test('@smoke Codex opens the skills with / or $ and always gets $name', async ({ page }) => {
+	const { field, list } = await startWithSkills(page, {}, 'codex');
+	for (const typed of ['/dep', '$dep', '/deploy-preview']) {
+		await field.fill('');
+		await field.pressSequentially(typed);
+		await expect(list.getByRole('option')).toHaveCount(1);
+		await field.press('Enter');
+		await expect(field).toHaveValue('$deploy-preview ');
+	}
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke a skill list that is slow never holds the message', async ({ page }) => {
+	const { field, list } = await startWithSkills(page, { skills: 'pending' });
+	await field.pressSequentially('/deploy');
+	await expect(list).toContainText('Looking up skills…');
+	await field.press('Enter');
+	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
+});
+
+test('@smoke a skill list that fails says why, and typing goes on', async ({ page }) => {
+	const { field, list } = await startWithSkills(page, {
+		commandFails: { list_skills: { kind: 'Process', message: 'Claude Code did not start.' } },
+	});
+	await field.pressSequentially('/deploy');
+	await expect(list).toContainText('Cannot list skills. Claude Code did not start.');
+	await field.press('Enter');
+	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
 });
 
 test('@smoke new records follow the reader, with readable questions and opt-in checkout links', async ({

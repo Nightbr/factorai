@@ -2,6 +2,7 @@ import type {
 	AgentId,
 	IssueScope,
 	ProjectTracker,
+	SessionSummary,
 	SettingKey,
 	Tracker,
 	TrackerChoice,
@@ -45,6 +46,13 @@ export const queryKeys = {
 	/** Every session and routine in the workspace, for the command palette
 	 *  (F32). Fetched when the palette opens, not polled. */
 	paletteItems: () => ['palette-items'] as const,
+	/** What the Chat composer offers for `/` (F3, ADR-0106). Sessions of one
+	 *  agent, profile and folder share an entry. One the index has not seen yet
+	 *  says neither, so it has its own. */
+	skills: (agent: AgentId | null, sessionId: string, session?: SessionSummary) =>
+		session
+			? (['skills', agent, session.projectId, session.profileName, session.cwd] as const)
+			: (['skills', agent, sessionId] as const),
 	session: (sessionId: string, offset: number, limit: number) =>
 		['session', sessionId, offset, limit] as const,
 	sessionTail: (sessionId: string, limit: number) => ['session-tail', sessionId, limit] as const,

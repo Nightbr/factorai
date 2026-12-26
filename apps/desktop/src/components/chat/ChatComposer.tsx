@@ -1,9 +1,10 @@
-import type { AgentId } from '@factorai/types';
+import type { AgentId, SessionSummary } from '@factorai/types';
 import { Button, Textarea, cn } from '@factorai/ui';
 import { ArrowUp, Paperclip, SquareTerminal } from 'lucide-react';
 import { useLayoutEffect, useRef } from 'react';
 import { pooledTerminal } from '@components/terminal/Terminal';
 import { useFileSuggestions } from './useFileSuggestions';
+import { useSkillSuggestions } from './useSkillSuggestions';
 import { useFileDrop } from './ChatFileDrag';
 import { AttachedFiles, stagePickedFiles } from './AttachedFiles';
 import { useImagePreviews } from './AttachedImage';
@@ -27,19 +28,29 @@ function blockedReason(live?: LiveTerminal) {
 
 interface Props {
 	sessionId: string;
+	/** Its row in the index, once it has one. */
+	session?: SessionSummary;
 	root: string | null;
 	agent: AgentId | null;
 	onTerminal: () => void;
 }
 
-export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
+export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Props) {
 	const field = useRef<HTMLTextAreaElement>(null);
 	const sending = useRef<AbortController | null>(null);
 	const draft = useChatStore((s) => s.drafts[sessionId] ?? emptyDraft);
 	const edit = useChatStore((s) => s.edit);
 	const live = useTerminalStore((s) => s.bySession[sessionId]);
 	const reason = blockedReason(live);
-	const suggestions = useFileSuggestions(sessionId, root, field, draft.text);
+	const files = useFileSuggestions(sessionId, root, field, draft.text);
+	const skills = useSkillSuggestions({
+		sessionId,
+		session,
+		agent,
+		running: Boolean(live && live.status !== 'stopped'),
+		field,
+		text: draft.text,
+	});
 	const { setNodeRef, highlighted } = useFileDrop(sessionId, root, draft.pending);
 	const previews = useImagePreviews(draft.mentions);
 	const previewStates = Array.from(previews.values());
@@ -144,21 +155,30 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 						Remove unreadable images. Choose a PNG, JPEG or WebP up to 8 MiB.
 					</p>
 				)}
-				{suggestions.menu}
+				{files.menu}
+				{skills.menu}
 				<Textarea
-					{...suggestions.aria}
-					onBlur={suggestions.close}
-					onSelect={suggestions.onSelect}
+					{...files.aria}
+					{...skills.aria}
+					onBlur={() => {
+						files.close();
+						skills.close();
+					}}
+					onSelect={(e) => {
+						files.onSelect(e);
+						skills.onSelect(e);
+					}}
 					aria-label="Message"
 					ref={field}
 					rows={2}
 					value={draft.text}
 					readOnly={draft.pending}
-					placeholder={`Message ${agentName(agent) || 'the agent'} or type @ for files…`}
+					placeholder={`Message ${agentName(agent) || 'the agent'} or type @ for files, / for skills…`}
 					className="max-h-40 min-h-12 resize-none border-0 bg-transparent p-1 text-sm focus-visible:ring-0 focus-visible:ring-offset-0"
 					onChange={(e) => {
 						edit(sessionId, { text: e.target.value });
-						suggestions.onChange(e.currentTarget);
+						files.onChange(e.currentTarget);
+						skills.onChange(e.currentTarget);
 					}}
 					onKeyDown={(e) => {
 						if (
@@ -170,7 +190,7 @@ export function ChatComposer({ sessionId, agent, onTerminal, root }: Props) {
 							e.metaKey
 						)
 							return;
-						if (suggestions.handleKey(e) || e.key !== 'Enter') return;
+						if (files.handleKey(e) || skills.handleKey(e) || e.key !== 'Enter') return;
 						e.preventDefault();
 						if (!e.repeat) submit();
 					}}

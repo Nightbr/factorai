@@ -67,6 +67,7 @@ import type {
 	UiSnapshot,
 	SidebarOrder,
 	SidebarRow,
+	Skill,
 	AgentId,
 	SessionAdoptedEvent,
 	Spawned,
@@ -162,6 +163,10 @@ export const cmd = {
 	listSessions: (projectId: string) => invoke<SessionSummary[]>('list_sessions', { projectId }),
 	readChat: (sessionId: string, before: number | null) =>
 		invoke<ChatPage>('read_chat', { sessionId, before }),
+	/** The skills a running session can call, from its own CLI (F3, ADR-0106).
+	 *  Starts a process, so ask once and cache. Rejects for a session that is
+	 *  not running or has not reached its first prompt. */
+	listSkills: (sessionId: string) => invoke<Skill[]>('list_skills', { sessionId }),
 	getSessionTail: (sessionId: string, limit?: number) =>
 		invoke<SessionPage>('get_session_tail', { sessionId, limit }),
 	searchSessions: (query: string, projectId?: string, limit?: number) =>
@@ -987,6 +992,8 @@ interface TestFixture {
 	sessionPages?: Record<string, SessionPage>;
 	chatPages?: Record<string, ChatPage>;
 	chatFailure?: string;
+	/** What the session's CLI lists. `'pending'` never answers. */
+	skills?: Skill[] | 'pending';
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };
@@ -1513,6 +1520,9 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				fx?.chatPages?.[key] ?? { rows: [], before: null, skipped: false },
 			) as unknown as T;
 		}
+		case 'list_skills':
+			if (fx?.skills === 'pending') return new Promise<T>(() => {});
+			return (fx?.skills ?? []) as unknown as T;
 		case 'get_session_tail': {
 			const sessionId = String(args?.sessionId ?? '');
 			return (fx?.sessionPages?.[sessionId] ?? {

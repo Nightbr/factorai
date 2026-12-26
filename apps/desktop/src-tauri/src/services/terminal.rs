@@ -51,6 +51,7 @@ use crate::services::osc_status::{
 };
 use crate::services::proc_tree::{self, Background};
 use crate::services::pull_request_links;
+use crate::services::skills::{self, Skill};
 use crate::services::terminal_output::OutputWindow;
 
 pub type TerminalId = String;
@@ -1089,27 +1090,10 @@ impl TerminalManager {
 	/// (F30 § "Add to agent context"). Synchronous and short: the CLI hands the
 	/// message to the running TUI and exits; a failure is the CLI's own words.
 	fn codex_queue(&self, handle: &TerminalHandle, thread: &str, message: &str) -> AppResult<()> {
-		let codex = codex_desc();
-		let bin = match &self.binary_override {
-			Some(p) => p.clone(),
-			None => {
-				let configured = self.user_binary.as_ref().and_then(|cb| cb(codex.id));
-				find_agent_binary(codex, configured.as_deref())?
-			}
-		};
-		let mut cmd = std::process::Command::new(bin);
-		#[cfg(windows)]
-		super::child_env::changes_for_current_env().apply_to_command(&mut cmd);
+		let mut cmd = self.one_shot(handle, codex_desc())?;
 		cmd.args(codex::queue_argv(thread, message))
 			.current_dir(&handle.cwd)
 			.stdin(std::process::Stdio::null());
-		// The same store the session runs under, spelled the same way: the
-		// ambient directory is "no variable", a profile's is the variable.
-		if handle.store_dir == *self.ambient_dir_for(codex) {
-			cmd.env_remove(codex.config_dir_env);
-		} else {
-			cmd.env(codex.config_dir_env, &handle.store_dir);
-		}
 		let out = cmd.output().map_err(|e| AppError::Process(format!("codex queue: {e}")))?;
 		if !out.status.success() {
 			let err = String::from_utf8_lossy(&out.stderr);
@@ -1117,6 +1101,57 @@ impl TerminalManager {
 			return Err(AppError::Process(format!("codex queue failed: {line}")));
 		}
 		Ok(())
+	}
+
+	/// A session's own CLI, to run once without a terminal: the binary a spawn
+	/// would resolve, and the store the session runs under, spelled the same
+	/// way. The ambient directory is "no variable", a profile's is the variable.
+	fn one_shot(
+		&self,
+		handle: &TerminalHandle,
+		agent: &AgentDescriptor,
+	) -> AppResult<std::process::Command> {
+		let mut cmd = std::process::Command::new(self.binary_for(agent)?);
+		super::child_env::changes_for_current_env().apply_to_command(&mut cmd);
+		if handle.store_dir == *self.ambient_dir_for(agent) {
+			cmd.env_remove(agent.config_dir_env);
+		} else {
+			cmd.env(agent.config_dir_env, &handle.store_dir);
+		}
+		Ok(cmd)
+	}
+
+	fn binary_for(&self, agent: &AgentDescriptor) -> AppResult<PathBuf> {
+		match &self.binary_override {
+			Some(p) => Ok(p.clone()),
+			None => {
+				let configured = self.user_binary.as_ref().and_then(|cb| cb(agent.id));
+				find_agent_binary(agent, configured.as_deref())
+			}
+		}
+	}
+
+	/// The skills this session can run, from its own CLI (F3, ADR-0106).
+	///
+	/// **Only for an agent past its startup dialogs.** The process that answers
+	/// loads the folder's settings without asking whether to trust it, and those
+	/// can name a command to run.
+	pub fn list_skills(&self, session_id: &str) -> AppResult<Vec<Skill>> {
+		let (id, handle) = self
+			.terminals
+			.iter()
+			.find(|h| h.agent.is_some() && h.is_session(session_id))
+			.map(|h| (h.key().clone(), Arc::clone(h.value())))
+			.ok_or_else(|| AppError::NotFound("The session is not running.".into()))?;
+		let agent = handle
+			.agent
+			.filter(|_| handle.status.lock().past_startup())
+			.ok_or_else(|| AppError::InvalidInput("The agent is not ready.".into()))?;
+		let mut cmd = self.one_shot(&handle, agent)?;
+		cmd.env_remove("CLAUDE_CODE_SSE_PORT");
+		skills::list(agent, cmd, &handle.cwd, || {
+			handle.killed.load(Ordering::Relaxed) || !self.terminals.contains_key(&id)
+		})
 	}
 
 	/// Re-announce every bridge's current state (F20).
@@ -1539,13 +1574,7 @@ impl TerminalManager {
 		claude_dir: &Path,
 		tools: Option<&AgentToolsServer>,
 	) -> AppResult<Vec<String>> {
-		let bin = match &self.binary_override {
-			Some(p) => p.clone(),
-			None => {
-				let configured = self.user_binary.as_ref().and_then(|cb| cb(agent.id));
-				find_agent_binary(agent, configured.as_deref())?
-			}
-		};
+		let bin = self.binary_for(agent)?;
 		let mut v = vec![bin.to_string_lossy().to_string()];
 		// **Codex takes no id for a new thread** (ADR-0062): it mints one, and
 		// the id is adopted from the title. An id with a rollout is a resume.
@@ -2470,6 +2499,20 @@ impl LiveStatus {
 	fn chat_ready(&self) -> bool {
 		self.status == TerminalStatus::WaitingInput
 			&& matches!(self.source.signal(), Some(Signal::Idle | Signal::Done))
+	}
+
+	/// A root that reported any of these has had its folder trusted. A request
+	/// for permission can be that very dialog (ADR-0082), and a title alone
+	/// cannot tell them apart.
+	fn past_startup(&self) -> bool {
+		self.status != TerminalStatus::Stopped
+			&& match &self.source {
+				Source::Reports { root: Some(root), .. } => {
+					!matches!(root, State::Blocked(reason) if *reason != Attention::Question)
+				}
+				Source::CodexAsked => true,
+				_ => false,
+			}
 	}
 
 	fn new(status: TerminalStatus) -> Self {
@@ -4598,6 +4641,62 @@ mod tests {
 		assert!(send(session).is_err());
 		mgr.kill_all();
 		assert!(send("adopted").is_err());
+		Ok(())
+	}
+
+	/// ADR-0106. The stub answers with its own directory and store, so the test
+	/// sees what a real CLI would load from.
+	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+	#[cfg(unix)]
+	async fn skills_are_listed_only_for_an_agent_past_its_startup() -> AppResult<()> {
+		use std::os::unix::fs::PermissionsExt;
+		let dir = tempfile::tempdir()?;
+		let cli = dir.path().join("claude");
+		let answer = |id: &str, list: &str| {
+			format!(
+				r#"{{"type":"control_response","response":{{"subtype":"success","request_id":"{id}","response":{{"{list}":[{{"name":"%s"}}]}}}}}}\n"#
+			)
+		};
+		let script = format!(
+			"#!/bin/sh\nat=\"$PWD $CLAUDE_CONFIG_DIR$CLAUDE_CODE_SSE_PORT\"\nprintf '{}{}' \"$at\" \"$at\"\ncat\n",
+			answer("commands", "commands"),
+			answer("skills", "skills"),
+		);
+		std::fs::write(&cli, script)?;
+		std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755))?;
+
+		let (mut mgr, _data, _exit) = make_manager();
+		mgr.binary_override = Some(cli);
+		let store = dir.path().join("work-profile");
+		let profile = store.clone();
+		let mgr = mgr.with_profile_dir(Arc::new(move |_, _, _| Some(profile.clone())));
+		let session = "11111111-2222-3333-4444-555555555555";
+		assert!(mgr.list_skills(session).is_err(), "nothing runs");
+		let argv = vec!["/bin/sh".into(), "-c".into(), "sleep 15".into()];
+		let id = mgr
+			.spawn_inner(agent_req(session, "11111111-aaaa-4bbb-8ccc-dddddddddddd"), Some(argv))?;
+		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
+		assert!(mgr.list_skills(session).is_err(), "no report yet");
+		let report = |state| {
+			handle.status.lock().update(
+				Source::Reports { root: Some(state), children: Default::default() },
+				Evidence::NONE,
+				None,
+			);
+		};
+		report(State::Blocked(Attention::Permission));
+		assert!(mgr.list_skills(session).is_err(), "it can be the trust dialog");
+
+		let expected = format!("{} {}", handle.cwd.canonicalize()?.display(), store.display());
+		for state in [State::Idle, State::Working, State::Blocked(Attention::Question)] {
+			report(state);
+			let names: Vec<_> = mgr.list_skills(session)?.into_iter().map(|s| s.name).collect();
+			assert_eq!(names, [expected.as_str()], "{state:?}");
+		}
+		*handle.adopted.lock() = Some("adopted".into());
+		assert_eq!(mgr.list_skills("adopted")?.len(), 1);
+		mgr.kill_all();
+		assert!(mgr.list_skills(session).is_err());
 		Ok(())
 	}
 

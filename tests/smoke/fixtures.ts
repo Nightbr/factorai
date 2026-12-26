@@ -38,6 +38,7 @@ import type {
 	TerminalId,
 	TerminalStatusDto,
 	SidebarRow,
+	Skill,
 	ForgeCliStatus,
 	Issue,
 	IssueAnswer,
@@ -86,6 +87,9 @@ export interface TestFixture {
 	sessionPages?: Record<string, SessionPage>;
 	chatPages?: Record<string, ChatPage>;
 	chatFailure?: string;
+	/** What the session's CLI lists for the composer (F3, ADR-0106).
+	 *  `'pending'` never answers. */
+	skills?: Skill[] | 'pending';
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };

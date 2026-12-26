@@ -136,6 +136,16 @@ pub async fn send_chat(
 	off_main(move || terminals.send_chat(&id, &session_id, &text, &mentions)).await
 }
 
+/// Starts a process and waits for its answer (F3, ADR-0106).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn list_skills(
+	state: State<'_, AppState>,
+	session_id: String,
+) -> AppResult<Vec<crate::services::skills::Skill>> {
+	let terminals = state.terminals.clone();
+	off_main(move || terminals.list_skills(&session_id)).await
+}
+
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chat_image_input(
 	state: State<'_, AppState>,

@@ -526,6 +526,7 @@ function SessionView() {
 								<ChatComposer
 									root={root}
 									sessionId={sessionId}
+									session={session}
 									agent={agent}
 									onTerminal={() => switchView(false)}
 								/>
