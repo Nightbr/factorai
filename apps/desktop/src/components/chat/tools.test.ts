@@ -57,6 +57,14 @@ describe('describeCall', () => {
 		);
 	});
 
+	it('says whose output has no call beside it', () => {
+		const target = (item: ChatRow) => describeCall(item).target;
+		expect(target(result('ok'))).toBe('of an earlier call');
+		const printed = result('{"a":1}', { callId: null });
+		expect(target(printed)).toBe('of your command');
+		expect(outputCode(printed, undefined)?.source).toBe('{"a":1}');
+	});
+
 	it('says what each Codex tool did', () => {
 		expect(words('exec_command', { cmd: 'git status' })).toBe('Ran | git status');
 		expect(words('exec_command', 'ls')).toBe('Ran | ls');

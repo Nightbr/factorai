@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::ide::{protocol::Mention, scope};
+use super::jsonl::{tag_inner, title_display};
 use crate::agents::codex;
 use crate::error::{AppError, AppResult};
 
@@ -289,6 +290,39 @@ fn visible_text(content: &Value) -> String {
 		.join("\n")
 }
 
+/// Claude Code keeps its own messages, and the commands the human ran with what
+/// they printed, as user turns in marker tags. Say what each one is (F3).
+/// `None` means the human typed the text as it stands.
+fn marked_turn(text: &str, origin: &Value) -> Option<(Kind, String)> {
+	let inner = |tag| {
+		let raw = tag_inner(text, tag).unwrap_or_default().trim();
+		raw.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+	};
+	let output = |out, err| {
+		let printed = [inner(out), inner(err)];
+		let printed: Vec<_> = printed.into_iter().filter(|s| !s.is_empty()).collect();
+		Some((Kind::Result, printed.join("\n")))
+	};
+	let (tag, _) = text.strip_prefix('<')?.split_once('>')?;
+	match tag {
+		"command-name" | "command-message" | "bash-input" => {
+			title_display(text).map(|typed| (Kind::User, typed))
+		}
+		// Newer transcripts say who sent a turn. A human can paste any of these.
+		_ if origin["kind"] == "human" => None,
+		"task-notification" => {
+			let summary = inner("summary");
+			let known = !summary.is_empty();
+			Some((Kind::Notice, if known { summary } else { "Background task update".into() }))
+		}
+		"bash-stdout" | "bash-stderr" => output("bash-stdout", "bash-stderr"),
+		"local-command-stdout" | "local-command-stderr" => {
+			output("local-command-stdout", "local-command-stderr")
+		}
+		_ => None,
+	}
+}
+
 fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 	let Ok(record) = serde_json::from_slice::<Value>(line) else { return vec![] };
 	let msg = &record[if rollout { "payload" } else { "message" }];
@@ -371,6 +405,14 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			) || (rollout && text.starts_with("<turn_aborted>")))
 		{
 			add(Kind::Notice, "Turn interrupted".into(), &Value::Null, &Value::Null, false);
+			return rows;
+		}
+		if let Some((kind, text)) =
+			(!rollout).then(|| marked_turn(&text, &record["origin"])).flatten()
+		{
+			if !text.is_empty() {
+				add(kind, text, &Value::Null, &Value::Null, false);
+			}
 			return rows;
 		}
 	}
@@ -730,6 +772,51 @@ mod tests {
 		assert_eq!(interrupted[0].kind, Kind::Notice);
 		let summary = json!({"type":"user","isCompactSummary":true,"message":{"role":"user","content":"internal summary"}});
 		assert!(project(summary.to_string().as_bytes(), 0, false).is_empty());
+	}
+
+	#[test]
+	fn a_turn_claude_code_marked_up_is_not_shown_as_typed() {
+		let turn = |origin: &str, content: &str| {
+			let record = json!({"type":"user","origin":{"kind":origin},
+				"message":{"role":"user","content":content}});
+			project(record.to_string().as_bytes(), 0, false)
+				.into_iter()
+				.map(|row| (row.kind, row.text))
+				.collect::<Vec<_>>()
+		};
+		let finished = "<task-notification>\n<task-id>b1</task-id>\n<status>completed</status>\n\
+			<summary>Background command \"a &amp;&amp; b &gt; c\" completed (exit code 0)</summary>\n\
+			<result>for the agent</result>\n</task-notification>";
+		assert_eq!(
+			turn("task-notification", finished),
+			[(Kind::Notice, "Background command \"a && b > c\" completed (exit code 0)".into())]
+		);
+		assert_eq!(
+			turn("task-notification", "<task-notification>\n</task-notification>"),
+			[(Kind::Notice, "Background task update".into())]
+		);
+		// The human can paste one, and then it is what they said.
+		assert_eq!(turn("human", finished), [(Kind::User, finished.into())]);
+
+		for (marked, typed) in [
+			("<command-name>/compact</command-name>\n<command-message>compact</command-message>\n<command-args></command-args>", "/compact"),
+			("<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>#12\nbriefly</command-args>", "/review #12\nbriefly"),
+			("<bash-input>git pull && ls</bash-input>", "!git pull && ls"),
+		] {
+			assert_eq!(turn("human", marked), [(Kind::User, typed.into())]);
+		}
+		assert_eq!(
+			turn("", "<bash-stdout>1 &lt; 2\n</bash-stdout><bash-stderr>warning</bash-stderr>"),
+			[(Kind::Result, "1 < 2\nwarning".into())]
+		);
+		assert_eq!(
+			turn("", "<local-command-stdout>Compacted</local-command-stdout>"),
+			[(Kind::Result, "Compacted".into())]
+		);
+		assert_eq!(turn("", "<bash-stdout></bash-stdout><bash-stderr></bash-stderr>"), []);
+		for prose in ["<div> is not closed", "Why <bash-input>ls</bash-input>?"] {
+			assert_eq!(turn("human", prose), [(Kind::User, prose.into())]);
+		}
 	}
 
 	#[test]

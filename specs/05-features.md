@@ -761,7 +761,11 @@ links in replies and standalone `@path` lines in a message can open the
 viewer at a line on click. Resolve them inside the active checkout through
 the file tree. Never fetch images or inspect linked files on render. Allow
 copying a message or code block. Skip internal instructions, reasoning and
-metadata. Mark transcript interruptions as notices. Show a count for
+metadata. Mark transcript interruptions as notices. Claude Code records some
+turns the human did not type as shown, in marker tags. A background task's
+notification is a notice with its summary, never a message from the human. A
+slash command or a `!` command reads as it was typed, and what it printed is a
+result of its own that opens, outside the agent's runs. Show a count for
 attached images in past prompts, without decoding or fetching their
 contents. Leave literal image labels in plain text alone.
 

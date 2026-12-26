@@ -245,7 +245,9 @@ mark_session_viewed(activity: UnreadSession) -> bool
 get_session_tail(session_id: String, limit: usize) -> SessionPage
 // F3. before is an exclusive byte boundary, absent for the latest page.
 // ChatPage carries chronological rows and an optional earlier boundary.
-// Row kinds are user, assistant, call, result and notice (an interruption).
+// Row kinds are user, assistant, call, result and notice (an interruption, or
+// the summary of a background task's notification). A result with no callId is
+// what the human's own command printed.
 // Surface public text blocks only. On user rows with attached images,
 // imageCount counts image blocks. Never return the image contents.
 // A page holds up to 24 messages and 96 rows, tool calls included. A row's

@@ -357,7 +357,14 @@ export function describeCall(row: ChatRow): ToolCall {
 		file: null,
 		steps: [],
 		...(row.kind === 'result'
-			? { verb: ['Result', 'Result', 'Result'], target: 'of an earlier call', input: null }
+			? {
+					verb: ['Result', 'Result', 'Result'],
+					input: null,
+					// The human's own command is a message, so its output answers no call.
+					...(row.callId
+						? { target: 'of an earlier call' }
+						: { target: 'of your command', kind: 'command' }),
+				}
 			: { input: json(row.text), ...describe(kind, name, row.text) }),
 	};
 	if (!call.input?.source) call.input = null;
