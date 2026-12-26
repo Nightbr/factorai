@@ -728,10 +728,28 @@ test('@smoke / lists the skills, filters them and inserts one without sending', 
 	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
 });
 
+/** Whether the skill list was ever drawn over an empty message. */
+async function everListed(page: Page) {
+	return page.evaluate(() => (window as unknown as { listedOverEmpty: boolean }).listedOverEmpty);
+}
+
+async function watchEmptyList(page: Page) {
+	await page.evaluate(() => {
+		const seen = window as unknown as { listedOverEmpty: boolean };
+		seen.listedOverEmpty = false;
+		new MutationObserver(() => {
+			const field = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Message"]');
+			if (field?.value === '' && document.querySelector('[role="listbox"][aria-label="Skills"]'))
+				seen.listedOverEmpty = true;
+		}).observe(document.body, { childList: true, subtree: true });
+	});
+}
+
 test('@smoke Enter sends a finished skill, a built-in command and a path as typed', async ({
 	page,
 }) => {
 	const { field, list } = await startWithSkills(page);
+	await watchEmptyList(page);
 	const sent = async (text: string, listed: number) => {
 		const before = (await calls(page, 'send_chat')).length;
 		await field.pressSequentially(text);
@@ -740,6 +758,7 @@ test('@smoke Enter sends a finished skill, a built-in command and a path as type
 		await expect.poll(() => calls(page, 'send_chat')).toHaveLength(before + 1);
 		expect((await calls(page, 'send_chat'))[before]).toMatchObject({ text });
 		await expect(field).toHaveValue('');
+		expect(await everListed(page)).toBe(false);
 	};
 	await sent('/deploy-preview', 1);
 	await sent('/compact', 0);
@@ -793,10 +812,14 @@ test('@smoke typing on after a choice stays in place when a frame is late', asyn
 
 test('@smoke a skill list that is slow never holds the message', async ({ page }) => {
 	const { field, list } = await startWithSkills(page, { skills: 'pending' });
+	await watchEmptyList(page);
 	await field.pressSequentially('/deploy');
 	await expect(list).toContainText('Looking up skills…');
 	await field.press('Enter');
 	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
+	await expect(field).toHaveValue('');
+	await expect(list).toHaveCount(0);
+	expect(await everListed(page)).toBe(false);
 });
 
 test('@smoke a skill list that fails says why, and typing goes on', async ({ page }) => {

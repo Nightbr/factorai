@@ -75,7 +75,13 @@ export function useSkillSuggestions({ sessionId, session, agent, running, field,
 	/** True when the key was the list's. Everything else is the message's: with
 	 *  nothing to insert, Enter sends what was typed. */
 	function handleKey(e: KeyboardEvent<HTMLTextAreaElement>) {
-		if (!lookup || !menu) return false;
+		if (!lookup) return false;
+		if (e.key === 'Enter' && (!selected || callsSkill(token, selected, agent))) {
+			// Sending empties the field, and an empty lookup would match every skill.
+			close();
+			return false;
+		}
+		if (!menu) return false;
 		if (e.key === 'Escape') {
 			e.stopPropagation();
 			e.preventDefault();
@@ -92,10 +98,6 @@ export function useSkillSuggestions({ sessionId, session, agent, running, field,
 		}
 		const target = e.key === 'Tab' ? (selected ?? skills[0]) : selected;
 		if (!target || (e.key !== 'Tab' && e.key !== 'Enter')) return false;
-		if (e.key === 'Enter' && callsSkill(token, target, agent)) {
-			close();
-			return false;
-		}
 		e.preventDefault();
 		if (!e.repeat) choose(target);
 		return true;
@@ -133,7 +135,10 @@ export function useSkillSuggestions({ sessionId, session, agent, running, field,
 								{sourceLabel[skill.source]}
 							</span>
 						</span>
-						<span className="truncate text-xs text-muted-foreground" title={skill.description}>
+						<span
+							className="truncate text-xs text-muted-foreground"
+							title={skill.description.replace(/\s+/g, ' ')}
+						>
 							{skill.description}
 						</span>
 					</SuggestionOption>
