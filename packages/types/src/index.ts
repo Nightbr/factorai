@@ -1514,3 +1514,29 @@ export interface ProfileInput {
  *  re-reads profiles off it, which is what makes a new profile's sessions appear
  *  at all. */
 export type ProfilesChangedEvent = Record<string, never>;
+
+/** Where the speech model is (F35). Mirrors the Rust enum. */
+export type DictationModel = 'missing' | 'downloading' | 'ready';
+
+/** Whether dictation can start, and what is missing if not (F35). Mirrors the
+ *  Rust struct, and is `dictation:model`'s payload. */
+export interface DictationStatus {
+	model: DictationModel;
+	/** Of the download that is running, 0 without one. */
+	receivedBytes: number;
+	sizeBytes: number;
+	/** Why this computer cannot run the model. Null when it can. */
+	unsupported: string | null;
+}
+
+/** `dictation:level` — how loud the microphone is, from 0 to 1. */
+export interface DictationLevelEvent {
+	id: string;
+	level: number;
+}
+
+/** `dictation:ended` — the microphone closed by itself. What it heard until
+ *  then is still there to stop for. */
+export interface DictationEndedEvent {
+	id: string;
+}

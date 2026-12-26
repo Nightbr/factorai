@@ -58,6 +58,9 @@ import type {
 	SopsAwsContext,
 	SopsStatus,
 	SpawnOpts,
+	DictationEndedEvent,
+	DictationLevelEvent,
+	DictationStatus,
 	TerminalDataEvent,
 	TerminalExitEvent,
 	UpdateCheck,
@@ -324,6 +327,21 @@ export const cmd = {
 	checkGlabCli: () => invoke<ForgeCliStatus>('check_glab_cli'),
 	/** Probe one path as if it were the `glab` override, without saving it. */
 	validateGlabBinary: (path: string) => invoke<ClaudeCliStatus>('validate_glab_binary', { path }),
+	/** Whether dictation can start, and where its speech model is (F35). */
+	dictationStatus: () => invoke<DictationStatus>('dictation_status'),
+	/** Fetch the speech model. Resolves when it is there, or when the download was
+	 *  cancelled; `dictation:model` reports the progress. */
+	dictationDownloadModel: () => invoke<void>('dictation_download_model'),
+	dictationCancelDownload: () => invoke<void>('dictation_cancel_download'),
+	dictationDeleteModel: () => invoke<void>('dictation_delete_model'),
+	/** Open the microphone (F35). Resolves once it is live, which the first time
+	 *  waits for the human to allow it. `id` names this dictation. */
+	dictationStart: (id: string) => invoke<void>('dictation_start', { id }),
+	/** Close the microphone and answer with what was said, empty when that was
+	 *  nothing. */
+	dictationStop: (id: string) => invoke<string>('dictation_stop', { id }),
+	/** Close the microphone and forget it. Null for whichever dictation there is. */
+	dictationCancel: (id: string | null) => invoke<void>('dictation_cancel', { id }),
 	/** Whether Linear answers for the stored key (F34, ADR-0094). Opens the
 	 *  keychain, which may ask the human to unlock it, and reaches the network. */
 	linearStatus: () => invoke<LinearStatus>('linear_status'),
@@ -912,6 +930,12 @@ export const events = {
 	 *  this. The renderer's own mutations invalidate optimistically already. */
 	onProfilesChanged: (cb: (p: ProfilesChangedEvent) => void) =>
 		listen<ProfilesChangedEvent>('profiles:changed', cb),
+	onDictationLevel: (cb: (p: DictationLevelEvent) => void) =>
+		listen<DictationLevelEvent>('dictation:level', cb),
+	onDictationEnded: (cb: (p: DictationEndedEvent) => void) =>
+		listen<DictationEndedEvent>('dictation:ended', cb),
+	onDictationModel: (cb: (p: DictationStatus) => void) =>
+		listen<DictationStatus>('dictation:model', cb),
 	/** A session took its agent's id (F30, ADR-0062). */
 	onSessionAdopted: (cb: (p: SessionAdoptedEvent) => void) =>
 		listen<SessionAdoptedEvent>('session:adopted', cb),
@@ -968,6 +992,16 @@ type FixturePullRequests = Omit<PullRequests, 'forge' | 'repositories' | 'pullRe
 	repositories?: string[];
 	pullRequests: FixturePullRequest[];
 };
+
+interface FixtureDictation {
+	/** Mutated by the download and delete mocks. */
+	model?: DictationStatus['model'];
+	unsupported?: string;
+	/** What `dictation_stop` hears. */
+	words?: string;
+	/** How long the download takes. */
+	downloadMs?: number;
+}
 
 interface TestFixture {
 	wslHosts?: string[];
@@ -1040,6 +1074,8 @@ interface TestFixture {
 	ghStatus?: ForgeCliStatus;
 	/** What `check_glab_cli` reports (F11). Absent → `glab` is not installed. */
 	glabStatus?: ForgeCliStatus;
+	/** Dictation (F35). Absent → the speech model is not downloaded. */
+	dictation?: FixtureDictation;
 	/** What `linear_status` reports (F34). Absent → not connected. The connect
 	 *  and disconnect mocks replace it, so a spec can drive the card. */
 	linearStatus?: LinearStatus;
@@ -2072,6 +2108,30 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				version: null,
 				hosts: [],
 			}) as unknown as T;
+		case 'dictation_status':
+			return mockDictation(fx) as unknown as T;
+		case 'dictation_download_model': {
+			const dictation = fx ? (fx.dictation ??= {}) : {};
+			dictation.model = 'downloading';
+			const steps = 20;
+			for (let step = 0; step < steps && dictation.model === 'downloading'; step++) {
+				emitMock('dictation:model', mockDictation(fx, step / steps));
+				await new Promise((done) => setTimeout(done, (dictation.downloadMs ?? 0) / steps));
+			}
+			dictation.model = dictation.model === 'downloading' ? 'ready' : 'missing';
+			emitMock('dictation:model', mockDictation(fx));
+			return undefined as T;
+		}
+		case 'dictation_cancel_download':
+		case 'dictation_delete_model':
+			if (fx?.dictation) fx.dictation.model = 'missing';
+			emitMock('dictation:model', mockDictation(fx));
+			return undefined as T;
+		case 'dictation_start':
+		case 'dictation_cancel':
+			return undefined as T;
+		case 'dictation_stop':
+			return (fx?.dictation?.words ?? '') as T;
 		case 'linear_status':
 			return (fx?.linearStatus ?? LINEAR_OFF) as unknown as T;
 		case 'linear_connect': {
@@ -2339,15 +2399,27 @@ const mockListeners = new Map<string, Set<(payload: unknown) => void>>();
  * nobody. Emitting is a *test* affordance, so the bridge is only published when
  * a fixture is installed; without one this behaves as it did.
  */
+function emitMock(event: string, payload: unknown) {
+	for (const fn of mockListeners.get(event) ?? []) fn(payload);
+}
+
+function mockDictation(fx: TestFixture | undefined, progress = 0): DictationStatus {
+	const sizeBytes = 485_425_504;
+	return {
+		model: fx?.dictation?.model ?? 'missing',
+		receivedBytes: Math.round(progress * sizeBytes),
+		sizeBytes,
+		unsupported: fx?.dictation?.unsupported ?? null,
+	};
+}
+
 async function mockListen<T>(name: string, handler: (payload: T) => void): Promise<UnlistenFn> {
 	const wrapped = (payload: unknown) => handler(payload as T);
 	const handlers = mockListeners.get(name) ?? new Set();
 	handlers.add(wrapped);
 	mockListeners.set(name, handlers);
 	if (testFixture() && typeof window !== 'undefined') {
-		window.__FACTORAI_EMIT__ = (event, payload) => {
-			for (const fn of mockListeners.get(event) ?? []) fn(payload);
-		};
+		window.__FACTORAI_EMIT__ = emitMock;
 	}
 	return async () => {
 		handlers.delete(wrapped);

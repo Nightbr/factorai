@@ -35,6 +35,7 @@ import type {
 	UnreadSession,
 	SettingKey,
 	SopsStatus,
+	DictationModel,
 	TerminalId,
 	TerminalStatusDto,
 	SidebarRow,
@@ -57,6 +58,14 @@ type FixturePullRequest = Omit<PullRequest, 'mergeStatus'> & {
 };
 
 export interface TestFixture {
+	/** Dictation (F35). Absent → the speech model is not downloaded. The
+	 *  download and delete mocks change `model`; `words` is what is heard. */
+	dictation?: {
+		model?: DictationModel;
+		unsupported?: string;
+		words?: string;
+		downloadMs?: number;
+	};
 	wslHosts?: string[];
 	hostError?: string;
 	projects?: Project[];

@@ -109,6 +109,8 @@ export const queryKeys = {
 	ghCli: () => ['gh-cli'] as const,
 	/** `check_glab_cli` (F11, F33). One key: there is one `glab`. */
 	glabCli: () => ['glab-cli'] as const,
+	/** `dictation_status` (F35). Kept current by `dictation:model`. */
+	dictation: () => ['dictation'] as const,
 	/** `linear_status` (F34). One key: there is one connected workspace. */
 	linear: () => ['linear'] as const,
 	/** `default_tracker` (F34). */

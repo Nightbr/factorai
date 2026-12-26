@@ -24,6 +24,7 @@ import {
 	type BinaryProbe,
 	SETTING_KEY,
 } from '@components/settings/AgentsSection';
+import { DictationRow } from '@components/settings/DictationRow';
 import { KeyboardSection } from '@components/settings/KeyboardSection';
 import { NotificationsSection } from '@components/settings/NotificationsSection';
 import { type ForgeCliId, IntegrationsSection } from '@components/settings/IntegrationsSection';
@@ -716,6 +717,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 										</SelectContent>
 									</Select>
 								</SettingRow>
+								<DictationRow />
 								<SettingRow
 									label="Restore open tabs on launch"
 									htmlFor="settings-restore-tabs"
