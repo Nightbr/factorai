@@ -217,8 +217,12 @@ titles went stale for a whole session before the listener existed.
 ### Chat (F3)
 
 Only the open Chat reads conversation pages. Refresh the latest page on
-`sessions:changed`. Keep the terminal mounted, inert and out of view while
-reading Chat. Focus the composer on entry and restore xterm focus on return.
+`sessions:changed`. `timeline.ts` joins what was read to the rows on screen, by
+row key, and keeps their identity so a row that did not change does not render
+again. It lets go of rows more than 2,000 above the latest page when that page
+refreshes, which only happens to a reader at the end. Keep the terminal mounted,
+inert and out of view while reading Chat. Focus the composer on entry and
+restore xterm focus on return.
 Keep drafts out of localStorage and PTY output out of React.
 `tools.ts` turns a call into words, a file, a diff or a plan, with no React in
 it. `ToolActivity.tsx` draws the rows and the folded runs. A closed row renders
@@ -572,7 +576,8 @@ binary, truncated, invalid UTF-8, and a plan. A diff is read-only too —
 
 There is **no** chronological JSONL viewer. M1's `EventLog` / `EventCard`
 were removed in `c6374d6` (mounting 100+ React cards in one paint froze the
-Linux webview). Chat shows one bounded page of conversation at a time (F3).
+Linux webview). Chat reads one bounded page of conversation at a time and mounts
+it above the rows already there (F3).
 
 The **search results** view (`/search`, F4) lists `search_sessions` hits, each a small row: the
 project's icon and name, the session title, the matched role, and a `snippet()`
