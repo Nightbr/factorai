@@ -2621,11 +2621,6 @@ including restored tabs on first visit. Open tabs keep their own view.
 Switching views in the header leaves the saved preference alone. Sub-agents
 keep their read-only transcript and shell panes remain terminals.
 
-**Dictation** holds the speech model (F35): **Download** with its size, the
-progress and **Cancel** while it runs, then **Delete model**. It writes as you
-click, like Profiles, and leaves the section without a dot. On a computer that
-cannot run the model the row says why and has no button.
-
 The switch **Restore open tabs on launch** is on by default
 (F16). **Honoured at `terminalStore`'s hydration**, by dropping the persisted
 tabs on the way in rather than declining to write them on the way out — so the
@@ -2652,6 +2647,27 @@ tests whether a banner can reach you at all, which is the only answer there is
 to a permission the OS will not report (F31 § "Permission"). `prefsStore`,
 because only the renderer reads them. The issue this came from put the switch
 in Sessions; the owner asked for a section of its own.
+
+**Dictation.** Added 2026-12-26 with F35, after Notifications. Five rows:
+
+- **Dictation**, on by default. Off, Chat has no microphone button and the
+  shortcut does nothing. The rows below keep their values and are disabled, except
+  for deleting a model, which is when its disk space is wanted back.
+- **Shortcut** shows the keys in force, an unsaved edit included. **Edit** opens
+  Keyboard with that row focused, so there is one place that records a chord.
+- **Microphone**: the system default, or one of those connected. The list is read
+  again each time it opens. One that was chosen and is not connected keeps its
+  name in the row, which says that the default is used until it is back.
+- **Speech model**: two radio rows, each with what it is for, its maker and
+  licence, and **Download** with its size, the progress with **Cancel**, or
+  **Delete**. These write as you click, like Profiles, and leave no dot. Which
+  model is chosen waits for Save. Choosing one does not download it, and
+  downloading one does not choose it.
+- **Language**: what Whisper is told, **Detect automatically** by default. It is
+  disabled for Parakeet, which takes no hint, and keeps its value meanwhile.
+
+On a computer that cannot run the models only the first row is there, off and
+disabled, and says why.
 
 **Appearance.** One switch, added 2026-08-29: **24-hour clock**, on by default.
 Off shows AM/PM. It is what every surface that prints a clock reads — a
@@ -8945,25 +8961,43 @@ the words, so a second dictation goes on from the first. Focus is not taken back
 from wherever it went meanwhile. A draft whose session took its agent's id
 (ADR-0062) keeps the words coming to it.
 
-**The speech model.** One, of 463 MB, downloaded once. Dictating without it opens
-a line above the composer that says so and offers **Download**. The same line
-shows the progress with **Cancel**, and then offers **Dictate**: the microphone
-does not open by itself when a download ends. Settings has the same model
-(F11). A download that fails, is cancelled or is not the expected file leaves
+**The speech models.** Two, each downloaded once. Settings chooses (F11), and
+nothing chooses for the human, not even when only the other one is downloaded.
+
+| | Parakeet v3, the default | Whisper large v3 turbo |
+|---|---|---|
+| Download | 463 MB | 845 MB |
+| Languages | 25 European ones | about 100 |
+| Words wrong in 20 noisy sentences | French 1.8%, English 0% | French 2.7%, English 1.0% |
+| A 5 second message, on Apple silicon | 0.1 s | 0.4 s |
+| The same on four processor cores | 0.2 s | 4.4 s |
+
+Dictating without the chosen one opens a line above the composer that says so
+and offers **Download**. The same line shows the progress with **Cancel**, and
+then offers **Dictate**: the microphone does not open by itself when a download
+ends. A download that fails, is cancelled or is not the expected file leaves
 nothing on disk, and starts again from the beginning.
 
-**Languages.** The model tells 25 European languages apart by itself: Bulgarian,
+**The microphone** is the one chosen in Settings, or the system's default when
+none is or when that one is not connected.
+
+**Languages.** Both models tell the language by themselves. Whisper can be told
+which it is, for when it guesses wrong. Parakeet knows Bulgarian,
 Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek,
 Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian,
 Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. Changing language
 within one dictation can cost words. Recordings over 30 seconds are recognised in
 pieces, cut at the quietest moment near the end of each.
 
+**Silence.** Whisper answers silence, a click or a fan with words nobody said, a
+"Thank you." most often. A piece in which nothing stands 8 dB above its own
+background for a tenth of a second is not given to it. Parakeet answers those
+with nothing by itself. Neither can write punctuation alone into the draft.
+
 **When it cannot.** The line above the composer says why, until it is dismissed:
 no speech was heard, no microphone, another application holds it, permission was
 refused and where to give it, or the engine stopped. The button is disabled, with
 the reason as its title, on a processor without AVX2.
 
-**Out of scope:** dictating into Terminal, text that appears while you speak,
-choosing a microphone, other models, a custom vocabulary and rewriting what was
-said.
+**Out of scope:** dictating into Terminal, text that appears while you speak, a
+custom vocabulary and rewriting what was said.

@@ -640,6 +640,11 @@ too loud for a mark repeated once per expanded project.
   reads as ours in colour and as Monaco in density, deliberately, and it is the
   only control in the app that does.
 
+- **A choice whose options carry their own actions** is a list of bordered rows,
+  6px apart, not a select: a radio glyph, the name at 14px, what it is for at
+  12px muted, and the action at the end. The chosen row takes the question card's
+  amber border and wash. Settings' two speech models are the one use.
+
 ### Menus (Dropdown and Context)
 
 - **Row:** 28px, 4px vertical padding, a 28px indicator gutter on the left, 4px

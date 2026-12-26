@@ -229,8 +229,10 @@ tab's view on close. A saved preference change leaves open views alone.
 Dictation (F35) is `useDictation` in the composer over `dictationStore`, which
 holds the one dictation there can be. It names each with an id and checks it
 after every wait, because a cancel can arrive during any of them. The speech
-model's state is a query that `dictation:model` keeps current, shared with
-Settings.
+models' state is a query that `dictation:model` keeps current, shared with
+Settings. Which model, language and microphone to use are in `prefsStore` and go
+to Rust with each `dictation_start`: a WSL window's settings table is on the
+other side (ADR-0098), and dictation is not.
 For interactive questions, match structured options to the currently
 displayed xterm buffer. Inspect it only for a blocking question or the
 image markers on the prompt during an explicit image send (ADR-0104).
