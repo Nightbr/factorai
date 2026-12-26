@@ -29,11 +29,12 @@ function Viewed({ activity, text }: { activity: UnreadSession; text: string }) {
 }
 
 type Block =
-	| { key: string; entries: ToolEntry[]; question: boolean }
+	| { key: string; entries: ToolEntry[]; question: boolean; alone: boolean }
 	| { key: string; message: ChatRow; continued: boolean };
 
 /** Join each result to its call, and the calls between two messages to each
- *  other. A question is a decision, so it always stands on its own (F3). */
+ *  other. A question is a decision, and the output of the human's own command
+ *  is not the agent's work, so each stands on its own (F3). */
 function toBlocks(rows: ChatRow[]): Block[] {
 	const blocks: Block[] = [];
 	const calls = new Map<string, ToolEntry>();
@@ -52,9 +53,10 @@ function toBlocks(rows: ChatRow[]): Block[] {
 		const entry: ToolEntry = { row };
 		if (row.kind === 'call' && row.callId) calls.set(row.callId, entry);
 		const question = describeCall(row).kind === 'question';
+		const alone = question || (row.kind === 'result' && !row.callId);
 		const last = blocks.at(-1);
-		if (last && 'entries' in last && !last.question && !question) last.entries.push(entry);
-		else blocks.push({ key: row.key, entries: [entry], question });
+		if (last && 'entries' in last && !last.alone && !alone) last.entries.push(entry);
+		else blocks.push({ key: row.key, entries: [entry], question, alone });
 	}
 	return blocks;
 }
@@ -74,7 +76,11 @@ const Message = memo(function Message({
 	const clock = usePrefsStore((s) => s.clock24);
 	const time = Date.parse(row.timestamp ?? '');
 	if (row.kind === 'notice')
-		return <p className="self-center text-xs text-muted-foreground">{row.text}</p>;
+		return (
+			<p className="self-center text-center text-xs text-muted-foreground [overflow-wrap:anywhere]">
+				{row.text}
+			</p>
+		);
 	const user = row.kind === 'user';
 	const quiet = continued && !user;
 	const speaker = user ? 'You' : agentName(agent) || 'Agent';

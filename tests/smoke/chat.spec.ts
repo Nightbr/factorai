@@ -548,6 +548,35 @@ test('@smoke a damaged image blocks Send until removed and keeps the text', asyn
 	await expect(send).toBeEnabled();
 });
 
+test('@smoke a background task and a command the human ran do not read as typed messages', async ({
+	page,
+}) => {
+	const data = fixture();
+	const summary = 'Background command "Run the suite" completed (exit code 0)';
+	data.chatPages[session].rows = [
+		row('1', 'user', '!git pull'),
+		row('2', 'result', 'Already up to date.'),
+		...['3', '4', '5'].map((key) => ({
+			...row(key, 'call', JSON.stringify({ file_path: `${key}.ts` })),
+			name: 'Read',
+			callId: key,
+		})),
+		...['3', '4', '5'].map((key) => ({ ...row(`r${key}`, 'result', 'x'), callId: key })),
+		row('6', 'notice', summary),
+		row('7', 'assistant', 'The suite passes.'),
+	];
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByRole('article', { name: 'You' })).toHaveCount(1);
+	await expect(chat.getByText(summary, { exact: true })).toBeVisible();
+	// The output stays with the command, outside the agent's folded run.
+	await expect(chat.getByText('Read 3 files', { exact: true })).toBeVisible();
+	await chat.getByText('of your command', { exact: true }).click();
+	await expect(chat.getByRole('region', { name: 'Output' })).toContainText('Already up to date.');
+});
+
 test('@smoke history counts attached images without reading files or changing literal labels', async ({
 	page,
 }) => {

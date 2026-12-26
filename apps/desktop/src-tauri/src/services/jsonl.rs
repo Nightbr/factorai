@@ -458,7 +458,7 @@ fn strip_context_tags(text: &str) -> String {
 }
 
 /// The text between the first `<tag>` and its matching `</tag>`, if both appear.
-fn tag_inner<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
+pub fn tag_inner<'a>(text: &'a str, tag: &str) -> Option<&'a str> {
 	let start = text.find(&format!("<{tag}>"))? + tag.len() + 2;
 	let end = start + text[start..].find(&format!("</{tag}>"))?;
 	Some(&text[start..end])
