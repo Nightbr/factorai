@@ -206,6 +206,9 @@ export interface ChatRow {
 	truncated: boolean;
 	/** What an edit changed, as unified diff hunks. Only on its result. */
 	patch?: string;
+	/** How the background task in a notice ended, or `update` for one that has
+	 *  not. Absent on every other notice. */
+	task?: 'completed' | 'failed' | 'stopped' | 'update';
 }
 
 export interface SessionPage {

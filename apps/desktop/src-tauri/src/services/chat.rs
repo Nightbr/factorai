@@ -172,6 +172,33 @@ enum Kind {
 	Notice,
 }
 
+/// How the background task in a notice ended. `Update` is news of one that has
+/// not, so it never claims success (F3).
+#[derive(Debug, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+enum Task {
+	Completed,
+	Failed,
+	Stopped,
+	Update,
+}
+
+impl Task {
+	fn of(notification: &str) -> Self {
+		let inner = |tag| tag_inner(notification, tag).unwrap_or_default().trim();
+		match inner("status") {
+			// A sub-agent that pauses for its own tasks is reported as completed.
+			"completed" if inner("summary").ends_with("is waiting on its own background work") => {
+				Self::Update
+			}
+			"completed" => Self::Completed,
+			"failed" => Self::Failed,
+			"killed" | "stopped" => Self::Stopped,
+			_ => Self::Update,
+		}
+	}
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ChatRow {
@@ -188,6 +215,9 @@ struct ChatRow {
 	/// What an edit changed, as unified diff hunks. Only on its result.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	patch: Option<String>,
+	/// Only on the notice of a background task.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	task: Option<Task>,
 }
 
 fn clipped(mut text: String, limit: usize) -> String {
@@ -326,10 +356,20 @@ fn marked_turn(text: &str, origin: &Value) -> Option<(Kind, String)> {
 fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 	let Ok(record) = serde_json::from_slice::<Value>(line) else { return vec![] };
 	let msg = &record[if rollout { "payload" } else { "message" }];
+	// What reaches Claude Code while it works is an attachment and never becomes
+	// a turn. `isMeta` marks what other agents and the CLI itself put there.
+	let queued = Some(&record["attachment"]).filter(|a| {
+		!rollout
+			&& record["type"] == "attachment"
+			&& a["type"] == "queued_command"
+			&& a["isMeta"] != true
+			&& matches!(a["origin"]["kind"].as_str(), Some("human" | "task-notification"))
+	});
+	let content = queued.map_or(&msg["content"], |a| &a["prompt"]);
 	let mut rows = Vec::new();
 	let mut add = |kind, text: String, name: &Value, id: &Value, failed| {
 		let image_count = if kind == Kind::User {
-			msg["content"]
+			content
 				.as_array()
 				.map(|blocks| {
 					blocks
@@ -356,6 +396,7 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			name: name.as_str().map(|s| clipped(s.into(), 128)),
 			call_id: id.as_str().map(|s| clipped(s.into(), 256)),
 			failed,
+			task: None,
 		};
 		rows.push(row);
 	};
@@ -383,16 +424,16 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 		}
 	} else if record["isMeta"] == true
 		|| record["isCompactSummary"] == true
-		|| !matches!(record["type"].as_str(), Some("assistant" | "user"))
+		|| !(queued.is_some() || matches!(record["type"].as_str(), Some("assistant" | "user")))
 	{
 		return rows;
 	}
 	let kind = match msg["role"].as_str() {
 		Some("user") => Kind::User,
 		Some("assistant") => Kind::Assistant,
+		_ if queued.is_some() => Kind::User,
 		_ => return rows,
 	};
-	let content = &msg["content"];
 	let text = visible_text(content);
 	if kind == Kind::User {
 		if rollout && codex::is_injected_context(&text) {
@@ -407,11 +448,14 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			add(Kind::Notice, "Turn interrupted".into(), &Value::Null, &Value::Null, false);
 			return rows;
 		}
-		if let Some((kind, text)) =
-			(!rollout).then(|| marked_turn(&text, &record["origin"])).flatten()
-		{
-			if !text.is_empty() {
-				add(kind, text, &Value::Null, &Value::Null, false);
+		let origin = &queued.unwrap_or(&record)["origin"];
+		if let Some((kind, said)) = (!rollout).then(|| marked_turn(&text, origin)).flatten() {
+			let task = (kind == Kind::Notice).then(|| Task::of(&text));
+			if !said.is_empty() {
+				add(kind, said, &Value::Null, &Value::Null, false);
+			}
+			if let Some(row) = rows.last_mut() {
+				row.task = task;
 			}
 			return rows;
 		}
@@ -817,6 +861,50 @@ mod tests {
 		for prose in ["<div> is not closed", "Why <bash-input>ls</bash-input>?"] {
 			assert_eq!(turn("human", prose), [(Kind::User, prose.into())]);
 		}
+	}
+
+	#[test]
+	fn what_arrives_while_claude_works_is_in_the_conversation() {
+		let arrive = |origin: &str, meta: bool, prompt: &str| {
+			let record = json!({"type":"attachment","attachment":{"type":"queued_command",
+				"prompt":prompt,"isMeta":meta,"origin":{"kind":origin}}});
+			project(record.to_string().as_bytes(), 0, false)
+				.into_iter()
+				.map(|row| (row.kind, row.task, row.text))
+				.collect::<Vec<_>>()
+		};
+		let task = |status: &str, summary: &str| {
+			let prompt = format!(
+				"<task-notification>\n{status}<summary>{summary}</summary>\n</task-notification>"
+			);
+			arrive("task-notification", false, &prompt)
+		};
+		for (status, summary, state) in [
+			("<status>completed</status>", "Agent \"Review\" finished", Task::Completed),
+			("<status>failed</status>", "Background command \"x\" failed", Task::Failed),
+			("<status>killed</status>", "Background command \"x\" was stopped", Task::Stopped),
+			("<status>stopped</status>", "The command did not finish", Task::Stopped),
+			("", "Monitor event: \"build\"", Task::Update),
+			// Claude Code calls this one completed too.
+			(
+				"<status>completed</status>",
+				"Agent \"Review\" is waiting on its own background work",
+				Task::Update,
+			),
+		] {
+			assert_eq!(task(status, summary), [(Kind::Notice, Some(state), summary.into())]);
+		}
+		assert_eq!(
+			arrive("human", false, "Use port 3000"),
+			[(Kind::User, None, "Use port 3000".into())]
+		);
+		// Messages between agents, and the CLI's own reminders.
+		assert_eq!(arrive("peer", true, "<agent-message>Done</agent-message>"), []);
+		assert_eq!(arrive("human", true, "internal"), []);
+		assert_eq!(arrive("unclassified", false, "internal"), []);
+		let other = json!({"type":"attachment","attachment":{"type":"nested_memory",
+			"prompt":"internal","origin":{"kind":"human"}}});
+		assert!(project(other.to_string().as_bytes(), 0, false).is_empty());
 	}
 
 	#[test]
