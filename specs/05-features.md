@@ -762,6 +762,14 @@ metadata. Mark transcript interruptions as notices. Show a count for
 attached images in past prompts, without decoding or fetching their
 contents. Leave literal image labels in plain text alone.
 
+Colour a labelled code block with the viewer's grammars and theme (F7). A
+label is a language id, an alias or an extension. Colour a `diff` or `patch`
+block by line with the git hues. Leave a block with no label, or one no
+grammar answers to, in plain text. An open tool disclosure colours its JSON
+input or patch the same way. Show the plain text at once and add colour when
+the grammar has loaded, with no reflow. Selecting or copying gives back the
+code as written, tabs included.
+
 Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
 A stopped or busy agent can still have a draft. If the CLI needs a decision,
 show the reason and a direct way to reach Terminal. Keep the draft on errors.

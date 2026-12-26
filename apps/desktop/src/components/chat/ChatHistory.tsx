@@ -24,6 +24,7 @@ import {
 	REPLY_COMPONENTS,
 	useUnreadSession,
 } from '@components/session/UnreadReply';
+import { HighlightedCode } from '@components/viewer/HighlightedCode';
 import { MARKDOWN_PROSE } from '@components/viewer/prose';
 import { useDisplayedReply, useReplyText } from '@hooks/useDisplayedReply';
 import { agentName } from '@lib/agents';
@@ -45,15 +46,15 @@ const components: Components = {
 	pre: ({ node, children }) => {
 		const code = node?.children[0];
 		const names = code?.type === 'element' ? code.properties.className : null;
-		const language = Array.isArray(names)
+		const label = Array.isArray(names)
 			? names.find((name) => String(name).startsWith('language-'))
 			: null;
+		const language = label ? String(label).slice('language-'.length) : null;
+		const text = code?.type === 'element' ? code.children[0] : null;
 		return (
 			<figure className="not-prose my-2 overflow-hidden rounded-md border border-border bg-card">
 				<figcaption className="flex h-7 items-center justify-between gap-2 border-b border-border bg-secondary/40 px-2.5 text-xs text-muted-foreground">
-					<span className="truncate font-mono">
-						{language ? String(language).slice('language-'.length) : 'Code'}
-					</span>
+					<span className="truncate font-mono">{language ?? 'Code'}</span>
 					<IconButton
 						title="Copy code"
 						aria-label="Copy code"
@@ -64,8 +65,14 @@ const components: Components = {
 						<Copy />
 					</IconButton>
 				</figcaption>
-				<pre className="m-0 overflow-x-auto px-3 py-2 text-xs leading-relaxed text-foreground">
-					{children}
+				<pre className="m-0 overflow-x-auto px-3 py-2 text-xs leading-relaxed text-secondary-foreground">
+					{text?.type === 'text' ? (
+						<code>
+							<HighlightedCode source={text.value} language={language} />
+						</code>
+					) : (
+						children
+					)}
 				</pre>
 			</figure>
 		);
@@ -132,19 +139,25 @@ function toolSummary(text: string) {
 	return text.split('\n', 1)[0];
 }
 
-function toolDetails(item: ChatRow) {
-	if (!item.text) return 'No text recorded';
+function toolDetails(item: ChatRow): { source: string; language: string | null } {
+	if (!item.text) return { source: 'No text recorded', language: null };
 	if (item.kind === 'call' && item.text.startsWith('{') && !item.truncated) {
 		try {
-			return JSON.stringify(JSON.parse(item.text), null, 2);
+			return { source: JSON.stringify(JSON.parse(item.text), null, 2), language: 'json' };
 		} catch {
 			// Some tools accept a raw patch instead of JSON.
 		}
 	}
-	return item.text;
+	const patch = item.kind === 'call' && item.text.startsWith('*** Begin Patch');
+	return { source: item.text, language: patch ? 'diff' : null };
+}
+
+function ToolDetails({ item }: { item: ChatRow }) {
+	return <HighlightedCode {...toolDetails(item)} />;
 }
 
 function Activity({ row, result }: Entry) {
+	const [open, setOpen] = useState(false);
 	const failed = row.failed || result?.failed;
 	const question = row.name === 'AskUserQuestion' || row.name === 'request_user_input';
 	const set =
@@ -154,7 +167,10 @@ function Activity({ row, result }: Entry) {
 	const answers = set && result ? recordedAnswers(set, result) : [];
 	const summary = toolSummary(row.text);
 	return (
-		<details className="group/tool rounded-md border border-border bg-card text-xs">
+		<details
+			className="group/tool rounded-md border border-border bg-card text-xs"
+			onToggle={(event) => setOpen(event.currentTarget.open)}
+		>
 			<summary className="flex h-7 list-none items-center gap-2 px-2 text-muted-foreground hover:text-foreground">
 				<ChevronRight className="size-3 shrink-0 group-open/tool:rotate-90" />
 				{question ? (
@@ -207,8 +223,9 @@ function Activity({ row, result }: Entry) {
 									<Copy />
 								</IconButton>
 							</div>
-							<pre className="max-h-56 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-								{toolDetails(item)}
+							<pre className="max-h-56 overflow-auto whitespace-pre-wrap text-secondary-foreground [overflow-wrap:anywhere]">
+								{/* Colour only what is open: most tool calls are never read. */}
+								{open ? <ToolDetails item={item} /> : toolDetails(item).source}
 							</pre>
 						</div>
 					),

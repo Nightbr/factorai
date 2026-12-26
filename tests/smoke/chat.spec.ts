@@ -141,6 +141,61 @@ test('@smoke Chat reads and pages a conversation while one terminal keeps receiv
 	expect(await calls(page, 'terminal_kill')).toHaveLength(0);
 });
 
+test('@smoke Chat colours code like the viewer and copies it unchanged', async ({ page }) => {
+	const code = {
+		ts: 'const a = 1;\n\n\tif (a < 2 && a) {\n\t\treturn `é ${a}`;\t// 日本\n\t}\n',
+		toml: '[package]\nname = "foo"\n',
+		diff: '--- a/x.ts\n+++ b/x.ts\n-\told\n+\tnew\n',
+		nonsense: 'const plain = 1;\n',
+	};
+	const patch = '*** Begin Patch\n*** Update File: x.ts\n-old\n+new\n*** End Patch';
+	const replies = Object.entries(code).map(([label, text]) => `\`\`\`${label}\n${text}\`\`\``);
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await installMockBridge(page, {
+		...fixture(),
+		chatPages: {
+			[session]: {
+				before: null,
+				skipped: false,
+				rows: [
+					{ ...row('1', 'call', '{"command":"ls","timeout":5}'), callId: 'a', name: 'Bash' },
+					{ ...row('2', 'call', patch), callId: 'b', name: 'apply_patch' },
+					row('3', 'assistant', replies.join('\n\n')),
+				],
+			},
+		},
+	});
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const block = (label: string) => chat.locator('figure').filter({ hasText: label });
+	const word = (text: string) => block('ts').first().getByText(text, { exact: true });
+
+	// The viewer's own colours, in the theme on screen and after a switch.
+	await expect(word('const')).toHaveCSS('color', 'rgb(86, 156, 214)');
+	await expect(word('return')).toHaveCSS('color', 'rgb(86, 156, 214)');
+	await page.emulateMedia({ colorScheme: 'light' });
+	await expect(word('const')).toHaveCSS('color', 'rgb(0, 0, 255)');
+	await expect(word('1')).toHaveCSS('color', 'rgb(9, 134, 88)');
+	await expect(block('toml').locator('pre span').first()).toBeVisible();
+	await expect(block('diff').locator('.text-git-added')).toHaveText('+\tnew\n');
+	await expect(block('diff').locator('.text-git-deleted')).toHaveText('-\told\n');
+	await expect(block('nonsense').locator('pre span')).toHaveCount(0);
+
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	for (const [i, text] of Object.values(code).entries()) {
+		await chat.getByRole('button', { name: 'Copy code' }).nth(i).click();
+		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+	}
+
+	const [bash, codex] = [chat.locator('details').first(), chat.locator('details').last()];
+	await expect(bash.locator('pre span')).toHaveCount(0);
+	await bash.locator('summary').click();
+	await expect(bash.getByText('"command"', { exact: true })).toHaveCSS('color', 'rgb(163, 21, 21)');
+	await codex.locator('summary').click();
+	await expect(codex.locator('.text-git-added')).toHaveText('+new\n');
+});
+
 async function status(page: Page, attention: 'permission' | null = null) {
 	await page.evaluate(
 		({ id, attention }) => {

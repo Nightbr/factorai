@@ -521,6 +521,13 @@ imports Monaco:
   `factorai-light` themes — both defined on first use, and switched with
   Monaco's global `setTheme` when the app theme moves — and language resolution
   via Monaco's own registry.
+- `HighlightedCode.tsx` — code outside an editor: Chat's code blocks and tool
+  input (F3). It imports `monaco.ts` dynamically, on the first block with a
+  label. `colorSpans` there takes only the token classes from Monaco's
+  `colorize` and cuts the original text with them, because that HTML turns
+  spaces into `&nbsp;` and tabs into spaces. Token classes are numbered per
+  theme, so a theme switch asks again. `diffSpans.ts` colours a diff, which
+  Monaco has no grammar for.
 - `FileView.tsx` — one file, modal-agnostic. Runs the `read_file` query, renders
   the editor / binary card / empty state, and the footer. Owns the edit buffer,
   Save, Revert and the changed-on-disk banner (F26); the draft store outlives it.

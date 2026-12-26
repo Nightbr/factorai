@@ -55,6 +55,7 @@ import 'monaco-editor/features/codicon/register';
 // for why not the whole thing. Untyped upstream; declared in src/vite-env.d.ts.
 import { createTokenizationSupport } from 'monaco-editor/languages/features/json/tokenization';
 import EditorWorker from 'monaco-editor/editor/editor.worker?worker';
+import type { CodeSpan } from '@components/viewer/diffSpans';
 import { currentTheme, onThemeChange, type Theme } from '@lib/theme';
 
 // The diff editor (F8/F13) computes its diff in a worker and throws without
@@ -294,6 +295,61 @@ export function languageForFile(fileName: string): string {
 export function languageLabel(languageId: string): string {
 	const lang = monaco.languages.getLanguages().find((l) => l.id === languageId);
 	return lang?.aliases?.[0] ?? languageId;
+}
+
+/** Labels agents put on a fence that Monaco's registry has no name for. */
+const FENCE_LANGUAGES: Record<string, string> = {
+	console: 'shell',
+	toml: 'ini',
+	zsh: 'shell',
+};
+
+/** Monaco language id for a fence's label: an id (`rust`), an alias (`sh`) or
+ *  an extension (`tsx`). Null when there is no grammar for it. */
+function languageForFence(label: string): string | null {
+	const name = label.toLowerCase();
+	const known = monaco.languages
+		.getLanguages()
+		.find((l) => l.id === name || l.aliases?.some((alias) => alias.toLowerCase() === name));
+	const id = known?.id ?? FENCE_LANGUAGES[name] ?? languageForFile(`fence.${name}`);
+	return id === 'plaintext' ? null : id;
+}
+
+/**
+ * Split `source` into runs of one colour, for code shown outside an editor
+ * (`HighlightedCode`). Null when there is no grammar for `label`.
+ *
+ * **Monaco's HTML is read for its classes and never shown.** `colorize` writes
+ * every space as `&nbsp;` and every tab as spaces, so code copied out of it does
+ * not run. With `tabSize: 1` each character of the source is one character of
+ * the output, which is what lets the lengths cut the original text instead.
+ * The classes are the active theme's, so a caller asks again after a switch.
+ */
+export async function colorSpans(source: string, label: string): Promise<CodeSpan[] | null> {
+	const language = languageForFence(label);
+	if (!language) return null;
+	ensureTheme();
+	monaco.editor.setTheme(monacoTheme());
+	const html = await monaco.editor.colorize(source, language, { tabSize: 1 });
+
+	const spans: CodeSpan[] = [];
+	let at = 0;
+	for (const node of new DOMParser().parseFromString(html, 'text/html').body.children) {
+		if (node.tagName === 'BR') {
+			// The last line gets a `<br>` too, with no line break behind it.
+			const end = at + (source.startsWith('\r\n', at) ? 2 : 1);
+			if (at < source.length) spans.push({ at, text: source.slice(at, end), className: '' });
+			at = Math.min(end, source.length);
+			continue;
+		}
+		for (const token of node.children) {
+			const end = at + (token.textContent?.length ?? 0);
+			if (end > at) spans.push({ at, text: source.slice(at, end), className: token.className });
+			at = end;
+		}
+	}
+	// Anything but an exact fit would colour the wrong characters.
+	return at === source.length ? spans : null;
 }
 
 /**

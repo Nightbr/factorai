@@ -756,6 +756,8 @@ secondary fill. Agent prose sits directly on the ground, with the
 agent mark and a 12px name and time. Tool disclosures use a 28px row
 and a monospace summary. Fenced code uses one quiet surface with its
 language and copy action above a horizontally scrollable code sample.
+Colour the sample with the file viewer's syntax theme, so code reads the same
+in both places. A diff takes the git hues on its text, with no tinted lines.
 Truncate branch, profile and checkout names before session controls.
 Keep the composer on the same measure below
 the scroll region, with a single focus ring around the field and its
