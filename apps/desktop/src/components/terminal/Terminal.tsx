@@ -149,6 +149,15 @@ export function proposeGeometry(
  * finishes loading and every glyph changes width, the next fit sees the new
  * number with nothing to invalidate.
  *
+ * **Those dimensions are the ones the box was drawn at, not always the current
+ * ones.** xterm pauses a terminal that is off screen, as it is under Chat, and
+ * then `term.resize` changes `cols` at once but redraws the box in an idle
+ * callback. A second fit before that divided the old box by the new grid, so
+ * every resize overshot, and the last one stuck: Terminal opened wider and
+ * taller than its pane. A box that has not changed since the last fit is still
+ * at that fit's grid. `offsetWidth`, because the off-screen transform must not
+ * change the number being compared.
+ *
  * No `_renderService.clear()` before the resize, which is the one thing the
  * addon did that this drops. That guards against stale glyphs left in a canvas;
  * we run the DOM renderer deliberately (see the WebGL note at construction),
@@ -159,12 +168,16 @@ export function fitToHost(entry: PooledTerm): void {
 	const screen = host.querySelector('.xterm-screen');
 	if (!(screen instanceof HTMLElement)) return;
 
-	const rect = screen.getBoundingClientRect();
+	const width = screen.offsetWidth;
+	const height = screen.offsetHeight;
+	if (entry.drawn?.width !== width || entry.drawn.height !== height) {
+		entry.drawn = { width, height, cols: term.cols, rows: term.rows };
+	}
 	const next = proposeGeometry(
 		host.clientWidth,
 		host.clientHeight,
-		rect.width / term.cols,
-		rect.height / term.rows,
+		width / entry.drawn.cols,
+		height / entry.drawn.rows,
 	);
 	if (!next) return;
 	if (next.cols !== term.cols || next.rows !== term.rows) term.resize(next.cols, next.rows);
@@ -195,6 +208,9 @@ export interface PooledTerm {
 	/** Set once `attachPty` has run, so the spawn + output listeners are wired
 	 *  exactly once per pooled terminal. */
 	ptyAttached: boolean;
+	/** The screen's box at the last fit, and the grid it was drawn at. Only
+	 *  `fitToHost` uses it. */
+	drawn?: { width: number; height: number; cols: number; rows: number };
 	releaseStream?: () => void;
 	/** xterm can reply to an early device query before the store has the ID. */
 	startingId?: string;

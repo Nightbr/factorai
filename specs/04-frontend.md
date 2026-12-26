@@ -517,8 +517,8 @@ create its pooled host on first output without opening a tab or taking
 focus. Report xterm focus to Rust, including when a focused pane finishes
 launching.
 
-Resize: a `ResizeObserver` calls `FitAddon.fit()` then sends the new
-`cols`/`rows` to `terminal_resize`. **Except during a panel drag**: while a `PanelResizer`
+Resize: a `ResizeObserver` calls `fitToHost`, and xterm's `onResize` sends the
+new `cols`/`rows` to `terminal_resize`. **Except during a panel drag**: while a `PanelResizer`
 is held the observer does nothing, and the terminal fits once when the pointer
 is released (`lib/panelDrag.ts`, PERF-30) — a resize per drag frame made the
 agent redraw its whole screen for each one.

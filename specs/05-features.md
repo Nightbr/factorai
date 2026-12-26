@@ -1168,6 +1168,10 @@ a clear, must still reach the renderer. On return, show the current
 buffer on the first visible frame. Keep the existing focus and
 scroll-to-bottom behaviour.
 
+A hidden terminal that is resized, such as the one under Chat, still fits its
+pane. xterm redraws it later than it changes the grid, so a fit measures the
+cell from the grid the screen was drawn at, not from the current one.
+
 **Backend.** `terminal_spawn`, `terminal_write`, `terminal_resize`,
 `terminal_kill`. `terminal:data` events stream output. The same reader parses
 `OSC 0` titles out of that stream to tell working from waiting-for-input — see

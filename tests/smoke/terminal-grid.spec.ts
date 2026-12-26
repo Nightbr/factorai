@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fixtureOneProjectOneSession, installMockBridge } from './fixtures';
+import { FOO_ID, fixtureOneProjectOneSession, installMockBridge } from './fixtures';
 
 /**
  * The terminal's grid geometry (F5).
@@ -36,5 +36,61 @@ test.describe('terminal grid', () => {
 		expect(box.clipWidth).toBeCloseTo(box.gridWidth + 8, 0);
 		// Still clipped — the slack is the row's padding, not a licence to spill.
 		expect(box.overflow).toBe('hidden');
+	});
+
+	test('@smoke a window resized while Chat is open leaves the terminal the size of its pane', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.addInitScript(() => {
+			localStorage.setItem(
+				'factorai.prefs',
+				JSON.stringify({ state: { defaultSessionView: 'chat' }, version: 1 }),
+			);
+			// xterm redraws a hidden terminal's grid in an idle callback. A busy
+			// window has no idle time, so two resizes land before the redraw.
+			window.requestIdleCallback = () => 1;
+			window.cancelIdleCallback = () => undefined;
+		});
+		await page.goto(`/#/projects/${FOO_ID}/sessions/session-uuid-001`);
+		await expect(page.getByRole('textbox', { name: 'Message' })).toBeVisible();
+
+		const grids = () =>
+			page.evaluate(() =>
+				(window.__FACTORAI_TEST_CALLS__ ?? [])
+					.filter((c) => c.name === 'terminal_resize')
+					.map((c) => ({ cols: Number(c.args?.cols), rows: Number(c.args?.rows) })),
+			);
+		await expect.poll(async () => (await grids()).length).toBeGreaterThan(0);
+		for (const size of [
+			{ width: 1700, height: 1100 },
+			{ width: 1720, height: 1120 },
+		]) {
+			const before = (await grids()).length;
+			await page.setViewportSize(size);
+			await expect.poll(async () => (await grids()).length).toBeGreaterThan(before);
+		}
+
+		await page.getByRole('combobox', { name: 'Session view', exact: true }).click();
+		await page.getByRole('option', { name: 'Terminal', exact: true }).click();
+		await expect(page.locator('.xterm:visible')).toBeVisible();
+
+		const { cols, rows } = (await grids()).at(-1) ?? { cols: 0, rows: 0 };
+		await expect(page.locator('.xterm-rows > div')).toHaveCount(rows);
+		const slack = await page.locator('.xterm-screen').evaluate((screen) => {
+			const pane = screen.closest('.xterm')?.parentElement;
+			const box = screen.getBoundingClientRect();
+			return {
+				x: (pane?.clientWidth ?? 0) - box.width,
+				y: (pane?.clientHeight ?? 0) - box.height,
+				width: box.width,
+				height: box.height,
+			};
+		});
+		// Inside the pane, with less than one cell left over on each axis.
+		expect(slack.x).toBeGreaterThanOrEqual(0);
+		expect(slack.x).toBeLessThan(slack.width / cols);
+		expect(slack.y).toBeGreaterThanOrEqual(0);
+		expect(slack.y).toBeLessThan(slack.height / rows);
 	});
 });
