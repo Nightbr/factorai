@@ -12,7 +12,7 @@ The Chat composer completes skill names, so it needs the skills a session can
 run. The plan was to scan `.claude/skills/` in the project and in
 `~/.claude`. That misses a profile's own directory (ADR-0036), plugins, skills
 synced from claude.ai and the ones bundled in the CLI. In this repository it
-finds 10 of the 63 a person can call. Codex has other folders again.
+finds 10 of the 71 a person can call. Codex has other folders again.
 
 Both CLIs answer the question themselves, without a prompt and without a login:
 
@@ -36,9 +36,10 @@ session's folder and under its profile, reads the answer and closes its input.
 Nothing in factorai reads a `SKILL.md`.
 
 **Only for a live agent that has been past its startup dialogs.** Its root must
-have reported idle, working, done, an error or a question at least once. A request for permission
-can be the trust dialog itself, and a title alone cannot tell (ADR-0082). So
-the process loads only what the person already trusted the agent to load.
+have reported idle, working, done, an error or a question at least once. A
+request for permission can be the trust dialog itself, and a title alone cannot
+tell (ADR-0082). So the process loads only what the person already trusted the
+agent to load.
 
 **Hooks and MCP servers stay off** for Claude Code, and no transcript is saved.
 The process has 15 seconds. It is stopped when its session closes, and both

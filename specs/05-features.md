@@ -860,9 +860,9 @@ is already complete, no skill matches, the list is loading, or it failed. A
 match from the middle of a name is offered without being selected, so `/help`
 goes to the CLI while Tab or an arrow still reaches `team:ask-for-help`. So is
 every match for one of the CLI's own commands typed in full: `/plugin` is not
-`plugin-authoring`. Ask
-the CLI on the first `/`, then keep the answer per agent, profile and folder and
-refresh it when it is over a minute old. When it cannot answer, say why.
+`plugin-authoring`. Ask the CLI on the first `/`, then keep the answer per
+agent, profile and folder and refresh it when it is over a minute old. When it
+cannot answer, say why.
 
 Offer removable references and a way to inspect a file before sending. Send paths with optional inclusive line numbers
 alongside the text, once, on explicit submission. Recheck existence and F20
