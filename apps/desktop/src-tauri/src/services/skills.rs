@@ -3,7 +3,7 @@
 //! Each CLI answers this without a prompt: Claude Code on the control channel
 //! of its stream-json mode, Codex over `app-server`. One short-lived process
 //! per question, and nothing here reads a `SKILL.md`.
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -74,7 +74,15 @@ pub fn list(
 	let mut child = cmd.spawn().map_err(|_| failed("did not start"))?;
 	let answer = ask(&mut child, &requests, &mut reader, TIMEOUT, gone);
 	finish(child);
-	answer.map_err(failed)
+	answer.map(distinct).map_err(failed)
+}
+
+/// Codex can report one name from two folders. Both rows would insert the same
+/// call, so keep the first.
+fn distinct(mut skills: Vec<Skill>) -> Vec<Skill> {
+	let mut seen = HashSet::new();
+	skills.retain(|s| seen.insert(s.name.clone()));
+	skills
 }
 
 fn ask(
@@ -405,11 +413,12 @@ mod tests {
 					  "scope": "repo", "enabled": true, "pluginId": null,
 					  "interface": { "shortDescription": "Ship it", "iconSmallUrl": null, "iconLargeUrl": null } },
 					{ "name": "imagegen", "description": "Draw.", "scope": "system", "enabled": true, "pluginId": null },
+					{ "name": "deploy", "description": "Another.", "scope": "user", "enabled": true, "pluginId": null },
 					{ "name": "off", "description": "Off.", "scope": "user", "enabled": false, "pluginId": null },
 				] }] } }),
 			],
 		);
-		let skills = answer.expect("an answer").expect("skills");
+		let skills = distinct(answer.expect("an answer").expect("skills"));
 		let seen: Vec<_> =
 			skills.iter().map(|s| (s.name.as_str(), s.description.as_str(), s.source)).collect();
 		assert_eq!(
