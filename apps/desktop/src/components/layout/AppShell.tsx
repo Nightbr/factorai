@@ -13,6 +13,7 @@ import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useFileViewer } from '@hooks/useFileViewer';
 import { useGlobalShortcuts } from '@hooks/useGlobalShortcuts';
 import { useUpdaterRuntime } from '@hooks/useUpdater';
+import { useWebviewZoom } from '@hooks/useWebviewZoom';
 import { checkoutContaining } from '@hooks/useWorktrees';
 import { isWithin } from '@lib/paths';
 import { isMacOS } from '@lib/platform';
@@ -48,10 +49,11 @@ export function AppShell({ children }: AppShellProps) {
 	useGlobalShortcuts();
 	// **The updater itself, mounted exactly once** (F14, ADR-0050). It used to
 	// belong to whichever component showed the badge, which meant two of them —
-	// the footer's and the rail overflow menu's — and a third arriving with the
-	// About section (F29). Here it is the app's, for the app's lifetime, which
-	// is what "on launch, then every 6 hours" always described.
+	// the sidebar footer's and its copy in the rail's overflow menu — and a third
+	// arriving with the About section (F29). Here it is the app's, for the app's
+	// lifetime, which is what "on launch, then every 6 hours" always described.
 	useUpdaterRuntime();
+	useWebviewZoom();
 
 	const storedSidebarWidth = useSidebarStore((s) => s.width);
 	const sidebarCollapsed = useSidebarStore((s) => s.collapsed);
@@ -324,7 +326,10 @@ export function AppShell({ children }: AppShellProps) {
 			{/* The one place a toast appears (ADR-0065). Here rather than at the
 			    root so it is only ever mounted with the app around it. */}
 			<CommandPalette />
-			<Toaster />
+			{/* Clear of the footers along the bottom edge, 36px (`h-9`) and a gap: a
+			    failed update check answers from beside the control that asked (F14).
+			    Sonner reads the second one below 600px, which zoom reaches. */}
+			<Toaster offset={{ bottom: 44 }} mobileOffset={{ bottom: 44 }} />
 		</div>
 	);
 }

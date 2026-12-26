@@ -252,7 +252,7 @@ export function AboutSection() {
 					description={
 						distro
 							? 'Manage updates in the Windows workspace.'
-							: 'Checked on launch and every six hours. The sidebar footer shows the same state.'
+							: 'Checked on launch and every six hours. The right panel shows the same state.'
 					}
 				>
 					{/* The same updater as the footer badge, not a second one: the phase

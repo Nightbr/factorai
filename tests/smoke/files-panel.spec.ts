@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import { fixtureWithFileTree, installMockBridge } from './fixtures';
 
 const ROOT = '/home/alice/code/foo';
@@ -251,3 +251,111 @@ test.describe('add files to agent context', () => {
 		await expect(row).toHaveAttribute('aria-disabled', 'true');
 	});
 });
+
+/** The strip the updater, indexing and zoom sit in (F12, F14, F15). It was the
+ *  sidebar's until #231. */
+test.describe('file panel footer', () => {
+	test('@smoke is the bottom edge of every tab and goes with the panel', async ({ page }) => {
+		await installMockBridge(page, {
+			...fixtureWithFileTree(),
+			// A tracker and a forge, for the two tabs that need one (F33, F34).
+			linearStatus: {
+				state: 'connected',
+				workspaceName: 'Acme',
+				workspaceKey: 'acme',
+				userName: 'Ada Lovelace',
+				storage: 'keychain',
+				message: null,
+			},
+			pullRequests: {
+				[ROOT]: { status: 'ready', branch: 'main', pullRequests: [], message: null },
+			},
+		});
+		await page.goto('/');
+		await expect(page.getByTestId('panel-footer')).toHaveCount(0);
+
+		const panel = await openPanelOnProject(page);
+		const footer = panel.getByTestId('panel-footer');
+		await expect(panel.getByRole('tab')).toHaveCount(5);
+		for (const tab of await panel.getByRole('tab').all()) {
+			await tab.click();
+			await expect(footer.getByTestId('update-check')).toBeVisible();
+			await expect(footer.getByTestId('zoom-controls')).toBeVisible();
+			await expectAtBottomOf(footer, panel);
+		}
+
+		await panel.getByRole('button', { name: 'Close file tree' }).click();
+		await expect(page.getByTestId('panel-footer')).toHaveCount(0);
+
+		// Nothing is left behind in the sidebar, expanded or collapsed.
+		const sidebar = page.getByTestId('sidebar');
+		await expect(sidebar.locator('footer')).toHaveCount(0);
+		await page.getByTestId('sidebar-collapse').click();
+		await expect(sidebar).toHaveCSS('width', '48px');
+		await expect(sidebar.locator('footer')).toHaveCount(0);
+	});
+
+	test('@smoke sits under the viewer when the panel is split', async ({ page }) => {
+		await page.setViewportSize({ width: 1180, height: 900 });
+		await installMockBridge(page, fixtureWithFileTree());
+		await page.goto('/');
+		const panel = await openPanelOnProject(page);
+		await panel.getByRole('button', { name: 'Cargo.toml' }).click();
+
+		const split = await panel.getByTestId('viewer-split').boundingBox();
+		const footer = panel.getByTestId('panel-footer');
+		await expectAtBottomOf(footer, panel);
+		const box = await footer.boundingBox();
+		if (!split || !box) throw new Error('panel not laid out');
+		expect(box.y).toBeCloseTo(split.y + split.height, 0);
+	});
+
+	test('@smoke stays in the window however tall the viewer is', async ({ page }) => {
+		// The viewer keeps the height it was dragged to in a taller window, and at
+		// 200% zoom even the default is most of a small one. What does not fit is
+		// the viewer's to lose: this strip holds the only way to zoom back out.
+		await page.setViewportSize({ width: 1180, height: 350 });
+		await installMockBridge(page, fixtureWithFileTree());
+		await page.goto('/');
+		const panel = await openPanelOnProject(page);
+		await panel.getByRole('button', { name: 'Cargo.toml' }).click();
+
+		const split = await panel.getByTestId('viewer-split').boundingBox();
+		const tabs = await panel.getByRole('tablist').first().boundingBox();
+		const footer = panel.getByTestId('panel-footer');
+		await expectAtBottomOf(footer, panel);
+		const box = await footer.boundingBox();
+		if (!split || !tabs || !box) throw new Error('panel not laid out');
+		expect(split.height).toBe(340);
+		expect(box.y + box.height).toBeLessThanOrEqual(350);
+		// Nor does it cover the tabs.
+		expect(split.y).toBeGreaterThanOrEqual(tabs.y + tabs.height);
+	});
+
+	test('@smoke says what indexing is doing, then gives the place back', async ({ page }) => {
+		await installMockBridge(page, fixtureWithFileTree());
+		await page.goto('/');
+		const footer = (await openPanelOnProject(page)).getByTestId('panel-footer');
+		await expect(footer.getByTestId('update-check')).toBeVisible();
+
+		const progress = (phase: string, processed: number) =>
+			page.evaluate((payload) => window.__FACTORAI_EMIT__?.('indexer:progress', payload), {
+				phase,
+				processed,
+				total: 40,
+			});
+		await progress('scanning', 12);
+		await expect(footer).toContainText('Indexing… 12/40');
+		await expect(footer.getByTestId('update-check')).toHaveCount(0);
+		await progress('idle', 40);
+		await expect(footer.getByTestId('update-check')).toBeVisible();
+	});
+});
+
+async function expectAtBottomOf(footer: Locator, panel: Locator) {
+	const box = await footer.boundingBox();
+	const around = await panel.boundingBox();
+	if (!box || !around) throw new Error('panel not laid out');
+	expect(box.height).toBe(36);
+	expect(box.y + box.height).toBeCloseTo(around.y + around.height, 0);
+}

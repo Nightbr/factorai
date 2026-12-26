@@ -76,8 +76,9 @@ a PTY resize per frame is a `SIGWINCH` storm at the agent.
 
 The rail holds, top to bottom: the toggle; a search icon; **one glyph per
 project, groups flattened away**, each its avatar badged with the status dot
-F10 already puts there; and one overflow menu carrying what `h-9` cannot —
-indexing, the updater and the zoom controls.
+F10 already puts there. The overflow menu ADR-0038 gave it, for indexing, the
+updater and the zoom controls, went when those moved to the file panel's footer
+(F12, 2026-12-26).
 
 **The rail routes. It does not expand.** Clicking a glyph goes to that project
 and leaves the sidebar at 48px; the search icon opens the command palette
@@ -2591,9 +2592,8 @@ installed. A signed-out card, or two open, still scrolls.
 reflowing a horizontal strip. Not `Tabs`: the panel's strip is three peers you
 switch between constantly, this is a table of contents.
 
-**A gear in `TopBar`**, right side, left of the panel toggle. Not the sidebar
-footer — that is already over-full (see F14), and settings is app-level chrome
-rather than session or project chrome. Item 6's window controls sit at the
+**A gear in `TopBar`**, right side, left of the panel toggle. Not a footer:
+settings is app-level chrome rather than session or project chrome. Item 6's window controls sit at the
 window's outer edge on both platforms, so the gear moves once by a fixed offset
 when that lands rather than competing for the same pixels.
 
@@ -2935,6 +2935,13 @@ project it shows follows the route (`/projects/$id` or
 `/projects/$projectId/sessions/$sessionId`); a route with neither says
 "Select a project to browse its files."
 
+- **A 36px footer runs along its bottom edge, on every tab**, and under the
+  viewer when the panel is split (ADR-0037): indexing progress, or the updater
+  when nothing is being indexed (F14), then the zoom controls (F15). It was the
+  sidebar's until 2026-12-26 (#231). It is outside the tabs' crash boundary
+  (F17), so a tab that will not draw does not take the updater with it. **It
+  closes with the panel**, which is closed until someone opens it: an update is
+  then in Settings, About (F29), and indexing says nothing.
 - Toggled from the `PanelRight` button at the right of the app top bar.
   Open state and width persist (see below). No keyboard shortcut yet:
   `Ctrl+B` is readline's back-a-char and tmux's prefix, so binding it would
@@ -3209,18 +3216,18 @@ discards the download. Only the local Windows window checks for updates. Ask
 the user to close any other factorai windows before running the installer, so
 sessions in those windows keep their own quit confirmations.
 
-**UI.** Two controls now, showing one state. The **sidebar footer** is the
-original and the one you see without looking for it (it moved out of `TopBar`
-when the session tabs took that space, F16); the settings modal's About section
-carries the same control, because that is where a version is read and the next
+**UI.** Two controls now, showing one state. The original is in the **file
+panel's footer** (F12), and goes with the panel (it moved out of `TopBar` when
+the session tabs took that space, F16, and out of the sidebar's footer on
+2026-12-26, #231); the settings modal's About section carries the same control, because that is where a version is read and the next
 question after "which version am I on" is "is there a newer one" (F29). They are
 one updater — the phase, the staged version and the one-install-per-run guard
 live in `updaterStore`, owned by a single runtime hook in `AppShell`
 ([ADR-0050](adr/0050-the-updaters-state-is-a-store-not-a-hook.md)) — so
 neither can be checking while the other says ready, and neither starts a check
 by being mounted. **That ADR also fixed a live bug this paragraph used to hide:**
-the badge is mounted twice already, inline in the expanded footer and inside the
-rail's overflow menu, and while it owned its own state each opening of that menu
+the badge was mounted twice, inline in the sidebar's footer and inside the
+collapsed rail's overflow menu, and while it owned its own state each opening of that menu
 started a fresh check with a fresh guard, re-downloading a release already staged. At rest it is a quiet, clickable
 "Check for updates" — a label that checks now rather than waiting for the
 6-hour poll, so the updater is observable instead of merely promised; it reports
@@ -3262,15 +3269,15 @@ What the code now does, in the order the space runs out:
 2. `inline-flex` + `max-w-full` + `truncate` mean the badge hugs its content but
    can never be wider than its cell, so it shortens instead of running under its
    neighbour.
-3. Below ~120px of cell — which is what the 180px sidebar floor leaves — the label
-   **hides outright** and the badge is its mark alone, via a container query on the
-   footer cell. Truncation alone gets you a pill reading `Upd…`, which is a broken
-   word rather than a degradation.
+
+A third step hid the label below ~120px of cell, which is what the sidebar's 180px
+floor left. The file panel's floor is 256px and the whole label fits there, so the
+step went with the move.
 
 **The badge does not resize the footer.** The row is a fixed 36px (`h-9`, the
 file panel header's height) rather than one that hugs its content — fixed
 2026-08-20. The badge is 24px tall and everything else in the footer is 18px or
-less, so the footer grew by 6px the moment an update staged itself: the sidebar
+less, so the footer grew by 6px the moment an update staged itself: the column
 shifting under you to announce something the badge was already announcing, and a
 second, wordless way of saying the same thing that the width work above went to
 some trouble to keep quiet.
@@ -3365,9 +3372,9 @@ hook is simply inert there.
 
 **Behavior.** Scale the whole app up or down, persisted across launches.
 
-**UI.** Three controls in the sidebar footer, beside the indexer status: `−`,
+**UI.** Three controls in the file panel's footer (F12), beside the updater: `−`,
 the current level, `+`. Clicking the level resets to 100% — the affordance
-every browser has, and it saves a third button in a 288px footer. Each button
+every browser has, and it saves a third button in a 256px footer. Each button
 disables at its limit (50% / 200%), which is how clamping shows up to a user.
 
 **Why the webview, not CSS.** `getCurrentWebview().setZoom()` rather than a CSS
@@ -3376,6 +3383,10 @@ from its container, so webview zoom makes it reflow properly — the container's
 `ResizeObserver` refits xterm and the new cols/rows reach the PTY — whereas a
 transform would scale a bitmap and blur the text while lying to the PTY about
 its size.
+
+**The controls set the level; the app shell applies it** (`useWebviewZoom`). The
+panel is closed by default and takes the controls with it, so a level they applied
+themselves would come back at launch only once somebody opened the panel.
 
 **Backend.** None of ours. `core:webview:allow-set-webview-zoom` in
 `capabilities/default.json`; the API is imported lazily and skipped outside
@@ -3706,6 +3717,7 @@ the surfaces beside it do not notice.
 | Shell pane | inside the split | the chip strip | another chip opens |
 | Shell footer | round the strip | the session above it | the project changes |
 | File panel | inside its column | the session, the top bar's toggle | the project changes |
+| File panel footer | inside its strip | the tabs, the viewer | you try again |
 | A tab of the file panel | under the tab strip | the other tabs | the tab or the checkout changes, and in Issues the session |
 | Viewer, in its column, in the split and expanded | under the file tabs or the modal's header, and round the pane | the other open files | the file or its diff changes |
 | Settings | round the form, and round each section under the nav | the other sections, their unsaved edits, Save | the section changes, or Settings opens again |
@@ -3729,7 +3741,8 @@ that leads out of the crash, and the outer one is for a crash in that strip.
   so this is a broken install rather than a bad network, and a restart is the way
   out of it.
 - **The collapsed rail** is 48px wide and has no room for a box. It shows one
-  icon button, named `The sidebar crashed. Try again`.
+  icon button, named `The sidebar crashed. Try again`. The file panel's footer is
+  36px tall and does the same, as `The panel footer crashed. Try again`.
 
 ### The full screen, for what has no box
 
@@ -4413,8 +4426,8 @@ bindings register at whoever owns the focus (ADR-0046).
   with the tag; UI shows a toast for transient errors and an inline
   message for view-specific failures.
 - **`Toaster` and `toast` live in `@factorai/ui`** (ADR-0065): sonner,
-  unstyled and dressed in the palette's tokens, bottom-right, one `Toaster`
-  mounted by `AppShell`. `toast.error(title, { description })` is the call,
+  unstyled and dressed in the palette's tokens, bottom-right and 44px up, clear
+  of the 36px footers, one `Toaster` mounted by `AppShell`. `toast.error(title, { description })` is the call,
   from a component or from plain code.
 - **App code goes through `lib/errorToast`**, which picks how long it stays:
 
@@ -6011,7 +6024,7 @@ every pass over the handle map is asked by the compiler which kind it means.
   control can be found by someone who does not already know the feature exists.
   The split above it only exists once a shell does. Height declared, per
   `DESIGN.md` § "Chrome heights are explicit" — and 36px specifically because
-  the sidebar footer is 36px and the two sit level across the bottom of the
+  the file panel's footer is 36px and the two sit level across the bottom of the
   window.
 - **The new-terminal control is labelled `+ Terminal`**, not a bare `+`
   (user feedback, 2026-09-01). A permanent strip only introduces the feature if
@@ -7543,7 +7556,7 @@ Then, as ordinary `SettingRow`-shaped rows:
 | Documentation | `Open the guide`, at `factorai.build/docs/first-run` |
 | Changelog | `See what changed`, at `factorai.build/docs/changelog` |
 | Repository | `Open on GitHub` |
-| Updates | the same control the sidebar footer has (F14) |
+| Updates | the same control the file panel's footer has (F14) |
 
 **The Channel row reads the setting, not the last check**, because About is where
 somebody looks straight after switching. An alpha build set to stable says so in
@@ -7598,7 +7611,7 @@ in it.
 
 ### Updates, and the second door
 
-The Updates row carries the same control as the sidebar footer, and the two are
+The Updates row carries the same control as the file panel's footer, and the two are
 one updater — [ADR-0050](adr/0050-the-updaters-state-is-a-store-not-a-hook.md)
 lifts `useUpdater`'s state into `updaterStore` so that a phase seen in one place
 is the phase seen in the other. F14 still owns the behaviour; this section adds

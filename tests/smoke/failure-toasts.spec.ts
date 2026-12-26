@@ -219,7 +219,7 @@ test.describe('failures you asked for', () => {
 		await projectMenu(page);
 		await page.getByTestId(`new-session-${FOO_ID}`).click();
 		await expectFailure(page, 'Could not start a session');
-		const muted = await page.getByTestId('update-check').evaluate((el) => {
+		const muted = await page.getByTestId('sidebar').evaluate((el) => {
 			const probe = document.createElement('span');
 			probe.className = 'text-muted-foreground';
 			el.append(probe);

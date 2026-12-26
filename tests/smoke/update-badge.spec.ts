@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
-import { fixtureOneProjectOneSession, installMockBridge } from './fixtures';
+import { fixtureOneProjectOneSession, installMockBridge, openPanelFooter } from './fixtures';
 
 /**
- * The header's update badge (specs/05-features.md F14).
+ * The update badge in the file panel's footer (specs/05-features.md F14).
  *
  * The updater itself is a Tauri plugin and inert in the browser, so the fixture
  * drives the `ready` state. What's under test is the part that can actually go
@@ -14,6 +14,7 @@ test.describe('update badge', () => {
 	test('@smoke offers a manual check when nothing is staged', async ({ page }) => {
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/');
+		await openPanelFooter(page);
 
 		// The restart badge is absent, but the footer still says what the updater
 		// is for — and clicking it checks now rather than waiting for the poll.
@@ -36,6 +37,7 @@ test.describe('update badge', () => {
 			updateFails: { message: 'Process: update check: error sending request' },
 		});
 		await page.goto('/');
+		await openPanelFooter(page);
 		const check = page.getByTestId('update-check');
 		await expect(check).toHaveText('Check for updates');
 		await expect(page.locator('[data-sonner-toast]')).toHaveCount(0);
@@ -45,6 +47,14 @@ test.describe('update badge', () => {
 		await expect(toast).toHaveCount(1);
 		await expect(toast).toContainText('Could not check for updates');
 		await expect(toast).toContainText('error sending request');
+		// It opens clear of the strip that holds the control just pressed.
+		await expect
+			.poll(async () => {
+				const card = await toast.boundingBox();
+				const strip = await page.getByTestId('panel-footer').boundingBox();
+				return card && strip ? strip.y - (card.y + card.height) : -1;
+			})
+			.toBeGreaterThanOrEqual(0);
 		// A second failed check replaces it rather than stacking a copy.
 		await check.click();
 		await expect(toast).toHaveCount(1);
@@ -72,6 +82,7 @@ test.describe('update badge', () => {
 	test('@smoke shows the staged version and restarts when nothing is running', async ({ page }) => {
 		await installMockBridge(page, { ...fixtureOneProjectOneSession(), updateReady: '0.2.0' });
 		await page.goto('/');
+		await openPanelFooter(page);
 
 		const badge = page.getByTestId('update-badge');
 		// **The label says `Update ready`; the version is in the tooltip.** F14 has
@@ -90,6 +101,7 @@ test.describe('update badge', () => {
 	test('@smoke confirms before killing a working session', async ({ page }) => {
 		await installMockBridge(page, { ...fixtureOneProjectOneSession(), updateReady: '0.2.0' });
 		await page.goto('/');
+		await openPanelFooter(page);
 
 		// Open a session so a terminal is live — relaunch() would kill it, and
 		// unlike a window close it never reaches the quit guard (ADR-0005).
@@ -116,6 +128,7 @@ test.describe('update badge', () => {
 		// that had already landed.
 		await installMockBridge(page, { ...fixtureOneProjectOneSession(), updateReady: '0.2.0' });
 		await page.goto('/');
+		await openPanelFooter(page);
 		await page.locator('aside').getByText('foo').click();
 		await page.getByText('Refactor the auth middleware').click();
 		await expect(page.locator('.xterm:visible')).toBeVisible();
@@ -140,44 +153,55 @@ test.describe('update badge', () => {
 	test('@smoke the badge degrades instead of pushing the zoom controls out', async ({ page }) => {
 		await installMockBridge(page, { ...fixtureOneProjectOneSession(), updateReady: '0.2.0' });
 		await page.goto('/');
+		await openPanelFooter(page);
 
 		const badge = page.getByTestId('update-badge');
 		const zoom = page.getByRole('button', { name: 'Zoom in' });
 		await expect(badge).toBeVisible();
 
-		// Squeeze the sidebar to its 180px floor through the same keyboard path the
-		// resize test uses, then zoom to 120% — the two together are the reported
-		// case, where the badge ran under the zoom controls and was clipped
-		// mid-word.
-		const separator = page.getByRole('separator', { name: 'Resize sidebar' });
+		// Squeeze the panel to its 256px floor through the same keyboard path the
+		// resize test uses, then zoom to 120% — the reported case, from when this
+		// footer was the sidebar's, had the badge run under the zoom controls and
+		// clipped mid-word.
+		const separator = page.getByRole('separator', { name: 'Resize file tree' });
 		await separator.focus();
-		for (let i = 0; i < 30; i++) await separator.press('ArrowLeft');
+		for (let i = 0; i < 30; i++) await separator.press('ArrowRight');
 		await page.getByRole('button', { name: 'Zoom in' }).click();
 		await page.getByRole('button', { name: 'Zoom in' }).click();
 
-		const sidebar = await page.getByTestId('sidebar').boundingBox();
+		const panel = await page.getByTestId('file-tree-panel').boundingBox();
 		const badgeBox = await badge.boundingBox();
 		const zoomBox = await zoom.boundingBox();
-		if (!sidebar || !badgeBox || !zoomBox) throw new Error('footer not laid out');
+		if (!panel || !badgeBox || !zoomBox) throw new Error('footer not laid out');
+		expect(panel.width).toBe(256);
+		// The whole label, since nothing narrower is drawn in its place (F14).
+		expect(
+			await badge.evaluate((el) =>
+				[el, ...el.querySelectorAll('*')].every(
+					(e) => e.scrollWidth <= e.clientWidth || !e.clientWidth,
+				),
+			),
+		).toBe(true);
 
-		// Nothing leaves the sidebar, and the badge stops before the controls it
-		// used to run under. A clipped badge still reports a bounding box, so the
+		// Nothing leaves the panel, and the badge stops before the controls it used
+		// to run under. A clipped badge still reports a bounding box, so the
 		// assertion that catches the bug is this one: its right edge against its
 		// neighbour's left.
 		expect(badgeBox.x + badgeBox.width).toBeLessThanOrEqual(zoomBox.x + 1);
-		expect(zoomBox.x + zoomBox.width).toBeLessThanOrEqual(sidebar.x + sidebar.width + 1);
-		// And the control it used to displace is still fully inside the sidebar.
+		expect(zoomBox.x + zoomBox.width).toBeLessThanOrEqual(panel.x + panel.width + 1);
+		// And the control it used to displace is still fully inside the panel.
 		expect(zoomBox.width).toBeGreaterThan(0);
 	});
 
 	test('@smoke the badge does not change the footer height', async ({ page }) => {
 		// The footer used to hug its content, and the badge is 24px against an 18px
 		// row — so staging an update grew the footer by 6px and shifted the whole
-		// sidebar to say something the badge was already saying (F14).
-		const footer = page.getByTestId('sidebar-footer');
+		// column to say something the badge was already saying (F14).
+		const footer = page.getByTestId('panel-footer');
 
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/');
+		await openPanelFooter(page);
 		await expect(page.getByTestId('update-check')).toBeVisible();
 		const atRest = await footer.boundingBox();
 
@@ -193,6 +217,7 @@ test.describe('update badge', () => {
 	test('@smoke Later dismisses without restarting', async ({ page }) => {
 		await installMockBridge(page, { ...fixtureOneProjectOneSession(), updateReady: '0.2.0' });
 		await page.goto('/');
+		await openPanelFooter(page);
 		await page.locator('aside').getByText('foo').click();
 		await page.getByText('Refactor the auth middleware').click();
 		await expect(page.locator('.xterm:visible')).toBeVisible();

@@ -36,9 +36,8 @@ let applyUpdate: (() => Promise<void>) | null = null;
  * **The state lives in `updaterStore` and the behaviour lives here**
  * (ADR-0050). This module owns the timer, the plugin imports and the
  * one-install-per-run guard; `useUpdaterRuntime` is mounted exactly once, by
- * `AppShell`. Everything else — the sidebar badge, its copy in the rail's
- * overflow menu, the About section — subscribes through `useUpdater` and starts
- * nothing by rendering.
+ * `AppShell`. Everything else — the badge in the file panel's footer, the About
+ * section — subscribes through `useUpdater` and starts nothing by rendering.
  *
  * Everything is imported lazily so the browser-only dev loop (and Playwright)
  * never loads the plugin: outside Tauri this reports `idle` and consults the
