@@ -64,13 +64,8 @@ export interface Answer {
 	other: string;
 }
 
-export async function answerQuestion(
-	active: ActiveQuestion,
-	answers: string[],
-	{ index, selected, other }: Answer,
-	signal: AbortSignal,
-) {
-	const { set, sessionId } = active;
+/** One key at a time, each on the screen it was checked against. */
+function keysFor(active: ActiveQuestion, answers: string[], index: number, signal: AbortSignal) {
 	function current() {
 		const state = activeScreen(active, answers);
 		if (signal.aborted || !state || state.screen.index !== index) throw changed();
@@ -78,7 +73,7 @@ export async function answerQuestion(
 	}
 	async function press(input: QuestionInput, expected?: (screen: QuestionScreen) => boolean) {
 		const { observed, term } = current();
-		await cmd.chatQuestionInput(sessionId, observed, set.callId, input);
+		await cmd.chatQuestionInput(active.sessionId, observed, active.set.callId, input);
 		if (expected)
 			await afterRedraw(term, signal, () => {
 				const next = activeScreen(active, answers);
@@ -90,21 +85,44 @@ export async function answerQuestion(
 				);
 			});
 	}
+	return { current, press };
+}
+
+/** Look at the question before or after this one. It answers nothing (ADR-0108). */
+export async function switchQuestion(
+	active: ActiveQuestion,
+	answers: string[],
+	index: number,
+	kind: 'previous' | 'next',
+	signal: AbortSignal,
+) {
+	const { current, press } = keysFor(active, answers, index, signal);
+	const { screen, term } = current();
+	if (screen.typing) throw changed();
+	await press({ kind });
+	// The next question may be one that Chat has not read yet (ADR-0106).
+	await afterRedraw(term, signal, () => activeScreen(active, answers)?.screen.index !== index);
+}
+
+export async function answerQuestion(
+	active: ActiveQuestion,
+	answers: string[],
+	{ index, selected, other }: Answer,
+	signal: AbortSignal,
+) {
+	const { set } = active;
+	const { current, press } = keysFor(active, answers, index, signal);
 	const q = set.questions[index];
 	if (!q) {
 		if (index !== set.questions.length || set.agent !== 'claude') throw changed();
 		return press({ kind: 'choice', value: 1 });
 	}
+	const claude = set.agent === 'claude';
 	const extra = q.options.length;
-	const initial = current().screen;
-	if (initial.custom || initial.checked.length || !selected.length) throw changed();
-	if (!q.multiSelect && !other) return press({ kind: 'choice', value: selected[0] + 1 });
-	const picks = selected.filter((i) => i < extra);
-	if (q.multiSelect) {
-		for (const value of picks) {
-			await press({ kind: 'choice', value: value + 1 }, (s) => s.checked.includes(value));
-		}
-	}
+	const { checked, custom, typing } = current().screen;
+	if (typing || !selected.length) throw changed();
+	const pick = (i: number): QuestionInput => ({ kind: 'choice', value: i + 1 });
+	const clear = () => press({ kind: 'clear' }, (s) => !s.custom);
 	async function moveTo(target: number) {
 		// Moving down off the last choice enters the CLI's submit row.
 		// Refuse an unexpected cursor instead of cycling indefinitely.
@@ -115,12 +133,29 @@ export async function answerQuestion(
 			await press({ kind: 'down' }, (s) => s.focus === pos);
 		}
 	}
-	if (other) {
+	if (!claude && custom) {
+		// Codex sends an old note along with whatever is chosen next. The first
+		// key opens the note and the second removes it (ADR-0108).
+		await press({ kind: 'clear' }, (s) => s.typing);
+		await clear();
+	}
+	if (!q.multiSelect) {
+		if (!other) return press(pick(selected[0]));
+		if (claude && other === custom) return press(pick(extra));
+	} else {
+		for (let i = 0; i <= extra; i++) {
+			const on = selected.includes(i);
+			// New words for a custom answer are typed below.
+			if (checked.includes(i) === on || (i === extra && on && other !== custom)) continue;
+			await press(pick(i), (s) => s.checked.includes(i) === on);
+		}
+	}
+	if (other && (other !== custom || !claude)) {
 		if (!current().term.modes.bracketedPasteMode) throw changed();
-		if (set.agent === 'claude' && !q.multiSelect) {
-			if (current().screen.focus !== extra)
-				await press({ kind: 'choice', value: extra + 1 }, (s) => s.focus === extra);
+		if (claude && !q.multiSelect && !custom) {
+			if (current().screen.focus !== extra) await press(pick(extra), (s) => s.focus === extra);
 		} else await moveTo(extra);
+		if (current().screen.custom) await clear();
 		if (current().screen.focus !== extra || current().screen.custom) throw changed();
 		await press({ kind: 'text', value: other }, (s) => s.custom === other && s.focus === extra);
 		if (q.multiSelect)
@@ -128,14 +163,14 @@ export async function answerQuestion(
 	}
 	if (q.multiSelect) {
 		await moveTo(extra + 1);
-		const { checked, focus } = current().screen;
+		const { screen } = current();
 		if (
-			focus !== extra + 1 ||
-			checked.length !== selected.length ||
-			!selected.every((n) => checked.includes(n))
+			screen.focus !== extra + 1 ||
+			screen.checked.length !== selected.length ||
+			!selected.every((n) => screen.checked.includes(n))
 		)
 			throw changed();
 	}
-	if (current().screen.custom !== other) throw changed();
+	if (other && current().screen.custom !== other) throw changed();
 	return press({ kind: 'confirm' });
 }

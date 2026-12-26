@@ -793,6 +793,9 @@ export type QuestionInput =
 	| { kind: 'choice'; value: number }
 	| { kind: 'text'; value: string }
 	| { kind: 'down' }
+	| { kind: 'previous' }
+	| { kind: 'next' }
+	| { kind: 'clear' }
 	| { kind: 'confirm' };
 
 export interface TerminalDataEvent extends TerminalOutputAck {

@@ -1,16 +1,17 @@
 import type { ChatRow, AgentId } from '@factorai/types';
-import { Button, Input, cn } from '@factorai/ui';
+import { Button, IconButton, Input, cn } from '@factorai/ui';
 import type { IDisposable } from '@xterm/xterm';
-import { ArrowRight, Check, CircleHelp } from 'lucide-react';
+import { ArrowRight, Check, ChevronLeft, ChevronRight, CircleHelp } from 'lucide-react';
 import { type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
 	activeScreen,
 	answerQuestion,
 	questionOn,
+	switchQuestion,
 	type ActiveQuestion,
 	type Answer,
 } from './answerQuestion';
-import { collectQuestion, questionsFor, type QuestionSet } from './questions';
+import { NOT_ANSWERED, collectQuestion, questionsFor, type QuestionSet } from './questions';
 import { pooledTerminal } from '@components/terminal/Terminal';
 import { reasonOf } from '@lib/errors';
 
@@ -76,6 +77,11 @@ export function UnrecordedQuestion({
 	return active && <LiveQuestion key={read?.key} active={active} />;
 }
 
+interface Draft {
+	selected: number[];
+	custom: string;
+}
+
 function LiveQuestion({ active, children }: { active: ActiveQuestion; children?: ReactNode }) {
 	const { set } = active;
 	const answers = useRef<string[]>([]);
@@ -83,15 +89,24 @@ function LiveQuestion({ active, children }: { active: ActiveQuestion; children?:
 	const [index, setIndex] = useState(-1);
 	const [error, setError] = useState('');
 	const [busy, setBusy] = useState(false);
+	// A choice stays here, unsent, while the reader looks at another question.
+	const [drafts, setDrafts] = useState<Record<number, Draft>>({});
+	const [unanswered, setUnanswered] = useState(0);
+	const moved = useRef(false);
 	const card = useRef<HTMLDivElement>(null);
 	// Before the paint, so a set that grows by a question does not blink.
 	useLayoutEffect(() => {
 		const term = pooledTerminal(active.sessionId)?.term;
 		if (!term) return;
 		function refresh() {
-			const state = activeScreen(active, answers.current);
-			if (action.current && (!state || state.screen.index === index)) return;
-			setIndex(state?.screen.index ?? -1);
+			const screen = activeScreen(active, answers.current)?.screen;
+			if (action.current && (!screen || screen.index === index)) return;
+			setIndex(screen?.index ?? -1);
+			if (!screen) return;
+			setUnanswered(screen.unanswered);
+			// Start from an answer the CLI already has, such as one given in Terminal.
+			const given = { selected: screen.checked, custom: screen.custom };
+			setDrafts((now) => (now[screen.index] ? now : { ...now, [screen.index]: given }));
 		}
 		const write = term.onWriteParsed(refresh);
 		const resize = term.onResize(refresh);
@@ -109,35 +124,49 @@ function LiveQuestion({ active, children }: { active: ActiveQuestion; children?:
 	);
 	useLayoutEffect(() => {
 		setBusy(false);
-		if (index > 0 && answers.current.length) {
-			card.current?.scrollIntoView({ block: 'nearest' });
-			card.current?.focus({ preventScroll: true });
-		}
+		if (index === -1 || !moved.current) return;
+		moved.current = false;
+		card.current?.scrollIntoView({ block: 'nearest' });
+		card.current?.focus({ preventScroll: true });
 	}, [index]);
 	if (index === -1) return children;
-	async function send(answer: Answer) {
+	const many = set.questions.length > 1;
+	// Only Claude Code has a review screen after the last question.
+	const end = set.agent === 'claude' ? set.questions.length : set.questions.length - 1;
+	const canGo = { previous: many && index > 0, next: many && index < end };
+	async function run(work: (signal: AbortSignal) => Promise<void>) {
 		if (action.current || error) return;
 		const control = new AbortController();
 		action.current = control;
+		moved.current = true;
 		setBusy(true);
-		const q = set.questions[answer.index];
-		if (q)
-			answers.current[answer.index] = answer.selected
-				.map((i) => q.options[i]?.label ?? answer.other)
-				.join(', ');
 		try {
-			await answerQuestion(active, answers.current, answer, control.signal);
+			await work(control.signal);
 			// A single number can submit the entire turn. Leave this screen
 			// disabled until the CLI actually advances (ADR-0103).
 			if (!control.signal.aborted) {
 				const next = activeScreen(active, answers.current);
-				if (next && next.screen.index !== answer.index) setIndex(next.screen.index);
+				if (next && next.screen.index !== index) setIndex(next.screen.index);
 			}
 		} catch (e) {
 			if (!control.signal.aborted) setError(reasonOf(e));
 		} finally {
 			action.current = null;
 		}
+	}
+	function send(answer: Answer) {
+		return run((signal) => {
+			const q = set.questions[answer.index];
+			if (q)
+				answers.current[answer.index] = answer.selected
+					.map((i) => q.options[i]?.label ?? answer.other)
+					.join(', ');
+			return answerQuestion(active, answers.current, answer, signal);
+		});
+	}
+	function go(kind: 'previous' | 'next') {
+		if (canGo[kind])
+			void run((signal) => switchQuestion(active, answers.current, index, kind, signal));
 	}
 
 	return (
@@ -147,13 +176,26 @@ function LiveQuestion({ active, children }: { active: ActiveQuestion; children?:
 			role="group"
 			aria-label="Agent question"
 			className="rounded-lg border border-border bg-card p-3 text-sm shadow-sm focus:outline-none"
+			onKeyDown={(e) => {
+				if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+				if (!many || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+				// In a custom answer the arrows move the text cursor.
+				if (e.target instanceof HTMLInputElement) return;
+				e.preventDefault();
+				go(e.key === 'ArrowLeft' ? 'previous' : 'next');
+			}}
 		>
 			<QuestionForm
 				key={index}
 				index={index}
 				active={active}
 				answers={answers.current}
+				draft={drafts[index] ?? { selected: [], custom: '' }}
+				onDraft={(draft) => setDrafts((now) => ({ ...now, [index]: draft }))}
 				onSubmit={(ans) => void send(ans)}
+				unanswered={unanswered}
+				canGo={canGo}
+				onGo={go}
 				disabled={busy || !!error}
 			/>
 			{error && (
@@ -169,15 +211,31 @@ interface FormProps {
 	index: number;
 	active: ActiveQuestion;
 	answers: string[];
+	draft: Draft;
+	onDraft: (draft: Draft) => void;
 	onSubmit: (answer: Answer) => void;
+	unanswered: number;
+	canGo: { previous: boolean; next: boolean };
+	onGo: (kind: 'previous' | 'next') => void;
 	disabled: boolean;
 }
 
-function QuestionForm({ index, active, answers, onSubmit, disabled }: FormProps) {
+function QuestionForm({
+	index,
+	active,
+	answers,
+	draft,
+	onDraft,
+	onSubmit,
+	unanswered,
+	canGo,
+	onGo,
+	disabled,
+}: FormProps) {
 	const { questions } = active.set;
 	const q = questions[index];
-	const [selected, setSelected] = useState<number[]>([]);
-	const [custom, setCustom] = useState('');
+	const { selected, custom } = draft;
+	const setSelected = (next: number[]) => onDraft({ selected: next, custom });
 	const buttons = useRef<(HTMLButtonElement | null)[]>([]);
 	const extra = q?.options.length ?? 0;
 	const other = selected.includes(extra);
@@ -185,8 +243,12 @@ function QuestionForm({ index, active, answers, onSubmit, disabled }: FormProps)
 	const next = q && questions.length > 1 && (!last || active.set.agent === 'claude');
 	const customField = useRef<HTMLInputElement>(null);
 	const options = q ? [...q.options, { label: 'Other', description: '' }] : [];
-	const canSubmit =
-		!disabled && (!q || (selected.length > 0 && (!other || custom.trim().length > 0)));
+	// Codex sends every answer from its last question.
+	const early = active.set.agent === 'codex' && last && unanswered > 1;
+	const ready = q
+		? selected.length > 0 && (!other || custom.trim().length > 0)
+		: answers.some(Boolean);
+	const canSubmit = !disabled && !early && ready;
 	function choose(i: number) {
 		const next = q.multiSelect
 			? selected.includes(i)
@@ -201,9 +263,31 @@ function QuestionForm({ index, active, answers, onSubmit, disabled }: FormProps)
 			<div className="mb-2 flex items-center gap-2 text-xs font-medium text-muted-foreground">
 				<CircleHelp className="size-4 text-primary" />
 				<span className="truncate">{q ? q.header || 'Question' : 'Review answers'}</span>
-				{questions.length > 1 && q && (
-					<span className="ml-auto shrink-0 tabular-nums">
-						{index + 1} of {questions.length}
+				{questions.length > 1 && (
+					<span className="ml-auto flex shrink-0 items-center gap-1">
+						<IconButton
+							size="md"
+							title="Previous question"
+							aria-label="Previous question"
+							disabled={disabled || !canGo.previous}
+							onClick={() => onGo('previous')}
+						>
+							<ChevronLeft />
+						</IconButton>
+						{q && (
+							<span className="tabular-nums">
+								{index + 1} of {questions.length}
+							</span>
+						)}
+						<IconButton
+							size="md"
+							title="Next question"
+							aria-label="Next question"
+							disabled={disabled || !canGo.next}
+							onClick={() => onGo('next')}
+						>
+							<ChevronRight />
+						</IconButton>
 					</span>
 				)}
 			</div>
@@ -234,8 +318,10 @@ function QuestionForm({ index, active, answers, onSubmit, disabled }: FormProps)
 									)}
 									onClick={() => choose(i)}
 									onKeyDown={(e) => {
-										if (!['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.key))
-											return;
+										// With several questions the sideways arrows switch between them.
+										const keys = ['ArrowUp', 'ArrowDown'];
+										if (questions.length === 1) keys.push('ArrowLeft', 'ArrowRight');
+										if (!keys.includes(e.key)) return;
 										e.preventDefault();
 										const offset = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
 										const to = (i + offset + options.length) % options.length;
@@ -279,27 +365,36 @@ function QuestionForm({ index, active, answers, onSubmit, disabled }: FormProps)
 							placeholder="Write your answer…"
 							maxLength={256}
 							value={custom}
-							onChange={(e) => setCustom(e.target.value)}
+							onChange={(e) => onDraft({ selected, custom: e.target.value })}
 						/>
 					)}
 				</>
 			) : (
 				<dl className="grid gap-2">
 					{questions.map((item, n) => (
-						<div key={item.question}>
-							<dt className="text-xs text-muted-foreground">{item.question}</dt>
-							<dd className="font-medium [overflow-wrap:anywhere]">{answers[n]}</dd>
+						<div key={item.question || n}>
+							<dt className="text-xs text-muted-foreground">{item.question || item.header}</dt>
+							<dd
+								className={cn(
+									'[overflow-wrap:anywhere]',
+									answers[n] ? 'font-medium' : 'text-muted-foreground',
+								)}
+							>
+								{answers[n] || NOT_ANSWERED}
+							</dd>
 						</div>
 					))}
 				</dl>
 			)}
 			<div className="mt-3 flex items-center gap-2">
 				<span className="truncate text-xs text-muted-foreground">
-					{q
-						? q.multiSelect
-							? 'Choose one or more'
-							: 'Choose one'
-						: 'Check your answers before sending.'}
+					{early
+						? 'Answer the other questions first.'
+						: q
+							? q.multiSelect
+								? 'Choose one or more'
+								: 'Choose one'
+							: 'Check your answers before sending.'}
 				</span>
 				<Button
 					size="sm"

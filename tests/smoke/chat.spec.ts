@@ -984,7 +984,7 @@ test('@smoke questions the transcript does not have yet are read from the termin
 	);
 	await expect(card).toContainText('It picks its own orders.');
 	await card.getByRole('radio', { name: 'Fully autonomous' }).click();
-	await card.getByRole('button', { name: 'Next' }).click();
+	await card.getByRole('button', { name: 'Next', exact: true }).click();
 	await questionPrompt(page, pay, 300);
 	await expect(card).toContainText('2 of 2');
 	await card.getByRole('radio', { name: 'Wage' }).click();
@@ -1001,6 +1001,132 @@ test('@smoke questions the transcript does not have yet are read from the termin
 		]);
 	await questionPrompt(page, work, 500, 'permission');
 	await expect(card).toHaveCount(0);
+});
+
+const several = [
+	question,
+	{ header: 'Store', question: 'Where?', options: [{ label: 'Redis' }, { label: 'Disk' }] },
+];
+
+async function askSeveral(page: Page, agent: 'claude' | 'codex') {
+	const data = {
+		...fixture(),
+		...(agent === 'codex' && { settings: { agentDefault: 'codex' } }),
+	};
+	data.chatPages[session].rows.push({
+		...row('q', 'call', JSON.stringify({ questions: several })),
+		name: agent === 'claude' ? 'AskUserQuestion' : 'request_user_input',
+		callId: 'ask-3',
+	});
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await showView(page, 'Chat');
+	return {
+		card: page.getByRole('group', { name: 'Agent question' }),
+		steps: async () => (await calls(page, 'chat_question_input')).map((a) => a?.input),
+	};
+}
+
+// The CLI owns which question is up, so an arrow is a key sent to it (ADR-0108).
+test('@smoke arrows move between questions and keep an unsent choice', async ({ page }) => {
+	const footer = '↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel';
+	const first = ['Ask  Coverage  Store  Submit', ...prompt.slice(1, 7), footer];
+	const store = ['❯ 1. Redis', '2. Disk', '3. Type something else', footer];
+	const second = ['Ask  Coverage  Store  Submit', 'Where?', ...store];
+	const { card, steps } = await askSeveral(page, 'claude');
+	await questionPrompt(page, first, 110);
+	const previous = card.getByRole('button', { name: 'Previous question' });
+	const next = card.getByRole('button', { name: 'Next question' });
+	await expect(previous).toBeDisabled();
+	await card.getByRole('radio', { name: 'Restart' }).click();
+	await next.click();
+	await expect(next).toBeDisabled();
+	await questionPrompt(page, second, 200);
+	await expect(card).toContainText('2 of 2');
+	await expect(card).toBeFocused();
+	await expect(card.getByRole('radio', { name: 'Redis' })).not.toBeChecked();
+	await page.keyboard.press('ArrowLeft');
+	await questionPrompt(page, first, 300);
+	await expect(card).toContainText('1 of 2');
+	await expect(card.getByRole('radio', { name: 'Restart' })).toBeChecked();
+	await page.keyboard.press('ArrowLeft');
+	// In a custom answer the arrows belong to the text.
+	await card.getByRole('radio', { name: 'Other' }).click();
+	const custom = card.getByRole('textbox', { name: 'Custom answer' });
+	await custom.fill('Both');
+	await custom.press('ArrowRight');
+	expect(await steps()).toEqual([{ kind: 'next' }, { kind: 'previous' }]);
+	await next.click();
+	await questionPrompt(page, second, 400);
+	await card.getByRole('radio', { name: 'Disk' }).click();
+	await card.getByRole('button', { name: 'Review answers' }).click();
+	await questionPrompt(
+		page,
+		[
+			'Ask  Coverage  Store ✔  Submit',
+			'Coverage:  Not answered',
+			'Store:     Disk',
+			'❯ 1. Submit answers',
+			'2. Cancel',
+			footer,
+		],
+		500,
+	);
+	await expect(card).toContainText('Not answered');
+	await expect(next).toBeDisabled();
+	await previous.click();
+	expect(await steps()).toEqual([
+		{ kind: 'next' },
+		{ kind: 'previous' },
+		{ kind: 'next' },
+		{ kind: 'choice', value: 2 },
+		{ kind: 'previous' },
+	]);
+});
+
+test('@smoke Codex cannot send early, and an old note is removed before a new choice', async ({
+	page,
+}) => {
+	const keys = '| ←/→ to navigate questions | esc to interrupt';
+	const { card, steps } = await askSeveral(page, 'codex');
+	await questionPrompt(
+		page,
+		[
+			'Question 2/2 (2 unanswered)',
+			'Where?',
+			'› 1. Redis',
+			'2. Disk',
+			'3. None of the above  Optionally, add details in notes (tab)',
+			`tab to add notes | enter to submit all ${keys}`,
+		],
+		110,
+	);
+	await card.getByRole('radio', { name: 'Disk' }).click();
+	await expect(card).toContainText('Answer the other questions first.');
+	await expect(card.getByRole('button', { name: 'Submit answers' })).toBeDisabled();
+	await expect(card.getByRole('button', { name: 'Next question' })).toBeDisabled();
+	await card.getByRole('button', { name: 'Previous question' }).click();
+	const noted = (footer: string, note = ['› My notes']) => [
+		'Question 1/2 (1 unanswered)',
+		'Which test first?',
+		'1. Concurrent  Use two workers.',
+		'2. Restart     Replay.',
+		'› 3. None of the above  Optionally, add details in notes (tab)',
+		...note,
+		footer,
+	];
+	const clear = 'tab or esc to clear notes | enter to submit answer';
+	await questionPrompt(page, noted(`${clear} | ←/→ to navigate questions`), 200);
+	await expect(card.getByRole('textbox', { name: 'Custom answer' })).toHaveValue('My notes');
+	await card.getByRole('radio', { name: 'Restart' }).click();
+	await card.getByRole('button', { name: 'Next', exact: true }).click();
+	const cleared = [{ kind: 'previous' }, { kind: 'clear' }];
+	await expect.poll(steps).toEqual(cleared);
+	await questionPrompt(page, noted(clear), 300);
+	await expect.poll(steps).toEqual([...cleared, { kind: 'clear' }]);
+	await questionPrompt(page, noted(`tab to add notes | enter to submit answer ${keys}`, []), 400);
+	await expect.poll(steps).toEqual([...cleared, { kind: 'clear' }, { kind: 'choice', value: 2 }]);
 });
 
 test('@smoke sending from older history returns to the latest conversation', async ({ page }) => {
