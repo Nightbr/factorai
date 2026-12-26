@@ -1,18 +1,11 @@
-import {
-	Button,
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogHeader,
-	DialogTitle,
-	DialogTrigger,
-} from '@factorai/ui';
+import { Button } from '@factorai/ui';
 import { useQueries } from '@tanstack/react-query';
 import { Image as ImageIcon } from 'lucide-react';
 import { type ChatAttachment, isChatImage } from '@lib/chatImages';
 import { formatBytes } from '@lib/format';
 import { basename } from '@lib/paths';
 import { cmd } from '@lib/tauri';
+import { ImageDialog } from './ImageDialog';
 
 type Preview = { url: string; size: number } | 'loading' | 'invalid';
 
@@ -53,50 +46,42 @@ export function AttachedImage({ item, preview }: { item: ChatAttachment; preview
 				? 'Loading…'
 				: formatBytes(preview.size);
 	return (
-		<Dialog>
-			<DialogTrigger asChild>
-				<Button
-					aria-label={`Preview ${name}`}
-					title={path}
-					variant="quiet"
-					size="sm"
-					disabled={!url}
-					className="h-12 min-w-0 max-w-64 justify-start gap-2 px-0.5 text-left text-xs font-normal text-secondary-foreground disabled:opacity-100"
-				>
-					{url ? (
-						<img
-							className="h-10 w-14 shrink-0 rounded-sm bg-background object-contain"
-							src={url}
-							alt=""
-						/>
-					) : (
-						<ImageIcon className="size-4 shrink-0" />
-					)}
-					<span className="min-w-0">
-						<span className="block truncate font-medium">{name}</span>
-						<span
-							className={
-								preview === 'invalid'
-									? 'block truncate text-destructive'
-									: 'block truncate text-muted-foreground'
-							}
-						>
-							{description} · {detail}
-						</span>
-					</span>
-				</Button>
-			</DialogTrigger>
-			<DialogContent className="max-w-[min(90vw,64rem)]">
-				<DialogHeader className="min-w-0 pr-5">
-					<DialogTitle className="truncate">{name}</DialogTitle>
-					<DialogDescription className="truncate" title={path}>
-						{description} · {detail} · {path}
-					</DialogDescription>
-				</DialogHeader>
-				{url && (
-					<img className="mx-auto max-h-[70vh] max-w-full object-contain" src={url} alt={name} />
+		<ImageDialog
+			url={url}
+			name={name}
+			description={`${description} · ${detail} · ${path}`}
+			title={path}
+		>
+			<Button
+				aria-label={`Preview ${name}`}
+				title={path}
+				variant="quiet"
+				size="sm"
+				disabled={!url}
+				className="h-12 min-w-0 max-w-64 justify-start gap-2 px-0.5 text-left text-xs font-normal text-secondary-foreground disabled:opacity-100"
+			>
+				{url ? (
+					<img
+						className="h-10 w-14 shrink-0 rounded-sm bg-background object-contain"
+						src={url}
+						alt=""
+					/>
+				) : (
+					<ImageIcon className="size-4 shrink-0" />
 				)}
-			</DialogContent>
-		</Dialog>
+				<span className="min-w-0">
+					<span className="block truncate font-medium">{name}</span>
+					<span
+						className={
+							preview === 'invalid'
+								? 'block truncate text-destructive'
+								: 'block truncate text-muted-foreground'
+						}
+					>
+						{description} · {detail}
+					</span>
+				</span>
+			</Button>
+		</ImageDialog>
 	);
 }

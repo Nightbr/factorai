@@ -769,7 +769,9 @@ detail follows and truncates first. A failure is the word "Failed" in
 destructive at the end of the row, and a running call takes the full
 foreground. A folded run is the same row holding a sentence, with its calls on
 a guide at its chevron's centre. Opening a row puts one bordered card under it,
-split by hairlines into labelled parts, each with a copy action. A plan is a
+split by hairlines into labelled parts, each with a copy action. An image in the
+output shows whole, at most 18rem tall and never enlarged, with a hairline
+border, and opens the same larger preview as an attached one. A plan is a
 list of check marks in that card, with the current step in medium weight.
 
 A background task's notice is a 28px row on the same grid, with no chevron

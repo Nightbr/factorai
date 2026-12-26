@@ -197,6 +197,8 @@ export interface ChatPage {
 export interface ChatRow {
 	key: string;
 	kind: 'user' | 'assistant' | 'call' | 'result' | 'notice';
+	/** Images attached to a prompt, or the ones a tool returned. Only the
+	 *  second kind can be read, with `read_chat_image`. */
 	imageCount?: number;
 	timestamp: string | null;
 	text: string;

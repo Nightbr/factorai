@@ -175,6 +175,10 @@ export const cmd = {
 	 *  Starts a process, so ask once and cache. Rejects for a session that is
 	 *  not running or has not reached its first prompt. */
 	listSkills: (sessionId: string) => invoke<Skill[]>('list_skills', { sessionId }),
+	/** One image a tool returned, as a `data:` URL (F3). `key` is the result
+	 *  row's, `index` its place among that row's images. */
+	readChatImage: (sessionId: string, key: string, index: number) =>
+		invoke<string>('read_chat_image', { sessionId, key, index }),
 	getSessionTail: (sessionId: string, limit?: number) =>
 		invoke<SessionPage>('get_session_tail', { sessionId, limit }),
 	searchSessions: (query: string, projectId?: string, limit?: number) =>
@@ -1036,6 +1040,9 @@ interface TestFixture {
 	sessionsByProject?: Record<string, SessionSummary[]>;
 	sessionPages?: Record<string, SessionPage>;
 	chatPages?: Record<string, ChatPage>;
+	/** What `read_chat_image` answers, by `<row key>:<index>`. One left out
+	 *  rejects, as an image the webview cannot show does. */
+	chatImages?: Record<string, string>;
 	chatFailure?: string;
 	/** What the session's CLI lists. `'pending'` never answers. */
 	skills?: Skill[] | 'pending';
@@ -1570,6 +1577,11 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'list_skills':
 			if (fx?.skills === 'pending') return new Promise<T>(() => {});
 			return (fx?.skills ?? []) as unknown as T;
+		case 'read_chat_image': {
+			const url = fx?.chatImages?.[`${String(args?.key)}:${String(args?.index)}`];
+			if (!url) throw { kind: 'InvalidInput', message: 'not a displayable image' };
+			return url as unknown as T;
+		}
 		case 'get_session_tail': {
 			const sessionId = String(args?.sessionId ?? '');
 			return (fx?.sessionPages?.[sessionId] ?? {

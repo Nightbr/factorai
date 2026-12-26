@@ -222,8 +222,9 @@ reading Chat. Focus the composer on entry and restore xterm focus on return.
 Keep drafts out of localStorage and PTY output out of React.
 `tools.ts` turns a call into words, a file, a diff or a plan, with no React in
 it. `ToolActivity.tsx` draws the rows and the folded runs. A closed row renders
-no body. `ChatHistory` holds which rows are open, by row key, because a call
-that joins a run changes parent.
+no body, so `OutputImage.tsx` asks for a tool's image only once its row is
+open, and keeps no copy after it closes. `ChatHistory` holds which rows are
+open, by row key, because a call that joins a run changes parent.
 `lib/skills.ts` holds the rules of the skill lookup: what opens it, what
 matches and what gets inserted. It shares `SuggestionMenu` with the `@` lookup.
 Seed the view from `defaultSessionView` on first visit and discard the

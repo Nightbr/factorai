@@ -98,6 +98,8 @@ export interface TestFixture {
 	pendingRoutineFires?: RoutineFireEvent[];
 	sessionPages?: Record<string, SessionPage>;
 	chatPages?: Record<string, ChatPage>;
+	/** What `read_chat_image` answers, by `<row key>:<index>`. */
+	chatImages?: Record<string, string>;
 	chatFailure?: string;
 	/** What the session's CLI lists for the composer (F3, ADR-0107).
 	 *  `'pending'` never answers. */
