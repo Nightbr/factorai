@@ -115,6 +115,8 @@ export function useSkillSuggestions({ sessionId, session, agent, running, field,
 				label="Skills"
 				hint={selected ? 'Enter to insert' : 'Tab to insert'}
 				className="max-w-xl"
+				// Six rows and a half: the cut one says there is more.
+				listClassName="max-h-[min(17.875rem,40vh)]"
 			>
 				{skills.map((skill, i) => (
 					<SuggestionOption

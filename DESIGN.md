@@ -777,7 +777,8 @@ the scroll region, with a single focus ring around the field and its
 actions. The `@` and `/` lookups open one popover above it, with a 12px header
 that names the list and its key. A file is a one-line row. A skill has its name
 in medium weight with a muted argument hint and source, over one muted 12px line
-of description. File references use the chip shape and expose their full path
+of description. Its list stops half way through the seventh row, which shows
+that there is more to scroll. File references use the chip shape and expose their full path
 on hover. An attached image shows a small, uncropped thumbnail next to
 its name. Use the same removal control as a reference and identify images
 from outside the checkout in a second line.

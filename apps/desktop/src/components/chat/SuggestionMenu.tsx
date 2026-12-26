@@ -8,12 +8,21 @@ interface MenuProps {
 	title?: string;
 	hint: string;
 	className?: string;
+	listClassName?: string;
 	children: ReactNode;
 }
 
 /** The list above the composer, for files and for skills (F3). The field keeps
  *  the focus and points at the current option. */
-export function SuggestionMenu({ id, label, title, hint, className, children }: MenuProps) {
+export function SuggestionMenu({
+	id,
+	label,
+	title,
+	hint,
+	className,
+	listClassName,
+	children,
+}: MenuProps) {
 	return (
 		<div
 			className={cn(
@@ -25,7 +34,12 @@ export function SuggestionMenu({ id, label, title, hint, className, children }: 
 				<span className="truncate">{title ?? label}</span>
 				<span className="shrink-0">{hint}</span>
 			</div>
-			<div className="max-h-44 overflow-y-auto" id={id} role="listbox" aria-label={label}>
+			<div
+				className={cn('max-h-44 overflow-y-auto', listClassName)}
+				id={id}
+				role="listbox"
+				aria-label={label}
+			>
 				{children}
 			</div>
 		</div>
