@@ -220,6 +220,10 @@ Only the open Chat reads conversation pages. Refresh the latest page on
 `sessions:changed`. Keep the terminal mounted, inert and out of view while
 reading Chat. Focus the composer on entry and restore xterm focus on return.
 Keep drafts out of localStorage and PTY output out of React.
+`tools.ts` turns a call into words, a file, a diff or a plan, with no React in
+it. `ToolActivity.tsx` draws the rows and the folded runs. A closed row renders
+no body. `ChatHistory` holds which rows are open, by row key, because a call
+that joins a run changes parent.
 Seed the view from `defaultSessionView` on first visit and discard the
 tab's view on close. A saved preference change leaves open views alone.
 For interactive questions, match structured options to the currently

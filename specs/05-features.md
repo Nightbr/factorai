@@ -753,7 +753,8 @@ indexed. Follow new records at the bottom, leave a reader of earlier messages
 in place and offer a way back to the latest. Page backwards in bounded windows.
 Show the speaker and time, render assistant Markdown with the unread reader's
 web link and image rules, and fold tool activity into disclosures. Summarise
-a question in plain language and retain its input in the disclosure. File
+a question in plain language and retain its input in the disclosure. Name the
+agent once a turn: later replies in it show their time and copy on hover. File
 links in replies and standalone `@path` lines in a message can open the
 viewer at a line on click. Resolve them inside the active checkout through
 the file tree. Never fetch images or inspect linked files on render. Allow
@@ -765,10 +766,40 @@ contents. Leave literal image labels in plain text alone.
 Colour a labelled code block with the viewer's grammars and theme (F7). A
 label is a language id, an alias or an extension. Colour a `diff` or `patch`
 block by line with the git hues. Leave a block with no label, or one no
-grammar answers to, in plain text. An open tool disclosure colours its JSON
-input or patch the same way. Show the plain text at once and add colour when
+grammar answers to, in plain text. An open tool disclosure colours its code
+the same way. Show the plain text at once and add colour when
 the grammar has loaded, with no reflow. Selecting or copying gives back the
 code as written, tabs included.
+
+**A tool call reads as what it did**, a verb and a target, for the tools of
+both CLIs:
+
+| Tool | The row says | Opening it shows |
+|---|---|---|
+| Shell command | the agent's description, then the command itself | the whole command and its output |
+| Read | the file, its folder and the lines asked for | the file's own code, with its line numbers apart |
+| Edit, write, patch | the file and the lines added and removed | the diff that was applied |
+| Search, list | the pattern and where | the output |
+| Web fetch, web search | the address or the query | the prompt and the output |
+| Sub-agent | its description and type | the prompt, and the report as Markdown |
+| Plan or to-do list | how many steps are done, and the current one | the steps |
+| Anything else, MCP included | the tool's name, its server and what it was about | the input as JSON and the output |
+
+A description is the agent's claim about a command, so the command is always
+beside it. Codex can wrap calls in a script. Name the command only when it is
+the script's one call, and always show the script. An edit takes its diff from
+the hunks Claude Code records with the result, and from the call's own input
+when there are none. Give no line counts for an edit that failed or was cut.
+
+The verb tells the truth about the state: "Running" while the agent works,
+"Ran" once there is a result, and the plain verb when the call failed or has
+no result. A failed call says so in the row.
+
+Three or more finished calls between two messages fold into one sentence, such
+as "Read 2 files, ran a command", with the number that failed. A call that runs
+or waits for approval stays outside the fold, and a question never enters one.
+What the reader opened stays open when new records arrive or a run folds. A row
+about one file in the checkout also opens it in the viewer, at its line.
 
 Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
 A stopped or busy agent can still have a draft. If the CLI needs a decision,

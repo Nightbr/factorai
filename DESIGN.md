@@ -753,8 +753,20 @@ Terminal and Chat use the Tab Chips in the session header. Keep both
 reachable when the viewer narrows the session. Centre a reading column
 up to 48rem wide on the terminal ground. A human message takes a muted
 secondary fill. Agent prose sits directly on the ground, with the
-agent mark and a 12px name and time. Tool disclosures use a 28px row
-and a monospace summary. Fenced code uses one quiet surface with its
+agent mark and a 12px name and time. The name appears once a turn.
+
+A tool call is a 28px row with no frame, directly on the ground: chevron, 14px
+glyph, verb, target. The verb is muted and the target takes the secondary
+foreground. Only literal text is monospace: a command, a pattern, a tool's
+name. A row about one file wears that file's icon instead of a glyph. Quieter
+detail follows and truncates first. A failure is the word "Failed" in
+destructive at the end of the row, and a running call takes the full
+foreground. A folded run is the same row holding a sentence, with its calls on
+a guide at its chevron's centre. Opening a row puts one bordered card under it,
+split by hairlines into labelled parts, each with a copy action. A plan is a
+list of check marks in that card, with the current step in medium weight.
+
+Fenced code uses one quiet surface with its
 language and copy action above a horizontally scrollable code sample.
 Colour the sample with the file viewer's syntax theme, so code reads the same
 in both places. A diff takes the git hues on its text, with no tinted lines.

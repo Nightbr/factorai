@@ -76,6 +76,17 @@ function targetOf(raw: string, root: string, markdown: boolean): Target | null {
 	return isWithin(path, root) ? { path, line: parsePosition(suffix?.[1]) } : null;
 }
 
+/** A file a tool call names, when it is inside the checkout. Naming it reads
+ *  nothing from disk: only `open` does (F3). */
+export function useChatFile(name: string | null, line?: number) {
+	const links = useContext(Links);
+	if (!links || !name) return null;
+	const { root, open } = links;
+	const path = resolvePath(root, name);
+	if (!isWithin(path, root) || samePath(path, root)) return null;
+	return { relative: relativeToRoot(path, root), open: () => open({ path, line }) };
+}
+
 export function ChatLink({ href, children }: { href?: string; children?: ReactNode }) {
 	const links = useContext(Links);
 	if (!links || !href || /^(https?|mailto):/i.test(href))

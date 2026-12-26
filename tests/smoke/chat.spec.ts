@@ -158,7 +158,7 @@ test('@smoke Chat colours code like the viewer and copies it unchanged', async (
 				before: null,
 				skipped: false,
 				rows: [
-					{ ...row('1', 'call', '{"command":"ls","timeout":5}'), callId: 'a', name: 'Bash' },
+					{ ...row('1', 'call', '{"id":"A-1"}'), callId: 'a', name: 'mcp__tracker__get' },
 					{ ...row('2', 'call', patch), callId: 'b', name: 'apply_patch' },
 					row('3', 'assistant', replies.join('\n\n')),
 				],
@@ -188,12 +188,85 @@ test('@smoke Chat colours code like the viewer and copies it unchanged', async (
 		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
 	}
 
-	const [bash, codex] = [chat.locator('details').first(), chat.locator('details').last()];
-	await expect(bash.locator('pre span')).toHaveCount(0);
-	await bash.locator('summary').click();
-	await expect(bash.getByText('"command"', { exact: true })).toHaveCSS('color', 'rgb(163, 21, 21)');
+	const [other, codex] = [chat.locator('details').first(), chat.locator('details').last()];
+	await expect(other.locator('pre')).toHaveCount(0);
+	await other.locator('summary').click();
+	await expect(other.getByText('"id"', { exact: true })).toHaveCSS('color', 'rgb(163, 21, 21)');
 	await codex.locator('summary').click();
-	await expect(codex.locator('.text-git-added')).toHaveText('+new\n');
+	await expect(codex.locator('pre .text-git-added')).toHaveText('+new\n');
+});
+
+test('@smoke Chat says what each tool did and folds a finished run', async ({ page }) => {
+	const call = (id: string, name: string, input: object) => ({
+		...row(`${id}-call`, 'call', JSON.stringify(input)),
+		callId: id,
+		name,
+	});
+	const result = (id: string, text: string, over = {}) => ({
+		...row(`${id}-result`, 'result', text),
+		callId: id,
+		...over,
+	});
+	const file = `${root}/Cargo.toml`;
+	const rows = [
+		row('ask', 'user', 'Rename the crate'),
+		row('first', 'assistant', 'Reading the manifest.'),
+		call('read', 'Read', { file_path: file, offset: 2 }),
+		result('read', '2\tname = "foo"\n3\tversion = "1.0.0"'),
+		call('test', 'Bash', { command: 'cargo test --all', description: 'Run the tests' }),
+		result('test', 'Exit code 101', { failed: true }),
+		call('edit', 'Edit', { file_path: file, old_string: 'foo', new_string: 'bar' }),
+		result('edit', 'Updated', { patch: '@@ -2,1 +2,1 @@\n-name = "foo"\n+name = "bar"\n' }),
+		call('live', 'Bash', { command: 'cargo build' }),
+	];
+	await installMockBridge(page, {
+		...fixture(),
+		chatPages: { [session]: { before: null, skipped: false, rows } },
+	});
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const line = (text: string | RegExp) => chat.locator('summary').filter({ hasText: text });
+
+	// The finished calls are one line. The one that runs stays beside it.
+	await expect(chat.locator('summary')).toHaveCount(2);
+	const run = line('Read a file, ran a command, edited a file');
+	await expect(run).toContainText('1 failed');
+	await expect(line('cargo build')).toContainText('Running');
+
+	await run.click();
+	await expect(line('Run the tests')).toContainText('cargo test --all');
+	await expect(line('Run the tests')).toContainText('Failed');
+	await expect(line(/^Edited/)).toContainText('+1−1');
+	await line(/^Edited/).click();
+	const changes = chat.getByRole('region', { name: 'Changes' });
+	await expect(changes.locator('.text-git-added')).toHaveText('+name = "bar"\n');
+	await line('from line 2').click();
+	const output = chat.getByRole('region', { name: 'Output' });
+	await expect(output.locator('pre')).toHaveText('name = "foo"\nversion = "1.0.0"');
+
+	// The next call settles and a reply arrives. What is open stays open.
+	const next = [...rows, result('live', 'ok'), row('last', 'assistant', 'Renamed.')];
+	await page.evaluate(
+		({ projectId, session, rows }) => {
+			const current = window.__FACTORAI_TEST__?.chatPages?.[session];
+			if (current) current.rows = rows;
+			window.__FACTORAI_EMIT__?.('sessions:changed', { projectId });
+		},
+		{ projectId: FOO_ID, session, rows: next },
+	);
+	await expect(line('ran 2 commands')).toBeVisible();
+	await expect(line('cargo build')).toContainText('Ran');
+	await expect(changes).toBeVisible();
+	// One turn has one speaker line, however many times the agent wrote in it.
+	await expect(chat.getByRole('article', { name: 'Claude Code' })).toHaveCount(2);
+	await expect(chat.getByText('Claude Code', { exact: true })).toHaveCount(1);
+
+	await chat.getByRole('button', { name: 'Open Cargo.toml' }).first().click();
+	await expect(page.getByTestId('file-viewer')).toBeVisible();
+	await expect(page).toHaveURL(/line=2/);
+	await run.or(line('ran 2 commands')).click();
+	await expect(chat.locator('summary')).toHaveCount(1);
 });
 
 async function status(page: Page, attention: 'permission' | null = null) {
