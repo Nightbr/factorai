@@ -365,17 +365,25 @@ export function describeCall(row: ChatRow): ToolCall {
 	return call;
 }
 
-type ToolState = 'live' | 'done' | 'failed' | 'open';
+type ToolState = 'live' | 'background' | 'done' | 'failed' | 'open';
+
+/** What Claude records at once for a call it put in the background. It says the
+ *  call started, never how it ended. */
+const STARTED =
+	/^(Async agent launched|Command running in background|Command was (moved to the background|manually backgrounded))/;
 
 /** `open` is a call with no result that is not running: it waits for approval,
  *  was interrupted, or was answered on a later page. It never claims success. */
 export function toolState(row: ChatRow, result: ChatRow | undefined, live: boolean): ToolState {
 	if (row.failed || result?.failed) return 'failed';
+	if (result && STARTED.test(result.text)) return 'background';
 	if (result || row.kind === 'result') return 'done';
 	return live ? 'live' : 'open';
 }
 
 export function verbFor(call: ToolCall, state: ToolState): string {
+	if (state === 'background')
+		return call.kind === 'agent' ? 'Started sub-agent' : call.verb[0] ? 'Started' : 'In background';
 	return call.verb[state === 'done' ? 2 : state === 'live' ? 1 : 0];
 }
 
@@ -421,6 +429,8 @@ export function outputCode(row: ChatRow, result: ChatRow | undefined): Code | nu
 	const call = describeCall(row);
 	// Claude answers an edit that worked with one line saying so.
 	if (call.kind === 'edit' && !item.failed && row.name !== 'apply_patch') return null;
+	// The note on a background sub-agent is for the model, and is not its report.
+	if (call.kind === 'agent' && STARTED.test(item.text)) return null;
 	const text = item.text.replace(ANSI, '');
 	if (call.kind === 'read' && call.file) {
 		const code = numbered(text);
@@ -439,7 +449,7 @@ const ONE: Record<ToolKind, string> = {
 	list: 'listed files',
 	fetch: 'fetched a page',
 	web: 'searched the web',
-	agent: 'ran a sub-agent',
+	agent: 'started a sub-agent',
 	plan: 'updated the plan',
 	skill: 'loaded a skill',
 	question: 'asked a question',
@@ -450,7 +460,7 @@ const MANY: Partial<Record<ToolKind, (n: number) => string>> = {
 	read: (n) => `read ${n} files`,
 	edit: (n) => `edited ${n} files`,
 	fetch: (n) => `fetched ${n} pages`,
-	agent: (n) => `ran ${n} sub-agents`,
+	agent: (n) => `started ${n} sub-agents`,
 	skill: (n) => `loaded ${n} skills`,
 	other: (n) => `called ${n} tools`,
 };

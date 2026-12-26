@@ -191,9 +191,9 @@ function ToolBody({ row, result, call }: ToolEntry & { call: ToolCall }) {
 					prose={call.kind === 'agent' && !result?.failed}
 				/>
 			)}
-			{!result && row.kind === 'call' && (
+			{!output && (!result || call.kind === 'agent') && row.kind === 'call' && (
 				<p className="border-border px-2.5 py-1.5 text-muted-foreground [section+&]:border-t">
-					No result yet
+					{result ? 'Works in the background and reports to the agent' : 'No result yet'}
 				</p>
 			)}
 		</div>
@@ -218,7 +218,7 @@ const ToolRow = memo(function ToolRow({
 	const answers = set && result ? recordedAnswers(set, result) : [];
 	const verb = answers.length ? 'Answered' : verbFor(call, state);
 	// A command with a description reads as that sentence, so its state follows.
-	const trailing = state === 'live' && !call.verb[0];
+	const trailing = (state === 'live' || state === 'background') && !call.verb[0];
 	const Glyph = GLYPHS[call.kind];
 	const path = file?.relative ?? call.file ?? '';
 	const folder = path.slice(0, Math.max(0, path.length - basename(path).length - 1));
@@ -275,7 +275,11 @@ const ToolRow = memo(function ToolRow({
 							{answers.join(' · ')}
 						</span>
 					)}
-					{trailing && <span className="ml-auto shrink-0 text-foreground">{verb}</span>}
+					{trailing && (
+						<span className={cn('ml-auto shrink-0', state === 'live' && 'text-foreground')}>
+							{verb}
+						</span>
+					)}
 					{state === 'failed' && <span className="ml-auto shrink-0 text-destructive">Failed</span>}
 				</summary>
 				{open && set && answers.length > 0 && (

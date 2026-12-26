@@ -120,6 +120,22 @@ describe('toolState', () => {
 		expect(verb(result('ok'), false)).toBe('Ran');
 		expect(verb(result('no', { failed: true }), false)).toBe('Run');
 	});
+
+	it('says a background call started, never that it is done', () => {
+		const note = result(
+			'Command running in background with ID: b1. Output is being written to: /tmp/b1',
+		);
+		const says = (run: ChatRow, r: ChatRow) => verbFor(describeCall(run), toolState(run, r, true));
+		expect(says(call('Bash', { command: 'pnpm dev' }), note)).toBe('Started');
+		expect(says(call('Bash', { command: 'pnpm dev', description: 'Serve' }), note)).toBe(
+			'In background',
+		);
+		const agent = call('Agent', { description: 'Audit', prompt: 'p' });
+		const launched = result('Async agent launched successfully. (internal metadata)');
+		expect(says(agent, launched)).toBe('Started sub-agent');
+		expect(outputCode(agent, launched)).toBeNull();
+		expect(outputCode(agent, result('Two callers.'))?.source).toBe('Two callers.');
+	});
 });
 
 describe('editCounts', () => {

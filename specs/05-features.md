@@ -793,7 +793,8 @@ when there are none. Give no line counts for an edit that failed or was cut.
 
 The verb tells the truth about the state: "Running" while the agent works,
 "Ran" once there is a result, and the plain verb when the call failed or has
-no result. A failed call says so in the row.
+no result. A failed call says so in the row. Claude Code answers a call it put
+in the background at once, so that row says it started, never that it is done.
 
 Three or more finished calls between two messages fold into one sentence, such
 as "Read 2 files, ran a command", with the number that failed. A call that runs
