@@ -25,7 +25,8 @@ use microphone::Recording;
 use speech_model::{SpeechModel, PARAKEET};
 use transcriber::Transcriber;
 
-/// The one dictation there can be. `work` leaves it while the text is made.
+/// The one dictation there can be. `work` is there while the microphone is: not
+/// yet while it opens, and no longer while the text is made.
 struct Active {
 	id: String,
 	cancel: Arc<Notify>,
@@ -65,11 +66,25 @@ impl Dictation {
 			.model
 			.ready()
 			.ok_or_else(|| AppError::NotFound("Download the speech model first.".into()))?;
-		off_main(microphone::ask).await?;
-		let transcriber = Transcriber::spawn(&model)?;
-		let recording = off_main(move || Recording::start(notify)).await?;
-		let work = Some((recording, transcriber));
-		*self.active.lock() = Some(Active { id, cancel: Arc::default(), work });
+		let opening = Active { id: id.clone(), cancel: Arc::default(), work: None };
+		*self.active.lock() = Some(opening);
+		let work = async {
+			off_main(microphone::ask).await?;
+			let transcriber = Transcriber::spawn(&model)?;
+			let recording = off_main(move || Recording::start(notify)).await?;
+			Ok((recording, transcriber))
+		};
+		let opened = work.await;
+		let mut active = self.active.lock();
+		// Cancelled meanwhile, perhaps for another: then this microphone closes here.
+		let Some(this) = active.as_mut().filter(|a| a.id == id) else { return Ok(()) };
+		match opened {
+			Ok(work) => this.work = Some(work),
+			Err(e) => {
+				*active = None;
+				return Err(e);
+			}
+		}
 		Ok(())
 	}
 

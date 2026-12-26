@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use cpal::traits::{DeviceTrait as _, HostTrait as _, StreamTrait as _};
 use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
@@ -75,6 +75,7 @@ fn listen(
 	notify: impl Fn(Heard),
 ) {
 	let longest = LONGEST.as_secs() as usize * rate as usize;
+	let opened = Instant::now();
 	let mut seen = 0;
 	while stopped.recv_timeout(TICK) == Err(RecvTimeoutError::Timeout) {
 		let level = {
@@ -84,7 +85,8 @@ fn listen(
 			level
 		};
 		notify(Heard::Level(level));
-		if seen >= longest || lost.load(Ordering::Relaxed) {
+		// By the clock too, for a device that is open and delivers nothing.
+		if seen >= longest || opened.elapsed() >= LONGEST || lost.load(Ordering::Relaxed) {
 			notify(Heard::Ended);
 			return;
 		}
