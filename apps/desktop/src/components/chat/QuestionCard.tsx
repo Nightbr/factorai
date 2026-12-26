@@ -79,7 +79,7 @@ function LiveQuestion({ active, children }: { active: ActiveQuestion; children: 
 		try {
 			await answerQuestion(active, answers.current, answer, control.signal);
 			// A single number can submit the entire turn. Leave this screen
-			// disabled until the CLI actually advances (ADR-0102).
+			// disabled until the CLI actually advances (ADR-0103).
 			if (!control.signal.aborted) {
 				const next = activeScreen(active, answers.current);
 				if (next && next.screen.index !== answer.index) setIndex(next.screen.index);

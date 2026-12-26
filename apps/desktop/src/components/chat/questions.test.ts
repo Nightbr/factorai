@@ -33,7 +33,7 @@ const screen = [
 	'↑/↓ to navigate · enter to select · esc to cancel',
 ];
 
-describe('live Chat questions (ADR-0102)', () => {
+describe('live Chat questions (ADR-0103)', () => {
 	it('shows recorded answers in question order and leaves missing results alone', () => {
 		const result: ChatRow = {
 			...call,

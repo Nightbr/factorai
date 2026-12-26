@@ -38,7 +38,7 @@ impl ChatImageBatch {
 	}
 
 	/// An attachment paste is an entire quoted path. Revalidate the whole
-	/// turn before each step so a bad later file cannot start a send (ADR-0103).
+	/// turn before each step so a bad later file cannot start a send (ADR-0104).
 	pub fn step(&self, cwd: &Path) -> AppResult<String> {
 		if !(1..=4).contains(&self.images.len())
 			|| self.staged > self.images.len()
@@ -107,7 +107,7 @@ impl ChatImageBatch {
 	}
 }
 
-/// One verified step in a human answer (F3, ADR-0102). No arbitrary keys.
+/// One verified step in a human answer (F3, ADR-0103). No arbitrary keys.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "kind", content = "value", rename_all = "camelCase")]
 pub enum QuestionInput {

@@ -141,7 +141,7 @@ const flat = (s: string) => s.replace(/\s+/g, '');
 const choice = /^(?:([❯›])\s*)?(\d+)\.\s+(?:\[([ ✔])\]\s+)?(.+)$/;
 
 // Match only the current screen in the existing xterm, including its
-// prompt-specific footer and every numbered option (ADR-0102). Do not
+// prompt-specific footer and every numbered option (ADR-0103). Do not
 // search scrollback. Unknown and clipped layouts stay in Terminal.
 export function matchQuestion(
 	set: QuestionSet,

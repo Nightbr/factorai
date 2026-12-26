@@ -538,7 +538,7 @@ struct TerminalInput {
 	stream: Box<dyn Write + Send>,
 	edited: bool,
 	staged_images: usize,
-	/// Each guarded step consumes its position even on failure (ADR-0102, ADR-0103).
+	/// Each guarded step consumes its position even on failure (ADR-0103, ADR-0104).
 	used_through: u64,
 }
 
@@ -1975,7 +1975,7 @@ impl TerminalManager {
 		Ok(id)
 	}
 
-	/// Only a positive prompt report permits a Chat turn (F3, ADR-0101).
+	/// Only a positive prompt report permits a Chat turn (F3, ADR-0102).
 	/// A title alone cannot distinguish an idle agent from a trust dialog.
 	fn chat_handle(&self, id: &str, session_id: &str) -> AppResult<Arc<TerminalHandle>> {
 		self.terminals
@@ -2050,7 +2050,7 @@ impl TerminalManager {
 		handle.activity.lock().input(Instant::now());
 		let mut w = handle.writer.lock();
 		// In a question both supported CLIs take a number immediately,
-		// without an Enter to clear the draft guard (ADR-0102).
+		// without an Enter to clear the draft guard (ADR-0103).
 		let result = if matches!(data, [b'1'..=b'9']) && handle.status.lock().question_ready() {
 			w.stream.write_all(data)
 		} else {

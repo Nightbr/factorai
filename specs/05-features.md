@@ -741,7 +741,7 @@ the only signal a one-item menu has room for.
 
 **Behavior.** Opening an ordinary session starts the embedded terminal (F5)
 and shows the view chosen in Settings → Sessions (F11), initially **Terminal**.
-The header names the project and session and offers **Chat** (ADR-0101).
+The header names the project and session and offers **Chat** (ADR-0102).
 Both views share the same live terminal and checkout. Switching views keeps
 the terminal connected and preserves scrollback. A sub-agent remains read-only.
 
@@ -772,7 +772,7 @@ A successful write hands input to the CLI and returns the reader to the
 latest page. Only the transcript confirms a turn.
 
 For a verified live question show the choices and descriptions in Chat
-(ADR-0102). Start without a selected answer. Allow keyboard selection, a
+(ADR-0103). Start without a selected answer. Allow keyboard selection, a
 custom single-line reply and multiple choices when the question allows
 them. Keep each choice local until the user presses the answer button.
 Advance one question at a time and preserve the CLI's final review when
@@ -785,7 +785,7 @@ Stage file and folder references from the tree and line ranges from the
 viewer while in Chat. Drag one or more tree rows onto the composer (ADR-0016),
 or use Alt+Enter on the focused row. Both gestures use the same selection as
 the context menu. Native file drops on the composer and the picker accept
-references inside the active checkout and local images (ADR-0103). A drop
+references inside the active checkout and local images (ADR-0104). A drop
 elsewhere does nothing. Keep the whole batch out if a path is unsupported
 or exceeds the 32 item limit.
 Type `@` at a word boundary to look up files. Use the same bounded directory
@@ -866,7 +866,7 @@ v1 event viewer:
 > sub-agent transcript view — both cheap to render and bounded.
 
 **Backend.** Chat uses `read_chat`, `send_chat`, `chat_question_input` and
-`chat_image_input` (ADR-0101, ADR-0102, ADR-0103).
+`chat_image_input` (ADR-0102, ADR-0103, ADR-0104).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed

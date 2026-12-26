@@ -4,7 +4,7 @@ import { afterRedraw } from './chatTerminal';
 import { cmd, terminalDelivery } from './tauri';
 
 export interface ChatAttachment extends Mention {
-	/** Only native file selection can grant this exception to checkout scope (ADR-0103). */
+	/** Only native file selection can grant this exception to checkout scope (ADR-0104). */
 	externalImage?: boolean;
 }
 

@@ -1,4 +1,4 @@
-# ADR-0102 — Answer a live question in Chat
+# ADR-0103 — Answer a live question in Chat
 
 ## Context
 
@@ -10,7 +10,7 @@ request ID (ADR-0082 and ADR-0099).
 
 ## Decision
 
-Extend ADR-0101 with a narrow input path for explicit human answers. Keep
+Extend ADR-0102 with a narrow input path for explicit human answers. Keep
 the normal composer disabled during every block. Use the latest unanswered
 Claude Code `AskUserQuestion` or Codex `request_user_input` call. Require a
 root question block and match the question and its numbered choices to the

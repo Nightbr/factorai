@@ -256,7 +256,7 @@ export function createTerminalDelivery(bridge: Bridge) {
 		return dispose;
 	}
 
-	// Only xterm's completion callback advances this position (ADR-0102).
+	// Only xterm's completion callback advances this position (ADR-0103).
 	function parsed(id: TerminalId) {
 		return disconnected ? undefined : routes.get(id)?.parsed;
 	}

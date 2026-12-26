@@ -1,4 +1,4 @@
-# ADR-0103 — Send local images through the agent's paste handler
+# ADR-0104 — Send local images through the agent's paste handler
 
 ## Context
 
@@ -17,7 +17,7 @@ when the path points through a symlink.
 
 On explicit send paste one quoted absolute path at a time into the live
 CLI. Require a new matching image marker before each subsequent step.
-Use ADR-0102's delivery checks and the PTY's draft guard. Refuse an
+Use ADR-0103's delivery checks and the PTY's draft guard. Refuse an
 intervening edit, a changed session or a blocked prompt. Send Enter once,
 at the end. Keep the system clipboard untouched.
 

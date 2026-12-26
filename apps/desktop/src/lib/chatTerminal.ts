@@ -1,7 +1,7 @@
 import type { Terminal } from '@xterm/xterm';
 
 // Wait for a matching redraw, never a fixed delay between keys. A timeout
-// ends the gesture and cannot write anything else (ADR-0102, ADR-0103).
+// ends the gesture and cannot write anything else (ADR-0103, ADR-0104).
 export function afterRedraw(
 	term: Terminal,
 	signal: AbortSignal,

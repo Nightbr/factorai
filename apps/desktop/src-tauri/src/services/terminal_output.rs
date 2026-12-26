@@ -190,7 +190,7 @@ impl OutputWindow {
 	}
 
 	/// The parsed screen is current only if nothing else is in flight,
-	/// buffered, or waiting on admission (ADR-0086, ADR-0102). A receipt
+	/// buffered, or waiting on admission (ADR-0086, ADR-0103). A receipt
 	/// can still be in the renderer's batch, so count unconfirmed bytes.
 	pub fn is_current(&self, observed: &TerminalOutputAck) -> bool {
 		self.state.lock().streams.get(&observed.id).is_some_and(|s| {

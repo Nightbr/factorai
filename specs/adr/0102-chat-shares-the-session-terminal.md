@@ -1,4 +1,4 @@
-# ADR-0101 — Chat shares the session terminal
+# ADR-0102 — Chat shares the session terminal
 
 ## Context
 

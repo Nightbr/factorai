@@ -320,7 +320,7 @@ pub async fn read_chat(
 }
 
 /// Check the index again even if the answer looked current in the UI.
-/// The PTY and output checks run after this read, at the writer (ADR-0102).
+/// The PTY and output checks run after this read, at the writer (ADR-0103).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn chat_question_input(
 	state: State<'_, AppState>,

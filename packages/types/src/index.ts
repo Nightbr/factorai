@@ -187,7 +187,7 @@ export interface SessionSummary {
 	agent: AgentId;
 }
 
-/** Bounded conversation window (F3, ADR-0101). */
+/** Bounded conversation window (F3, ADR-0102). */
 export interface ChatPage {
 	rows: ChatRow[];
 	before: number | null;
@@ -773,7 +773,7 @@ export interface TerminalOutputAck {
 	through: number;
 }
 
-/** Submit after all image pastes have appeared in the live prompt (F3, ADR-0103). */
+/** Submit after all image pastes have appeared in the live prompt (F3, ADR-0104). */
 export interface ChatImageBatch {
 	images: { path: string; external: boolean }[];
 	text: string;
@@ -781,7 +781,7 @@ export interface ChatImageBatch {
 	staged: number;
 }
 
-/** One user-directed step for the observed question screen (F3, ADR-0102). */
+/** One user-directed step for the observed question screen (F3, ADR-0103). */
 export type QuestionInput =
 	| { kind: 'choice'; value: number }
 	| { kind: 'text'; value: string }
