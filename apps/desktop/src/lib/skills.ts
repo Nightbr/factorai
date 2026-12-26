@@ -1,4 +1,5 @@
 import type { AgentId, Skill } from '@factorai/types';
+import { isBuiltIn } from './builtInCommands';
 
 /** What each CLI wants in front of a skill's name. Codex reads `/name` as a
  *  command and refuses it (F3, ADR-0107). */
@@ -32,15 +33,19 @@ export function skillTokenAt(
 interface SkillMatches {
 	skills: Skill[];
 	/** The first one starts with what was typed, so Enter may take it. A match
-	 *  from the middle of a name waits for an arrow: `/help` is the CLI's own
-	 *  command, not the skill `team:ask-for-help`. */
+	 *  from the middle of a name waits for an arrow, and so does every match for
+	 *  one of the CLI's own commands: `/plugin` is not `plugin-authoring`. */
 	leads: boolean;
 }
 
-/** The skills a query names: exact, then by prefix, then anywhere in a name.
+/** The skills a token names: exact, then by prefix, then anywhere in a name.
  *  Within each, the CLI's own order. */
-export function matchSkills(skills: readonly Skill[], query: string): SkillMatches {
-	const q = query.toLowerCase();
+export function matchSkills(
+	skills: readonly Skill[],
+	token: string,
+	agent: AgentId | null,
+): SkillMatches {
+	const q = token.slice(1).toLowerCase();
 	const tiers: [Skill[], Skill[], Skill[]] = [[], [], []];
 	for (const skill of skills) {
 		const names = [skill.name, ...skill.aliases].map((n) => n.toLowerCase());
@@ -49,7 +54,8 @@ export function matchSkills(skills: readonly Skill[], query: string): SkillMatch
 		else if (names.some((n) => n.startsWith(q) || n.includes(`:${q}`))) tiers[1].push(skill);
 		else if (names.some((n) => n.includes(q))) tiers[2].push(skill);
 	}
-	return { skills: tiers.flat(), leads: tiers[0].length + tiers[1].length > 0 };
+	const leads = tiers[0].length + tiers[1].length > 0 && !isBuiltIn(token, agent);
+	return { skills: tiers.flat(), leads };
 }
 
 /** Whether the text already calls this skill in the words its CLI reads, so

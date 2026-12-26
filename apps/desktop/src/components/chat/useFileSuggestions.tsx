@@ -61,6 +61,8 @@ export function useFileSuggestions(
 			) ||
 			(end < el.value.length && !/\s/.test(el.value[end])) ||
 			before.slice(start).includes('\n') ||
+			// A later word that starts with `/` is a skill or another path.
+			/\s\//.test(before.slice(start)) ||
 			before.slice(start).split('/').length > 24
 		)
 			return close();

@@ -3,7 +3,7 @@
 //! Each CLI answers this without a prompt: Claude Code on the control channel
 //! of its stream-json mode, Codex over `app-server`. One short-lived process
 //! per question, and nothing here reads a `SKILL.md`.
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -72,8 +72,8 @@ pub fn list(
 		AppError::Process(format!("{} {why}.", agent.display_name))
 	};
 	let mut child = cmd.spawn().map_err(|_| failed("did not start"))?;
-	let answer = ask(&mut child, &requests, &mut reader, TIMEOUT, gone);
-	finish(child);
+	let answer = ask(&mut child, &requests, &mut reader, TIMEOUT, &gone);
+	finish(child, &gone);
 	answer.map(distinct).map_err(failed)
 }
 
@@ -90,7 +90,7 @@ fn ask(
 	requests: &[Value],
 	reader: &mut Reader,
 	timeout: Duration,
-	gone: impl Fn() -> bool,
+	gone: &impl Fn() -> bool,
 ) -> Result<Vec<Skill>, &'static str> {
 	const LEFT: &str = "stopped before it listed its skills";
 	let deadline = Instant::now() + timeout;
@@ -129,11 +129,13 @@ fn ask(
 	}
 }
 
-/// Close the input, which both CLIs take as the end, and make sure of it.
-fn finish(mut child: Child) {
+/// Close the input, which both CLIs take as the end, and make sure of it. A
+/// session that ends takes the process with it at once: the app does not wait
+/// long for its children when it quits.
+fn finish(mut child: Child, gone: &impl Fn() -> bool) {
 	drop(child.stdin.take());
 	let deadline = Instant::now() + GRACE;
-	while Instant::now() < deadline {
+	while !gone() && Instant::now() < deadline {
 		if !matches!(child.try_wait(), Ok(None)) {
 			return;
 		}
@@ -186,39 +188,41 @@ fn codex(cwd: &Path) -> Protocol {
 const COMMANDS: &str = "commands";
 const SKILLS: &str = "skills";
 const REFUSED: &str = "does not list its skills. Update it and try again";
+const UNREADABLE: &str = "changed how it lists skills. Check for a factorai update";
 
 /// Turns a CLI's messages into its answer, once it has all of it.
 enum Reader {
-	/// Holds the commands a person can call, until the skills arrive.
-	Claude(Option<HashMap<String, ClaudeCommand>>),
+	/// Holds what a person can call, until the skills arrive.
+	Claude(Option<Vec<ClaudeCommand>>),
 	Codex,
 }
 
-/// What `initialize` adds to a skill.
+/// What a person can call in Claude Code: its skills and its own commands.
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ClaudeCommand {
 	name: String,
+	#[serde(default)]
+	description: String,
 	/// The source, as the CLI appends it to the description.
 	#[serde(default)]
 	description_ending: String,
 	/// A bundled skill's one line. Its description is written for the model.
 	menu_description: Option<String>,
-}
-
-#[derive(Debug, Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct ClaudeSkill {
-	name: String,
-	#[serde(default)]
-	description: String,
 	#[serde(default)]
 	argument_hint: String,
 	#[serde(default)]
 	aliases: Vec<String>,
 	source: Option<String>,
+	/// It came with the CLI, as a command or as a skill.
 	#[serde(default)]
 	builtin: bool,
+}
+
+/// What the model can load.
+#[derive(Debug, Deserialize)]
+struct ClaudeSkill {
+	name: String,
 }
 
 #[derive(Debug, Deserialize)]
@@ -244,49 +248,72 @@ struct CodexInterface {
 
 impl Reader {
 	fn read(&mut self, message: &Value) -> Option<Result<Vec<Skill>, &'static str>> {
+		self.answer(message).transpose()
+	}
+
+	/// `None` until the message that completes the answer.
+	fn answer(&mut self, message: &Value) -> Result<Option<Vec<Skill>>, &'static str> {
 		match self {
 			Self::Claude(commands) => {
 				if message["type"] != "control_response" {
-					return None;
+					return Ok(None);
 				}
 				let response = &message["response"];
 				if response["subtype"] != "success" {
-					return Some(Err(REFUSED));
+					return Err(REFUSED);
 				}
 				let body = &response["response"];
 				if response["request_id"] == COMMANDS {
-					let known = each::<ClaudeCommand>(&body["commands"]);
-					*commands = Some(known.map(|c| (c.name.clone(), c)).collect());
-					return None;
+					*commands = Some(each(&body["commands"])?);
+					return Ok(None);
 				}
-				let commands = commands.as_ref()?;
-				// A skill that is not also a command is the model's to load.
-				let skills = each::<ClaudeSkill>(&body["skills"])
-					.filter_map(|s| commands.get(&s.name).map(|command| s.shown(command)));
-				Some(Ok(skills.collect()))
+				let Some(commands) = commands.take() else { return Ok(None) };
+				let loaded: HashSet<_> =
+					each::<ClaudeSkill>(&body["skills"])?.into_iter().map(|s| s.name).collect();
+				let skills = commands.into_iter().filter(|c| c.is_skill(&loaded));
+				Ok(Some(skills.map(ClaudeCommand::shown).collect()))
 			}
 			Self::Codex => {
 				if message.get("error").is_some() {
-					return Some(Err(REFUSED));
+					return Err(REFUSED);
 				}
 				if message["id"] != SKILLS {
-					return None;
+					return Ok(None);
 				}
-				let entries = message["result"]["data"].as_array().map_or(&[][..], Vec::as_slice);
-				let skills = entries.iter().flat_map(|e| each::<CodexSkill>(&e["skills"]));
-				Some(Ok(skills.filter(|s| s.enabled).map(CodexSkill::shown).collect()))
+				let mut skills = Vec::new();
+				for folder in message["result"]["data"].as_array().ok_or(UNREADABLE)? {
+					skills.extend(each::<CodexSkill>(&folder["skills"])?);
+				}
+				Ok(Some(skills.into_iter().filter(|s| s.enabled).map(CodexSkill::shown).collect()))
 			}
 		}
 	}
 }
 
-/// Every element that parses. One odd entry does not cost the others.
-fn each<'a, T: Deserialize<'a>>(list: &'a Value) -> impl Iterator<Item = T> + 'a {
-	list.as_array().into_iter().flatten().filter_map(|v| T::deserialize(v).ok())
+/// Every element that parses. One odd entry does not cost the others. None at
+/// all means the CLI changed its answer, which is not the same as no skills.
+fn each<'a, T: Deserialize<'a>>(list: &'a Value) -> Result<Vec<T>, &'static str> {
+	let all = list.as_array().ok_or(UNREADABLE)?;
+	let read: Vec<T> = all.iter().filter_map(|v| T::deserialize(v).ok()).collect();
+	if read.is_empty() && !all.is_empty() {
+		return Err(UNREADABLE);
+	}
+	Ok(read)
 }
 
-impl ClaudeSkill {
-	fn shown(self, command: &ClaudeCommand) -> Skill {
+impl ClaudeCommand {
+	/// Tells a bundled skill from the CLI's own commands. Those that the model
+	/// can load are in its list. The others, which only a person may call, are
+	/// the ones with a line written for the menu.
+	fn is_skill(&self, loaded: &HashSet<String>) -> bool {
+		if self.builtin {
+			self.menu_description.is_some() || loaded.contains(&self.name)
+		} else {
+			self.source.as_deref() != Some("workflow")
+		}
+	}
+
+	fn shown(self) -> Skill {
 		let source = match self.source.as_deref() {
 			_ if self.builtin => SkillSource::Bundled,
 			Some("project") => SkillSource::Project,
@@ -299,12 +326,12 @@ impl ClaudeSkill {
 		// The source has its own place in a row, so take it out of the text:
 		// "Ship it. (project)", and a plugin's "(Datadog) Ship it."
 		let mut text = self.description.as_str();
-		text = text.strip_suffix(command.description_ending.as_str()).unwrap_or(text);
+		text = text.strip_suffix(self.description_ending.as_str()).unwrap_or(text);
 		if source == SkillSource::Plugin && text.starts_with('(') {
 			text = text.split_once(") ").map_or(text, |(_, rest)| rest);
 		}
 		Skill {
-			description: command.menu_description.as_deref().unwrap_or(text).trim().to_owned(),
+			description: self.menu_description.as_deref().unwrap_or(text).trim().to_owned(),
 			name: self.name,
 			argument_hint: Some(self.argument_hint).filter(|hint| !hint.is_empty()),
 			aliases: self.aliases,
@@ -359,10 +386,15 @@ mod tests {
 					json!({ "commands": [
 						{ "name": "deploy", "description": "Ship it. (project)", "argumentHint": "[env]",
 						  "source": "project", "descriptionEnding": " (project)" },
-						{ "name": "datadog:logs", "description": "(Datadog) Read logs.", "argumentHint": "" },
+						{ "name": "datadog:logs", "description": "(Datadog) Read logs.", "argumentHint": "",
+						  "aliases": ["logs"] },
 						{ "name": "code-review", "description": "Long.", "builtin": true,
 						  "menuDescription": "Review the diff" },
 						{ "name": "compact", "description": "Free up context.", "builtin": true },
+						{ "name": "manual", "description": "By hand. (user)", "source": "user",
+						  "descriptionEnding": " (user)" },
+						{ "name": "debug", "description": "Long.", "builtin": true, "menuDescription": "Debug" },
+						{ "name": "research", "description": "Fan out.", "source": "workflow" },
 					] }),
 				),
 				control(
@@ -396,6 +428,9 @@ mod tests {
 				..skill("datadog:logs", "Read logs.", SkillSource::Plugin)
 			},
 			skill("code-review", "Review the diff", SkillSource::Bundled),
+			// Only a person may call these two, so `reload_skills` leaves them out.
+			skill("manual", "By hand.", SkillSource::User),
+			skill("debug", "Debug", SkillSource::Bundled),
 		];
 		assert_eq!(answer, Some(Ok(expected)));
 	}
@@ -440,6 +475,25 @@ mod tests {
 		assert_eq!(Reader::Codex.read(&refused), Some(Err(REFUSED)));
 	}
 
+	#[test]
+	fn an_answer_in_a_new_shape_is_an_error_and_not_an_empty_list() {
+		let claude = |commands: Value, skills: Value| {
+			read(&mut Reader::Claude(None), &[control(COMMANDS, commands), control(SKILLS, skills)])
+		};
+		let one = json!({ "commands": [{ "name": "deploy" }] });
+		assert_eq!(claude(json!({}), json!({ "skills": [] })), Some(Err(UNREADABLE)));
+		assert_eq!(claude(one.clone(), json!({})), Some(Err(UNREADABLE)));
+		assert_eq!(claude(json!({ "commands": ["deploy"] }), json!({})), Some(Err(UNREADABLE)));
+		assert_eq!(
+			claude(json!({ "commands": [] }), json!({ "skills": [] })),
+			Some(Ok(Vec::new()))
+		);
+		for result in [json!({}), json!({ "data": [{ "cwd": "/repo" }] })] {
+			let answer = Reader::Codex.read(&json!({ "id": SKILLS, "result": result }));
+			assert_eq!(answer, Some(Err(UNREADABLE)));
+		}
+	}
+
 	#[cfg(unix)]
 	fn run(script: &str, timeout: Duration, gone: bool) -> (Result<Vec<Skill>, &'static str>, u32) {
 		let mut child = Command::new("/bin/sh")
@@ -449,9 +503,8 @@ mod tests {
 			.spawn()
 			.expect("a shell");
 		let pid = child.id();
-		let answer =
-			ask(&mut child, &[json!({ "id": 1 })], &mut Reader::Codex, timeout, move || gone);
-		finish(child);
+		let answer = ask(&mut child, &[json!({ "id": 1 })], &mut Reader::Codex, timeout, &|| gone);
+		finish(child, &|| gone);
 		(answer, pid)
 	}
 
@@ -478,7 +531,10 @@ mod tests {
 		let (answer, pid) = run(silent, Duration::from_millis(60), false);
 		assert_eq!(answer, Err("did not list its skills in time"));
 		assert!(!alive(pid));
+		// The app waits half a second for its children when it quits (ADR-0005).
+		let started = Instant::now();
 		let (answer, pid) = run(silent, TIMEOUT, true);
+		assert!(started.elapsed() < Duration::from_millis(400), "{:?}", started.elapsed());
 		assert_eq!(answer, Err("closed before it listed its skills"));
 		assert!(!alive(pid));
 		let (answer, _) = run("exit 0", TIMEOUT, false);

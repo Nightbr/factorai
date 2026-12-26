@@ -26,6 +26,13 @@ fn lists_a_project_skill(agent: &str, folder: &str) {
 		"---\nname: deploy\ndescription: Ship it.\n---\nShip it.\n",
 	)
 	.unwrap();
+	let by_hand = project.with_file_name("by-hand");
+	std::fs::create_dir_all(&by_hand).unwrap();
+	std::fs::write(
+		by_hand.join("SKILL.md"),
+		"---\nname: by-hand\ndescription: Mine.\ndisable-model-invocation: true\n---\nGo.\n",
+	)
+	.unwrap();
 	let store = dir.path().join("store");
 	std::fs::create_dir_all(&store).unwrap();
 	let mut cmd = Command::new(agent.binary_name);
@@ -34,6 +41,7 @@ fn lists_a_project_skill(agent: &str, folder: &str) {
 	println!("{}: {} skills", agent.display_name, list.len());
 	let ours = list.iter().find(|s| s.name == "deploy").expect("the project's skill");
 	assert_eq!((ours.description.as_str(), ours.source), ("Ship it.", SkillSource::Project));
+	assert!(list.iter().any(|s| s.name == "by-hand"), "a skill only a person may call");
 	assert!(list.iter().any(|s| s.source == SkillSource::Bundled), "bundled skills are listed");
 	assert!(!list.iter().any(|s| s.name == "compact"), "a built-in command is not a skill");
 }

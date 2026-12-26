@@ -2479,6 +2479,9 @@ struct LiveStatus {
 	source: Source,
 	status: TerminalStatus,
 	revision: u64,
+	/// The root once reported something only an agent past its startup dialogs
+	/// can, so its folder is trusted (ADR-0107).
+	started: bool,
 }
 
 impl LiveStatus {
@@ -2501,22 +2504,12 @@ impl LiveStatus {
 			&& matches!(self.source.signal(), Some(Signal::Idle | Signal::Done))
 	}
 
-	/// A root that reported any of these has had its folder trusted. A request
-	/// for permission can be that very dialog (ADR-0082), and a title alone
-	/// cannot tell them apart.
 	fn past_startup(&self) -> bool {
-		self.status != TerminalStatus::Stopped
-			&& match &self.source {
-				Source::Reports { root: Some(root), .. } => {
-					!matches!(root, State::Blocked(reason) if *reason != Attention::Question)
-				}
-				Source::CodexAsked => true,
-				_ => false,
-			}
+		self.started && self.status != TerminalStatus::Stopped
 	}
 
 	fn new(status: TerminalStatus) -> Self {
-		Self { source: Source::Title(status), status, revision: 0 }
+		Self { source: Source::Title(status), status, revision: 0, started: false }
 	}
 
 	fn update(&mut self, source: Source, evidence: Evidence, sample: Option<u64>) -> bool {
@@ -2526,6 +2519,16 @@ impl LiveStatus {
 		let status = source.execution(evidence.tree, evidence.busy);
 		let changed = (status, source.attention(), source.signal())
 			!= (self.status, self.source.attention(), self.source.signal());
+		// A request for permission can be the trust dialog itself (ADR-0082),
+		// and a title alone cannot tell them apart.
+		self.started |= match &source {
+			Source::Reports { root: Some(State::Blocked(reason)), .. } => {
+				*reason == Attention::Question
+			}
+			Source::Reports { root, .. } => root.is_some(),
+			Source::CodexAsked => true,
+			_ => false,
+		};
 		self.source = source;
 		self.status = status;
 		self.revision += 1;
@@ -4693,6 +4696,8 @@ mod tests {
 			let names: Vec<_> = mgr.list_skills(session)?.into_iter().map(|s| s.name).collect();
 			assert_eq!(names, [expected.as_str()], "{state:?}");
 		}
+		report(State::Blocked(Attention::Permission));
+		assert_eq!(mgr.list_skills(session)?.len(), 1, "an ordinary request, once it has worked");
 		*handle.adopted.lock() = Some("adopted".into());
 		assert_eq!(mgr.list_skills("adopted")?.len(), 1);
 		mgr.kill_all();

@@ -38,7 +38,8 @@ describe('skillTokenAt', () => {
 
 describe('matchSkills', () => {
 	const list = [skill('issue-to-pr'), skill('team:ask-for-help'), skill('pr-review', ['review'])];
-	const names = (query: string) => matchSkills(list, query).skills.map((s) => s.name);
+	const names = (query: string) =>
+		matchSkills(list, `/${query}`, 'claude').skills.map((s) => s.name);
 
 	it('lists everything for an empty query, in the order it came', () => {
 		expect(names('')).toEqual(['issue-to-pr', 'team:ask-for-help', 'pr-review']);
@@ -52,13 +53,22 @@ describe('matchSkills', () => {
 		expect(names('Review')).toEqual(['pr-review']);
 		expect(names('team')).toEqual(['team:ask-for-help']);
 		expect(names('ask')).toEqual(['team:ask-for-help']);
-		expect(matchSkills(list, 'ask').leads).toBe(true);
+		expect(matchSkills(list, '/ask', 'claude').leads).toBe(true);
+	});
+
+	it("does not lead when the text is one of the CLI's own commands", () => {
+		const leads = (token: string, agent: 'claude' | 'codex') =>
+			matchSkills([skill('plugin-authoring'), skill('review-agent')], token, agent).leads;
+		expect(leads('/plugin', 'claude')).toBe(false);
+		expect(leads('/plug', 'claude')).toBe(true);
+		expect(leads('/review', 'codex')).toBe(false);
+		expect(leads('$review', 'codex')).toBe(true);
 	});
 
 	it('does not lead with a match from the middle of a name', () => {
 		expect(names('help')).toEqual(['team:ask-for-help']);
-		expect(matchSkills(list, 'help').leads).toBe(false);
-		expect(matchSkills(list, 'compact')).toEqual({ skills: [], leads: false });
+		expect(matchSkills(list, '/help', 'claude').leads).toBe(false);
+		expect(matchSkills(list, '/compact', 'claude')).toEqual({ skills: [], leads: false });
 	});
 });
 

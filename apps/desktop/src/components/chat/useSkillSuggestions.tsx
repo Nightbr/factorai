@@ -49,7 +49,7 @@ export function useSkillSuggestions({ sessionId, session, agent, running, field,
 		retry: false,
 	});
 	const token = lookup ? text.slice(lookup.start, lookup.end) : '';
-	const { skills, leads } = matchSkills(listing.data ?? [], token.slice(1));
+	const { skills, leads } = matchSkills(listing.data ?? [], token, agent);
 	const index = lookup?.index ?? (leads ? 0 : -1);
 	const selected: Skill | undefined = skills[index];
 
@@ -113,7 +113,7 @@ export function useSkillSuggestions({ sessionId, session, agent, running, field,
 			<SuggestionMenu
 				id={id}
 				label="Skills"
-				hint={selected ? 'Enter to insert' : 'Tab to insert'}
+				hint={selected ? 'Enter to insert' : skills.length ? 'Tab to insert' : undefined}
 				className="max-w-xl"
 				// Six rows and a half: the cut one says there is more.
 				listClassName="max-h-[min(17.875rem,40vh)]"

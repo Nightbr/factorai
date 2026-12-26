@@ -6,7 +6,7 @@ interface MenuProps {
 	label: string;
 	/** What is being looked through. Defaults to the label. */
 	title?: string;
-	hint: string;
+	hint?: string;
 	className?: string;
 	listClassName?: string;
 	children: ReactNode;
@@ -32,7 +32,7 @@ export function SuggestionMenu({
 		>
 			<div className="flex items-center justify-between gap-2 px-2 py-1 text-xs text-muted-foreground">
 				<span className="truncate">{title ?? label}</span>
-				<span className="shrink-0">{hint}</span>
+				{hint && <span className="shrink-0">{hint}</span>}
 			</div>
 			<div
 				className={cn('max-h-44 overflow-y-auto', listClassName)}

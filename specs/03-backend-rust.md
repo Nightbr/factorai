@@ -81,7 +81,8 @@ services/
   git.rs              # repository status, blobs, graph (ADR-0009)
   routines.rs         # the store, the scheduler, and RoutineRunner — the
                       #   wall-clock tick, the cap, catch-up (F22, ADR-0026)
-  skills.rs           # the read-only scan of .claude/skills — PLANNED, F22
+  skills.rs           # the skills a session can run, as its own CLI lists them
+                      #   (F3, ADR-0107)
   mcp_wire.rs         # JSON-RPC + the MCP envelope, shared by both servers
   agent_tools/        # factorai's own MCP server — the tools the MODEL calls
     mod.rs            #   (F22 slice 3, ADR-0029)
@@ -375,8 +376,8 @@ terminal_write(id: TerminalId, data: String) -> ()
 send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mention>) -> ()
 // F3, ADR-0107. What the session's own CLI says it can run: { name,
 // description, argument_hint?, aliases, source }. Starts a short-lived process
-// in the session's folder and profile. Rejects unless the agent is live and
-// past its startup dialogs.
+// in the session's folder and profile. Rejects unless the agent is live and has
+// been past its startup dialogs.
 list_skills(session_id: String) -> Vec<Skill>
 // F3, ADR-0103. A single step of an explicit answer. observed carries the
 // terminal id, epoch and cumulative position last parsed by xterm. Require

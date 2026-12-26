@@ -17,8 +17,10 @@ finds 10 of the 63 a person can call. Codex has other folders again.
 Both CLIs answer the question themselves, without a prompt and without a login:
 
 - **Claude Code** 2.1.358, on the control channel of `-p --input-format
-  stream-json`. `initialize` lists every command and `reload_skills` lists the
-  skills. Together they take under two seconds.
+  stream-json`. `initialize` lists what a person can call: the skills and some of
+  the CLI's own commands. `reload_skills` lists what the model can load, so it
+  leaves out every skill with `disable-model-invocation`. Together they take
+  under two seconds.
 - **Codex** 0.179.0, through `skills/list` on `codex app-server`, in under one.
 
 `claude -p` skips the workspace trust dialog. In a folder nobody had trusted,
@@ -33,8 +35,8 @@ Codex refuses `/name` as an unknown command. It reads `$name`.
 session's folder and under its profile, reads the answer and closes its input.
 Nothing in factorai reads a `SKILL.md`.
 
-**Only for a live agent that is past its startup dialogs.** Its root must have
-reported idle, working, done, an error or a question. A request for permission
+**Only for a live agent that has been past its startup dialogs.** Its root must
+have reported idle, working, done, an error or a question at least once. A request for permission
 can be the trust dialog itself, and a title alone cannot tell (ADR-0082). So
 the process loads only what the person already trusted the agent to load.
 
@@ -43,8 +45,12 @@ The process has 15 seconds. It is stopped when its session closes, and both
 CLIs leave when their input closes, so it cannot outlive the app (ADR-0005).
 
 **List skills, not commands.** A built-in such as `/model` opens a dialog that
-only Terminal shows. A skill that is not also a command is for the model alone,
-and is left out.
+only Terminal shows. Claude Code marks what came with it, and those entries are
+skills when the model can load them or when they carry a line for the menu. A
+skill the model can load and a person cannot call is left out.
+
+**Enter never swaps a built-in for a skill that starts with its name.** Neither
+CLI lists all its own commands, so `lib/builtInCommands.ts` names them.
 
 **Insert what the CLI reads**: `/name` for Claude Code, `$name` for Codex,
 whichever character opened the list.
@@ -55,6 +61,8 @@ whichever character opened the list.
 - Two protocols we do not own. `tests/skills_conformance.rs` checks both
   against the real CLIs, and is run by hand after an upgrade. When one changes,
   Chat says it cannot list skills, and a name typed by hand still works.
+- The names of the built-in commands go stale. The cost is small: for a new one,
+  Enter offers the skill that starts with its name, and Escape then Enter sends.
 - A stopped session has no list, and neither does one whose CLI sends no
   status reports. Chat cannot send to either.
 - The Routines editor (#15) has no live agent to vouch for a folder. It has to

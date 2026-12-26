@@ -790,7 +790,9 @@ async function watchEmptyList(page: Page) {
 test('@smoke Enter sends a finished skill, a built-in command and a path as typed', async ({
 	page,
 }) => {
-	const { field, list } = await startWithSkills(page);
+	const { field, list } = await startWithSkills(page, {
+		skills: [...skills, { ...skills[0], name: 'compact-notes' }],
+	});
 	await watchEmptyList(page);
 	const sent = async (text: string, listed: number) => {
 		const before = (await calls(page, 'send_chat')).length;
@@ -803,7 +805,11 @@ test('@smoke Enter sends a finished skill, a built-in command and a path as type
 		expect(await everListed(page)).toBe(false);
 	};
 	await sent('/deploy-preview', 1);
-	await sent('/compact', 0);
+	// The CLI's own command, though a skill starts with its name.
+	await sent('/compact', 1);
+	await sent('/model', 0);
+	// Text that only looks like a file lookup does not take the key.
+	await sent('ask @bob /compact', 1);
 	// Found inside a name, so it is offered and not chosen.
 	await sent('/help', 1);
 	await sent('/home/alice', 0);
@@ -827,6 +833,15 @@ test('@smoke Codex opens the skills with / or $ and always gets $name', async ({
 		await expect(field).toHaveValue('$deploy-preview ');
 	}
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke a file name earlier in the message leaves / to the skills', async ({ page }) => {
+	const { field, list } = await startWithSkills(page);
+	await field.pressSequentially('See @README.md /dep');
+	await expect(list.getByRole('option')).toHaveCount(1);
+	await expect(page.getByRole('listbox')).toHaveCount(1);
+	await field.press('Enter');
+	await expect(field).toHaveValue('See @README.md /deploy-preview ');
 });
 
 test('@smoke typing on after a choice stays in place when a frame is late', async ({ page }) => {
@@ -857,6 +872,7 @@ test('@smoke a skill list that is slow never holds the message', async ({ page }
 	await watchEmptyList(page);
 	await field.pressSequentially('/deploy');
 	await expect(list).toContainText('Looking up skills…');
+	await expect(page.getByText('to insert')).toHaveCount(0);
 	await field.press('Enter');
 	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
 	await expect(field).toHaveValue('');
