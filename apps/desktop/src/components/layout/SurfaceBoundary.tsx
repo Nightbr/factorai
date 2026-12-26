@@ -17,7 +17,8 @@ interface SurfaceBoundaryProps {
 	resetKey?: string;
 	/** For a surface too narrow to hold a box: one button that retries. */
 	compact?: boolean;
-	/** The box's own size and edges, where the surface used to draw them. */
+	/** The box's own size and edges, where the surface used to draw them. For a
+	 *  compact one, where its button sits. */
 	className?: string;
 	children: ReactNode;
 }
@@ -73,7 +74,7 @@ export class SurfaceBoundary extends Component<SurfaceBoundaryProps, SurfaceBoun
 					aria-label={label}
 					title={label}
 					onClick={this.retry}
-					className="mx-auto mt-2 text-destructive"
+					className={cn('mx-auto mt-2 text-destructive', className)}
 				>
 					<TriangleAlert />
 				</IconButton>

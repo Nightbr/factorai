@@ -47,6 +47,14 @@ test.describe('update badge', () => {
 		await expect(toast).toHaveCount(1);
 		await expect(toast).toContainText('Could not check for updates');
 		await expect(toast).toContainText('error sending request');
+		// It opens clear of the strip that holds the control just pressed.
+		await expect
+			.poll(async () => {
+				const card = await toast.boundingBox();
+				const strip = await page.getByTestId('panel-footer').boundingBox();
+				return card && strip ? strip.y - (card.y + card.height) : -1;
+			})
+			.toBeGreaterThanOrEqual(0);
 		// A second failed check replaces it rather than stacking a copy.
 		await check.click();
 		await expect(toast).toHaveCount(1);
@@ -166,6 +174,14 @@ test.describe('update badge', () => {
 		const zoomBox = await zoom.boundingBox();
 		if (!panel || !badgeBox || !zoomBox) throw new Error('footer not laid out');
 		expect(panel.width).toBe(256);
+		// The whole label, since nothing narrower is drawn in its place (F14).
+		expect(
+			await badge.evaluate((el) =>
+				[el, ...el.querySelectorAll('*')].every(
+					(e) => e.scrollWidth <= e.clientWidth || !e.clientWidth,
+				),
+			),
+		).toBe(true);
 
 		// Nothing leaves the panel, and the badge stops before the controls it used
 		// to run under. A clipped badge still reports a bounding box, so the

@@ -964,7 +964,8 @@ floating, because the frame round it is still working.
   192px tall. The message in full tone, the component stack muted under it.
 - **Actions:** Try again is `outline`; Copy details and Report an issue are
   `quiet`. Never Reload, which belongs to the full screen.
-- **Where 448px has no meaning**, in the 48px rail, the box is one destructive
+- **Where 448px has no meaning**, in the 48px rail and the file panel's 36px
+  footer, the box is one destructive
   triangle Icon Button whose name says what crashed and what pressing it does.
 
 ### First-Run Halo

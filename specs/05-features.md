@@ -2583,9 +2583,8 @@ installed. A signed-out card, or two open, still scrolls.
 reflowing a horizontal strip. Not `Tabs`: the panel's strip is three peers you
 switch between constantly, this is a table of contents.
 
-**A gear in `TopBar`**, right side, left of the panel toggle. Not the sidebar
-footer — that is already over-full (see F14), and settings is app-level chrome
-rather than session or project chrome. Item 6's window controls sit at the
+**A gear in `TopBar`**, right side, left of the panel toggle. Not a footer:
+settings is app-level chrome rather than session or project chrome. Item 6's window controls sit at the
 window's outer edge on both platforms, so the gear moves once by a fixed offset
 when that lands rather than competing for the same pixels.
 
@@ -3709,6 +3708,7 @@ the surfaces beside it do not notice.
 | Shell pane | inside the split | the chip strip | another chip opens |
 | Shell footer | round the strip | the session above it | the project changes |
 | File panel | inside its column | the session, the top bar's toggle | the project changes |
+| File panel footer | inside its strip | the tabs, the viewer | you try again |
 | A tab of the file panel | under the tab strip | the other tabs | the tab or the checkout changes, and in Issues the session |
 | Viewer, in its column, in the split and expanded | under the file tabs or the modal's header, and round the pane | the other open files | the file or its diff changes |
 | Settings | round the form, and round each section under the nav | the other sections, their unsaved edits, Save | the section changes, or Settings opens again |
@@ -3732,7 +3732,8 @@ that leads out of the crash, and the outer one is for a crash in that strip.
   so this is a broken install rather than a bad network, and a restart is the way
   out of it.
 - **The collapsed rail** is 48px wide and has no room for a box. It shows one
-  icon button, named `The sidebar crashed. Try again`.
+  icon button, named `The sidebar crashed. Try again`. The file panel's footer is
+  36px tall and does the same, as `The panel footer crashed. Try again`.
 
 ### The full screen, for what has no box
 
@@ -4416,8 +4417,8 @@ bindings register at whoever owns the focus (ADR-0046).
   with the tag; UI shows a toast for transient errors and an inline
   message for view-specific failures.
 - **`Toaster` and `toast` live in `@factorai/ui`** (ADR-0065): sonner,
-  unstyled and dressed in the palette's tokens, bottom-right, one `Toaster`
-  mounted by `AppShell`. `toast.error(title, { description })` is the call,
+  unstyled and dressed in the palette's tokens, bottom-right and 44px up, clear
+  of the 36px footers, one `Toaster` mounted by `AppShell`. `toast.error(title, { description })` is the call,
   from a component or from plain code.
 - **App code goes through `lib/errorToast`**, which picks how long it stays:
 

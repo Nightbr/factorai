@@ -125,39 +125,44 @@ export function FileTreePanel() {
 				// rows, and double-click-to-open would otherwise select the filename.
 				className="flex shrink-0 select-none flex-col overflow-hidden border-l border-border bg-card"
 			>
-				{/* Takes the height that is left, whatever it holds: an empty Graph is
-				    three lines tall, and the footer belongs at the bottom edge. */}
-				<div className="flex min-h-0 flex-1 flex-col">
-					<SurfaceBoundary name="The file panel" resetKey={projectId}>
-						<PanelBody />
-					</SurfaceBoundary>
+				{/* Everything above the footer, clipped as one: the viewer keeps the
+				    height it was dragged to in a taller window, and what does not fit
+				    must not push the footer out of this one (F12). */}
+				<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+					{/* Takes the height that is left, whatever it holds: an empty Graph is
+					    three lines tall. Never less than its tab strip's 36px. */}
+					<div className="flex min-h-9 flex-1 flex-col">
+						<SurfaceBoundary name="The file panel" resetKey={projectId}>
+							<PanelBody />
+						</SurfaceBoundary>
+					</div>
+					{/* **The narrow-window host** (ADR-0037): the same `ViewerPane` the
+					    shell renders in a column of its own, docked under the tree when
+					    four columns will not fit. The mechanism is the graph's detail
+					    pane — a `PanelResizer` on the top edge and a clamped height. */}
+					{split && (
+						<>
+							<PanelResizer
+								size={viewerHeight}
+								onSize={setViewerHeight}
+								edge="top"
+								label="Resize file viewer"
+								clamp={clampViewerHeight}
+							/>
+							<div
+								data-testid="viewer-split"
+								style={{ height: viewerHeight }}
+								className="flex shrink-0 flex-col overflow-hidden"
+							>
+								<SurfaceBoundary name="The viewer" resetKey={`${viewer.path}:${viewer.diff ?? ''}`}>
+									<ViewerPane />
+								</SurfaceBoundary>
+							</div>
+						</>
+					)}
 				</div>
-				{/* **The narrow-window host** (ADR-0037): the same `ViewerPane` the
-				    shell renders in a column of its own, docked under the tree when
-				    four columns will not fit. The mechanism is the graph's detail
-				    pane — a `PanelResizer` on the top edge and a clamped height. */}
-				{split && (
-					<>
-						<PanelResizer
-							size={viewerHeight}
-							onSize={setViewerHeight}
-							edge="top"
-							label="Resize file viewer"
-							clamp={clampViewerHeight}
-						/>
-						<div
-							data-testid="viewer-split"
-							style={{ height: viewerHeight }}
-							className="flex shrink-0 flex-col overflow-hidden"
-						>
-							<SurfaceBoundary name="The viewer" resetKey={`${viewer.path}:${viewer.diff ?? ''}`}>
-								<ViewerPane />
-							</SurfaceBoundary>
-						</div>
-					</>
-				)}
 				{/* Outside both boundaries: a tab that crashed is a reason to want the
-				    updater, not to lose it (F17). */}
+				    updater, not to lose it (F17). It has one of its own. */}
 				<PanelFooter />
 			</aside>
 		</>
