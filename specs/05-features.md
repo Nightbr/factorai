@@ -806,6 +806,7 @@ A stopped or busy agent can still have a draft. If the CLI needs a decision,
 show the reason and a direct way to reach Terminal. Keep the draft on errors.
 Terminal typing, a paste or history recall can leave unsent input. Refuse to
 append a Chat prompt to it until submission or cancellation in Terminal.
+A number typed at a question or an approval is an answer, not unsent input.
 Keep this guard on the PTY across renderer reloads, without saving any text.
 A successful write hands input to the CLI and returns the reader to the
 latest page. Only the transcript confirms a turn.

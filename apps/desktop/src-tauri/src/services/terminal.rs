@@ -2049,9 +2049,9 @@ impl TerminalManager {
 		// Before the write, so an echo read straight back is known as one.
 		handle.activity.lock().input(Instant::now());
 		let mut w = handle.writer.lock();
-		// In a question both supported CLIs take a number immediately,
-		// without an Enter to clear the draft guard (ADR-0103).
-		let result = if matches!(data, [b'1'..=b'9']) && handle.status.lock().question_ready() {
+		// In a question or an approval both supported CLIs take a number
+		// immediately, without an Enter to clear the draft guard (F3).
+		let result = if matches!(data, [b'1'..=b'9']) && handle.status.lock().takes_number() {
 			w.stream.write_all(data)
 		} else {
 			w.write_keys(data)
@@ -2459,6 +2459,12 @@ impl LiveStatus {
 				self.source,
 				Source::Reports { root: Some(State::Blocked(Attention::Question)), .. }
 			)
+	}
+
+	fn takes_number(&self) -> bool {
+		self.question_ready()
+			|| (self.status == TerminalStatus::WaitingInput
+				&& self.source.attention() == Some(Attention::Permission))
 	}
 
 	fn chat_ready(&self) -> bool {
@@ -4584,6 +4590,8 @@ mod tests {
 		mgr.write(&id, b"\r")?;
 		report(State::Blocked(Attention::Permission));
 		assert!(send(session).is_err());
+		// The number that approves a call answers it. It leaves no draft (F3).
+		mgr.write(&id, b"1")?;
 		report(State::Done);
 		send(session)?;
 		*handle.adopted.lock() = Some("adopted".into());
