@@ -4,8 +4,6 @@ import { ImportMenuItems } from '@components/layout/ImportMenuItems';
 import { SidebarGroup } from '@components/layout/SidebarGroup';
 import { SidebarProject } from '@components/layout/SidebarProject';
 import { SidebarRailGlyph } from '@components/layout/SidebarRailGlyph';
-import { UpdateBadge } from '@components/layout/UpdateBadge';
-import { ZoomControls } from '@components/layout/ZoomControls';
 import {
 	DndContext,
 	DragOverlay,
@@ -70,7 +68,6 @@ import {
 } from '@lib/sidebarTree';
 import { cmd } from '@lib/tauri';
 import { useAddProjectStore } from '@store/addProjectStore';
-import { useIndexerStore } from '@store/indexerStore';
 import { usePaletteStore } from '@store/paletteStore';
 import { type ProjectSort, useSidebarStore } from '@store/sidebarStore';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -79,7 +76,6 @@ import {
 	AlertTriangle,
 	ArrowUpDown,
 	ClockFading,
-	EllipsisVertical,
 	FolderPlus,
 	PanelLeftClose,
 	PanelLeftOpen,
@@ -201,7 +197,6 @@ export const Sidebar = memo(function Sidebar() {
 		refetchInterval: dragging ? false : 15_000,
 		refetchOnWindowFocus: true,
 	});
-	const progress = useIndexerStore((s) => s.progress);
 	// One dot per project, worst-status-wins over its **open** sessions (F10,
 	// F16). Was a Set of "has anything live", which is all the dot could say when
 	// a live PTY was one state; then it was the live sessions, until a tab could
@@ -808,32 +803,6 @@ export const Sidebar = memo(function Sidebar() {
 				</DndContext>
 			</nav>
 
-			{/* **A fixed height, not `py-*`.** The updater's badge is 24px tall and
-			    everything else in this row is 18px or less, so a footer that hugged
-			    its content grew by 6px the moment an update staged itself — the whole
-			    sidebar shifting under you to announce something the badge was already
-			    announcing. `h-9` is the file panel header's height, and it is the
-			    badge's 24px plus the padding it wants. */}
-			<footer
-				data-testid="sidebar-footer"
-				className="flex h-9 shrink-0 items-center gap-2 border-t border-border pr-1.5 pl-3 text-muted-foreground text-xs"
-			>
-				{/* Indexing is transient and worth saying; "Idle" was a label for the
-				    absence of news. In its place, the updater — the one background
-				    thing whose state you might actually want to poke. */}
-				{/* `@container` so the badge inside can drop its label when this cell
-				    gets narrow — the sidebar's 180px floor leaves it about 76px, and a
-				    pill reading `Upd…` is not a degradation, it is a broken word. */}
-				<span className="@container min-w-0 flex-1 truncate">
-					{progress && progress.phase !== 'idle' ? (
-						`Indexing… ${progress.processed}/${progress.total}`
-					) : (
-						<UpdateBadge />
-					)}
-				</span>
-				<ZoomControls />
-			</footer>
-
 			{/* Only reached with projects inside. An empty group goes on the click:
 			    it is a container you can remake in two clicks, and a dialog there is
 			    friction on the one thing everybody does with this feature. What a
@@ -1123,57 +1092,6 @@ function Rail({
 					))
 				)}
 			</nav>
-
-			{/* **One overflow menu, not two half-rendered widgets.** `UpdateBadge`
-			    could survive inline — it drops its label in a narrow `@container` —
-			    but `ZoomControls` is three controls and cannot. `h-9`, the height
-			    the expanded footer already is, so the toggle does not move the rows
-			    above it. */}
-			<footer
-				data-testid="sidebar-footer"
-				className="flex h-9 shrink-0 items-center justify-center border-t border-border"
-			>
-				<DropdownMenu>
-					<DropdownMenuTrigger asChild>
-						<IconButton
-							aria-label="Updates and zoom"
-							title="Updates and zoom"
-							data-testid="rail-overflow"
-						>
-							<EllipsisVertical />
-						</IconButton>
-					</DropdownMenuTrigger>
-					<DropdownMenuContent align="start" side="top" className="w-56">
-						<RailFooterMenu />
-					</DropdownMenuContent>
-				</DropdownMenu>
-			</footer>
-		</>
-	);
-}
-
-/** Indexing and the updater, which the expanded footer states inline, plus the
- *  zoom controls it cannot. */
-function RailFooterMenu() {
-	const progress = useIndexerStore((s) => s.progress);
-	return (
-		<>
-			{progress && progress.phase !== 'idle' && (
-				<>
-					<DropdownMenuLabel>
-						Indexing… {progress.processed}/{progress.total}
-					</DropdownMenuLabel>
-					<DropdownMenuSeparator />
-				</>
-			)}
-			<div className="px-2 py-1">
-				<UpdateBadge />
-			</div>
-			<DropdownMenuSeparator />
-			<div className="flex items-center gap-2 px-2 py-1 text-muted-foreground text-xs">
-				<span className="flex-1">Zoom</span>
-				<ZoomControls />
-			</div>
 		</>
 	);
 }

@@ -50,7 +50,7 @@ does not carry:
 - Menu metrics (`py-1`, `pl-7`, `text-xs` uppercase label) live on
   `DropdownMenu` and `ContextMenu` in `@factorai/ui`, so every menu inherits
   them rather than the one whose padding somebody noticed.
-- Chrome heights are literal: top bar `h-10.5`, file panel header and sidebar
+- Chrome heights are literal: top bar `h-10.5`, file panel header and
   footer `h-9`, session tab `h-7.5`.
 - The refresh spinner clears on `animationiteration` and is deliberately **not**
   behind `motion-safe:` — with the animation suppressed the event never fires,

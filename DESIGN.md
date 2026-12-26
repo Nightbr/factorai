@@ -354,14 +354,14 @@ appear when all of them fit (Q18), and below a panel of about 280px its tabs giv
 up 2px of padding a side, so five icons and a count fit the narrowest panel.
 
 **Chrome heights are explicit, never derived.** Top bar 42px (`h-10.5`); file
-panel header, sidebar footer and the session's shell footer 36px (`h-9`);
+panel header, file panel footer and the project's shell footer 36px (`h-9`);
 session tab 30px (`h-7.5`); menu row 28px; sidebar rows 26–28px; **collapsed
-sidebar 48px wide, on a 36px cell**. The sidebar
+sidebar 48px wide, on a 36px cell**. The panel
 footer and the shell footer share a height because they share a **line**: they
 sit level across the bottom of the window, and 6px between them read as a
 misalignment rather than as two surfaces. A row sized by padding moves the moment a taller
 child appears in it, and the thing that appears is by definition the thing you
-were already looking at — the sidebar footer once grew 6px to announce a staged
+were already looking at — this footer once grew 6px to announce a staged
 update the badge inside it was already announcing.
 
 **Spacing rhythm** is 4 / 6 / 8 / 12px. Gaps inside a row are 4–8px; a chrome
