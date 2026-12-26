@@ -4,8 +4,7 @@ import type { SpeechModelId } from '@factorai/types';
 export const SPEECH_MODELS: Record<SpeechModelId, { name: string; about: string }> = {
 	parakeet: {
 		name: 'Parakeet v3',
-		about:
-			'25 European languages. Recommended: the fastest, and the most exact in them. By NVIDIA, CC BY 4.0.',
+		about: '25 European languages. Recommended: fastest and most exact. By NVIDIA, CC BY 4.0.',
 	},
 	whisper: {
 		name: 'Whisper large v3 turbo',
