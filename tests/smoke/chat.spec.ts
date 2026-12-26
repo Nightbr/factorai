@@ -784,6 +784,7 @@ test('@smoke history shows the images a message was sent with and keeps literal 
 	const shot = data.images?.[`${root}/logo.png`];
 	if (!shot) throw new Error('Missing fixture image');
 	const url = `data:${shot.mime};base64,${shot.base64}`;
+	data.chatPages[session].before = null;
 	data.chatPages[session].rows = [
 		{ ...row('1', 'user', '[Image #1] [Image #2] Compare the two.'), imageCount: 2 },
 		row('2', 'user', '[Image #1] is an example.'),
