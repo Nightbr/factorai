@@ -175,10 +175,14 @@ export const cmd = {
 	 *  Starts a process, so ask once and cache. Rejects for a session that is
 	 *  not running or has not reached its first prompt. */
 	listSkills: (sessionId: string) => invoke<Skill[]>('list_skills', { sessionId }),
-	/** One image a tool returned, as a `data:` URL (F3). `key` is the result
-	 *  row's, `index` its place among that row's images. */
+	/** One image the human sent or a tool returned, as a `data:` URL (F3). `key`
+	 *  is the row's, `index` its place among that row's images. */
 	readChatImage: (sessionId: string, key: string, index: number) =>
 		invoke<string>('read_chat_image', { sessionId, key, index }),
+	/** Keep an image from the clipboard as a file the agent can read, and answer
+	 *  with its path (F3, ADR-0109). Rejects what is not a PNG, JPEG or WebP up
+	 *  to 8 MiB. */
+	savePastedImage: (base64: string) => invoke<string>('save_pasted_image', { base64 }),
 	getSessionTail: (sessionId: string, limit?: number) =>
 		invoke<SessionPage>('get_session_tail', { sessionId, limit }),
 	searchSessions: (query: string, projectId?: string, limit?: number) =>
@@ -1581,6 +1585,18 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			const url = fx?.chatImages?.[`${String(args?.key)}:${String(args?.index)}`];
 			if (!url) throw { kind: 'InvalidInput', message: 'not a displayable image' };
 			return url as unknown as T;
+		}
+		case 'save_pasted_image': {
+			const base64 = String(args?.base64);
+			if (!fx || !base64.startsWith('iVBORw0KGgo'))
+				throw {
+					kind: 'InvalidInput',
+					message: 'Paste a PNG, JPEG or WebP image up to 8 MiB.',
+				};
+			const images = (fx.images ??= {});
+			const path = `/home/user/.local/share/dev.factorai/pasted-images/pasted-${Object.keys(images).length}.png`;
+			images[path] = { path, base64, mime: 'image/png', size: atob(base64).length };
+			return path as unknown as T;
 		}
 		case 'get_session_tail': {
 			const sessionId = String(args?.sessionId ?? '');

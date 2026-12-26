@@ -3,8 +3,25 @@ import { useQuery } from '@tanstack/react-query';
 import { cmd } from '@lib/tauri';
 import { ImageDialog } from './ImageDialog';
 
-/** An image a tool returned, as the agent saw it. It comes from the transcript,
- *  because the file it was read from can change or go away (F3). */
+/** An image as the agent saw it. It comes from the transcript, because the file
+ *  it was read from can change or go away (F3). */
+export function useRecordedImage(sessionId: string, rowKey: string, index: number) {
+	return useQuery({
+		queryKey: ['chatRecordedImage', sessionId, rowKey, index],
+		queryFn: async () => {
+			const decoded = new Image();
+			decoded.src = await cmd.readChatImage(sessionId, rowKey, index);
+			await decoded.decode();
+			return decoded.src;
+		},
+		// A record never changes once written. Megabytes go when it leaves the page.
+		staleTime: Infinity,
+		gcTime: 0,
+		retry: false,
+	});
+}
+
+/** An image a tool returned, in its open row. */
 export function OutputImage({
 	sessionId,
 	rowKey,
@@ -18,19 +35,7 @@ export function OutputImage({
 	name: string;
 	description: string;
 }) {
-	const image = useQuery({
-		queryKey: ['chatOutputImage', sessionId, rowKey, index],
-		queryFn: async () => {
-			const decoded = new Image();
-			decoded.src = await cmd.readChatImage(sessionId, rowKey, index);
-			await decoded.decode();
-			return decoded.src;
-		},
-		// A record never changes once written. Megabytes go when the row closes.
-		staleTime: Infinity,
-		gcTime: 0,
-		retry: false,
-	});
+	const image = useRecordedImage(sessionId, rowKey, index);
 	if (!image.data)
 		return (
 			<p className={image.isError ? 'text-destructive' : 'text-muted-foreground'}>

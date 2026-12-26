@@ -335,6 +335,14 @@ pub async fn read_chat_image(
 	.await
 }
 
+/// Keep a pasted image where the agent can read it, and answer with its path
+/// (F3, ADR-0109).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn save_pasted_image(state: State<'_, AppState>, base64: String) -> AppResult<String> {
+	let dir = state.data_dir.join(crate::services::chat::PASTED_IMAGES);
+	off_main(move || crate::services::chat::save_pasted_image(&dir, &base64)).await
+}
+
 /// Check the index again even if the answer looked current in the UI.
 /// The PTY and output checks run after this read, at the writer (ADR-0103).
 #[cfg_attr(feature = "desktop", tauri::command)]

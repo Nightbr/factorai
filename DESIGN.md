@@ -758,7 +758,8 @@ One 24px select in the session header switches between Terminal and Chat. It
 shows the current view's glyph and name, and only the glyph when the viewer
 narrows the session. Centre a reading column
 up to 48rem wide on the terminal ground. A human message takes a muted
-secondary fill. Agent prose sits directly on the ground, with the
+secondary fill. Its images sit above the text in 176 by 112px frames, whole and
+uncropped, with a hairline border on the background. Agent prose sits directly on the ground, with the
 agent mark and a 12px name and time. The name appears once a turn.
 
 A tool call is a 28px row with no frame, directly on the ground: chevron, 14px

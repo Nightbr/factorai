@@ -773,9 +773,16 @@ turn. Show those notifications and the human's own messages where they
 arrived, and skip the ones marked internal or from another agent. A
 notification inside a turn does not name the agent again. A
 slash command or a `!` command reads as it was typed, and what it printed is a
-result of its own that opens, outside the agent's runs. Show a count for
-attached images in past prompts, without decoding or fetching their
-contents. Leave literal image labels in plain text alone.
+result of its own that opens, outside the agent's runs.
+
+**A message shows the images it was sent with**, above its text, for both CLIs.
+Take them from the transcript, one at a time, after the page itself has loaded.
+Every frame has one size, before and after its image arrives, so the page does
+not move under the reader. Clicking one opens the larger preview. Remove the
+CLI's `[Image #1]` markers from the start of the text, where they only repeat
+the images. Keep one inside a sentence, and give its image that name. An image
+that cannot be shown says so in its frame. One the transcript only links to is
+never fetched. Leave literal image labels in plain text alone.
 
 Colour a labelled code block with the viewer's grammars and theme (F7). A
 label is a language id, an alias or an extension. Colour a `diff` or `patch`
@@ -887,8 +894,8 @@ scope, including linked worktrees and symlinks, in the backend. No file
 contents are copied into a prompt by the renderer.
 
 Attach up to four PNG, JPEG or WebP images, up to 8 MiB each, as part of
-the 32 items. Only the native picker and a native drop can stage an image
-outside the project. Label those images clearly. Show a thumbnail, a
+the 32 items. Only the native picker, a native drop and a paste can stage an
+image outside the project. Label those images clearly. Show a thumbnail, a
 larger preview on demand and a remove button. Wait until local previews
 load before enabling Send. Let the user remove an unreadable image without
 losing the draft. On Send, let the CLI load
@@ -896,6 +903,13 @@ each image via its own paste handler. Wait for the image markers in the
 live prompt before continuing. Submit the prompt once, even for an
 image-only turn. If the CLI can't confirm a paste, stop and offer
 Terminal to inspect or clear any partial draft. Never resend on timeout.
+
+**Pasting an image in the message attaches it** (ADR-0109): a screenshot, an
+image copied in another app, or image files copied in the file manager. It is
+saved as a file first, because the CLI loads images by path. Hold Send until it
+is attached. When the clipboard has text as well, paste the text. When it has
+one picture in several formats, attach it once. If the image cannot be used,
+say why and keep the draft.
 
 ### Session controls
 
@@ -954,9 +968,9 @@ v1 event viewer:
 > search results (F4), which show short `snippet()` excerpts, and the
 > sub-agent transcript view — both cheap to render and bounded.
 
-**Backend.** Chat uses `read_chat`, `read_chat_image`, `send_chat`,
-`chat_question_input`, `chat_image_input` and `list_skills` (ADR-0102, ADR-0103,
-ADR-0104, ADR-0106, ADR-0107).
+**Backend.** Chat uses `read_chat`, `read_chat_image`, `save_pasted_image`,
+`send_chat`, `chat_question_input`, `chat_image_input` and `list_skills`
+(ADR-0102, ADR-0103, ADR-0104, ADR-0106, ADR-0107, ADR-0109).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed
