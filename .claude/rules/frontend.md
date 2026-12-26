@@ -20,7 +20,7 @@ paths:
 - Menu metrics (`py-1`, `pl-7`, `text-xs` uppercase label) live on
   `DropdownMenu` and `ContextMenu` in `@factorai/ui`, so every menu inherits
   them rather than the one whose padding somebody noticed.
-- Chrome heights are literal: top bar `h-10.5`, file panel header, sidebar
+- Chrome heights are literal: top bar `h-10.5`, file panel header, its
   footer and the project's shell footer `h-9`, session tab `h-7.5`.
 - **A `title` tooltip is one line.** WebKitGTK draws it as a GTK tooltip and
   renders only the first line, so `\n` in a `title` shows nothing in the app

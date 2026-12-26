@@ -48,6 +48,7 @@ import { queryKeys } from '@lib/queryKeys';
 import { checkoutLabel } from '@hooks/useWorktrees';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
+import { PanelFooter } from '@components/layout/PanelFooter';
 import { PanelResizer } from '@components/layout/PanelResizer';
 import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { ViewerPane } from '@components/viewer/ViewerPane';
@@ -124,9 +125,13 @@ export function FileTreePanel() {
 				// rows, and double-click-to-open would otherwise select the filename.
 				className="flex shrink-0 select-none flex-col overflow-hidden border-l border-border bg-card"
 			>
-				<SurfaceBoundary name="The file panel" resetKey={projectId}>
-					<PanelBody />
-				</SurfaceBoundary>
+				{/* Takes the height that is left, whatever it holds: an empty Graph is
+				    three lines tall, and the footer belongs at the bottom edge. */}
+				<div className="flex min-h-0 flex-1 flex-col">
+					<SurfaceBoundary name="The file panel" resetKey={projectId}>
+						<PanelBody />
+					</SurfaceBoundary>
+				</div>
 				{/* **The narrow-window host** (ADR-0037): the same `ViewerPane` the
 				    shell renders in a column of its own, docked under the tree when
 				    four columns will not fit. The mechanism is the graph's detail
@@ -151,6 +156,9 @@ export function FileTreePanel() {
 						</div>
 					</>
 				)}
+				{/* Outside both boundaries: a tab that crashed is a reason to want the
+				    updater, not to lose it (F17). */}
+				<PanelFooter />
 			</aside>
 		</>
 	);

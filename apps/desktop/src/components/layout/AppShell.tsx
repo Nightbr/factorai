@@ -13,6 +13,7 @@ import { useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useFileViewer } from '@hooks/useFileViewer';
 import { useGlobalShortcuts } from '@hooks/useGlobalShortcuts';
 import { useUpdaterRuntime } from '@hooks/useUpdater';
+import { useWebviewZoom } from '@hooks/useWebviewZoom';
 import { checkoutContaining } from '@hooks/useWorktrees';
 import { isWithin } from '@lib/paths';
 import { isMacOS } from '@lib/platform';
@@ -48,10 +49,11 @@ export function AppShell({ children }: AppShellProps) {
 	useGlobalShortcuts();
 	// **The updater itself, mounted exactly once** (F14, ADR-0050). It used to
 	// belong to whichever component showed the badge, which meant two of them —
-	// the footer's and the rail overflow menu's — and a third arriving with the
+	// the footer's and its overflow menu's copy — and a third arriving with the
 	// About section (F29). Here it is the app's, for the app's lifetime, which
 	// is what "on launch, then every 6 hours" always described.
 	useUpdaterRuntime();
+	useWebviewZoom();
 
 	const storedSidebarWidth = useSidebarStore((s) => s.width);
 	const sidebarCollapsed = useSidebarStore((s) => s.collapsed);

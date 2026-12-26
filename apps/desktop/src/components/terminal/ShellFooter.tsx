@@ -19,7 +19,7 @@ import { useShellStore } from '@store/shellStore';
  * know, and so is a bare split glyph.
  *
  * 36px, declared — `DESIGN.md` § "Chrome heights are explicit". The same height
- * as the sidebar footer it sits level with: the two are one band across the
+ * as the file panel's footer it sits level with: the two are one band across the
  * bottom of the window, and 6px of disagreement between them reads as a
  * misalignment rather than as two separate surfaces.
  */

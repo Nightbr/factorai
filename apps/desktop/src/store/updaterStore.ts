@@ -7,11 +7,10 @@ import { create } from 'zustand';
  *
  * **Why a store and not the hook it used to be.** `useUpdater` held the phase,
  * the six-hour interval and the one-install-per-run guard in component state, so
- * whoever mounted it owned an updater. `UpdateBadge` is mounted twice — inline
- * in the expanded sidebar footer, and inside the rail's overflow menu — and the
- * menu's copy mounts fresh every time it opens, which started a check with a new
- * guard and re-downloaded a release already staged. The About section (F29) is a
- * third surface and would have been a third updater.
+ * whoever mounted it owned an updater. `UpdateBadge` mounts fresh every time the
+ * file panel opens, which would start a check with a new guard and re-download a
+ * release already staged. The About section (F29) is a second surface and would
+ * have been a second updater.
  *
  * So the state lives here, the behaviour lives in `useUpdaterRuntime` (mounted
  * once by `AppShell`), and every consumer is a subscriber that starts nothing.

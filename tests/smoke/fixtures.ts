@@ -54,7 +54,7 @@ import type {
 import { readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
-import type { Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 type FixturePullRequest = Omit<PullRequest, 'mergeStatus'> & {
 	mergeStatus?: PullRequest['mergeStatus'];
@@ -242,6 +242,15 @@ declare global {
 		 *  a test assert on the arguments the renderer sent. */
 		__FACTORAI_TEST_CALLS__?: Array<{ name: string; args?: Record<string, unknown> }>;
 	}
+}
+
+/** Open the file panel and return its footer, where the updater and the zoom
+ *  controls are (specs/05-features.md F14, F15). The panel starts closed. */
+export async function openPanelFooter(page: Page): Promise<Locator> {
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	const footer = page.getByTestId('panel-footer');
+	await expect(footer).toBeVisible();
+	return footer;
 }
 
 /**

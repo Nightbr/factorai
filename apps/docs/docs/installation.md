@@ -42,20 +42,20 @@ Alpha in [Download](/?modal=download). Already using the old installer?
 
 <Shot
   src={require('../../../assets/images/guide/installation-update@2x.gif').default}
-  alt="The sidebar footer: Check for updates, then Checking…, Downloading update…, and Update ready"
+  alt="The file panel's footer: Check for updates, then Checking…, Downloading update…, and Update ready"
 />
 
 
 factorai checks on launch and every six hours, then downloads and verifies newer
-versions in the background. To check now, click **Check for updates** in the
-sidebar footer or **Settings → About**.
+versions in the background. To check now, click **Check for updates** in
+**Settings → About**, or at the bottom of the file panel.
 
 New installs follow **Stable**, even if you installed an Alpha. To keep receiving
 prereleases, choose **Settings → Advanced → Update channel → Alpha** and press
 **Save**. This checks for updates immediately. If you switch back to **Stable**,
 factorai waits until a stable release is newer than your installed version.
 
-You choose when to restart. Click **Update ready** in the sidebar footer or
+You choose when to restart. Click **Update ready** at the bottom of the file panel or
 **Update ready — restart** in **Settings → About**. Restarting ends live sessions.
 If an agent is working, factorai asks for confirmation.
 
