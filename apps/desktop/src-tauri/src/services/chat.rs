@@ -2,9 +2,11 @@
 //! stays put while the agent appends, unlike a count from the end.
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::{Component, Path};
 
+use base64::engine::general_purpose::STANDARD as B64;
+use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -14,6 +16,9 @@ use crate::agents::codex;
 use crate::error::{AppError, AppResult};
 
 const WINDOW: u64 = 1024 * 1024;
+/// How far a window with nothing to show may widen. Claude Code writes a tool's
+/// image twice in one record, so a screenshot can be longer than `WINDOW` (F3).
+const RECORD: u64 = 16 * WINDOW;
 /// Messages on a page. Each one is parsed as Markdown.
 const PAGE: usize = 24;
 /// Rows on a page, tool calls included. Chat folds those into a line per run,
@@ -284,9 +289,41 @@ fn codex_failed(output: &str) -> bool {
 		})
 }
 
+/// What answered the call `id`: text, or blocks that can hold images.
+fn output_of<'a>(record: &'a Value, rollout: bool, id: &Value) -> &'a Value {
+	if rollout {
+		return &record["payload"]["output"];
+	}
+	let blocks = record["message"]["content"].as_array();
+	blocks
+		.into_iter()
+		.flatten()
+		.find(|b| b["type"] == "tool_result" && b["tool_use_id"] == *id)
+		.map_or(&Value::Null, |b| &b["content"])
+}
+
+/// The base64 of an image the transcript itself holds. A remote one has none,
+/// and Chat never fetches it (F3).
+fn embedded(block: &Value) -> Option<&str> {
+	match block["type"].as_str()? {
+		"image" => block["source"]["data"].as_str(),
+		"input_image" | "output_image" => {
+			let (head, data) = block["image_url"].as_str()?.split_once(";base64,")?;
+			head.starts_with("data:").then_some(data)
+		}
+		_ => None,
+	}
+}
+
+fn images(output: &Value) -> impl Iterator<Item = &str> {
+	output.as_array().into_iter().flatten().filter_map(embedded)
+}
+
 // Only visible message blocks belong in Chat. Unknown blocks may carry
 // private reasoning in a field that also happens to be called "text".
-fn visible_text(content: &Value) -> String {
+// `pictured` content has its images shown beside it, so only one that cannot
+// be shown keeps a placeholder.
+fn visible_text(content: &Value, pictured: bool) -> String {
 	let Some(blocks) = content.as_array() else {
 		return content.as_str().unwrap_or_default().into();
 	};
@@ -313,7 +350,11 @@ fn visible_text(content: &Value) -> String {
 				None
 			}
 			Some("text" | "input_text" | "output_text") | None => block["text"].as_str(),
-			Some("image" | "input_image" | "output_image") if !labelled => Some("[Image]"),
+			Some("image" | "input_image" | "output_image")
+				if !labelled && !(pictured && embedded(block).is_some()) =>
+			{
+				Some("[Image]")
+			}
 			_ => None,
 		})
 		.collect::<Vec<_>>()
@@ -368,18 +409,15 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 	let content = queued.map_or(&msg["content"], |a| &a["prompt"]);
 	let mut rows = Vec::new();
 	let mut add = |kind, text: String, name: &Value, id: &Value, failed| {
-		let image_count = if kind == Kind::User {
-			content
-				.as_array()
-				.map(|blocks| {
-					blocks
-						.iter()
-						.filter(|b| matches!(b["type"].as_str(), Some("image" | "input_image")))
-						.count()
-				})
-				.filter(|n| *n > 0)
-		} else {
-			None
+		let image_count = match kind {
+			Kind::User => content.as_array().map_or(0, |blocks| {
+				blocks
+					.iter()
+					.filter(|b| matches!(b["type"].as_str(), Some("image" | "input_image")))
+					.count()
+			}),
+			Kind::Result => images(output_of(&record, rollout, id)).count(),
+			_ => 0,
 		};
 		let patch =
 			(kind == Kind::Result).then(|| applied_patch(&record["toolUseResult"])).flatten();
@@ -388,7 +426,7 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 		let row = ChatRow {
 			key: format!("{offset}:{}", rows.len()),
 			kind,
-			image_count,
+			image_count: (image_count > 0).then_some(image_count),
 			timestamp: record["timestamp"].as_str().map(|s| clipped(s.into(), 64)),
 			truncated,
 			text,
@@ -415,7 +453,8 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			}
 			Some("function_call_output" | "custom_tool_call_output") => {
 				let output = &item["output"];
-				let text = if output.is_array() { visible_text(output) } else { detail(output) };
+				let text =
+					if output.is_array() { visible_text(output, true) } else { detail(output) };
 				let failed = codex_failed(&text);
 				add(Kind::Result, text, &Value::Null, &item["call_id"], failed);
 				return rows;
@@ -434,7 +473,7 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 		_ if queued.is_some() => Kind::User,
 		_ => return rows,
 	};
-	let text = visible_text(content);
+	let text = visible_text(content, false);
 	if kind == Kind::User {
 		if rollout && codex::is_injected_context(&text) {
 			return rows;
@@ -472,7 +511,7 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 				Some("tool_result") => {
 					add(
 						Kind::Result,
-						visible_text(&block["content"]),
+						visible_text(&block["content"], true),
 						&Value::Null,
 						&block["tool_use_id"],
 						block["is_error"] == true,
@@ -489,7 +528,18 @@ pub fn read(path: &Path, rollout: bool, before: Option<u64>) -> AppResult<ChatPa
 	let mut file = File::open(path)?;
 	let length = file.metadata()?.len();
 	let end = before.unwrap_or(length).min(length);
-	let start = end.saturating_sub(WINDOW);
+	let mut window = WINDOW;
+	loop {
+		let page = read_window(&mut file, rollout, end, window)?;
+		if !page.rows.is_empty() || page.before.is_none() || window >= RECORD {
+			return Ok(page);
+		}
+		window *= 4;
+	}
+}
+
+fn read_window(file: &mut File, rollout: bool, end: u64, window: u64) -> AppResult<ChatPage> {
+	let start = end.saturating_sub(window);
 	file.seek(SeekFrom::Start(start))?;
 	let mut buf = vec![0; (end - start) as usize];
 	file.read_exact(&mut buf)?;
@@ -525,6 +575,31 @@ pub fn read(path: &Path, rollout: bool, before: Option<u64>) -> AppResult<ChatPa
 	}
 	rows.reverse();
 	Ok(ChatPage { rows, before: (cursor > 0).then_some(cursor), skipped })
+}
+
+/// One image a tool returned, as a `data:` URL. The page only counts them, so
+/// this runs when the reader opens the row (F3). `key` is the row's own.
+pub fn read_image(path: &Path, rollout: bool, key: &str, index: usize) -> AppResult<String> {
+	let missing = || AppError::NotFound("this image in the transcript".into());
+	let offset =
+		key.split_once(':').and_then(|(offset, _)| offset.parse().ok()).ok_or_else(missing)?;
+	let mut file = File::open(path)?;
+	file.seek(SeekFrom::Start(offset))?;
+	let mut line = Vec::new();
+	BufReader::new(file).take(RECORD).read_until(b'\n', &mut line)?;
+	let row = project(&line, offset, rollout)
+		.into_iter()
+		.find(|row| row.kind == Kind::Result && row.key == key)
+		.ok_or_else(missing)?;
+	let record: Value = serde_json::from_slice(&line)?;
+	let output = output_of(&record, rollout, &row.call_id.into());
+	let data = images(output).nth(index).ok_or_else(missing)?;
+	// The bytes name the format, not the label beside them. 24 characters hold
+	// every signature.
+	let head = data.get(..24).and_then(|head| B64.decode(head).ok()).unwrap_or_default();
+	let mime = super::files::sniff_image_mime(&head)
+		.ok_or_else(|| AppError::InvalidInput("not a displayable image".into()))?;
+	Ok(format!("data:{mime};base64,{data}"))
 }
 
 /// Build one F3 paste. Never allow a filename or pasted text to terminate
@@ -1028,6 +1103,76 @@ mod tests {
 	}
 
 	#[test]
+	fn an_image_a_tool_returned_is_counted_and_read_on_its_own() -> AppResult<()> {
+		// The first bytes are enough to name the format.
+		let png = B64.encode(b"\x89PNG\r\n\x1a\n0123456789");
+		let jpeg = B64.encode(b"\xff\xd8\xff\xe00123456789abcdef");
+		let image = |data: &str| json!({"type":"image","source":{"type":"base64","data":data}});
+		let result = |id: &str, content: Value| json!({"type":"tool_result","tool_use_id":id,"content":content});
+		let mut file = tempfile::NamedTempFile::new()?;
+		writeln!(file, "{}", json!({"type":"user","message":{"role":"user","content":"Look"}}))?;
+		let record = json!({"type":"user","message":{"role":"user","content":[
+			result("a", json!([image(&png)])),
+			result("b", json!([
+				{"type":"text","text":"Two shots"},
+				image(&png),
+				{"type":"image","source":{"type":"url","url":"https://invalid.test/a.png"}},
+				image(&jpeg),
+				image("bm90IGFuIGltYWdlLCBub3QgYXQgYWxs"),
+			])),
+		]}});
+		writeln!(file, "{record}")?;
+		let rows = read(file.path(), false, None)?.rows;
+		assert_eq!((rows[1].text.as_str(), rows[1].image_count), ("", Some(1)));
+		// A remote image is never fetched, so its placeholder stays.
+		assert_eq!((rows[2].text.as_str(), rows[2].image_count), ("Two shots\n[Image]", Some(3)));
+		let image = |row: &ChatRow, index| read_image(file.path(), false, &row.key, index);
+		assert_eq!(image(&rows[1], 0)?, format!("data:image/png;base64,{png}"));
+		assert_eq!(image(&rows[2], 1)?, format!("data:image/jpeg;base64,{jpeg}"));
+		assert!(matches!(image(&rows[2], 2), Err(AppError::InvalidInput(_))));
+		assert!(matches!(image(&rows[1], 1), Err(AppError::NotFound(_))));
+		assert!(matches!(image(&rows[0], 0), Err(AppError::NotFound(_))));
+		for key in ["", "x:0", "3:0", "99999:0"] {
+			assert!(read_image(file.path(), false, key, 0).is_err());
+		}
+
+		let mut rollout = tempfile::NamedTempFile::new()?;
+		let shot = format!("data:image/png;base64,{png}");
+		let output = json!({"type":"custom_tool_call_output","call_id":"c","output":[
+			{"type":"input_text","text":"Script completed"},
+			{"type":"input_image","image_url":"https://invalid.test/a.png"},
+			{"type":"input_image","image_url":shot},
+		]});
+		writeln!(rollout, "{}", json!({"type":"response_item","payload":output}))?;
+		let rows = read(rollout.path(), true, None)?.rows;
+		assert_eq!(rows[0].text, "Script completed\n[Image]");
+		assert_eq!(rows[0].image_count, Some(1));
+		assert_eq!(read_image(rollout.path(), true, &rows[0].key, 0)?, shot);
+		Ok(())
+	}
+
+	#[test]
+	fn a_record_longer_than_the_window_still_shows() -> AppResult<()> {
+		let data = B64.encode(b"\x89PNG\r\n\x1a\n".repeat(WINDOW as usize / 6));
+		let mut file = tempfile::NamedTempFile::new()?;
+		writeln!(file, "{}", json!({"type":"user","message":{"role":"user","content":"Look"}}))?;
+		let record = json!({"type":"user","message":{"role":"user","content":[
+			{"type":"tool_result","tool_use_id":"a","content":[
+				{"type":"image","source":{"type":"base64","data":data}}
+			]}
+		]}});
+		writeln!(file, "{record}")?;
+		// Claude Code follows a result with records Chat does not show.
+		writeln!(file, "{}", json!({"type":"last-prompt"}))?;
+		let page = read(file.path(), false, None)?;
+		assert!(!page.skipped);
+		let row = page.rows.last().ok_or_else(|| AppError::NotFound("row".into()))?;
+		assert_eq!(row.image_count, Some(1));
+		assert!(read_image(file.path(), false, &row.key, 0)?.ends_with(&data));
+		Ok(())
+	}
+
+	#[test]
 	fn oversized_records_do_not_trap_the_cursor_or_split_unicode() -> AppResult<()> {
 		let mut file = tempfile::NamedTempFile::new()?;
 		writeln!(
@@ -1035,7 +1180,7 @@ mod tests {
 			"{}",
 			json!({"type":"user","message":{"role":"user","content":"界".repeat(TEXT)}})
 		)?;
-		file.write_all(&vec![b'x'; WINDOW as usize * 2])?;
+		file.write_all(&vec![b'x'; RECORD as usize * 2])?;
 		let first = read(file.path(), false, None)?;
 		assert!(first.skipped);
 		let second = read(file.path(), false, first.before)?;

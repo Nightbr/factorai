@@ -638,6 +638,52 @@ test('@smoke history counts attached images without reading files or changing li
 	expect(await calls(page, 'read_image')).toHaveLength(0);
 });
 
+test('@smoke an image a tool returned shows when its row opens', async ({ page }) => {
+	const data = fixture();
+	const shot = data.images?.[`${root}/logo.png`];
+	if (!shot) throw new Error('Missing fixture image');
+	const url = `data:${shot.mime};base64,${shot.base64}`;
+	data.chatPages[session].rows = [
+		{
+			...row('1', 'call', JSON.stringify({ file_path: '/tmp/scratch/settings.png' })),
+			name: 'Read',
+			callId: 'read',
+		},
+		{ ...row('2', 'result', ''), callId: 'read', imageCount: 1 },
+		row('3', 'assistant', 'Now the page.'),
+		{ ...row('4', 'call', '{}'), name: 'mcp__browser__screenshot', callId: 'shot' },
+		{ ...row('5', 'result', 'Took two'), callId: 'shot', imageCount: 2 },
+	];
+	await installMockBridge(page, { ...data, chatImages: { '2:0': url, '5:0': url } });
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByText('settings.png', { exact: true })).toBeVisible();
+	expect(await calls(page, 'read_chat_image')).toHaveLength(0);
+
+	await chat.locator('summary').first().click();
+	const output = chat.getByRole('region', { name: 'Output' });
+	const preview = output.getByRole('button', { name: 'Preview settings.png' });
+	await expect(preview.locator('img')).toHaveAttribute('src', url);
+	await expect(output).not.toContainText('Nothing recorded');
+	await expect(output.getByRole('button', { name: 'Copy output' })).toHaveCount(0);
+	await preview.click();
+	const dialog = page.getByRole('dialog', { name: 'settings.png' });
+	await expect(dialog.getByRole('img', { name: 'settings.png' })).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(dialog).toHaveCount(0);
+	await expect(preview).toBeFocused();
+	await chat.locator('summary').first().click();
+
+	// Text and images share the part. One that cannot load says so in place.
+	await chat.locator('summary').last().click();
+	await expect(output).toContainText('Took two');
+	await expect(output.getByRole('button', { name: 'Preview Image (1 of 2)' })).toBeVisible();
+	await expect(output.getByText('Cannot load image', { exact: true })).toHaveCount(1);
+	// The transcript has the bytes, so the file on disk is never read.
+	expect(await calls(page, 'read_image')).toHaveLength(0);
+});
+
 test('@smoke a changed image prompt keeps the draft and never submits a literal path', async ({
 	page,
 }) => {

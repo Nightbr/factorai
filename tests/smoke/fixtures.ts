@@ -97,6 +97,8 @@ export interface TestFixture {
 	pendingRoutineFires?: RoutineFireEvent[];
 	sessionPages?: Record<string, SessionPage>;
 	chatPages?: Record<string, ChatPage>;
+	/** What `read_chat_image` answers, by `<row key>:<index>`. */
+	chatImages?: Record<string, string>;
 	chatFailure?: string;
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */

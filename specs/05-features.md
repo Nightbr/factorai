@@ -753,6 +753,8 @@ Keep the view per open tab and the unsent draft per session in memory,
 including across Codex id adoption. Opening Chat reads the latest conversation once the session is
 indexed. Follow new records at the bottom, leave a reader of earlier messages
 in place and offer a way back to the latest. Page backwards in bounded windows.
+Widen a window that would show nothing, up to 16 MiB: Claude Code writes a
+tool's image twice in one record, so one screenshot can fill a window.
 Show the speaker and time, render assistant Markdown with the unread reader's
 web link and image rules, and fold tool activity into disclosures. Summarise
 a question in plain language and retain its input in the disclosure. Name the
@@ -802,6 +804,14 @@ beside it. Codex can wrap calls in a script. Name the command only when it is
 the script's one call, and always show the script. An edit takes its diff from
 the hunks Claude Code records with the result, and from the call's own input
 when there are none. Give no line counts for an edit that failed or was cut.
+
+**An image a tool returned shows in its output**, whichever tool it was. Take
+it from the transcript, which holds what the agent saw: the file it was read
+from can sit outside the checkout, change or be gone. Read it only when the row
+opens, never with the page, and drop it when the row closes. Text that came
+with it stays above it. Clicking it opens a larger preview. An image the
+transcript only links to is never fetched and keeps the placeholder `[Image]`.
+One that cannot be shown says so in its place.
 
 The verb tells the truth about the state: "Running" while the agent works,
 "Ran" once there is a result, and the plain verb when the call failed or has
@@ -918,8 +928,8 @@ v1 event viewer:
 > search results (F4), which show short `snippet()` excerpts, and the
 > sub-agent transcript view — both cheap to render and bounded.
 
-**Backend.** Chat uses `read_chat`, `send_chat`, `chat_question_input` and
-`chat_image_input` (ADR-0102, ADR-0103, ADR-0104).
+**Backend.** Chat uses `read_chat`, `read_chat_image`, `send_chat`,
+`chat_question_input` and `chat_image_input` (ADR-0102, ADR-0103, ADR-0104).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed

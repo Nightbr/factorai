@@ -319,6 +319,22 @@ pub async fn read_chat(
 	.await
 }
 
+/// An image a tool returned, when its row is open in Chat (F3).
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn read_chat_image(
+	state: State<'_, AppState>,
+	session_id: String,
+	key: String,
+	index: usize,
+) -> AppResult<String> {
+	let db = state.db.clone();
+	off_main(move || {
+		let transcript = db.read(|conn| indexed_transcript(conn, &session_id))?;
+		crate::services::chat::read_image(&transcript.path, transcript.codex, &key, index)
+	})
+	.await
+}
+
 /// Check the index again even if the answer looked current in the UI.
 /// The PTY and output checks run after this read, at the writer (ADR-0103).
 #[cfg_attr(feature = "desktop", tauri::command)]

@@ -170,6 +170,10 @@ export const cmd = {
 	listSessions: (projectId: string) => invoke<SessionSummary[]>('list_sessions', { projectId }),
 	readChat: (sessionId: string, before: number | null) =>
 		invoke<ChatPage>('read_chat', { sessionId, before }),
+	/** One image a tool returned, as a `data:` URL (F3). `key` is the result
+	 *  row's, `index` its place among that row's images. */
+	readChatImage: (sessionId: string, key: string, index: number) =>
+		invoke<string>('read_chat_image', { sessionId, key, index }),
 	getSessionTail: (sessionId: string, limit?: number) =>
 		invoke<SessionPage>('get_session_tail', { sessionId, limit }),
 	searchSessions: (query: string, projectId?: string, limit?: number) =>
@@ -1031,6 +1035,9 @@ interface TestFixture {
 	sessionsByProject?: Record<string, SessionSummary[]>;
 	sessionPages?: Record<string, SessionPage>;
 	chatPages?: Record<string, ChatPage>;
+	/** What `read_chat_image` answers, by `<row key>:<index>`. One left out
+	 *  rejects, as an image the webview cannot show does. */
+	chatImages?: Record<string, string>;
 	chatFailure?: string;
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
@@ -1559,6 +1566,11 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			return structuredClone(
 				fx?.chatPages?.[key] ?? { rows: [], before: null, skipped: false },
 			) as unknown as T;
+		}
+		case 'read_chat_image': {
+			const url = fx?.chatImages?.[`${String(args?.key)}:${String(args?.index)}`];
+			if (!url) throw { kind: 'InvalidInput', message: 'not a displayable image' };
+			return url as unknown as T;
 		}
 		case 'get_session_tail': {
 			const sessionId = String(args?.sessionId ?? '');
