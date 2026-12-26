@@ -99,8 +99,8 @@ route content, and the right-hand panel.
 │ ├ factorai  • │  or search results               │   ▸ specs         │
 │ ├ heypearl    │                                  │     Cargo.toml    │
 │ └ ...         │                                  │     README.md     │
-│               │                                  │                   │
-│ Indexing…     │                                  │                   │
+│               │                                  ├───────────────────┤
+│               │                                  │ Indexing… − 100% +│
 └───────────────┴──────────────────────────────────┴───────────────────┘
    w-64                                              200–600px, draggable
 ```

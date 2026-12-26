@@ -139,14 +139,6 @@ export function AppMock() {
 								)}
 							</div>
 						))}
-						<div className={styles.sidebarFoot}>
-							<span className={styles.upToDate}>Up to date</span>
-							<span className={styles.zoom}>
-								<i>−</i>
-								<b>100%</b>
-								<i>+</i>
-							</span>
-						</div>
 					</aside>
 
 					<main className={styles.main}>
@@ -236,6 +228,14 @@ export function AppMock() {
 							</div>
 						)}
 						{state.panel === 'files' && <div className={styles.empty}>src/</div>}
+						<div className={styles.panelFoot}>
+							<span className={styles.upToDate}>Up to date</span>
+							<span className={styles.zoom}>
+								<i>−</i>
+								<b>100%</b>
+								<i>+</i>
+							</span>
+						</div>
 					</aside>
 				</div>
 			</div>
