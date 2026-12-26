@@ -562,7 +562,7 @@ test('@smoke a background task and a command the human ran do not read as typed 
 			callId: key,
 		})),
 		...['3', '4', '5'].map((key) => ({ ...row(`r${key}`, 'result', 'x'), callId: key })),
-		row('6', 'notice', summary),
+		{ ...row('6', 'notice', summary), task: 'completed' },
 		row('7', 'assistant', 'The suite passes.'),
 	];
 	await installMockBridge(page, data);
@@ -570,11 +570,54 @@ test('@smoke a background task and a command the human ran do not read as typed 
 	await showView(page, 'Chat');
 	const chat = page.getByRole('region', { name: 'Conversation' });
 	await expect(chat.getByRole('article', { name: 'You' })).toHaveCount(1);
-	await expect(chat.getByText(summary, { exact: true })).toBeVisible();
+	await expect(chat.getByRole('note', { name: 'Background task' })).toHaveText(summary);
 	// The output stays with the command, outside the agent's folded run.
 	await expect(chat.getByText('Read 3 files', { exact: true })).toBeVisible();
 	await chat.getByText('of your command', { exact: true }).click();
 	await expect(chat.getByRole('region', { name: 'Output' })).toContainText('Already up to date.');
+});
+
+test('@smoke background tasks that end while the agent works say how, inside its turn', async ({
+	page,
+}) => {
+	const data = fixture();
+	const long = `Background command "${'pnpm test && '.repeat(40)}true" failed with exit code 1`;
+	const notice = (key: string, task: 'completed' | 'failed' | 'update', text: string) => ({
+		...row(key, 'notice', text),
+		task,
+	});
+	data.chatPages[session].rows = [
+		row('1', 'user', 'Run the gate'),
+		row('2', 'assistant', 'Running both halves.'),
+		{ ...row('3', 'call', '{"command":"ls"}'), name: 'Bash', callId: 'c' },
+		{ ...row('4', 'result', 'a.ts'), callId: 'c' },
+		notice('5', 'completed', 'Background command "Run the suite" completed (exit code 0)'),
+		notice('6', 'failed', long),
+		row('7', 'assistant', 'One half failed.'),
+		notice('8', 'update', 'Monitor event: "build"'),
+		row('9', 'assistant', 'The build moved on.'),
+	];
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const notes = chat.getByRole('note', { name: 'Background task' });
+	await expect(notes).toHaveCount(3);
+	await expect(notes.nth(0)).toHaveText(
+		'Background command "Run the suite" completed (exit code 0)',
+	);
+	// A long command gives way, and what happened to it stays readable.
+	const outcome = notes.nth(1).getByText('failed with exit code 1');
+	await expect(outcome).toBeVisible();
+	expect(await outcome.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+	expect(await outcome.evaluate((el) => (el as HTMLElement).innerText)).toBe(
+		' failed with exit code 1',
+	);
+	expect((await notes.nth(1).boundingBox())?.height).toBe(28);
+	// Named for the first turn, and for the one the last notice started.
+	const agent = chat.getByRole('article', { name: 'Claude Code' });
+	await expect(agent).toHaveCount(3);
+	await expect(agent.getByText('Claude Code', { exact: true })).toHaveCount(2);
 });
 
 test('@smoke history counts attached images without reading files or changing literal labels', async ({
