@@ -22,6 +22,7 @@ import Shot from '@site/src/components/Shot';
 | `Mod + PageUp` | Previous tab |
 | `Mod + 1` … `Mod + 8` | Session tab at that position |
 | `Mod + 9` | Last session tab |
+| `Mod + Shift + D` | [Dictate a message](../sessions#dictating-a-message) in Chat. Hold it to talk, or tap it to start and again to end |
 | `Mod + ,` | Open settings |
 | `Mod + Q` | Quit factorai |
 

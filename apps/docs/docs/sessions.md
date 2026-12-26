@@ -24,6 +24,21 @@ A session is one agent process (`claude` or `codex`) and its transcript; see [Ag
 - **Restart**: when the process exits on its own, its output stays and **Restart** replaces `×`.
   Clicking a stopped tab also restarts it.
 
+## Dictating a message
+
+In a session's **Chat** view, press the microphone beside **Attach** or `Mod+Shift+D`, speak, then
+press **Done** or `Enter`. The words go into your draft at the caret, and nothing is sent until you
+send it. Hold the shortcut instead of tapping it to talk only while it is down.
+
+- The first time, factorai offers to download the speech model (463 MB) from Hugging Face. After
+  that, dictation works offline. **Settings → Sessions** deletes it again.
+- Your voice is turned into text on your computer. It is not saved or sent anywhere.
+- English, French, German, Spanish, Italian, Portuguese, Dutch, Polish and 17 more European
+  languages are recognised without choosing one. Keep to one language per dictation.
+- macOS asks for the microphone the first time. If you refused, allow factorai in **System Settings
+  → Privacy & Security → Microphone**.
+- On Linux and Windows, dictation needs a processor with AVX2, which most have had since 2013.
+
 ## Status
 
 Look for the mark beside the session title or on its tab. In the example

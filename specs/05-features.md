@@ -2621,6 +2621,11 @@ including restored tabs on first visit. Open tabs keep their own view.
 Switching views in the header leaves the saved preference alone. Sub-agents
 keep their read-only transcript and shell panes remain terminals.
 
+**Dictation** holds the speech model (F35): **Download** with its size, the
+progress and **Cancel** while it runs, then **Delete model**. It writes as you
+click, like Profiles, and leaves the section without a dot. On a computer that
+cannot run the model the row says why and has no button.
+
 The switch **Restore open tabs on launch** is on by default
 (F16). **Honoured at `terminalStore`'s hydration**, by dropping the persisted
 tabs on the way in rather than declining to write them on the way out — so the
@@ -4294,6 +4299,7 @@ section that edits them.
 | `Mod + PageUp`       | Previous tab                              |
 | `Mod + 1` … `Mod + 9` | Session tab 1–8 by position; 9 is the last tab |
 | `Mod + Shift + E`    | Toggle the file panel                     |
+| `Mod + Shift + D`    | Dictate a message, in Chat (F35)          |
 | `Mod + ,`            | Open settings                             |
 | `Mod + Q`            | Quit — the menu's on macOS, a binding on Linux and Windows |
 | unbound              | New session in…, Toggle the sidebar, Open a terminal, Add a project, Go to Routines, Switch theme |
@@ -8903,3 +8909,61 @@ window has focus is asked about at once. A search asks after a 250 ms pause in t
 **Out of scope:** OAuth (#176), several workspaces, two trackers in
 one project, searching across repositories, writing to a tracker, starting a session from an issue, and linking keys that are merely
 mentioned in a transcript.
+
+## F35 — Dictation
+
+Speak a message in Chat (F3) instead of typing it. Speech becomes text on this
+computer (ADR-0105). **It writes the draft and never sends it**: what an agent is
+told stays the human's decision.
+
+**Starting.** The microphone button beside Attach, `Mod+Shift+D`, or **Dictate a
+message** in the command palette. The action exists only while a Chat composer is
+on screen. Tapping the shortcut starts a dictation and tapping it again ends it.
+Holding it for 300 ms or more is push-to-talk: letting go of any key of the chord
+ends it. macOS never reports a letter released while Command is down, so waiting
+for the letter would never end.
+
+**While it runs** the composer's row of actions becomes the dictation's: what it
+is doing, how loud the microphone is, how long it has been open, **Cancel** and
+**Done**. "Listening" appears once the microphone is live, not when it was asked
+for. The draft stays editable. `Enter` is Done, and the next `Enter` sends.
+
+| It ends by | The words |
+|---|---|
+| Done, `Enter`, the shortcut, letting go | go into the draft |
+| leaving the composer: another session, Terminal, another page | go into the draft where it started, at the end |
+| five minutes, or the microphone being unplugged | go into the draft |
+| Cancel, also while transcribing | are forgotten |
+| closing or reloading the window | are forgotten |
+
+**The microphone is never open without the row that closes it on screen**, which
+is why leaving the composer ends a dictation. There is one at a time.
+
+**Placing.** At the caret, or over the selection, with a space on a side that needs
+one and none before punctuation or after an opening bracket. The caret goes after
+the words, so a second dictation goes on from the first. Focus is not taken back
+from wherever it went meanwhile. A draft whose session took its agent's id
+(ADR-0062) keeps the words coming to it.
+
+**The speech model.** One, of 463 MB, downloaded once. Dictating without it opens
+a line above the composer that says so and offers **Download**. The same line
+shows the progress with **Cancel**, and then offers **Dictate**: the microphone
+does not open by itself when a download ends. Settings has the same model
+(F11). A download that fails, is cancelled or is not the expected file leaves
+nothing on disk, and starts again from the beginning.
+
+**Languages.** The model tells 25 European languages apart by itself: Bulgarian,
+Croatian, Czech, Danish, Dutch, English, Estonian, Finnish, French, German, Greek,
+Hungarian, Italian, Latvian, Lithuanian, Maltese, Polish, Portuguese, Romanian,
+Russian, Slovak, Slovenian, Spanish, Swedish and Ukrainian. Changing language
+within one dictation can cost words. Recordings over 30 seconds are recognised in
+pieces, cut at the quietest moment near the end of each.
+
+**When it cannot.** The line above the composer says why, until it is dismissed:
+no speech was heard, no microphone, another application holds it, permission was
+refused and where to give it, or the engine stopped. The button is disabled, with
+the reason as its title, on a processor without AVX2.
+
+**Out of scope:** dictating into Terminal, text that appears while you speak,
+choosing a microphone, other models, a custom vocabulary and rewriting what was
+said.

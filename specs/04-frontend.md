@@ -226,6 +226,11 @@ no body. `ChatHistory` holds which rows are open, by row key, because a call
 that joins a run changes parent.
 Seed the view from `defaultSessionView` on first visit and discard the
 tab's view on close. A saved preference change leaves open views alone.
+Dictation (F35) is `useDictation` in the composer over `dictationStore`, which
+holds the one dictation there can be. It names each with an id and checks it
+after every wait, because a cancel can arrive during any of them. The speech
+model's state is a query that `dictation:model` keeps current, shared with
+Settings.
 For interactive questions, match structured options to the currently
 displayed xterm buffer. Inspect it only for a blocking question or the
 image markers on the prompt during an explicit image send (ADR-0104).
