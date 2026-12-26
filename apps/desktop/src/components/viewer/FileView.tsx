@@ -33,6 +33,7 @@ import type { ViewerPosition } from '@hooks/useFileViewer';
 import { eolOf, readOnlyReason } from '@lib/editable';
 import { iconKeyFor } from '@lib/fileIcon';
 import { formatBytes } from '@lib/format';
+import { useChatStore } from '@store/chatStore';
 import { type LineSelection, mentionFor, mentionLabel, mentionRange } from '@lib/mentions';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
@@ -138,6 +139,8 @@ function TextFileView({ path, position, onOpenPath }: FileViewProps) {
 	const { sessionId } = useParams({ strict: false }) as { sessionId?: string };
 	const [sendState, setSendState] = useState<'idle' | 'sent' | 'failed'>('idle');
 	const range = mentionRange(selection);
+	const inChat = useChatStore((s) => Boolean(sessionId && s.open[sessionId]));
+	const addLabel = mentionLabel(range, inChat);
 	// Markdown and SVG open rendered; `preview` is ignored for everything else.
 	//
 	// **Except when a position was asked for.** A link to `README.md:42` is a
@@ -627,11 +630,15 @@ function TextFileView({ path, position, onOpenPath }: FileViewProps) {
 							size="sm"
 							className="-mr-1 h-6 shrink-0 gap-1.5 px-2 font-normal text-xs [&_svg]:-translate-y-px [&_svg]:size-3"
 							data-testid="viewer-add-to-claude"
-							title={mentionLabel(range)}
+							title={addLabel}
 							onClick={() => {
 								setSendState('idle');
-								void cmd
-									.ideMention(sessionId, [mentionFor(path, range)])
+								const add = async () => {
+									const mentions = [mentionFor(path, range)];
+									if (inChat) useChatStore.getState().attach(sessionId, mentions);
+									else await cmd.ideMention(sessionId, mentions);
+								};
+								void add()
 									.then(() => setSendState('sent'))
 									.catch(() => setSendState('failed'));
 								setTimeout(() => setSendState('idle'), 1600);
@@ -647,10 +654,16 @@ function TextFileView({ path, position, onOpenPath }: FileViewProps) {
 							    one that never reported: whatever the width, pressing this
 							    says whether the agent got it. */}
 							{sendState === 'idle' ? (
-								<span className="@max-[36rem]:hidden">{mentionLabel(range)}</span>
+								<span className="@max-[36rem]:hidden">{addLabel}</span>
 							) : (
 								<span>
-									{sendState === 'sent' ? 'Added to context' : 'The agent is not connected'}
+									{sendState === 'sent'
+										? inChat
+											? 'Added to draft'
+											: 'Added to context'
+										: inChat
+											? 'Could not attach'
+											: 'The agent is not connected'}
 								</span>
 							)}
 						</Button>

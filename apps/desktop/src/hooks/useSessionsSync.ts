@@ -53,6 +53,7 @@ export function useSessionsSync(): void {
 		events
 			.onSessionsChanged(({ projectId, issues, pullRequests }) => {
 				void queryClient.invalidateQueries({ queryKey: queryKeys.sessions(projectId) });
+				void queryClient.invalidateQueries({ queryKey: ['chat', projectId] });
 				void queryClient.invalidateQueries({ queryKey: queryKeys.projects() });
 				// A routine's session got indexed, renamed or deleted: the Runs tab
 				// (F22) lists across projects, so the prefix.

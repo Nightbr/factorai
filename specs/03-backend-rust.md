@@ -243,6 +243,18 @@ list_unread_sessions() -> Vec<UnreadSession>
 get_unread_reply(activity: UnreadSession) -> Option<String>
 mark_session_viewed(activity: UnreadSession) -> bool
 get_session_tail(session_id: String, limit: usize) -> SessionPage
+// F3. before is an exclusive byte boundary, absent for the latest page.
+// ChatPage carries chronological rows and an optional earlier boundary.
+// Row kinds are user, assistant, call, result and notice (an interruption).
+// Surface public text blocks only. On user rows with attached images,
+// imageCount counts image blocks. Never return the image contents.
+// A page holds up to 24 messages and 96 rows, tool calls included. A row's
+// text is at most 16 KiB. A longer JSON input has its long fields shortened,
+// so it still parses. failed is Claude's is_error, or what the head of a Codex
+// output says. patch is on the result of an applied edit: Claude's
+// structuredPatch as unified diff hunks.
+// Resolve the indexed file by id. Bound bytes read and text returned.
+read_chat(session_id: String, before: Option<u64>) -> ChatPage
 // SessionSummary also carries `worktree` (F21) — the checkout the agent last
 // signalled, LEFT JOINed from `session_worktrees`. Joined into the list rather
 // than fetched per session: the sidebar draws a mark from it on every row, and
@@ -357,6 +369,21 @@ list_skills(project_id: String) -> Vec<SkillInfo>
 start_session(project_id: String) -> SessionId          // see "Session ids" below
 terminal_spawn(opts: SpawnOpts) -> Spawned              // terminal_id, session_id, project_id, cwd?, cols, rows, initial_prompt?, agent? → { id, agent } (F30)
 terminal_write(id: TerminalId, data: String) -> ()
+// F3. Only a ready agent PTY matching both ids. Validate every mention
+// before writing a single bracketed paste and submit. Recheck identity,
+// shutdown, prompt status and unsubmitted terminal input at the writer.
+// No automatic retry.
+send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mention>) -> ()
+// F3, ADR-0103. A single step of an explicit answer. observed carries the
+// terminal id, epoch and cumulative position last parsed by xterm. Require
+// the same output position, live agent, blocking question and last call.
+// Input kinds are choice (1–9), down, text (single line) and confirm.
+chat_question_input(session_id: String, observed: TerminalOutputAck, call_id: String, input: QuestionInput) -> ()
+// F3, ADR-0104. An image turn carries images [{path, external}], text,
+// mentions and the number staged. Validate the entire batch before each
+// step. Paste one quoted path without Enter. Submit only after the last
+// image, on a fresh output position with the same PTY and ready prompt.
+chat_image_input(session_id: String, observed: TerminalOutputAck, batch: ChatImageBatch) -> ()
 terminal_output_ack(acks: Vec<TerminalOutputAck>) -> ()
 terminal_output_resume(ids: Vec<TerminalId>, epoch: String) -> ()
 terminal_output_focus(id: TerminalId) -> ()

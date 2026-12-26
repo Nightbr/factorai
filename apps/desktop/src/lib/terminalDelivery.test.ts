@@ -39,6 +39,21 @@ function sink() {
 
 afterEach(() => vi.useRealTimers());
 
+it('matches only parsed output from a live route, independent of receipt batching', async () => {
+	const bus = setup();
+	const view = sink();
+	const off = bus.connect('a', view, async () => () => {});
+	await vi.waitFor(() => expect(view.ready).toHaveBeenCalledOnce());
+	bus.data('a');
+	expect(bus.parsed('a')).toBeUndefined();
+	view.data.mock.calls[0][1]();
+	expect(bus.parsed('a')).toEqual({ id: 'a', epoch: 'a', through: 1 });
+	bus.data('a', 'YQ==', 2, 'old');
+	expect(view.data).toHaveBeenCalledOnce();
+	off();
+	expect(bus.parsed('a')).toBeUndefined();
+});
+
 it('routes split bytes and exit during simultaneous launches before either promise settles', async () => {
 	const bus = setup();
 	const log: string[] = [];

@@ -187,6 +187,27 @@ export interface SessionSummary {
 	agent: AgentId;
 }
 
+/** Bounded conversation window (F3, ADR-0102). */
+export interface ChatPage {
+	rows: ChatRow[];
+	before: number | null;
+	skipped: boolean;
+}
+
+export interface ChatRow {
+	key: string;
+	kind: 'user' | 'assistant' | 'call' | 'result' | 'notice';
+	imageCount?: number;
+	timestamp: string | null;
+	text: string;
+	name: string | null;
+	callId: string | null;
+	failed: boolean;
+	truncated: boolean;
+	/** What an edit changed, as unified diff hunks. Only on its result. */
+	patch?: string;
+}
+
 export interface SessionPage {
 	id: string;
 	events: SessionEvent[];
@@ -753,6 +774,21 @@ export interface TerminalOutputAck {
 	epoch: string;
 	through: number;
 }
+
+/** Submit after all image pastes have appeared in the live prompt (F3, ADR-0104). */
+export interface ChatImageBatch {
+	images: { path: string; external: boolean }[];
+	text: string;
+	mentions: Mention[];
+	staged: number;
+}
+
+/** One user-directed step for the observed question screen (F3, ADR-0103). */
+export type QuestionInput =
+	| { kind: 'choice'; value: number }
+	| { kind: 'text'; value: string }
+	| { kind: 'down' }
+	| { kind: 'confirm' };
 
 export interface TerminalDataEvent extends TerminalOutputAck {
 	bytesB64: string;

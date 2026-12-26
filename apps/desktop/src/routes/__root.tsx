@@ -22,6 +22,8 @@ import { cmd, events, terminalDelivery } from '@lib/tauri';
 import { useIndexerStore } from '@store/indexerStore';
 import { useShellStore } from '@store/shellStore';
 import { rebindTerminal, restoreTerminalOutput } from '@components/terminal/Terminal';
+import { ChatFileDragProvider } from '@components/chat/ChatFileDrag';
+import { useChatStore } from '@store/chatStore';
 import { queryKeys } from '@lib/queryKeys';
 import { useTerminalStore } from '@store/terminalStore';
 
@@ -246,6 +248,20 @@ function RootLayout() {
 		};
 	}, []);
 
+	// A tab keeps its view until it closes. Its draft belongs to the session
+	// and survives closing and reopening the tab in this window (F3, F11).
+	useEffect(
+		() =>
+			useTerminalStore.subscribe((state, previous) => {
+				if (state.tabs.length >= previous.tabs.length) return;
+				const remaining = new Set(state.tabs.map((t) => t.sessionId));
+				useChatStore.setState(({ open }) => ({
+					open: Object.fromEntries(Object.entries(open).filter(([id]) => remaining.has(id))),
+				}));
+			}),
+		[],
+	);
+
 	// **A session took its agent's id** (F30, ADR-0062). One event, one rebind:
 	// the pooled xterm, every store record, and — when it is the session on
 	// screen — the URL, replaced rather than pushed so Back does not land on an
@@ -257,6 +273,7 @@ function RootLayout() {
 		events
 			.onSessionAdopted((e) => {
 				rebindTerminal(e.provisional, e.adopted);
+				useChatStore.getState().rebind(e.provisional, e.adopted);
 				useTerminalStore.getState().rebindSession(e.provisional, e.adopted);
 				const here = router.state.location.pathname;
 				if (here.endsWith(`/sessions/${e.provisional}`)) {
@@ -278,9 +295,11 @@ function RootLayout() {
 	return (
 		<>
 			<UnreadProvider>
-				<AppShell>
-					<Outlet />
-				</AppShell>
+				<ChatFileDragProvider>
+					<AppShell>
+						<Outlet />
+					</AppShell>
+				</ChatFileDragProvider>
 			</UnreadProvider>
 			{/* **The demoted modal** (ADR-0037). A file lands in `ViewerPane` now —
 			    a column of its own, or a split under the tree. This is the expand

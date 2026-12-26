@@ -1,4 +1,8 @@
 import type {
+	ChatImageBatch,
+	ChatPage,
+	QuestionInput,
+	TerminalOutputAck,
 	ClaudeCliStatus,
 	DirListing,
 	FileChangedEvent,
@@ -100,7 +104,9 @@ async function listen<T>(name: string, handler: (payload: T) => void): Promise<U
 // PTY, so a paste cannot reorder later keystrokes or stall another session.
 const inputs = new Map<TerminalId, Promise<void>>();
 function terminalWrite(id: TerminalId, data: string): Promise<void> {
-	const write = () => invoke<void>('terminal_write', { id, data });
+	return orderedInput(id, () => invoke<void>('terminal_write', { id, data }));
+}
+function orderedInput(id: TerminalId, write: () => Promise<void>): Promise<void> {
 	const next = inputs.get(id)?.then(write, write) ?? write();
 	inputs.set(id, next);
 	const done = () => {
@@ -154,6 +160,8 @@ export const cmd = {
 	markSessionViewed: (activity: UnreadSession) =>
 		invoke<boolean>('mark_session_viewed', { activity }),
 	listSessions: (projectId: string) => invoke<SessionSummary[]>('list_sessions', { projectId }),
+	readChat: (sessionId: string, before: number | null) =>
+		invoke<ChatPage>('read_chat', { sessionId, before }),
 	getSessionTail: (sessionId: string, limit?: number) =>
 		invoke<SessionPage>('get_session_tail', { sessionId, limit }),
 	searchSessions: (query: string, projectId?: string, limit?: number) =>
@@ -479,6 +487,21 @@ export const cmd = {
 		invoke<string>('start_session', { projectId, agent }),
 	terminalSpawn: (opts: SpawnOpts) => invoke<Spawned>('terminal_spawn', { opts }),
 	terminalWrite,
+	sendChat: (id: TerminalId, sessionId: string, text: string, mentions: Mention[]) =>
+		orderedInput(id, () => invoke<void>('send_chat', { id, sessionId, text, mentions })),
+	chatImageInput: (sessionId: string, observed: TerminalOutputAck, batch: ChatImageBatch) =>
+		orderedInput(observed.id, () =>
+			invoke<void>('chat_image_input', { sessionId, observed, batch }),
+		),
+	chatQuestionInput: (
+		sessionId: string,
+		observed: TerminalOutputAck,
+		callId: string,
+		input: QuestionInput,
+	) =>
+		orderedInput(observed.id, () =>
+			invoke<void>('chat_question_input', { sessionId, observed, callId, input }),
+		),
 	terminalOutputFocus: (id: TerminalId) => invoke<void>('terminal_output_focus', { id }),
 	terminalResize: (id: TerminalId, cols: number, rows: number) =>
 		invoke<void>('terminal_resize', { id, cols, rows }),
@@ -657,6 +680,20 @@ export async function copyImageFile(path: string): Promise<void> {
 	await copyImageElement(img);
 }
 
+export async function pickChatFiles(root: string): Promise<string[]> {
+	if (!isTauri()) {
+		recordMockCall('dialog.open', { multiple: true, defaultPath: root });
+		return testFixture()?.filePick ?? [];
+	}
+	const { open } = await import('@tauri-apps/plugin-dialog');
+	const paths = await open({
+		multiple: true,
+		defaultPath: desktopPath(root),
+		title: 'Attach project files or images',
+	});
+	return paths ?? [];
+}
+
 /**
  * Ask the OS for a folder. Resolves null when the picker is cancelled — which
  * is a normal outcome, not an error.
@@ -826,6 +863,11 @@ export function newTerminalId(kind: 'agent' | 'shell'): TerminalId {
 }
 
 export const events = {
+	async onFileDrag(handler: (event: import('@tauri-apps/api/webview').DragDropEvent) => void) {
+		if (!isTauri()) return listen('mock:file-drag', handler);
+		const { getCurrentWebview } = await import('@tauri-apps/api/webview');
+		return getCurrentWebview().onDragDropEvent(({ payload }) => handler(payload));
+	},
 	onHostDisconnected: (cb: (reason: string) => void) => listen<string>('host:disconnected', cb),
 	onIndexerProgress: (cb: (p: IndexerProgressEvent) => void) =>
 		listen<IndexerProgressEvent>('indexer:progress', cb),
@@ -943,6 +985,8 @@ interface TestFixture {
 	unread?: (UnreadSession & { reply: string })[];
 	sessionsByProject?: Record<string, SessionSummary[]>;
 	sessionPages?: Record<string, SessionPage>;
+	chatPages?: Record<string, ChatPage>;
+	chatFailure?: string;
 	terminalSpawnId?: TerminalId;
 	/** Emit output and exit inside the next spawn, before its promise resolves. */
 	shortTerminal?: { text: string; code: number };
@@ -1045,6 +1089,7 @@ interface TestFixture {
 	/** Path the folder picker returns for "Add project" (F1). Absent means the
 	 *  picker was cancelled — a native dialog can't be driven from a test. */
 	folderPick?: string;
+	filePick?: string[];
 	/** Routines per project id (F22). Mutated by the create/update/delete mocks,
 	 *  so a test can add one and see the list it lands in. */
 	routinesByProject?: Record<string, Routine[]>;
@@ -1460,6 +1505,13 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				)
 				.sort((a, b) => (b.routineStartedAt ?? 0) - (a.routineStartedAt ?? 0));
 			return runs.slice(filter.offset, filter.offset + filter.limit) as unknown as T;
+		}
+		case 'read_chat': {
+			const key =
+				args?.before == null ? String(args?.sessionId) : `${args.sessionId}:${args.before}`;
+			return structuredClone(
+				fx?.chatPages?.[key] ?? { rows: [], before: null, skipped: false },
+			) as unknown as T;
 		}
 		case 'get_session_tail': {
 			const sessionId = String(args?.sessionId ?? '');
@@ -2244,6 +2296,11 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_name':
 			return 'zsh' as unknown as T;
+		case 'chat_image_input':
+		case 'chat_question_input':
+		case 'send_chat':
+			if (fx?.chatFailure) throw fx.chatFailure;
+			return undefined as unknown as T;
 		case 'terminal_output_ack':
 		case 'terminal_output_resume':
 		case 'terminal_output_focus':

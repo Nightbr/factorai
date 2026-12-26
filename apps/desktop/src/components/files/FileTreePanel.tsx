@@ -32,6 +32,7 @@ import { IconButton } from '@factorai/ui';
 import { ChangesView } from '@components/files/ChangesView';
 import { PR_MARK, PullRequestDot, PullRequestsView } from '@components/forge/PullRequestsView';
 import { FileTreeNode } from '@components/files/FileTreeNode';
+import { useChatStore } from '@store/chatStore';
 import { FileTreeProvider } from '@components/files/fileTreeContext';
 import { GraphView } from '@components/graph/GraphView';
 import { IssuesView } from '@components/issues/IssuesView';
@@ -198,12 +199,20 @@ function PanelBody() {
 	const { sessionId: activeSessionId } = useParams({ strict: false }) as { sessionId?: string };
 	const { open: openViewer } = useFileViewer();
 	const decorations = useGitDecorations();
+	const inChat = useChatStore((s) => Boolean(activeSessionId && s.open[activeSessionId]));
 	const treeContext = useMemo(
 		() =>
 			root && projectId
-				? { root, projectId, activeSessionId: activeSessionId ?? null, openViewer, decorations }
+				? {
+						root,
+						projectId,
+						activeSessionId: activeSessionId ?? null,
+						inChat,
+						openViewer,
+						decorations,
+					}
 				: null,
-		[root, projectId, activeSessionId, openViewer, decorations],
+		[root, projectId, activeSessionId, inChat, openViewer, decorations],
 	);
 
 	useEffect(() => {

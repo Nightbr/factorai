@@ -40,6 +40,7 @@ use crate::error::{AppError, AppResult};
 use crate::models::Tracker;
 use crate::services::agent_cli::find_agent_binary;
 use crate::services::agent_tools::{self, AgentTools, AgentToolsServer};
+use crate::services::chat::ChatImageBatch;
 use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
@@ -483,6 +484,93 @@ impl TerminalHandle {
 	fn is_session(&self, id: &str) -> bool {
 		self.session_id.as_deref() == Some(id) || self.adopted.lock().as_deref() == Some(id)
 	}
+
+	fn write_chat(
+		&self,
+		session_id: &str,
+		data: &str,
+		images: Option<(&TerminalOutputAck, &ChatImageBatch)>,
+	) -> AppResult<()> {
+		let mut writer = self.writer.lock();
+		// Recheck after the filesystem walk and any earlier input. Do not
+		// hold the status lock while a full PTY can block.
+		if self.killed.load(Ordering::Relaxed) || self.effective_id().as_deref() != Some(session_id)
+		{
+			return Err(AppError::NotFound("The session changed. Check Terminal.".into()));
+		}
+		let staged = images.map_or(0, |(_, batch)| batch.staged);
+		if writer.edited != (staged > 0) || writer.staged_images != staged {
+			return Err(AppError::InvalidInput(
+				"Finish or cancel the draft in Terminal first.".into(),
+			));
+		}
+		if !self.status.lock().chat_ready() {
+			return Err(AppError::InvalidInput("The agent is not ready. Check Terminal.".into()));
+		}
+		if let Some((observed, _)) = images {
+			if writer.used_through >= observed.through || !self.output.is_current(observed) {
+				return Err(AppError::InvalidInput("The prompt changed. Check Terminal.".into()));
+			}
+			writer.used_through = observed.through;
+		}
+		self.activity.lock().input(Instant::now());
+		// A partial write leaves an unknown draft. Only Terminal can clear it.
+		writer.edited = true;
+		writer.staged_images = 0;
+		writer
+			.stream
+			.write_all(data.as_bytes())
+			.map_err(|e| AppError::Io(format!("Check Terminal before retrying: {e}")))?;
+		if images.is_some_and(|(_, batch)| !batch.submitting()) {
+			writer.staged_images = staged + 1;
+		} else {
+			writer.edited = false;
+		}
+		self.last_activity.store(now_ms(), Ordering::Relaxed);
+		Ok(())
+	}
+}
+
+// The guard belongs to the PTY, so a renderer reload cannot forget a
+// half-written prompt. Only user input changes it, never a device reply.
+// Keep the flag under the same lock as the bytes it describes (F3).
+struct TerminalInput {
+	stream: Box<dyn Write + Send>,
+	edited: bool,
+	staged_images: usize,
+	/// Each guarded step consumes its position even on failure (ADR-0103, ADR-0104).
+	used_through: u64,
+}
+
+impl TerminalInput {
+	fn write_keys(&mut self, data: &[u8]) -> std::io::Result<()> {
+		if !matches!(data, b"\x1b[I" | b"\x1b[O") {
+			self.staged_images = 0;
+		}
+		// History recall, search, paste, completion and printable keys can
+		// all leave a draft. A deletion alone cannot prove it is empty.
+		if matches!(
+			data,
+			b"\x1b[A"
+				| b"\x1b[B"
+				| b"\x1bOA"
+				| b"\x1bOB"
+				| b"\x10"
+				| b"\x0e"
+				| b"\x12"
+				| b"\x16"
+				| b"\t"
+		) || data.starts_with(b"\x1b[200~")
+			|| matches!(data.first(), Some(0x20..=0x7e | 0x80..=0xff))
+		{
+			self.edited = true;
+		}
+		self.stream.write_all(data)?;
+		if matches!(data, b"\r" | b"\x03") {
+			self.edited = false;
+		}
+		Ok(())
+	}
 }
 
 struct TerminalHandle {
@@ -514,7 +602,7 @@ struct TerminalHandle {
 	/// times a second and a directory walk per rewrite would be silly.
 	last_probe: Mutex<Option<Instant>>,
 	master: Mutex<Option<PtyMaster>>,
-	writer: Mutex<Box<dyn Write + Send>>,
+	writer: Mutex<TerminalInput>,
 	/// A killer cloned from the child at spawn time. We deliberately do NOT
 	/// store the `Child` itself here: the waiter thread owns it and blocks on
 	/// `wait()` for the process's entire lifetime. If we held the `Child`
@@ -1804,7 +1892,12 @@ impl TerminalManager {
 			store_dir: claude_dir.clone(),
 			last_probe: Mutex::new(None),
 			master: Mutex::new(Some(master)),
-			writer: Mutex::new(writer),
+			writer: Mutex::new(TerminalInput {
+				stream: writer,
+				edited: false,
+				staged_images: 0,
+				used_through: 0,
+			}),
 			killer: Mutex::new(killer),
 			// `Working` until the first title says otherwise, which takes about
 			// 300ms. A spawning session genuinely is doing something — resolving
@@ -1882,6 +1975,69 @@ impl TerminalManager {
 		Ok(id)
 	}
 
+	/// Only a positive prompt report permits a Chat turn (F3, ADR-0102).
+	/// A title alone cannot distinguish an idle agent from a trust dialog.
+	fn chat_handle(&self, id: &str, session_id: &str) -> AppResult<Arc<TerminalHandle>> {
+		self.terminals
+			.get(id)
+			.map(|h| Arc::clone(&h))
+			.filter(|h| h.effective_id().as_deref() == Some(session_id) && h.agent.is_some())
+			.ok_or_else(|| AppError::NotFound("The session changed. Check Terminal.".into()))
+	}
+
+	pub fn send_chat(
+		&self,
+		id: &str,
+		session_id: &str,
+		text: &str,
+		mentions: &[Mention],
+	) -> AppResult<()> {
+		let handle = self.chat_handle(id, session_id)?;
+		let data = super::chat::prompt(&handle.cwd, text, mentions)?;
+		handle.write_chat(session_id, &data, None)
+	}
+
+	pub fn image_input(
+		&self,
+		session_id: &str,
+		observed: &TerminalOutputAck,
+		batch: &ChatImageBatch,
+	) -> AppResult<()> {
+		let handle = self.chat_handle(&observed.id, session_id)?;
+		let data = batch.step(&handle.cwd)?;
+		handle.write_chat(session_id, &data, Some((observed, batch)))
+	}
+
+	pub fn question_input(
+		&self,
+		session_id: &str,
+		observed: &TerminalOutputAck,
+		rollout: bool,
+		input: &super::chat::QuestionInput,
+	) -> AppResult<()> {
+		let changed = || AppError::InvalidInput("The question changed. Check Terminal.".into());
+		let data = input.bytes()?;
+		let agent = if rollout { agents::CODEX } else { agents::CLAUDE };
+		let handle =
+			self.terminals.get(&observed.id).map(|h| Arc::clone(&h)).ok_or_else(changed)?;
+		let mut writer = handle.writer.lock();
+		if handle.killed.load(Ordering::Relaxed)
+			|| handle.agent.map(|a| a.id) != Some(agent)
+			|| handle.effective_id().as_deref() != Some(session_id)
+			|| writer.edited
+			|| writer.used_through >= observed.through
+			|| !handle.status.lock().question_ready()
+			|| !handle.output.is_current(observed)
+		{
+			return Err(changed());
+		}
+		writer.used_through = observed.through;
+		handle.activity.lock().input(Instant::now());
+		writer.stream.write_all(&data).map_err(|e| AppError::Io(format!("Check Terminal: {e}")))?;
+		handle.last_activity.store(now_ms(), Ordering::Relaxed);
+		Ok(())
+	}
+
 	pub fn write(&self, id: &str, data: &[u8]) -> AppResult<()> {
 		// A blocked PTY must not hold a shard lock while quit or the
 		// waiter removes it (ADR-0005, ADR-0098).
@@ -1893,7 +2049,14 @@ impl TerminalManager {
 		// Before the write, so an echo read straight back is known as one.
 		handle.activity.lock().input(Instant::now());
 		let mut w = handle.writer.lock();
-		w.write_all(data).map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
+		// In a question or an approval both supported CLIs take a number
+		// immediately, without an Enter to clear the draft guard (F3).
+		let result = if matches!(data, [b'1'..=b'9']) && handle.status.lock().takes_number() {
+			w.stream.write_all(data)
+		} else {
+			w.write_keys(data)
+		};
+		result.map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
 		handle.last_activity.store(now_ms(), Ordering::Relaxed);
 		Ok(())
 	}
@@ -2124,7 +2287,7 @@ fn spawn_reader(
 									started.elapsed() < Duration::from_secs(10)
 										&& !handle_r.killed.load(Ordering::Relaxed)
 										&& handle_r.status.lock().status != TerminalStatus::Stopped
-										&& writer.write_all(reply).is_ok()
+										&& writer.stream.write_all(reply).is_ok()
 								});
 								if let Some(source) = observed {
 									observe_claude(&id_r, &handle_r, source, &on_status);
@@ -2290,6 +2453,25 @@ struct LiveStatus {
 }
 
 impl LiveStatus {
+	fn question_ready(&self) -> bool {
+		matches!(self.status, TerminalStatus::WaitingInput | TerminalStatus::AwaitingProcess)
+			&& matches!(
+				self.source,
+				Source::Reports { root: Some(State::Blocked(Attention::Question)), .. }
+			)
+	}
+
+	fn takes_number(&self) -> bool {
+		self.question_ready()
+			|| (self.status == TerminalStatus::WaitingInput
+				&& self.source.attention() == Some(Attention::Permission))
+	}
+
+	fn chat_ready(&self) -> bool {
+		self.status == TerminalStatus::WaitingInput
+			&& matches!(self.source.signal(), Some(Signal::Idle | Signal::Done))
+	}
+
 	fn new(status: TerminalStatus) -> Self {
 		Self { source: Source::Title(status), status, revision: 0 }
 	}
@@ -4355,6 +4537,197 @@ mod tests {
 			.expect_err("refused");
 		assert!(err.to_string().contains("not named this session yet"), "{err}");
 		mgr.kill(&id).unwrap();
+	}
+
+	#[test]
+	fn chat_preserves_an_unsubmitted_terminal_prompt() -> std::io::Result<()> {
+		let mut input = TerminalInput {
+			stream: Box::new(std::io::sink()),
+			edited: false,
+			staged_images: 0,
+			used_through: 0,
+		};
+		for edit in ["a", "界", "\x1b[200~pasted\x1b[201~", "\x1b[A", "\x10", "\t"] {
+			input.write_keys(edit.as_bytes())?;
+			input.write_keys(b"\x1b[O")?;
+			input.write_keys(b"\x1b[?1;2c")?;
+			assert!(input.edited, "{edit:?}");
+			input.write_keys(b"\x03")?;
+			input.write_keys(b"\x1b[I")?;
+			assert!(!input.edited);
+		}
+		input.write_keys(b"text")?;
+		input.write_keys(b"\r")?;
+		assert!(!input.edited);
+		Ok(())
+	}
+
+	// Agent PTYs start tool listeners on the host's Tokio runtime (ADR-0098).
+	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+	async fn chat_checks_the_current_pty_and_its_live_prompt() -> AppResult<()> {
+		let (mgr, _data, _exit) = make_manager();
+		let session = "11111111-2222-3333-4444-555555555555";
+		#[cfg(unix)]
+		let argv = vec!["/bin/sh".into(), "-c".into(), "sleep 15".into()];
+		#[cfg(windows)]
+		let argv = powershell("Start-Sleep -Seconds 15");
+		let id = mgr
+			.spawn_inner(agent_req(session, "11111111-aaaa-4bbb-8ccc-dddddddddddd"), Some(argv))?;
+		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
+		let send = |name| mgr.send_chat(&id, name, "hello", &[]);
+		assert!(send(session).is_err());
+		let report = |state| {
+			handle.status.lock().update(
+				Source::Reports { root: Some(state), children: Default::default() },
+				Evidence::NONE,
+				None,
+			);
+		};
+		report(State::Idle);
+		assert!(send("another").is_err());
+		mgr.write(&id, b"draft")?;
+		assert!(send(session).is_err());
+		mgr.write(&id, b"\r")?;
+		report(State::Blocked(Attention::Permission));
+		assert!(send(session).is_err());
+		// The number that approves a call answers it. It leaves no draft (F3).
+		mgr.write(&id, b"1")?;
+		report(State::Done);
+		send(session)?;
+		*handle.adopted.lock() = Some("adopted".into());
+		assert!(send(session).is_err());
+		mgr.kill_all();
+		assert!(send("adopted").is_err());
+		Ok(())
+	}
+
+	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+	async fn chat_image_steps_stop_on_a_stale_screen_a_block_or_a_terminal_edit() -> AppResult<()> {
+		let file = tempfile::Builder::new().suffix(".png").tempfile()?;
+		std::fs::write(file.path(), b"\x89PNG\r\n\x1a\n")?;
+		let mut batch: ChatImageBatch = serde_json::from_value(serde_json::json!({
+			"images":[{"path":file.path(),"external":true}],"staged":0,"mentions":[],"text":"Look"
+		}))?;
+		let (mgr, data, _exit) = make_manager();
+		let session = "11111111-2222-3333-4444-555555555555";
+		#[cfg(unix)]
+		let argv = vec!["/bin/sh".into(), "-c".into(), "printf ready; sleep 15".into()];
+		#[cfg(windows)]
+		let argv = powershell("Write-Output ready; Start-Sleep -Seconds 15");
+		let id = mgr
+			.spawn_inner(agent_req(session, "11111111-aaaa-4bbb-8ccc-dddddddddddd"), Some(argv))?;
+		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
+		let observed = wait_for_screen(&data, &id, "ready");
+		let report = |state| {
+			handle.status.lock().update(
+				Source::Reports { root: Some(state), children: Default::default() },
+				Evidence::NONE,
+				None,
+			);
+		};
+		report(State::Blocked(Attention::Permission));
+		assert!(mgr.image_input(session, &observed, &batch).is_err());
+		report(State::Idle);
+		assert!(mgr.image_input("other", &observed, &batch).is_err());
+		batch.staged = 1;
+		assert!(mgr.image_input(session, &observed, &batch).is_err());
+		batch.staged = 0;
+		mgr.image_input(session, &observed, &batch)?;
+		assert_eq!(handle.writer.lock().staged_images, 1);
+		assert!(mgr.send_chat(&id, session, "unrelated", &[]).is_err());
+		batch.staged = 1;
+		assert!(mgr.image_input(session, &observed, &batch).is_err());
+		mgr.write(&id, b"untouched")?;
+		assert_eq!(handle.writer.lock().staged_images, 0);
+		assert!(mgr.send_chat(&id, session, "unrelated", &[]).is_err());
+		mgr.kill_all();
+		Ok(())
+	}
+
+	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+	async fn chat_question_requires_a_root_block_and_only_accepts_each_screen_once() -> AppResult<()>
+	{
+		use crate::services::chat::QuestionInput;
+		let (mgr, data, _exit) = make_manager();
+		let session = "11111111-2222-3333-4444-555555555555";
+		#[cfg(unix)]
+		let argv = vec!["/bin/sh".into(), "-c".into(), "printf question; sleep 15".into()];
+		#[cfg(windows)]
+		let argv = powershell("Write-Output question; Start-Sleep -Seconds 15");
+		let id = mgr
+			.spawn_inner(agent_req(session, "11111111-aaaa-4bbb-8ccc-dddddddddddd"), Some(argv))?;
+		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
+		let observed = wait_for_screen(&data, &id, "question");
+		let answer =
+			|user, codex| mgr.question_input(user, &observed, codex, &QuestionInput::Choice(1));
+		let report = |reason| {
+			handle.status.lock().update(
+				Source::Reports {
+					root: Some(State::Blocked(reason)),
+					children: Default::default(),
+				},
+				Evidence::NONE,
+				None,
+			);
+		};
+		for reason in [Attention::Permission, Attention::Auth, Attention::Input] {
+			report(reason);
+			assert!(answer(session, false).is_err());
+		}
+		handle.status.lock().source = Source::CodexAsked;
+		assert!(answer(session, false).is_err());
+		report(Attention::Question);
+		assert!(answer("another", false).is_err());
+		assert!(answer(session, true).is_err());
+		answer(session, false)?;
+		assert!(answer(session, false).is_err());
+		mgr.kill_all();
+		Ok(())
+	}
+
+	fn wait_for_screen(data: &DataLog, id: &str, needle: &str) -> TerminalOutputAck {
+		let start = Instant::now();
+		loop {
+			{
+				let log = data.lock().expect("terminal log");
+				let text = log
+					.iter()
+					.flat_map(|e| B64.decode(&e.bytes_b64).expect("PTY bytes"))
+					.collect::<Vec<_>>();
+				if String::from_utf8_lossy(&text).contains(needle) {
+					let part = log.last().expect("a screen");
+					return TerminalOutputAck {
+						id: id.to_owned(),
+						epoch: part.epoch.clone(),
+						through: part.through,
+					};
+				}
+			}
+			assert!(start.elapsed() < Duration::from_secs(10), "missing PTY output");
+			std::thread::sleep(Duration::from_millis(10));
+		}
+	}
+
+	#[test]
+	fn chat_needs_an_explicit_prompt_without_a_request() {
+		let mut live = LiveStatus::new(TerminalStatus::WaitingInput);
+		assert!(!live.chat_ready());
+		for state in [
+			State::Idle,
+			State::Done,
+			State::Working,
+			State::Error,
+			State::Blocked(Attention::Permission),
+			State::Blocked(Attention::Question),
+		] {
+			live.source = Source::Reports { root: Some(state), children: Default::default() };
+			assert_eq!(live.chat_ready(), matches!(state, State::Idle | State::Done));
+		}
+		live.source = Source::CodexActionRequired;
+		assert!(!live.chat_ready());
+		live.source = Source::Reports { root: Some(State::Done), children: Default::default() };
+		live.status = TerminalStatus::AwaitingProcess;
+		assert!(!live.chat_ready());
 	}
 
 	#[test]

@@ -697,6 +697,26 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 						{section === 'sessions' && (
 							<div className="divide-y divide-border">
 								<SettingRow
+									label="Default session view"
+									htmlFor="settings-session-view"
+									description="Choose how agent sessions open. Tabs already in use keep their current view."
+								>
+									<Select
+										value={draft.defaultSessionView}
+										onValueChange={(v) =>
+											set('defaultSessionView', v === 'chat' ? 'chat' : 'terminal')
+										}
+									>
+										<SelectTrigger id="settings-session-view" className="w-32">
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											<SelectItem value="terminal">Terminal</SelectItem>
+											<SelectItem value="chat">Chat</SelectItem>
+										</SelectContent>
+									</Select>
+								</SettingRow>
+								<SettingRow
 									label="Restore open tabs on launch"
 									htmlFor="settings-restore-tabs"
 									description="Reopens the session tabs you had. They come back stopped — quitting kills every process."

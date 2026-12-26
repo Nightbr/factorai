@@ -1,0 +1,946 @@
+import { expect, test, type Page } from '@playwright/test';
+import {
+	FOO_ID,
+	chatRow as row,
+	fixtureWithFileTree,
+	fixtureWithSubagents,
+	fixtureSessionInAWorktree,
+	fixtureTwoSessionsOneProject,
+	installMockBridge,
+} from './fixtures';
+
+const session = 'session-uuid-001';
+const root = '/home/alice/code/foo';
+const terminal = 'mock-terminal-id';
+
+function fixture() {
+	return {
+		...fixtureWithFileTree(),
+		...fixtureTwoSessionsOneProject(),
+		filePick: [`${root}/Cargo.toml`, `${root}/README.md`],
+		chatPages: {
+			[session]: {
+				before: 20,
+				skipped: false,
+				rows: [
+					row('1', 'user', 'Why is the session expiring?'),
+					{ ...row('2', 'call', '{"file_path":"auth.ts"}'), callId: 'tool', name: 'Read' },
+					{ ...row('3', 'result', 'const ttl = 60;'), callId: 'tool' },
+					row(
+						'4',
+						'assistant',
+						'The **token** expires after one minute.\n\n```ts\nconst ttl = 60;\n```\n![tracking](https://invalid.test/image)',
+					),
+				],
+			},
+			[`${session}:20`]: {
+				before: null,
+				skipped: false,
+				rows: [row('0', 'user', 'Look at middleware.')],
+			},
+		},
+	};
+}
+
+/** The header's view select. Its name is part of the one in Settings. */
+const view = (page: Page) => page.getByRole('combobox', { name: 'Session view', exact: true });
+
+async function showView(page: Page, name: 'Terminal' | 'Chat') {
+	await view(page).click();
+	await page.getByRole('option', { name, exact: true }).click();
+}
+
+async function start(page: Page) {
+	await installMockBridge(page, fixture());
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await showView(page, 'Chat');
+}
+async function calls(page: Page, name: string) {
+	return page.evaluate(
+		(name) =>
+			window.__FACTORAI_TEST_CALLS__?.filter((c) => c.name === name).map((c) => c.args) ?? [],
+		name,
+	);
+}
+
+test('@smoke the saved session view applies to newly opened tabs and survives reload', async ({
+	page,
+}) => {
+	await installMockBridge(page, fixture());
+	const url = `/#/projects/${FOO_ID}/sessions/`;
+	await page.goto(url + session);
+	const message = page.getByRole('textbox', { name: 'Message' });
+	await expect(view(page)).toHaveText('Terminal');
+	async function chooseChat() {
+		await page.getByTestId('open-settings').click();
+		await page.getByTestId('settings-nav-sessions').click();
+		const setting = page.getByRole('combobox', { name: 'Default session view' });
+		await expect(setting).toHaveText('Terminal');
+		await setting.click();
+		await page.getByRole('option', { name: 'Chat', exact: true }).click();
+		await expect(page.getByTestId('settings-dirty-sessions')).toBeVisible();
+	}
+	await chooseChat();
+	await page.getByRole('button', { name: 'Cancel' }).click();
+	await chooseChat();
+	await page.getByTestId('settings-save').click();
+	await expect(view(page)).toHaveText('Terminal');
+	await page.goto(`${url}session-uuid-002`);
+	await expect(view(page)).toHaveText('Chat');
+	await expect(message).toBeFocused();
+	await message.fill('Continue after the switch');
+	await page.goto(url + session);
+	await expect(view(page)).toHaveText('Terminal');
+	await page.goto(`${url}session-uuid-002`);
+	await expect(message).toHaveValue('Continue after the switch');
+	await showView(page, 'Terminal');
+	await page.reload();
+	await expect(view(page)).toHaveText('Chat');
+	await expect(message).toBeFocused();
+	await expect(message).toHaveValue('');
+});
+
+test('@smoke the Chat default leaves a sub-agent read-only on a direct link', async ({ page }) => {
+	await installMockBridge(page, fixtureWithSubagents());
+	await page.addInitScript(() => {
+		localStorage.setItem(
+			'factorai.prefs',
+			JSON.stringify({ state: { defaultSessionView: 'chat' }, version: 1 }),
+		);
+	});
+	await page.goto(`/#/projects/${FOO_ID}/sessions/agent-1111`);
+	await expect(page.getByText('Found the sidebar at components/layout/Sidebar.tsx')).toBeVisible();
+	await expect(view(page)).toHaveCount(0);
+	await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
+	expect(await calls(page, 'terminal_spawn')).toHaveLength(0);
+	expect(await calls(page, 'read_chat')).toHaveLength(0);
+});
+
+test('@smoke Chat reads and pages a conversation while one terminal keeps receiving output', async ({
+	page,
+}) => {
+	await start(page);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.locator('strong')).toHaveText('token');
+	await expect(chat.locator('img')).toHaveCount(0);
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	await expect(chat.locator('figcaption')).toHaveText('ts');
+	await chat.getByRole('button', { name: 'Copy code' }).click();
+	await expect
+		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+		.toBe('const ttl = 60;\n');
+	await expect(chat.locator('details')).toHaveCount(1);
+	await chat.locator('summary').click();
+	await expect(chat.locator('details')).toContainText('const ttl = 60');
+	await chat.getByText('Earlier messages').click();
+	await expect(chat).toContainText('Look at middleware.');
+	await chat.getByText('Newer messages').click();
+	await expect(chat.locator('strong')).toHaveText('token');
+	await page.evaluate(
+		(id) => window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa('still connected') }),
+		terminal,
+	);
+	await showView(page, 'Terminal');
+	await expect(page.locator('.xterm-rows').first()).toContainText('still connected');
+	expect(await calls(page, 'terminal_spawn')).toHaveLength(1);
+	expect(await calls(page, 'terminal_kill')).toHaveLength(0);
+});
+
+test('@smoke Chat colours code like the viewer and copies it unchanged', async ({ page }) => {
+	const code = {
+		ts: 'const a = 1;\n\n\tif (a < 2 && a) {\n\t\treturn `é ${a}`;\t// 日本\n\t}\n',
+		toml: '[package]\nname = "foo"\n',
+		diff: '--- a/x.ts\n+++ b/x.ts\n-\told\n+\tnew\n',
+		nonsense: 'const plain = 1;\n',
+	};
+	const patch = '*** Begin Patch\n*** Update File: x.ts\n-old\n+new\n*** End Patch';
+	const replies = Object.entries(code).map(([label, text]) => `\`\`\`${label}\n${text}\`\`\``);
+	await page.emulateMedia({ colorScheme: 'dark' });
+	await installMockBridge(page, {
+		...fixture(),
+		chatPages: {
+			[session]: {
+				before: null,
+				skipped: false,
+				rows: [
+					{ ...row('1', 'call', '{"id":"A-1"}'), callId: 'a', name: 'mcp__tracker__get' },
+					{ ...row('2', 'call', patch), callId: 'b', name: 'apply_patch' },
+					row('3', 'assistant', replies.join('\n\n')),
+				],
+			},
+		},
+	});
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const block = (label: string) => chat.locator('figure').filter({ hasText: label });
+	const word = (text: string) => block('ts').first().getByText(text, { exact: true });
+
+	// The viewer's own colours, in the theme on screen and after a switch.
+	await expect(word('const')).toHaveCSS('color', 'rgb(86, 156, 214)');
+	await expect(word('return')).toHaveCSS('color', 'rgb(86, 156, 214)');
+	await page.emulateMedia({ colorScheme: 'light' });
+	await expect(word('const')).toHaveCSS('color', 'rgb(0, 0, 255)');
+	await expect(word('1')).toHaveCSS('color', 'rgb(9, 134, 88)');
+	await expect(block('toml').locator('pre span').first()).toBeVisible();
+	await expect(block('diff').locator('.text-git-added')).toHaveText('+\tnew\n');
+	await expect(block('diff').locator('.text-git-deleted')).toHaveText('-\told\n');
+	await expect(block('nonsense').locator('pre span')).toHaveCount(0);
+
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	for (const [i, text] of Object.values(code).entries()) {
+		await chat.getByRole('button', { name: 'Copy code' }).nth(i).click();
+		await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(text);
+	}
+
+	const [other, codex] = [chat.locator('details').first(), chat.locator('details').last()];
+	await expect(other.locator('pre')).toHaveCount(0);
+	await other.locator('summary').click();
+	await expect(other.getByText('"id"', { exact: true })).toHaveCSS('color', 'rgb(163, 21, 21)');
+	await codex.locator('summary').click();
+	await expect(codex.locator('pre .text-git-added')).toHaveText('+new\n');
+});
+
+test('@smoke Chat says what each tool did and folds a finished run', async ({ page }) => {
+	const call = (id: string, name: string, input: object) => ({
+		...row(`${id}-call`, 'call', JSON.stringify(input)),
+		callId: id,
+		name,
+	});
+	const result = (id: string, text: string, over = {}) => ({
+		...row(`${id}-result`, 'result', text),
+		callId: id,
+		...over,
+	});
+	const file = `${root}/Cargo.toml`;
+	const rows = [
+		row('ask', 'user', 'Rename the crate'),
+		row('first', 'assistant', 'Reading the manifest.'),
+		call('read', 'Read', { file_path: file, offset: 2 }),
+		result('read', '2\tname = "foo"\n3\tversion = "1.0.0"'),
+		call('test', 'Bash', { command: 'cargo test --all', description: 'Run the tests' }),
+		result('test', 'Exit code 101', { failed: true }),
+		call('edit', 'Edit', { file_path: file, old_string: 'foo', new_string: 'bar' }),
+		result('edit', 'Updated', { patch: '@@ -2,1 +2,1 @@\n-name = "foo"\n+name = "bar"\n' }),
+		call('live', 'Bash', { command: 'cargo build' }),
+	];
+	await installMockBridge(page, {
+		...fixture(),
+		chatPages: { [session]: { before: null, skipped: false, rows } },
+	});
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const line = (text: string | RegExp) => chat.locator('summary').filter({ hasText: text });
+
+	// The finished calls are one line. The one that runs stays beside it.
+	await expect(chat.locator('summary')).toHaveCount(2);
+	const run = line('Read a file, ran a command, edited a file');
+	await expect(run).toContainText('1 failed');
+	await expect(line('cargo build')).toContainText('Running');
+
+	await run.click();
+	await expect(line('Run the tests')).toContainText('cargo test --all');
+	await expect(line('Run the tests')).toContainText('Failed');
+	await expect(line(/^Edited/)).toContainText('+1−1');
+	await line(/^Edited/).click();
+	const changes = chat.getByRole('region', { name: 'Changes' });
+	await expect(changes.locator('.text-git-added')).toHaveText('+name = "bar"\n');
+	await line('from line 2').click();
+	const output = chat.getByRole('region', { name: 'Output' });
+	await expect(output.locator('pre')).toHaveText('name = "foo"\nversion = "1.0.0"');
+
+	// The next call settles and a reply arrives. What is open stays open.
+	const next = [...rows, result('live', 'ok'), row('last', 'assistant', 'Renamed.')];
+	await page.evaluate(
+		({ projectId, session, rows }) => {
+			const current = window.__FACTORAI_TEST__?.chatPages?.[session];
+			if (current) current.rows = rows;
+			window.__FACTORAI_EMIT__?.('sessions:changed', { projectId });
+		},
+		{ projectId: FOO_ID, session, rows: next },
+	);
+	await expect(line('ran 2 commands')).toBeVisible();
+	await expect(line('cargo build')).toContainText('Ran');
+	await expect(changes).toBeVisible();
+	// One turn has one speaker line, however many times the agent wrote in it.
+	await expect(chat.getByRole('article', { name: 'Claude Code' })).toHaveCount(2);
+	await expect(chat.getByText('Claude Code', { exact: true })).toHaveCount(1);
+
+	await chat.getByRole('button', { name: 'Open Cargo.toml' }).first().click();
+	await expect(page.getByTestId('file-viewer')).toBeVisible();
+	await expect(page).toHaveURL(/line=2/);
+	await run.or(line('ran 2 commands')).click();
+	await expect(chat.locator('summary')).toHaveCount(1);
+});
+
+async function status(page: Page, attention: 'permission' | null = null) {
+	await page.evaluate(
+		({ id, attention }) => {
+			window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa('\x1b[?2004h') });
+			window.__FACTORAI_EMIT__?.('terminal:status', {
+				id,
+				status: 'waiting_input',
+				signal: attention ? null : 'idle',
+				attention,
+			});
+		},
+		{ id: terminal, attention },
+	);
+}
+
+test('@smoke the view select hands focus to the view it opens and works from the keyboard', async ({
+	page,
+}) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await expect(field).toBeFocused();
+	await expect(view(page)).toHaveText('Chat');
+	await showView(page, 'Terminal');
+	await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+	await view(page).focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('option', { name: 'Terminal', exact: true })).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(page.getByRole('option', { name: 'Chat', exact: true })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(field).toBeFocused();
+	// Closing it without a choice leaves the reader where they were.
+	await view(page).focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('option', { name: 'Chat', exact: true })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(view(page)).toBeFocused();
+	await expect(view(page)).toHaveText('Chat');
+});
+
+test('@smoke Chat holds a draft during approval and sends once when the CLI is ready', async ({
+	page,
+}) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await expect(field).toBeFocused();
+	await field.fill('Read this');
+	await field.press('Shift+Enter');
+	await field.pressSequentially('and explain');
+	await status(page, 'permission');
+	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+	await field.press('Enter');
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await page.getByText('Open Terminal', { exact: true }).click();
+	await showView(page, 'Chat');
+	await expect(field).toHaveValue('Read this\nand explain');
+	await status(page);
+	await field.press('Enter');
+	await expect(field).toHaveValue('');
+	expect(await calls(page, 'send_chat')).toEqual([
+		{ id: terminal, sessionId: session, text: 'Read this\nand explain', mentions: [] },
+	]);
+});
+
+test('@smoke Chat previews, deduplicates and removes references before sending only paths', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	const panel = page.getByTestId('file-tree-panel');
+	await panel.getByRole('button', { name: 'README.md' }).click({ button: 'right' });
+	await page.getByRole('menuitem', { name: 'Add to chat draft' }).click();
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await expect(files.getByRole('listitem')).toHaveCount(1);
+	await page.getByRole('button', { name: 'Attach', exact: true }).click();
+	await expect(files.getByRole('listitem')).toHaveCount(2);
+	await files.getByRole('button', { name: 'Cargo.toml', exact: true }).click();
+	const viewer = page.getByTestId('file-viewer');
+	await expect(viewer).toBeVisible();
+	await files.getByRole('button', { name: 'Remove Cargo.toml' }).click();
+	await viewer.getByTestId('viewer-add-to-claude').click();
+	await expect(files.getByRole('listitem')).toHaveCount(2);
+	expect(await calls(page, 'ide_mention')).toHaveLength(0);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await page.getByRole('button', { name: 'Send', exact: true }).click();
+	await expect(files).toHaveCount(0);
+	expect(await calls(page, 'send_chat')).toEqual([
+		{
+			id: terminal,
+			sessionId: session,
+			text: '',
+			mentions: [{ path: `${root}/README.md` }, { path: `${root}/Cargo.toml` }],
+		},
+	]);
+});
+
+test('@smoke out-of-project picks and rejected sends preserve the draft without retry', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Check these two files');
+	const attach = page.getByRole('button', { name: 'Attach', exact: true });
+	await attach.click();
+	await page.evaluate(() => {
+		if (window.__FACTORAI_TEST__) {
+			window.__FACTORAI_TEST__.filePick = ['/home/alice/private.txt'];
+			window.__FACTORAI_TEST__.chatFailure = 'The terminal changed.';
+		}
+	});
+	await attach.click();
+	await expect(page.getByText('Choose files inside the current checkout.')).toBeVisible();
+	await field.press('Enter');
+	await expect(page.getByText('The terminal changed.')).toBeVisible();
+	await expect(field).toHaveValue('Check these two files');
+	await expect(
+		page.getByRole('list', { name: 'Attached references' }).getByRole('listitem'),
+	).toHaveCount(2);
+	expect(await calls(page, 'send_chat')).toHaveLength(1);
+});
+
+test('@smoke Chat accepts a tree selection by pointer or Alt+Enter without opening files', async ({
+	page,
+}) => {
+	await start(page);
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	const panel = page.getByTestId('file-tree-panel');
+	const readme = panel.getByRole('button', { name: 'README.md' });
+	await readme.click({ modifiers: ['ControlOrMeta'] });
+	await panel.getByRole('button', { name: 'Cargo.toml' }).click({ modifiers: ['ControlOrMeta'] });
+	const from = await readme.boundingBox();
+	const to = await page.getByRole('textbox', { name: 'Message' }).boundingBox();
+	if (!from || !to) throw new Error('Missing drag endpoint');
+	await page.mouse.move(from.x + 50, from.y + 10);
+	await page.mouse.down();
+	await page.mouse.move(to.x + 20, to.y + 10, { steps: 10 });
+	await expect(page.getByText('Drop to attach')).toBeVisible();
+	await page.mouse.up();
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await expect(files.getByRole('listitem')).toHaveCount(2);
+	await files.getByRole('button', { name: 'Remove README.md' }).click();
+	await readme.press('Alt+Enter');
+	await expect(files.getByRole('listitem')).toHaveCount(2);
+	await panel.getByRole('button', { name: 'apps', exact: true }).press('Alt+Enter');
+	await expect(files.getByRole('listitem')).toHaveCount(3);
+	await files.getByRole('button', { name: 'apps', exact: true }).click();
+	await expect(panel.getByRole('button', { name: 'index.ts' })).toBeVisible();
+	await expect(page.getByTestId('file-viewer')).toHaveCount(0);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+async function dropFiles(page: Page, paths: string[], inside = true) {
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.evaluate(
+		(el, { inside, paths }) => {
+			const rect = el.getBoundingClientRect();
+			const position = inside
+				? { x: (rect.left + 3) * devicePixelRatio, y: (rect.top + 3) * devicePixelRatio }
+				: { x: 3, y: 3 };
+			window.__FACTORAI_EMIT__?.('mock:file-drag', { type: 'drop', position, paths });
+		},
+		{ paths, inside },
+	);
+}
+
+test('@smoke native drops target the composer and reject mixed batches atomically', async ({
+	page,
+}) => {
+	await start(page);
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await dropFiles(page, [`${root}/Cargo.toml`], false);
+	await dropFiles(page, [`${root}/README.md`, `${root}-other/src`]);
+	await expect(page.getByText('Choose files inside the current checkout.')).toBeVisible();
+	await expect(files).toHaveCount(0);
+	await dropFiles(page, [`${root}/README.md`]);
+	await expect(files.getByRole('listitem')).toHaveCount(1);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+async function imagePrompt(page: Page, line: string, through: number) {
+	await page.evaluate(
+		({ line, through, id }) => {
+			const screen = `\x1b[?2004h\x1b[2J\x1b[H${line}`;
+			const bytesB64 = btoa(String.fromCharCode(...new TextEncoder().encode(screen)));
+			window.__FACTORAI_EMIT__?.('terminal:data', { id, epoch: id, through, bytesB64 });
+		},
+		{ line, through, id: terminal },
+	);
+}
+
+test('@smoke dropped and picked images preview locally and wait for each live paste', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	await imagePrompt(page, '❯ ', 100);
+	const path = '/home/alice/Downloads/invoice details.png';
+	const logo = `${root}/logo.png`;
+	const file = `${root}/README.md`;
+	await page.evaluate(
+		({ path, logo, file }) => {
+			const fx = window.__FACTORAI_TEST__;
+			if (!fx?.images?.[logo]) throw new Error('Missing image fixture');
+			fx.images[path] = { ...fx.images[logo], path };
+			fx.filePick = [logo, file];
+		},
+		{ path, logo, file },
+	);
+	await dropFiles(page, [path]);
+	const preview = page.getByRole('button', { name: 'Preview invoice details.png' });
+	await expect(preview).toContainText('Outside project');
+	await preview.click();
+	const image = page.getByRole('dialog').getByRole('img', { name: 'invoice details.png' });
+	await expect(image).toHaveJSProperty('naturalWidth', 1);
+	await expect(image).toHaveAttribute('src', /^data:image\/png;base64,/);
+	await page.keyboard.press('Escape');
+	await page.getByRole('button', { name: 'Attach', exact: true }).click();
+	await expect(page.getByRole('button', { name: 'Preview logo.png' })).toBeEnabled();
+	expect(await calls(page, 'chat_image_input')).toHaveLength(0);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Compare the invoices');
+	await field.press('Enter');
+	const steps = () => calls(page, 'chat_image_input');
+	await expect.poll(steps).toHaveLength(1);
+	await expect(field).toHaveAttribute('readonly', '');
+	await imagePrompt(page, '❯ [Image #3] ', 200);
+	await expect.poll(steps).toHaveLength(2);
+	await imagePrompt(page, '❯ [Image #3] [Image #4] ', 300);
+	await expect(field).toHaveValue('');
+	expect(await steps()).toEqual(
+		[0, 1, 2].map((staged) => ({
+			sessionId: session,
+			observed: { id: terminal, epoch: terminal, through: 100 * (staged + 1) },
+			batch: {
+				images: [
+					{ path, external: true },
+					{ path: logo, external: false },
+				],
+				text: 'Compare the invoices',
+				mentions: [{ path: file }],
+				staged,
+			},
+		})),
+	);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke a damaged image blocks Send until removed and keeps the text', async ({ page }) => {
+	await start(page);
+	await status(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Keep this draft');
+	const send = page.getByRole('button', { name: 'Send', exact: true });
+	await expect(send).toBeEnabled();
+	const path = `${root}/broken.png`;
+	await page.evaluate((path) => {
+		const fx = window.__FACTORAI_TEST__;
+		if (!fx?.images) throw new Error('Missing fixture');
+		fx.images[path] = { path, base64: 'iVBORw0KGgo=', mime: 'image/png', size: 8 };
+	}, path);
+	await dropFiles(page, [path]);
+	await expect(page.getByText('Remove unreadable images.', { exact: false })).toBeVisible();
+	await expect(send).toBeDisabled();
+	await field.press('Enter');
+	expect(await calls(page, 'chat_image_input')).toHaveLength(0);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await page.getByRole('button', { name: 'Remove broken.png' }).click();
+	await expect(field).toHaveValue('Keep this draft');
+	await expect(send).toBeEnabled();
+});
+
+test('@smoke history counts attached images without reading files or changing literal labels', async ({
+	page,
+}) => {
+	const data = fixture();
+	data.chatPages[session].rows = [
+		{ ...row('1', 'user', '[Image #1] [Image #2] Compare the two.'), imageCount: 2 },
+		row('2', 'user', '[Image #1] is an example.'),
+	];
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByText('2 images', { exact: true })).toBeVisible();
+	await expect(chat.getByText('Compare the two.', { exact: true })).toBeVisible();
+	await expect(chat.getByText('[Image #1] is an example.', { exact: true })).toBeVisible();
+	expect(await calls(page, 'read_image')).toHaveLength(0);
+});
+
+test('@smoke a changed image prompt keeps the draft and never submits a literal path', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	await imagePrompt(page, '› ', 100);
+	await dropFiles(page, [`${root}/logo.png`]);
+	const remove = page.getByRole('button', { name: 'Remove logo.png' });
+	await expect(remove).toBeEnabled();
+	await page.getByRole('button', { name: 'Send', exact: true }).click();
+	await expect.poll(() => calls(page, 'chat_image_input')).toHaveLength(1);
+	await imagePrompt(page, '› /tmp/logo.png\r\n[Image #1] ', 200);
+	await status(page, 'permission');
+	await imagePrompt(page, '› [Image #1] ', 300);
+	await expect(page.getByText('The image prompt changed. Check Terminal.')).toBeVisible();
+	await remove.click();
+	await expect(remove).toHaveCount(0);
+	expect(await calls(page, 'chat_image_input')).toHaveLength(1);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke @ lookup walks the tree, attaches with Enter and leaves literal text on Escape', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.pressSequentially('Review @ap');
+	const list = page.getByRole('listbox', { name: 'Project files' });
+	await expect(list.getByRole('option', { name: 'apps' })).toHaveAttribute('aria-selected', 'true');
+	await field.press('Tab');
+	await expect(field).toHaveValue('Review @apps/');
+	await expect(list.getByRole('option', { name: 'index.ts' })).toBeVisible();
+	await field.press('ArrowDown');
+	await field.press('Enter');
+	await expect(field).toHaveValue('Review ');
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await expect(files).toContainText('apps/index.ts');
+	await field.pressSequentially('@Read');
+	await list.getByRole('option', { name: 'README.md' }).click();
+	await expect(files).toContainText('README.md');
+	await expect(field).toBeFocused();
+	await field.fill('mail me@example.org');
+	await expect(list).toHaveCount(0);
+	await field.pressSequentially(' @vendor/');
+	await expect(list).toContainText('No matches');
+	await field.press('Escape');
+	await expect(field).toHaveValue('mail me@example.org @vendor/');
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	expect(await calls(page, 'list_dir')).not.toContainEqual({ path: `${root}/vendor`, root });
+});
+
+test('@smoke new records follow the reader, with readable questions and opt-in checkout links', async ({
+	page,
+}) => {
+	await start(page);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.locator('strong')).toHaveText('token');
+	const rows = [
+		row('a', 'user', 'Check this\n@Cargo.toml#L2-3'),
+		{
+			...row(
+				'b',
+				'call',
+				JSON.stringify({ questions: [{ question: 'Add a test?', options: ['Yes', 'No'] }] }),
+			),
+			name: 'AskUserQuestion',
+		},
+		row('c', 'assistant', 'See [the manifest](Cargo.toml#L3) or [a file outside](../private.txt).'),
+	];
+	await page.evaluate(
+		({ projectId, session, rows }) => {
+			const current = window.__FACTORAI_TEST__?.chatPages?.[session];
+			if (current) current.rows = rows;
+			window.__FACTORAI_EMIT__?.('sessions:changed', { projectId });
+		},
+		{ projectId: FOO_ID, session, rows },
+	);
+	await expect(chat.locator('summary')).toContainText('Add a test?');
+	await expect(chat.locator('summary')).not.toContainText('"options"');
+	await expect(chat.getByText('a file outside')).toHaveJSProperty('tagName', 'SPAN');
+	await expect(page.getByTestId('file-viewer')).toHaveCount(0);
+	await chat.getByRole('button', { name: '@Cargo.toml#L2-3' }).click();
+	await expect(page.getByTestId('file-viewer')).toBeVisible();
+	await expect(page).toHaveURL(/line=2/);
+	await chat.getByRole('button', { name: 'the manifest' }).click();
+	await expect(page).toHaveURL(/line=3/);
+});
+
+test('@smoke root folders and quoted names reopen beside other chat references', async ({
+	page,
+}) => {
+	const data = fixture();
+	const listing = data.dirListings?.[root];
+	const manifest = data.files?.[`${root}/Cargo.toml`];
+	const entry = listing?.entries.find((e) => e.name === 'Cargo.toml');
+	if (!listing || !entry || !manifest || !data.files) throw new Error('Missing fixture file');
+	const name = 'Billing notes';
+	const path = `${root}/${name}`;
+	listing.entries.push({ ...entry, name, path });
+	listing.total++;
+	data.files[path] = { ...manifest, path };
+	data.chatPages[session].rows = [
+		row('1', 'user', 'Read these\n@README.md\n@"Billing notes"#L2\n@apps'),
+		row('2', 'assistant', 'See [the notes](Billing%20notes#L3) or [a section](#heading).'),
+	];
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByRole('button', { name: '@README.md' })).toBeVisible();
+	await expect(chat.getByText('a section')).toHaveJSProperty('tagName', 'SPAN');
+	await chat.getByRole('button', { name: '@apps' }).click();
+	await expect(page.getByTestId('file-tree-panel').getByText('index.ts')).toBeVisible();
+	await chat.getByRole('button', { name: '@"Billing notes"#L2' }).click();
+	await expect(page).toHaveURL(/line=2/);
+	await chat.getByRole('button', { name: 'the notes' }).click();
+	await expect(page).toHaveURL(/line=3/);
+});
+
+async function questionPrompt(
+	page: Page,
+	lines: string[],
+	through: number,
+	attention: 'question' | 'permission' = 'question',
+) {
+	await page.evaluate(
+		({ lines, through, id, attention }) => {
+			const screen = `\x1b[?2004h\x1b[2J\x1b[H${lines.join('\r\n')}`;
+			const bytesB64 = btoa(String.fromCharCode(...new TextEncoder().encode(screen)));
+			window.__FACTORAI_EMIT__?.('terminal:data', { id, epoch: id, through, bytesB64 });
+			window.__FACTORAI_EMIT__?.('terminal:status', {
+				id,
+				status: 'waiting_input',
+				attention,
+				signal: null,
+			});
+		},
+		{ lines, through, id: terminal, attention },
+	);
+}
+
+const question = {
+	header: 'Coverage',
+	question: 'Which test first?',
+	options: [
+		{ label: 'Concurrent', description: 'Use two workers.' },
+		{ label: 'Restart', description: 'Replay.' },
+	],
+};
+
+const prompt = [
+	'Ask · Coverage',
+	'Which test first?',
+	'❯ 1. Concurrent',
+	'Use two workers.',
+	'2. Restart',
+	'Replay.',
+	'3. Type something else',
+	'↑/↓ to navigate · enter to select · esc to cancel',
+];
+
+test('@smoke a matching question needs an explicit answer and never accepts an approval', async ({
+	page,
+}) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Save for after this question');
+	const call = {
+		...row('q', 'call', JSON.stringify({ questions: [question] })),
+		name: 'AskUserQuestion',
+		callId: 'ask-1',
+	};
+	// The initial session and status can arrive before the first tool call
+	// lands in the rollout. There is no second index event here.
+	await questionPrompt(page, prompt, 110);
+	await page.evaluate(
+		({ session, call }) => {
+			const current = window.__FACTORAI_TEST__?.chatPages?.[session];
+			if (current) current.rows.push(call);
+		},
+		{ session, call },
+	);
+	const card = page.getByRole('group', { name: 'Agent question' });
+	await expect(card).toBeVisible();
+	const send = card.getByRole('button', { name: 'Submit answer' });
+	await expect(send).toBeDisabled();
+	await card.getByRole('radio', { name: 'Concurrent' }).focus();
+	await page.keyboard.press('ArrowDown');
+	await expect(card.getByRole('radio', { name: 'Restart' })).toHaveAttribute(
+		'aria-checked',
+		'true',
+	);
+	expect(await calls(page, 'chat_question_input')).toHaveLength(0);
+	await questionPrompt(page, prompt, 180, 'permission');
+	await expect(card).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+	await questionPrompt(
+		page,
+		prompt.map((s) => s.replace('Restart', 'Allow')),
+		220,
+	);
+	await expect(page.getByText('Question to answer').first()).toBeVisible();
+	await expect(card).toHaveCount(0);
+	await questionPrompt(page, prompt, 250);
+	await card.getByRole('radio', { name: 'Restart' }).click();
+	await send.click();
+	await expect(send).toBeDisabled();
+	await expect(field).toHaveValue('Save for after this question');
+	expect(await calls(page, 'chat_question_input')).toEqual([
+		{
+			sessionId: session,
+			callId: 'ask-1',
+			observed: { id: terminal, epoch: terminal, through: 250 },
+			input: { kind: 'choice', value: 2 },
+		},
+	]);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke a custom answer waits for each matching redraw and stops on a changed prompt', async ({
+	page,
+}) => {
+	const data = fixture();
+	data.chatPages[session].rows.push({
+		...row('q', 'call', JSON.stringify({ questions: [question] })),
+		name: 'AskUserQuestion',
+		callId: 'ask-2',
+	});
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await showView(page, 'Chat');
+	await questionPrompt(page, prompt, 110);
+	await page.getByRole('radio', { name: 'Other' }).click();
+	await page.getByRole('textbox', { name: 'Custom answer' }).fill('Simulate a timeout');
+	await page.getByRole('button', { name: 'Submit answer' }).click();
+	const steps = async () => (await calls(page, 'chat_question_input')).map((a) => a?.input);
+	await expect.poll(steps).toEqual([{ kind: 'choice', value: 3 }]);
+	const custom = prompt.map((s) =>
+		s
+			.replace('❯ 1.', '1.')
+			.replace('3. Type', '❯ 3. Type')
+			.replace('enter to select', 'enter to submit'),
+	);
+	await questionPrompt(page, custom, 225);
+	await expect.poll(steps).toEqual([
+		{ kind: 'choice', value: 3 },
+		{ kind: 'text', value: 'Simulate a timeout' },
+	]);
+	await questionPrompt(page, ['Allow access to this directory?'], 380, 'permission');
+	await expect(page.getByRole('group', { name: 'Agent question' })).toHaveCount(0);
+	expect(await steps()).toHaveLength(2);
+});
+
+test('@smoke sending from older history returns to the latest conversation', async ({ page }) => {
+	await start(page);
+	await status(page);
+	await page.getByText('Earlier messages').click();
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat).toContainText('Look at middleware.');
+	await page.evaluate(
+		(projectId) => window.__FACTORAI_EMIT__?.('sessions:changed', { projectId }),
+		FOO_ID,
+	);
+	await expect(chat).toContainText('Look at middleware.');
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Show me the fix');
+	await field.press('Enter');
+	await expect(chat.locator('strong')).toHaveText('token');
+	expect(await calls(page, 'send_chat')).toHaveLength(1);
+});
+
+test('@smoke selected source lines become a separate, inclusive draft reference', async ({
+	page,
+}) => {
+	await start(page);
+	await status(page);
+	await page.getByRole('button', { name: 'Attach', exact: true }).click();
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await files.getByRole('button', { name: 'Cargo.toml', exact: true }).click();
+	const editor = page.getByTestId('file-view-editor');
+	await expect(editor.locator('.view-lines')).toContainText('name = "foo"');
+	await editor.locator('.view-line').first().click();
+	await page.keyboard.press('Home');
+	await page.keyboard.press('Shift+ArrowDown');
+	await page.keyboard.press('Shift+ArrowDown');
+	const add = page.getByTestId('viewer-add-to-claude');
+	await expect(add).toHaveAttribute('title', 'Add lines 1–2 to chat draft');
+	await add.click();
+	await expect(files).toContainText('Cargo.toml#L1-2');
+	await page.getByRole('button', { name: 'Send', exact: true }).click();
+	await expect(files).toHaveCount(0);
+	expect(await calls(page, 'send_chat')).toEqual([
+		expect.objectContaining({
+			mentions: [
+				{ path: `${root}/Cargo.toml` },
+				{ path: `${root}/README.md` },
+				{ path: `${root}/Cargo.toml`, lineStart: 1, lineEnd: 2 },
+			],
+		}),
+	]);
+});
+
+test('@smoke Chat and Terminal remain reachable beside a long branch, checkout and approval', async ({
+	page,
+}) => {
+	const data = fixtureSessionInAWorktree();
+	const checkout = '/home/alice/code/worktrees/feature-x';
+	const branch = 'experiment/very-long-branch-name-on-a-linked-checkout';
+	const git = data.gitStatuses?.[checkout];
+	const tree = data.gitWorktrees?.[root]?.find((w) => w.path === checkout);
+	if (!git || !tree) throw new Error('Missing worktree');
+	tree.name = branch;
+	git.branch = branch;
+	await installMockBridge(page, data);
+	await page.setViewportSize({ width: 1100, height: 730 });
+	await page.goto(
+		`/#/projects/${FOO_ID}/sessions/session-uuid-002?file=${encodeURIComponent(`${checkout}/switcher.ts`)}`,
+	);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await expect(page.getByTestId('session-branch')).toContainText(branch);
+	await showView(page, 'Chat');
+	await status(page, 'permission');
+	await expect(page.getByRole('button', { name: 'Open Terminal' })).toBeVisible();
+	const header = page.locator('main > header');
+	expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
+	await expect(view(page)).toBeInViewport({ ratio: 1 });
+	await expect(page.getByRole('button', { name: 'Close session', exact: true })).toBeInViewport({
+		ratio: 1,
+	});
+	await showView(page, 'Terminal');
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+});
+
+test('@smoke Chat holds the reading position on updates and follows the latest reply through a resize', async ({
+	page,
+}) => {
+	const data = fixture();
+	const paragraph =
+		'A restart clears the in-memory set. **Keep one ledger row per key.** Read the result before deciding whether a retry is needed.\n\n';
+	data.chatPages[session].rows = [
+		row('long', 'assistant', paragraph.repeat(50)),
+		row('end', 'assistant', 'Last reply.'),
+	];
+	await page.setViewportSize({ width: 1440, height: 900 });
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByText('Last reply.')).toBeInViewport();
+	await chat.evaluate((el) => {
+		el.scrollTop = 500;
+	});
+	const latest = page.getByRole('button', { name: 'Latest', exact: true });
+	await expect(latest).toBeVisible();
+	await page.evaluate(
+		({ projectId, session, next }) => {
+			const current = window.__FACTORAI_TEST__?.chatPages?.[session];
+			if (current) current.rows.push(next);
+			window.__FACTORAI_EMIT__?.('sessions:changed', { projectId });
+		},
+		{ projectId: FOO_ID, session, next: row('new', 'assistant', 'New reply.') },
+	);
+	await expect(chat).toHaveJSProperty('scrollTop', 500);
+	await latest.click();
+	await expect(chat.getByText('New reply.')).toBeInViewport();
+	await page.getByRole('button', { name: 'Attach', exact: true }).click();
+	await page
+		.getByRole('list', { name: 'Attached references' })
+		.getByRole('button', { name: 'Cargo.toml', exact: true })
+		.click();
+	await expect(page.getByTestId('file-viewer')).toBeVisible();
+	await page.setViewportSize({ width: 1100, height: 700 });
+	await expect(chat.getByText('New reply.')).toBeInViewport();
+	await expect(latest).toHaveCount(0);
+});

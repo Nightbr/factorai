@@ -739,11 +739,121 @@ the only signal a one-item menu has room for.
 
 ## F3 — Session view (terminal-first)
 
-**Behavior.** Opening a session shows the embedded terminal (F5) filling
-the pane, with a thin header for the project name + session id. There is
-**no** chronological JSONL event viewer for ordinary sessions.
+**Behavior.** Opening an ordinary session starts the embedded terminal (F5)
+and shows the view chosen in Settings → Sessions (F11), initially **Terminal**.
+The header names the project and session, and its **Session view** select
+switches between Terminal and Chat (ADR-0102). The view it opens takes the
+focus. Closing it without a choice changes nothing.
+Both views share the same live terminal and checkout. Switching views keeps
+the terminal connected and preserves scrollback. A sub-agent remains read-only.
 
-**The header's one control is a close `×`**, an `IconButton` at the right
+### Chat in an agent session
+
+Keep the view per open tab and the unsent draft per session in memory,
+including across Codex id adoption. Opening Chat reads the latest conversation once the session is
+indexed. Follow new records at the bottom, leave a reader of earlier messages
+in place and offer a way back to the latest. Page backwards in bounded windows.
+Show the speaker and time, render assistant Markdown with the unread reader's
+web link and image rules, and fold tool activity into disclosures. Summarise
+a question in plain language and retain its input in the disclosure. Name the
+agent once a turn: later replies in it show their time and copy on hover. File
+links in replies and standalone `@path` lines in a message can open the
+viewer at a line on click. Resolve them inside the active checkout through
+the file tree. Never fetch images or inspect linked files on render. Allow
+copying a message or code block. Skip internal instructions, reasoning and
+metadata. Mark transcript interruptions as notices. Show a count for
+attached images in past prompts, without decoding or fetching their
+contents. Leave literal image labels in plain text alone.
+
+Colour a labelled code block with the viewer's grammars and theme (F7). A
+label is a language id, an alias or an extension. Colour a `diff` or `patch`
+block by line with the git hues. Leave a block with no label, or one no
+grammar answers to, in plain text. An open tool disclosure colours its code
+the same way. Show the plain text at once and add colour when
+the grammar has loaded, with no reflow. Selecting or copying gives back the
+code as written, tabs included.
+
+**A tool call reads as what it did**, a verb and a target, for the tools of
+both CLIs:
+
+| Tool | The row says | Opening it shows |
+|---|---|---|
+| Shell command | the agent's description, then the command itself | the whole command and its output |
+| Read | the file, its folder and the lines asked for | the file's own code, with its line numbers apart |
+| Edit, write, patch | the file and the lines added and removed | the diff that was applied |
+| Search, list | the pattern and where | the output |
+| Web fetch, web search | the address or the query | the prompt and the output |
+| Sub-agent | its description and type | the prompt, and the report as Markdown |
+| Plan or to-do list | how many steps are done, and the current one | the steps |
+| Anything else, MCP included | the tool's name, its server and what it was about | the input as JSON and the output |
+
+A description is the agent's claim about a command, so the command is always
+beside it. Codex can wrap calls in a script. Name the command only when it is
+the script's one call, and always show the script. An edit takes its diff from
+the hunks Claude Code records with the result, and from the call's own input
+when there are none. Give no line counts for an edit that failed or was cut.
+
+The verb tells the truth about the state: "Running" while the agent works,
+"Ran" once there is a result, and the plain verb when the call failed or has
+no result. A failed call says so in the row. Claude Code answers a call it put
+in the background at once, so that row says it started, never that it is done.
+
+Three or more finished calls between two messages fold into one sentence, such
+as "Read 2 files, ran a command", with the number that failed. A call that runs
+or waits for approval stays outside the fold, and a question never enters one.
+What the reader opened stays open when new records arrive or a run folds. A row
+about one file in the checkout also opens it in the viewer, at its line.
+
+Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
+A stopped or busy agent can still have a draft. If the CLI needs a decision,
+show the reason and a direct way to reach Terminal. Keep the draft on errors.
+Terminal typing, a paste or history recall can leave unsent input. Refuse to
+append a Chat prompt to it until submission or cancellation in Terminal.
+A number typed at a question or an approval is an answer, not unsent input.
+Keep this guard on the PTY across renderer reloads, without saving any text.
+A successful write hands input to the CLI and returns the reader to the
+latest page. Only the transcript confirms a turn.
+
+For a verified live question show the choices and descriptions in Chat
+(ADR-0103). Start without a selected answer. Allow keyboard selection, a
+custom single-line reply and multiple choices when the question allows
+them. Keep each choice local until the user presses the answer button.
+Advance one question at a time and preserve the CLI's final review when
+it has one. Show the recorded result when it arrives. Preserve the ordinary
+message draft throughout. No interactive answers on older pages, unmatched
+prompts, title-only signals, permission requests or sign-in dialogs.
+On interruption or a changed prompt offer Terminal with no automatic retry.
+
+Stage file and folder references from the tree and line ranges from the
+viewer while in Chat. Drag one or more tree rows onto the composer (ADR-0016),
+or use Alt+Enter on the focused row. Both gestures use the same selection as
+the context menu. Native file drops on the composer and the picker accept
+references inside the active checkout and local images (ADR-0104). A drop
+elsewhere does nothing. Keep the whole batch out if a path is unsupported
+or exceeds the 32 item limit.
+Type `@` at a word boundary to look up files. Use the same bounded directory
+listings as the tree. Arrows select, Tab enters a directory, Enter attaches
+the highlighted item, and Escape leaves a literal mention. Choosing an item
+removes only the lookup text and stages a reference. A lookup never sends.
+Offer removable references and a way to inspect a file before sending. Send paths with optional inclusive line numbers
+alongside the text, once, on explicit submission. Recheck existence and F20
+scope, including linked worktrees and symlinks, in the backend. No file
+contents are copied into a prompt by the renderer.
+
+Attach up to four PNG, JPEG or WebP images, up to 8 MiB each, as part of
+the 32 items. Only the native picker and a native drop can stage an image
+outside the project. Label those images clearly. Show a thumbnail, a
+larger preview on demand and a remove button. Wait until local previews
+load before enabling Send. Let the user remove an unreadable image without
+losing the draft. On Send, let the CLI load
+each image via its own paste handler. Wait for the image markers in the
+live prompt before continuing. Submit the prompt once, even for an
+image-only turn. If the CLI can't confirm a paste, stop and offer
+Terminal to inspect or clear any partial draft. Never resend on timeout.
+
+### Session controls
+
+**The header has a close `×`**, an `IconButton` at the right
 end, swapping to a labelled `Restart` when no PTY is live. Closing kills the
 process, disposes the pooled xterm and navigates back to the project — which
 is why it is a `×` and not the `Stop` it used to be: `Square` says "halt
@@ -793,12 +903,14 @@ v1 event viewer:
 > **History note.** M1 shipped a full JSONL event viewer (`EventLog` /
 > `EventCard`). It was removed in `c6374d6`: mounting 100+ stateful React
 > components in a single paint froze the WebKitGTK webview on Linux even
-> with tail-pagination. The session view is now terminal-first. The only
-> surfaces that render session content are
+> with tail-pagination. The session view is now terminal-first. The original
+> surfaces that rendered session content were
 > search results (F4), which show short `snippet()` excerpts, and the
 > sub-agent transcript view — both cheap to render and bounded.
 
-**Backend.** `get_session_tail(session_id, limit)`, and nothing else — it is
+**Backend.** Chat uses `read_chat`, `send_chat`, `chat_question_input` and
+`chat_image_input` (ADR-0102, ADR-0103, ADR-0104).
+`get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed
 rollout path for Codex. Wait for the session list before launching a terminal
@@ -820,9 +932,9 @@ in its signature, not this one restored.
 ## F4 — Full-text search
 
 **Behavior.** Search across the workspace by message body. Keep it simple: one
-query string, optional filter to a single project, ranked results. No
-event-level navigation (the session view is terminal-only — see F3), so a hit
-identifies a *session*, not a position within it.
+query string, optional filter to a single project, ranked results. A hit
+opens the session in its current or default view (F3) without scrolling
+to a particular message.
 
 **Scope: added folders only** (ADR-0011). Indexing is gated on the workspace, so
 a conversation in a folder you never added was never parsed and there is nothing
@@ -883,8 +995,7 @@ workspace.
 **Behavior.** Launch `claude` (or `claude --resume <id>`) inside an
 xterm.js terminal, backed by a PTY in Rust.
 
-**UI.** Main pane, under F3's header — which holds the only controls there
-are: close `×` (or `Restart` when the process is dead). No toolbar. This line
+**UI.** Main pane, under F3's header — which holds the only controls there, including close `×` (or `Restart` when the process is dead). No toolbar. This line
 used to advertise "Resume/Restart, Kill, Copy selection, Search-in-terminal
 (`Cmd+F`)". `SearchAddon` is loaded but nothing drives it, so `Cmd+F` is a
 keyboard-scheme item (roadmap item 5), not a shipped one.
@@ -2500,7 +2611,13 @@ two ship together — which is also
 what gives this modal enough content to be worth opening, and what proves
 `SettingRow` against a real group rather than one text field.
 
-**Sessions.** One switch, **on by default**: restore open session tabs on launch
+**Sessions.** **Default session view** offers Terminal (the initial choice)
+and Chat. Save applies the preference when an agent session is next opened,
+including restored tabs on first visit. Open tabs keep their own view.
+Switching views in the header leaves the saved preference alone. Sub-agents
+keep their read-only transcript and shell panes remain terminals.
+
+The switch **Restore open tabs on launch** is on by default
 (F16). **Honoured at `terminalStore`'s hydration**, by dropping the persisted
 tabs on the way in rather than declining to write them on the way out — so the
 switch describes *launch*, and nothing has to be remembered at quit. Turning it

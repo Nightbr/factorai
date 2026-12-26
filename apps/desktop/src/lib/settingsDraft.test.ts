@@ -29,6 +29,7 @@ const SAVED: SettingsValues = {
 	confirmCloseSession: true,
 	confirmCloseMiddleClick: true,
 	frontmatterOpen: true,
+	defaultSessionView: 'terminal',
 	restoreTabs: true,
 	keymapOverrides: {},
 	notifyEnabled: true,
@@ -97,6 +98,7 @@ describe('dirtySections', () => {
 			else if (key === 'defaultTracker') draft.defaultTracker = 'none';
 			else if (key === 'updateChannel') draft.updateChannel = 'alpha';
 			else if (key === 'theme') draft.theme = 'light';
+			else if (key === 'defaultSessionView') draft.defaultSessionView = 'chat';
 			else if (key === 'notifyKinds') draft.notifyKinds = { 'session-exited': false };
 			else draft[key] = !SAVED[key];
 			expect(dirtySections(SAVED, draft)).toEqual([SECTION_FOR[key]]);

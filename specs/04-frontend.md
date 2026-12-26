@@ -77,7 +77,7 @@ apps/desktop/src/
 | `/`                        | home                  | "Select a project", or the first-run hero   |
 | `/projects`                | ProjectsView          | grid of project cards                       |
 | `/projects/$id`            | ProjectView           | `Sessions \| Routines` tabs; `?tab=routines` selects (F22)  |
-| `/projects/$id/sessions/$sessionId` | SessionView  | terminal-only (header + xterm)              |
+| `/projects/$id/sessions/$sessionId` | SessionView  | Terminal or Chat (F3, F11)                          |
 | `/search?q=...`            | SearchView            | global FTS; a hit opens its session         |
 | `/routines`                | RoutinesPage          | every project's routines; `?tab=runs` the sessions they started; `?project=`, `?routine=`, `?new` (F22, ADR-0080) |
 | `/settings`                | SettingsView          | theme, font, paths                          |
@@ -213,6 +213,27 @@ The `refetchInterval`s the sidebar sets (2s projects, 5s sessions) are the net
 under a missed event, not the mechanism. They are also only half a net — they
 cover an expanded project row and nothing else, which is why the tab strip's
 titles went stale for a whole session before the listener existed.
+
+### Chat (F3)
+
+Only the open Chat reads conversation pages. Refresh the latest page on
+`sessions:changed`. Keep the terminal mounted, inert and out of view while
+reading Chat. Focus the composer on entry and restore xterm focus on return.
+Keep drafts out of localStorage and PTY output out of React.
+`tools.ts` turns a call into words, a file, a diff or a plan, with no React in
+it. `ToolActivity.tsx` draws the rows and the folded runs. A closed row renders
+no body. `ChatHistory` holds which rows are open, by row key, because a call
+that joins a run changes parent.
+Seed the view from `defaultSessionView` on first visit and discard the
+tab's view on close. A saved preference change leaves open views alone.
+For interactive questions, match structured options to the currently
+displayed xterm buffer. Inspect it only for a blocking question or the
+image markers on the prompt during an explicit image send (ADR-0104).
+Keep the CLI output in xterm. Retain the last parsed delivery position
+for the lifetime of each route and check it on every input step (ADR-0103).
+Read image previews locally via `read_image` with an 8 MiB cap. Check
+that the webview can decode each image. Keep the preview out of the
+stored draft. Only the path goes to the CLI.
 
 ### `sessionStore`
 
@@ -361,6 +382,7 @@ Keys, as shipped with F11:
   after the behaviour must not take information away. It decides the state a
   document *opens* in — the panel's own chevron is a peek and is deliberately not
   written back, unlike `diffInline`.
+- `defaultSessionView: 'terminal' | 'chat'` — default `terminal` (F3).
 - `restoreTabs: boolean` — default `true`, and that default is settled by history
   rather than taste: F16's restore shipped unconditionally, so the switch must not
   change what people already have.
@@ -503,6 +525,13 @@ imports Monaco:
   `factorai-light` themes — both defined on first use, and switched with
   Monaco's global `setTheme` when the app theme moves — and language resolution
   via Monaco's own registry.
+- `HighlightedCode.tsx` — code outside an editor: Chat's code blocks and tool
+  input (F3). It imports `monaco.ts` dynamically, on the first block with a
+  label. `colorSpans` there takes only the token classes from Monaco's
+  `colorize` and cuts the original text with them, because that HTML turns
+  spaces into `&nbsp;` and tabs into spaces. Token classes are numbered per
+  theme, so a theme switch asks again. `diffSpans.ts` colours a diff, which
+  Monaco has no grammar for.
 - `FileView.tsx` — one file, modal-agnostic. Runs the `read_file` query, renders
   the editor / binary card / empty state, and the footer. Owns the edit buffer,
   Save, Revert and the changed-on-disk banner (F26); the draft store outlives it.
@@ -527,14 +556,13 @@ binary, truncated, invalid UTF-8, and a plan. A diff is read-only too —
 
 There is **no** chronological JSONL viewer. M1's `EventLog` / `EventCard`
 were removed in `c6374d6` (mounting 100+ React cards in one paint froze the
-Linux webview); the session view is terminal-only (see 05-features.md F3).
+Linux webview). Chat shows one bounded page of conversation at a time (F3).
 
-The only surface that renders session content is the **search results**
-view (`/search`, F4). It lists `search_sessions` hits, each a small row: the
+The **search results** view (`/search`, F4) lists `search_sessions` hits, each a small row: the
 project's icon and name, the session title, the matched role, and a `snippet()`
 excerpt (highlighted match). Rows are bounded (≤ `limit`, default 200) so no
-virtualization is needed. Click a row → navigate to that session (opens its
-terminal). No "fork" action — fork was cut from the MVP.
+virtualization is needed. Click a row to open the session in its current
+or default view. No "fork" action — fork was cut from the MVP.
 
 ## @factorai/ui components used
 

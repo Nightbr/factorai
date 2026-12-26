@@ -741,6 +741,44 @@ agent session.
   dragged. The sidebar's project and group rows are the other surface with this
   gesture.
 
+### Agent chat
+
+An active question uses one conversation card with a header, progress for
+multiple questions, a plain-language question and full-width options.
+Give options a visible radio or check mark, a label and secondary detail.
+Use the primary action for an explicit answer. Keep submitted choices
+readable in history without leaving live controls on an old question.
+
+One 24px select in the session header switches between Terminal and Chat. It
+shows the current view's glyph and name, and only the glyph when the viewer
+narrows the session. Centre a reading column
+up to 48rem wide on the terminal ground. A human message takes a muted
+secondary fill. Agent prose sits directly on the ground, with the
+agent mark and a 12px name and time. The name appears once a turn.
+
+A tool call is a 28px row with no frame, directly on the ground: chevron, 14px
+glyph, verb, target. The verb is muted and the target takes the secondary
+foreground. Only literal text is monospace: a command, a pattern, a tool's
+name. A row about one file wears that file's icon instead of a glyph. Quieter
+detail follows and truncates first. A failure is the word "Failed" in
+destructive at the end of the row, and a running call takes the full
+foreground. A folded run is the same row holding a sentence, with its calls on
+a guide at its chevron's centre. Opening a row puts one bordered card under it,
+split by hairlines into labelled parts, each with a copy action. A plan is a
+list of check marks in that card, with the current step in medium weight.
+
+Fenced code uses one quiet surface with its
+language and copy action above a horizontally scrollable code sample.
+Colour the sample with the file viewer's syntax theme, so code reads the same
+in both places. A diff takes the git hues on its text, with no tinted lines.
+Truncate branch, profile and checkout names before session controls.
+Keep the composer on the same measure below
+the scroll region, with a single focus ring around the field and its
+actions. File references use the chip shape and expose their full path
+on hover. An attached image shows a small, uncropped thumbnail next to
+its name. Use the same removal control as a reference and identify images
+from outside the checkout in a second line.
+
 ### Status Dot (signature)
 
 An 8px round mark in `working` green, `waiting` amber, or `stopped` grey, with
