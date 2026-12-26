@@ -8,8 +8,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { createRoute, useLocation, useNavigate } from '@tanstack/react-router';
 import {
 	BookOpen,
-	MessageSquare,
-	SquareTerminal,
 	GitBranch,
 	GitCommitHorizontal,
 	IdCard,
@@ -25,6 +23,7 @@ import { RequestLabel, StatusDot } from '@components/layout/StatusDot';
 import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { indicator, underRequest } from '@lib/sessionIndicator';
 import { CheckoutMenu } from '@components/session/CheckoutMenu';
+import { SessionViewSelect } from '@components/session/SessionViewSelect';
 import { SubAgentTranscript } from '@components/session/SubAgentTranscript';
 import {
 	disposeTerminal,
@@ -418,48 +417,7 @@ function SessionView() {
 				<span className="min-w-0 flex-1 truncate text-muted-foreground text-xs" title={sessionId}>
 					{isSubAgent ? 'sub-agent' : sessionLabel(sessionId, sessionsQ.data)}
 				</span>
-				{!isSubAgent && (
-					<div role="tablist" aria-label="Session view" className="flex shrink-0 gap-1">
-						{(
-							[
-								['Terminal', SquareTerminal],
-								['Chat', MessageSquare],
-							] as const
-						).map(([label, Icon]) => {
-							const active = chat === (label === 'Chat');
-							return (
-								<Button
-									key={label}
-									aria-label={label}
-									title={label}
-									role="tab"
-									id={`session-view-${label}`}
-									aria-controls="session-view"
-									aria-selected={active}
-									tabIndex={active ? 0 : -1}
-									onKeyDown={(e) => {
-										if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
-											e.preventDefault();
-											switchView(!chat);
-										}
-									}}
-									variant="ghost"
-									size="sm"
-									onClick={() => switchView(label === 'Chat')}
-									className={cn(
-										'h-6 gap-1.5 border px-2 text-xs hover:bg-secondary hover:text-foreground',
-										active
-											? 'border-border bg-secondary text-foreground'
-											: 'border-border/50 text-muted-foreground',
-									)}
-								>
-									<Icon aria-hidden />
-									<span className="@max-[32rem]:sr-only">{label}</span>
-								</Button>
-							);
-						})}
-					</div>
-				)}
+				{!isSubAgent && <SessionViewSelect chat={chat} onChange={switchView} />}
 				<ReadReplyButton id={sessionId} title={sessionLabel(sessionId, sessionsQ.data)} />
 				{/* **The bridge is broken for this session** (F20). Nothing is drawn
 				    while it works: a badge for a healthy bridge is a label that is
@@ -526,12 +484,7 @@ function SessionView() {
 					<SubAgentTranscript sessionId={sessionId} />
 				</SurfaceBoundary>
 			) : (
-				<div
-					role="tabpanel"
-					aria-labelledby={chat ? 'session-view-Chat' : 'session-view-Terminal'}
-					id="session-view"
-					className="relative min-h-0 flex-1 overflow-hidden"
-				>
+				<div className="relative min-h-0 flex-1 overflow-hidden">
 					<div
 						inert={chat}
 						className={cn('absolute inset-0', chat && 'invisible -translate-x-[200vw]')}

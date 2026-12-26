@@ -42,11 +42,19 @@ function fixture() {
 	};
 }
 
+/** The header's view select. Its name is part of the one in Settings. */
+const view = (page: Page) => page.getByRole('combobox', { name: 'Session view', exact: true });
+
+async function showView(page: Page, name: 'Terminal' | 'Chat') {
+	await view(page).click();
+	await page.getByRole('option', { name, exact: true }).click();
+}
+
 async function start(page: Page) {
 	await installMockBridge(page, fixture());
 	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
 	await expect(page.locator('.xterm:visible')).toBeVisible();
-	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	await showView(page, 'Chat');
 }
 async function calls(page: Page, name: string) {
 	return page.evaluate(
@@ -62,16 +70,14 @@ test('@smoke the saved session view applies to newly opened tabs and survives re
 	await installMockBridge(page, fixture());
 	const url = `/#/projects/${FOO_ID}/sessions/`;
 	await page.goto(url + session);
-	const terminalTab = page.getByRole('tab', { name: 'Terminal', exact: true });
-	const chatTab = page.getByRole('tab', { name: 'Chat', exact: true });
 	const message = page.getByRole('textbox', { name: 'Message' });
-	await expect(terminalTab).toHaveAttribute('aria-selected', 'true');
+	await expect(view(page)).toHaveText('Terminal');
 	async function chooseChat() {
 		await page.getByTestId('open-settings').click();
 		await page.getByTestId('settings-nav-sessions').click();
-		const view = page.getByRole('combobox', { name: 'Default session view' });
-		await expect(view).toHaveText('Terminal');
-		await view.click();
+		const setting = page.getByRole('combobox', { name: 'Default session view' });
+		await expect(setting).toHaveText('Terminal');
+		await setting.click();
 		await page.getByRole('option', { name: 'Chat', exact: true }).click();
 		await expect(page.getByTestId('settings-dirty-sessions')).toBeVisible();
 	}
@@ -79,18 +85,18 @@ test('@smoke the saved session view applies to newly opened tabs and survives re
 	await page.getByRole('button', { name: 'Cancel' }).click();
 	await chooseChat();
 	await page.getByTestId('settings-save').click();
-	await expect(terminalTab).toHaveAttribute('aria-selected', 'true');
+	await expect(view(page)).toHaveText('Terminal');
 	await page.goto(`${url}session-uuid-002`);
-	await expect(chatTab).toHaveAttribute('aria-selected', 'true');
+	await expect(view(page)).toHaveText('Chat');
 	await expect(message).toBeFocused();
 	await message.fill('Continue after the switch');
 	await page.goto(url + session);
-	await expect(terminalTab).toHaveAttribute('aria-selected', 'true');
+	await expect(view(page)).toHaveText('Terminal');
 	await page.goto(`${url}session-uuid-002`);
 	await expect(message).toHaveValue('Continue after the switch');
-	await terminalTab.click();
+	await showView(page, 'Terminal');
 	await page.reload();
-	await expect(chatTab).toHaveAttribute('aria-selected', 'true');
+	await expect(view(page)).toHaveText('Chat');
 	await expect(message).toBeFocused();
 	await expect(message).toHaveValue('');
 });
@@ -105,7 +111,7 @@ test('@smoke the Chat default leaves a sub-agent read-only on a direct link', as
 	});
 	await page.goto(`/#/projects/${FOO_ID}/sessions/agent-1111`);
 	await expect(page.getByText('Found the sidebar at components/layout/Sidebar.tsx')).toBeVisible();
-	await expect(page.getByRole('tab', { name: 'Chat', exact: true })).toHaveCount(0);
+	await expect(view(page)).toHaveCount(0);
 	await expect(page.getByRole('textbox', { name: 'Message' })).toHaveCount(0);
 	expect(await calls(page, 'terminal_spawn')).toHaveLength(0);
 	expect(await calls(page, 'read_chat')).toHaveLength(0);
@@ -135,7 +141,7 @@ test('@smoke Chat reads and pages a conversation while one terminal keeps receiv
 		(id) => window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa('still connected') }),
 		terminal,
 	);
-	await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+	await showView(page, 'Terminal');
 	await expect(page.locator('.xterm-rows').first()).toContainText('still connected');
 	expect(await calls(page, 'terminal_spawn')).toHaveLength(1);
 	expect(await calls(page, 'terminal_kill')).toHaveLength(0);
@@ -166,7 +172,7 @@ test('@smoke Chat colours code like the viewer and copies it unchanged', async (
 		},
 	});
 	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
-	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	await showView(page, 'Chat');
 	const chat = page.getByRole('region', { name: 'Conversation' });
 	const block = (label: string) => chat.locator('figure').filter({ hasText: label });
 	const word = (text: string) => block('ts').first().getByText(text, { exact: true });
@@ -224,7 +230,7 @@ test('@smoke Chat says what each tool did and folds a finished run', async ({ pa
 		chatPages: { [session]: { before: null, skipped: false, rows } },
 	});
 	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
-	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	await showView(page, 'Chat');
 	const chat = page.getByRole('region', { name: 'Conversation' });
 	const line = (text: string | RegExp) => chat.locator('summary').filter({ hasText: text });
 
@@ -284,6 +290,31 @@ async function status(page: Page, attention: 'permission' | null = null) {
 	);
 }
 
+test('@smoke the view select hands focus to the view it opens and works from the keyboard', async ({
+	page,
+}) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await expect(field).toBeFocused();
+	await expect(view(page)).toHaveText('Chat');
+	await showView(page, 'Terminal');
+	await expect(page.locator('.xterm-helper-textarea')).toBeFocused();
+	await view(page).focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('option', { name: 'Terminal', exact: true })).toBeFocused();
+	await page.keyboard.press('ArrowDown');
+	await expect(page.getByRole('option', { name: 'Chat', exact: true })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(field).toBeFocused();
+	// Closing it without a choice leaves the reader where they were.
+	await view(page).focus();
+	await page.keyboard.press('Enter');
+	await expect(page.getByRole('option', { name: 'Chat', exact: true })).toBeFocused();
+	await page.keyboard.press('Escape');
+	await expect(view(page)).toBeFocused();
+	await expect(view(page)).toHaveText('Chat');
+});
+
 test('@smoke Chat holds a draft during approval and sends once when the CLI is ready', async ({
 	page,
 }) => {
@@ -298,7 +329,7 @@ test('@smoke Chat holds a draft during approval and sends once when the CLI is r
 	await field.press('Enter');
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 	await page.getByText('Open Terminal', { exact: true }).click();
-	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	await showView(page, 'Chat');
 	await expect(field).toHaveValue('Read this\nand explain');
 	await status(page);
 	await field.press('Enter');
@@ -527,7 +558,7 @@ test('@smoke history counts attached images without reading files or changing li
 	];
 	await installMockBridge(page, data);
 	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
-	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	await showView(page, 'Chat');
 	const chat = page.getByRole('region', { name: 'Conversation' });
 	await expect(chat.getByText('2 images', { exact: true })).toBeVisible();
 	await expect(chat.getByText('Compare the two.', { exact: true })).toBeVisible();
@@ -643,7 +674,7 @@ test('@smoke root folders and quoted names reopen beside other chat references',
 	];
 	await installMockBridge(page, data);
 	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
-	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	await showView(page, 'Chat');
 	const chat = page.getByRole('region', { name: 'Conversation' });
 	await expect(chat.getByRole('button', { name: '@README.md' })).toBeVisible();
 	await expect(chat.getByText('a section')).toHaveJSProperty('tagName', 'SPAN');
@@ -767,7 +798,7 @@ test('@smoke a custom answer waits for each matching redraw and stops on a chang
 	await installMockBridge(page, data);
 	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
 	await expect(page.locator('.xterm:visible')).toBeVisible();
-	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	await showView(page, 'Chat');
 	await questionPrompt(page, prompt, 110);
 	await page.getByRole('radio', { name: 'Other' }).click();
 	await page.getByRole('textbox', { name: 'Custom answer' }).fill('Simulate a timeout');
@@ -857,17 +888,16 @@ test('@smoke Chat and Terminal remain reachable beside a long branch, checkout a
 	);
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 	await expect(page.getByTestId('session-branch')).toContainText(branch);
-	const tab = page.getByRole('tab', { name: 'Chat', exact: true });
-	await tab.click();
+	await showView(page, 'Chat');
 	await status(page, 'permission');
 	await expect(page.getByRole('button', { name: 'Open Terminal' })).toBeVisible();
 	const header = page.locator('main > header');
 	expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
-	await expect(tab).toBeInViewport({ ratio: 1 });
+	await expect(view(page)).toBeInViewport({ ratio: 1 });
 	await expect(page.getByRole('button', { name: 'Close session', exact: true })).toBeInViewport({
 		ratio: 1,
 	});
-	await page.getByRole('tab', { name: 'Terminal', exact: true }).click();
+	await showView(page, 'Terminal');
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 });
 
@@ -885,7 +915,7 @@ test('@smoke Chat holds the reading position on updates and follows the latest r
 	await installMockBridge(page, data);
 	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
 	await expect(page.locator('.xterm:visible')).toBeVisible();
-	await page.getByRole('tab', { name: 'Chat', exact: true }).click();
+	await showView(page, 'Chat');
 	const chat = page.getByRole('region', { name: 'Conversation' });
 	await expect(chat.getByText('Last reply.')).toBeInViewport();
 	await chat.evaluate((el) => {

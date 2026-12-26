@@ -749,8 +749,9 @@ Give options a visible radio or check mark, a label and secondary detail.
 Use the primary action for an explicit answer. Keep submitted choices
 readable in history without leaving live controls on an old question.
 
-Terminal and Chat use the Tab Chips in the session header. Keep both
-reachable when the viewer narrows the session. Centre a reading column
+One 24px select in the session header switches between Terminal and Chat. It
+shows the current view's glyph and name, and only the glyph when the viewer
+narrows the session. Centre a reading column
 up to 48rem wide on the terminal ground. A human message takes a muted
 secondary fill. Agent prose sits directly on the ground, with the
 agent mark and a 12px name and time. The name appears once a turn.

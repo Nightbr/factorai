@@ -741,7 +741,9 @@ the only signal a one-item menu has room for.
 
 **Behavior.** Opening an ordinary session starts the embedded terminal (F5)
 and shows the view chosen in Settings → Sessions (F11), initially **Terminal**.
-The header names the project and session and offers **Chat** (ADR-0102).
+The header names the project and session, and its **Session view** select
+switches between Terminal and Chat (ADR-0102). The view it opens takes the
+focus. Closing it without a choice changes nothing.
 Both views share the same live terminal and checkout. Switching views keeps
 the terminal connected and preserves scrollback. A sub-agent remains read-only.
 
