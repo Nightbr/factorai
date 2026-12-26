@@ -278,39 +278,6 @@
 	font-size: 12px;
 }
 
-.sidebarFoot {
-	margin-top: auto;
-	display: flex;
-	justify-content: space-between;
-	font-size: 12px;
-	color: var(--muted);
-	padding: 0 8px;
-}
-
-.upToDate {
-	color: var(--muted);
-}
-
-/* F15: minus, the level, plus; the level resets on click. */
-.zoom {
-	display: inline-flex;
-	align-items: center;
-	gap: 6px;
-	font-variant-numeric: tabular-nums;
-}
-
-.zoom i {
-	font-style: normal;
-	width: 16px;
-	text-align: center;
-	color: var(--muted);
-}
-
-.zoom b {
-	font-weight: 400;
-	color: var(--muted);
-}
-
 /* ── Session: header, terminal, footer shell ───────────────────────────── */
 .main {
 	display: flex;
@@ -473,6 +440,44 @@
 	font-family: var(--ifm-font-family-monospace);
 	font-size: 11px;
 	color: var(--primary);
+}
+
+/* F12: the panel's footer, on one line with the session's. */
+.panelFoot {
+	margin-top: auto;
+	height: 32px;
+	flex: none;
+	border-top: 1px solid var(--border);
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	font-size: 12px;
+	color: var(--muted);
+	padding: 0 8px 0 14px;
+}
+
+.upToDate {
+	color: var(--muted);
+}
+
+/* F15: minus, the level, plus; the level resets on click. */
+.zoom {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	font-variant-numeric: tabular-nums;
+}
+
+.zoom i {
+	font-style: normal;
+	width: 16px;
+	text-align: center;
+	color: var(--muted);
+}
+
+.zoom b {
+	font-weight: 400;
+	color: var(--muted);
 }
 
 .changes,
