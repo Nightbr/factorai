@@ -204,6 +204,8 @@ export interface ChatRow {
 	callId: string | null;
 	failed: boolean;
 	truncated: boolean;
+	/** What an edit changed, as unified diff hunks. Only on its result. */
+	patch?: string;
 }
 
 export interface SessionPage {

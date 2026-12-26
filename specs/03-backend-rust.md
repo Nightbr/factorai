@@ -248,6 +248,11 @@ get_session_tail(session_id: String, limit: usize) -> SessionPage
 // Row kinds are user, assistant, call, result and notice (an interruption).
 // Surface public text blocks only. On user rows with attached images,
 // imageCount counts image blocks. Never return the image contents.
+// A page holds up to 24 messages and 96 rows, tool calls included. A row's
+// text is at most 16 KiB. A longer JSON input has its long fields shortened,
+// so it still parses. failed is Claude's is_error, or what the head of a Codex
+// output says. patch is on the result of an applied edit: Claude's
+// structuredPatch as unified diff hunks.
 // Resolve the indexed file by id. Bound bytes read and text returned.
 read_chat(session_id: String, before: Option<u64>) -> ChatPage
 // SessionSummary also carries `worktree` (F21) — the checkout the agent last

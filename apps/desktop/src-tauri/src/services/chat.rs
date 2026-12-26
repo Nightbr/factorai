@@ -1,5 +1,6 @@
 //! Conversation windows for F3. The index locates the file. A byte boundary
 //! stays put while the agent appends, unlike a count from the end.
+use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Component, Path};
@@ -12,7 +13,11 @@ use crate::agents::codex;
 use crate::error::{AppError, AppResult};
 
 const WINDOW: u64 = 1024 * 1024;
+/// Messages on a page. Each one is parsed as Markdown.
 const PAGE: usize = 24;
+/// Rows on a page, tool calls included. Chat folds those into a line per run,
+/// so a page cut at 24 rows of tools was a page with nothing to read (F3).
+const ROWS: usize = 96;
 const TEXT: usize = 16 * 1024;
 const MAX_IMAGE: u64 = 8 * 1024 * 1024;
 
@@ -179,6 +184,9 @@ struct ChatRow {
 	call_id: Option<String>,
 	failed: bool,
 	truncated: bool,
+	/// What an edit changed, as unified diff hunks. Only on its result.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	patch: Option<String>,
 }
 
 fn clipped(mut text: String, limit: usize) -> String {
@@ -192,6 +200,57 @@ fn detail(value: &Value) -> String {
 		Value::Null => String::new(),
 		other => other.to_string(),
 	}
+}
+
+/// A tool's input cut to size, still JSON when it was JSON. Cutting the encoded
+/// object loses every field after a long one, and a `Write` can name its file
+/// after the contents. Shorten the long fields instead.
+fn short_input(text: String) -> String {
+	const LONG: usize = 1024;
+	if text.len() <= TEXT {
+		return text;
+	}
+	if let Ok(Value::Object(mut fields)) = serde_json::from_str(&text) {
+		let long = |v: &Value| v.as_str().is_some_and(|s| s.len() > LONG);
+		// Half the budget, because a line break takes two bytes in JSON.
+		let share = TEXT / 2 / fields.values().filter(|v| long(v)).count().max(1);
+		for field in fields.values_mut().filter(|v| long(v)) {
+			*field = clipped(detail(field), share).into();
+		}
+		let short = Value::Object(fields).to_string();
+		if short.len() <= TEXT {
+			return short;
+		}
+	}
+	clipped(text, TEXT)
+}
+
+/// The hunks Claude Code records beside an applied edit. They carry the line
+/// numbers and the context that the call's own strings do not.
+fn applied_patch(result: &Value) -> Option<String> {
+	let hunks = result["structuredPatch"].as_array().filter(|h| !h.is_empty())?;
+	let mut patch = String::new();
+	for hunk in hunks {
+		let n = |key: &str| hunk[key].as_u64().unwrap_or_default();
+		let (old, new) = (n("oldStart"), n("newStart"));
+		writeln!(patch, "@@ -{old},{} +{new},{} @@", n("oldLines"), n("newLines")).ok()?;
+		for line in hunk["lines"].as_array()? {
+			writeln!(patch, "{}", line.as_str()?).ok()?;
+		}
+	}
+	Some(patch)
+}
+
+/// Codex records no failure flag. It opens the output with what happened.
+fn codex_failed(output: &str) -> bool {
+	let head = output.split("Output:").next().unwrap_or_default();
+	head.starts_with("Script failed")
+		|| head.lines().take(6).any(|line| {
+			["Exit code: ", "Process exited with code "]
+				.iter()
+				.filter_map(|label| line.strip_prefix(label))
+				.any(|code| code.trim() != "0")
+		})
 }
 
 // Only visible message blocks belong in Chat. Unknown blocks may carry
@@ -248,13 +307,18 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 		} else {
 			None
 		};
+		let patch =
+			(kind == Kind::Result).then(|| applied_patch(&record["toolUseResult"])).flatten();
+		let truncated = text.len() > TEXT || patch.as_ref().is_some_and(|p| p.len() > TEXT);
+		let text = if kind == Kind::Call { short_input(text) } else { clipped(text, TEXT) };
 		let row = ChatRow {
 			key: format!("{offset}:{}", rows.len()),
 			kind,
 			image_count,
 			timestamp: record["timestamp"].as_str().map(|s| clipped(s.into(), 64)),
-			truncated: text.len() > TEXT,
-			text: clipped(text, TEXT),
+			truncated,
+			text,
+			patch: patch.map(|p| clipped(p, TEXT)),
 			name: name.as_str().map(|s| clipped(s.into(), 128)),
 			call_id: id.as_str().map(|s| clipped(s.into(), 256)),
 			failed,
@@ -277,7 +341,8 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			Some("function_call_output" | "custom_tool_call_output") => {
 				let output = &item["output"];
 				let text = if output.is_array() { visible_text(output) } else { detail(output) };
-				add(Kind::Result, text, &Value::Null, &item["call_id"], false);
+				let failed = codex_failed(&text);
+				add(Kind::Result, text, &Value::Null, &item["call_id"], failed);
 				return rows;
 			}
 			_ => return rows,
@@ -343,6 +408,7 @@ pub fn read(path: &Path, rollout: bool, before: Option<u64>) -> AppResult<ChatPa
 	let mut buf = vec![0; (end - start) as usize];
 	file.read_exact(&mut buf)?;
 	let mut rows = Vec::new();
+	let mut messages = 0;
 	let mut skipped = false;
 	let mut cursor = end;
 	for line in buf.rsplit(|b| *b == b'\n') {
@@ -357,16 +423,17 @@ pub fn read(path: &Path, rollout: bool, before: Option<u64>) -> AppResult<ChatPa
 			break;
 		}
 		let mut batch = project(line, offset, rollout);
-		if !rows.is_empty() && rows.len() + batch.len() > PAGE {
+		messages += batch.iter().filter(|r| !matches!(r.kind, Kind::Call | Kind::Result)).count();
+		if !rows.is_empty() && (messages > PAGE || rows.len() + batch.len() > ROWS) {
 			break;
 		}
-		if batch.len() > PAGE {
-			batch.truncate(PAGE);
+		if batch.len() > ROWS {
+			batch.truncate(ROWS);
 			skipped = true;
 		}
 		rows.extend(batch.into_iter().rev());
 		cursor = offset.saturating_sub(1);
-		if rows.len() == PAGE {
+		if messages == PAGE || rows.len() == ROWS {
 			break;
 		}
 	}
@@ -692,6 +759,21 @@ mod tests {
 	}
 
 	#[test]
+	fn a_codex_call_fails_by_the_head_of_its_output() {
+		let failed = |output: Value| {
+			let item = json!({"type":"custom_tool_call_output","call_id":"c","output":output});
+			let line = json!({"type":"response_item","payload":item});
+			project(line.to_string().as_bytes(), 0, true)[0].failed
+		};
+		assert!(failed(json!([{"type":"input_text","text":"Script failed\nWall time 1 seconds"}])));
+		assert!(failed(json!("Exit code: 1\nWall time: 1 seconds\nOutput:\nno")));
+		assert!(failed(json!("Wall time: 1\nProcess exited with code 2\nOutput:\nno")));
+		assert!(!failed(json!("Exit code: 0\nOutput:\nExit code: 1")));
+		assert!(!failed(json!([{"type":"input_text","text":"Script completed\nOutput:"}])));
+		assert!(!failed(json!("The tests say Script failed")));
+	}
+
+	#[test]
 	fn paging_survives_appends_and_incomplete_tails() -> AppResult<()> {
 		let mut file = tempfile::NamedTempFile::new()?;
 		for n in 0..PAGE + 3 {
@@ -711,6 +793,63 @@ mod tests {
 		assert_eq!(earlier.rows[2].text, "2");
 		assert_eq!(earlier.before, None);
 		Ok(())
+	}
+
+	#[test]
+	fn tool_calls_do_not_use_up_the_messages_of_a_page() -> AppResult<()> {
+		let mut file = tempfile::NamedTempFile::new()?;
+		let call = json!({"type":"assistant","message":{"role":"assistant","content":[
+			{"type":"tool_use","id":"c","name":"Bash","input":{"command":"ls"}}
+		]}});
+		writeln!(file, "{}", json!({"type":"user","message":{"role":"user","content":"Go"}}))?;
+		for _ in 0..ROWS - 1 {
+			writeln!(file, "{call}")?;
+		}
+		let page = read(file.path(), false, None)?;
+		assert_eq!(page.rows.len(), ROWS);
+		assert_eq!(page.rows[0].text, "Go");
+		writeln!(file, "{call}")?;
+		let page = read(file.path(), false, None)?;
+		assert_eq!(page.rows.len(), ROWS);
+		assert!(page.before.is_some());
+		Ok(())
+	}
+
+	#[test]
+	fn a_long_input_stays_json_and_keeps_its_short_fields() -> AppResult<()> {
+		let rows = |input: Value| {
+			let record = json!({"type":"assistant","message":{"role":"assistant","content":[
+				{"type":"tool_use","id":"c","name":"Write","input":input}
+			]}});
+			project(record.to_string().as_bytes(), 0, false)
+		};
+		let long = "é\n".repeat(TEXT);
+		let row = &rows(json!({"content": long, "file_path": "/repo/a.md"}))[0];
+		assert!(row.truncated && row.text.len() <= TEXT);
+		let input: Value = serde_json::from_str(&row.text)?;
+		assert_eq!(input["file_path"], "/repo/a.md");
+		assert!(input["content"].as_str().is_some_and(|s| long.starts_with(s) && s.len() > 4096));
+		let nested = &rows(json!({"edits": [{"new_string": long}]}))[0];
+		assert!(nested.truncated && nested.text.len() <= TEXT);
+		Ok(())
+	}
+
+	#[test]
+	fn an_applied_edit_carries_its_hunks_with_line_numbers() {
+		let result = |outcome: Value| {
+			let record = json!({"type":"user","toolUseResult":outcome,"message":{"role":"user",
+				"content":[{"type":"tool_result","tool_use_id":"c","content":"Updated"}]}});
+			project(record.to_string().as_bytes(), 0, false).remove(0)
+		};
+		let hunk = json!({"oldStart":4,"oldLines":2,"newStart":4,"newLines":2,
+			"lines":[" a","-old","+new"]});
+		let row = result(json!({"originalFile":"private","structuredPatch":[hunk]}));
+		assert_eq!(row.patch.as_deref(), Some("@@ -4,2 +4,2 @@\n a\n-old\n+new\n"));
+		assert_eq!(row.text, "Updated");
+		assert!(!row.truncated);
+		for none in [json!({"structuredPatch":[]}), json!("Error"), Value::Null] {
+			assert_eq!(result(none).patch, None);
+		}
 	}
 
 	#[test]
