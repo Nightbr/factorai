@@ -1,6 +1,13 @@
 import type { ChatRow } from '@factorai/types';
 import { describe, expect, it } from 'vitest';
-import { matchQuestion, questionsFor, recordedAnswers, type QuestionSet } from './questions';
+import {
+	collectQuestion,
+	matchQuestion,
+	questionsFor,
+	readQuestion,
+	recordedAnswers,
+	type QuestionSet,
+} from './questions';
 
 const q = {
 	header: 'Coverage',
@@ -145,5 +152,127 @@ describe('live Chat questions (ADR-0103)', () => {
 		expect(
 			matchQuestion(set, [...lines, 'tab or esc to clear notes | enter to submit answer']),
 		).toBeNull();
+	});
+});
+
+// Screens Claude Code 2.1.358 drew in a real PTY, 58 columns wide.
+const gutter = [
+	'  Ask  Autonomy   Order book   Submit',
+	'  │ How does a hired boat get its work, and who decides',
+	'  │ which order it takes when several are open at once?',
+	'  ❯ 1. You hand it an order (Recommended)',
+	'       In port each order has a button. The boat sails',
+	'       2. alone, then waits for the next one.',
+	'    2. Fully autonomous',
+	'       Ask the crew. It picks its own orders.',
+	'    3. Type something else',
+	'  ←/→ to switch · enter to select · esc to cancel',
+];
+const autonomy = {
+	id: undefined,
+	header: 'Autonomy',
+	question:
+		'How does a hired boat get its work, and who decides which order it takes when several are open at once?',
+	multiSelect: false,
+	options: [
+		{
+			label: 'You hand it an order (Recommended)',
+			description:
+				'In port each order has a button. The boat sails 2. alone, then waits for the next one.',
+		},
+		{ label: 'Fully autonomous', description: 'Ask the crew. It picks its own orders.' },
+	],
+};
+const upgrades = [
+	'  Ask  Autonomy ✔   Order book   Submit',
+	'  Which upgrades?',
+	'  ❯ 1. [ ] Bigger book',
+	'           One more order per hull.',
+	'    2. [ ] Clerk',
+	'    3. [ ] Type something else',
+	'       Next',
+	'  ↑/↓ to navigate · ←/→ to switch · space to toggle · esc to cancel',
+];
+
+describe('a question the CLI shows and has not recorded (ADR-0106)', () => {
+	it('matches a recorded question behind a gutter, in a narrow pane', () => {
+		const set: QuestionSet = {
+			...claude,
+			questions: [autonomy, { ...q, header: 'Order book', question: 'Which upgrades?' }],
+		};
+		expect(matchQuestion(set, gutter)).toEqual({ index: 0, focus: 0, checked: [], custom: '' });
+	});
+
+	it('reads the question, its choices and its place from the screen', () => {
+		expect(readQuestion(gutter, 0)).toEqual({
+			index: 0,
+			headers: ['Autonomy', 'Order book'],
+			question: autonomy,
+		});
+		const second = readQuestion(upgrades, 1);
+		expect(second?.index).toBe(1);
+		expect(second?.headers).toEqual(['Autonomy', 'Order book']);
+		expect(second?.question).toMatchObject({
+			header: 'Order book',
+			question: 'Which upgrades?',
+			multiSelect: true,
+			options: [
+				{ label: 'Bigger book', description: 'One more order per hull.' },
+				{ label: 'Clerk', description: '' },
+			],
+		});
+		expect(readQuestion(screen, null)).toMatchObject({ index: 0, headers: ['Coverage'] });
+	});
+
+	it('refuses anything that is not a whole question', () => {
+		expect(readQuestion(gutter, null)).toBeNull();
+		expect(readQuestion(gutter, 2)).toBeNull();
+		for (const cut of [0, 1, 3, 6, 8, 9])
+			expect(
+				readQuestion(
+					gutter.filter((_, i) => i !== cut && (cut !== 1 || i !== 2)),
+					0,
+				),
+			).toBeNull();
+		expect(readQuestion([...gutter, 'Allow edits?'], 0)).toBeNull();
+		for (const approval of [
+			['Do you want to create permission.txt?', '❯ 1. Yes', '2. Yes, allow all edits', '3. No'],
+			['Ask · Write', 'Do you want to create permission.txt?', '❯ 1. Yes', '2. No'],
+		])
+			expect(
+				readQuestion([...approval, '↑/↓ to navigate · enter to select · esc to cancel'], null),
+			).toBeNull();
+	});
+
+	it('collects the questions as they are shown and checks the review against them', () => {
+		const read = (lines: string[], tab: number) => {
+			const found = readQuestion(lines, tab);
+			if (!found) throw new Error('unreadable');
+			return found;
+		};
+		const one = collectQuestion(null, read(gutter, 0));
+		expect(one.callId).toBeNull();
+		expect(matchQuestion(one, gutter)?.index).toBe(0);
+		expect(matchQuestion(one, upgrades)).toBeNull();
+		expect(collectQuestion(one, read(gutter, 0))).toBe(one);
+		const two = collectQuestion(one, read(upgrades, 1));
+		expect(matchQuestion(two, upgrades)?.index).toBe(1);
+		const review = [
+			'  Ask  Autonomy ✔   Order book ✔   Submit',
+			'  Autonomy:    Fully autonomous',
+			'  Order book:  Bigger book, Clerk',
+			'  ❯ 1. Submit answers',
+			'    2. Cancel',
+			'  ←/→ to switch · enter to select · esc to cancel',
+		];
+		expect(matchQuestion(two, review, ['Fully autonomous', 'Bigger book, Clerk'])?.index).toBe(2);
+		expect(matchQuestion(two, review, ['Fully autonomous'])).toBeNull();
+		// Another question in the same place is another prompt, not an edit of this one.
+		const other = read(
+			gutter.map((l) => l.replace('Fully autonomous', 'Never')),
+			0,
+		);
+		const fresh = collectQuestion(two, other);
+		expect(fresh.questions.filter((item) => item.question)).toEqual([other.question]);
 	});
 });

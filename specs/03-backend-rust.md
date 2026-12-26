@@ -390,7 +390,9 @@ send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mentio
 // terminal id, epoch and cumulative position last parsed by xterm. Require
 // the same output position, live agent, blocking question and last call.
 // Input kinds are choice (1–9), down, text (single line) and confirm.
-chat_question_input(session_id: String, observed: TerminalOutputAck, call_id: String, input: QuestionInput) -> ()
+// No call_id is a question Claude Code shows and has not recorded (ADR-0106).
+// Refuse that for Codex, and once the transcript ends in a question.
+chat_question_input(session_id: String, observed: TerminalOutputAck, call_id: Option<String>, input: QuestionInput) -> ()
 // F3, ADR-0104. An image turn carries images [{path, external}], text,
 // mentions and the number staged. Validate the entire batch before each
 // step. Paste one quoted path without Enter. Submit only after the last

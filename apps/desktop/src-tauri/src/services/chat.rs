@@ -155,15 +155,22 @@ pub struct ChatPage {
 }
 
 impl ChatPage {
-	pub fn ends_with_question(&self, call_id: &str, rollout: bool) -> bool {
+	/// Whether an answer to this call is still wanted (ADR-0103). Claude Code
+	/// can show a question before it records the call. That one has no ID, and
+	/// only while the transcript does not end in a question (ADR-0106).
+	pub fn takes_answer(&self, call_id: Option<&str>, rollout: bool) -> bool {
 		let tool = if rollout { "request_user_input" } else { "AskUserQuestion" };
-		!call_id.is_empty()
-			&& self.rows.last().is_some_and(|row| {
-				row.kind == Kind::Call
-					&& !row.truncated
-					&& row.name.as_deref() == Some(tool)
-					&& row.call_id.as_deref() == Some(call_id)
-			})
+		let asked = self
+			.rows
+			.last()
+			.filter(|row| row.kind == Kind::Call && row.name.as_deref() == Some(tool));
+		match (call_id, asked) {
+			(Some(id), Some(row)) => {
+				!id.is_empty() && !row.truncated && row.call_id.as_deref() == Some(id)
+			}
+			(None, None) => !rollout,
+			_ => false,
+		}
 	}
 }
 
@@ -678,19 +685,26 @@ mod tests {
 		]}});
 		writeln!(file, "{call}")?;
 		let page = read(file.path(), false, None)?;
-		assert!(page.ends_with_question("ask-1", false));
-		assert!(!page.ends_with_question("old", false));
-		assert!(!page.ends_with_question("ask-1", true));
+		assert!(page.takes_answer(Some("ask-1"), false));
+		assert!(!page.takes_answer(Some("old"), false));
+		assert!(!page.takes_answer(Some("ask-1"), true));
+		// A recorded question always needs its ID.
+		assert!(!page.takes_answer(None, false));
 		let result = json!({"type":"user","message":{"role":"user","content":[
 			{"type":"tool_result","tool_use_id":"ask-1","content":"a"}
 		]}});
 		writeln!(file, "{result}")?;
-		assert!(!read(file.path(), false, None)?.ends_with_question("ask-1", false));
+		let page = read(file.path(), false, None)?;
+		assert!(!page.takes_answer(Some("ask-1"), false));
+		// The next one can be on screen with nothing written (ADR-0106).
+		assert!(page.takes_answer(None, false));
 		let call = json!({"type":"response_item","payload":{
 			"type":"function_call","call_id":"c","name":"request_user_input","arguments":"{}"
 		}});
 		writeln!(file, "{call}")?;
-		assert!(read(file.path(), true, None)?.ends_with_question("c", true));
+		let page = read(file.path(), true, None)?;
+		assert!(page.takes_answer(Some("c"), true));
+		assert!(!page.takes_answer(None, true));
 		Ok(())
 	}
 
