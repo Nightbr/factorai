@@ -8,6 +8,7 @@ import { SettingsModal } from '@components/settings/SettingsModal';
 import { FileViewerModal } from '@components/viewer/FileViewerModal';
 import { type DiffMode, isDiffMode, parsePosition, useFileViewer } from '@hooks/useFileViewer';
 import { useNativeContextMenu } from '@hooks/useNativeContextMenu';
+import { useDictationEvents } from '@hooks/useDictationEvents';
 import { useNotificationCenter } from '@hooks/useNotificationCenter';
 import { useRoutineFires } from '@hooks/useRoutineFires';
 import { useRoutinesChanged } from '@hooks/useRoutinesChanged';
@@ -23,6 +24,7 @@ import { useIndexerStore } from '@store/indexerStore';
 import { useShellStore } from '@store/shellStore';
 import { rebindTerminal, restoreTerminalOutput } from '@components/terminal/Terminal';
 import { ChatFileDragProvider } from '@components/chat/ChatFileDrag';
+import { useDictationStore } from '@store/dictationStore';
 import { useChatStore } from '@store/chatStore';
 import { queryKeys } from '@lib/queryKeys';
 import { useTerminalStore } from '@store/terminalStore';
@@ -68,6 +70,7 @@ function RootLayout() {
 	// than in the viewer because this is where `?file=` lives, and the watch has
 	// to be released when the viewer closes and the modal is gone.
 	useWatchedOpenFile(viewer.path);
+	useDictationEvents();
 
 	useEffect(() => {
 		let unlisten: (() => void) | undefined;
@@ -274,6 +277,7 @@ function RootLayout() {
 			.onSessionAdopted((e) => {
 				rebindTerminal(e.provisional, e.adopted);
 				useChatStore.getState().rebind(e.provisional, e.adopted);
+				useDictationStore.getState().rebind(e.provisional, e.adopted);
 				useTerminalStore.getState().rebindSession(e.provisional, e.adopted);
 				const here = router.state.location.pathname;
 				if (here.endsWith(`/sessions/${e.provisional}`)) {

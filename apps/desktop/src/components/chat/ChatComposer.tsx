@@ -5,6 +5,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { pooledTerminal } from '@components/terminal/Terminal';
 import { useFileSuggestions } from './useFileSuggestions';
 import { useSkillSuggestions } from './useSkillSuggestions';
+import { useDictation } from './Dictation';
 import { useFileDrop } from './ChatFileDrag';
 import { AttachedFiles, stagePickedFiles } from './AttachedFiles';
 import { useImagePreviews } from './AttachedImage';
@@ -53,11 +54,13 @@ export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Pr
 	});
 	const { setNodeRef, highlighted } = useFileDrop(sessionId, root, draft.pending);
 	const previews = useImagePreviews(draft.mentions);
+	const dictation = useDictation(sessionId, field);
 	const previewStates = Array.from(previews.values());
 	const invalidImage = previewStates.includes('invalid');
 	const canSend =
 		!reason &&
 		!draft.pending &&
+		!dictation.active &&
 		!invalidImage &&
 		!previewStates.includes('loading') &&
 		Boolean(draft.text.trim() || draft.mentions.length);
@@ -105,6 +108,7 @@ export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Pr
 	}
 	return (
 		<div className="@container mx-auto w-full max-w-[49.5rem] shrink-0 p-3 pt-1.5">
+			{dictation.notice}
 			{(reason || draft.error) && (
 				<div className="mb-1.5 flex min-h-7 items-center gap-2 px-1 text-xs">
 					<span
@@ -192,34 +196,39 @@ export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Pr
 							return;
 						if (files.handleKey(e) || skills.handleKey(e) || e.key !== 'Enter') return;
 						e.preventDefault();
-						if (!e.repeat) submit();
+						if (e.repeat) return;
+						if (dictation.active) void dictation.finish();
+						else submit();
 					}}
 				/>
-				<div className="mt-1 flex h-7 items-center gap-2">
-					<Button
-						variant="quiet"
-						size="sm"
-						className="gap-1.5 px-1.5 text-xs"
-						disabled={!root || draft.pending}
-						onClick={() => void pick()}
-						title="Attach project files or local images (PNG, JPEG or WebP up to 8 MiB each)"
-					>
-						<Paperclip />
-						Attach
-					</Button>
-					<span className="ml-auto truncate text-xs text-muted-foreground @max-[22rem]:hidden">
-						Shift+Enter for a new line
-					</span>
-					<Button
-						size="sm"
-						disabled={!canSend}
-						className="ml-auto gap-1 @min-[22rem]:ml-0"
-						onClick={submit}
-					>
-						{draft.pending ? 'Sending…' : 'Send'}
-						<ArrowUp />
-					</Button>
-				</div>
+				{dictation.bar ?? (
+					<div className="mt-1 flex h-7 items-center gap-2">
+						<Button
+							variant="quiet"
+							size="sm"
+							className="gap-1.5 px-1.5 text-xs"
+							disabled={!root || draft.pending}
+							onClick={() => void pick()}
+							title="Attach project files or local images (PNG, JPEG or WebP up to 8 MiB each)"
+						>
+							<Paperclip />
+							Attach
+						</Button>
+						{dictation.button}
+						<span className="ml-auto truncate text-xs text-muted-foreground @max-[22rem]:hidden">
+							Shift+Enter for a new line
+						</span>
+						<Button
+							size="sm"
+							disabled={!canSend}
+							className="ml-auto gap-1 @min-[22rem]:ml-0"
+							onClick={submit}
+						>
+							{draft.pending ? 'Sending…' : 'Send'}
+							<ArrowUp />
+						</Button>
+					</div>
+				)}
 			</div>
 		</div>
 	);

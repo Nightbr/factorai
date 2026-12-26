@@ -24,11 +24,13 @@ import {
 	type BinaryProbe,
 	SETTING_KEY,
 } from '@components/settings/AgentsSection';
+import { DictationSection } from '@components/settings/DictationSection';
 import { KeyboardSection } from '@components/settings/KeyboardSection';
 import { NotificationsSection } from '@components/settings/NotificationsSection';
 import { type ForgeCliId, IntegrationsSection } from '@components/settings/IntegrationsSection';
 import { ProfilesSection } from '@components/settings/ProfilesSection';
 import { formatError } from '@lib/errors';
+import type { ShortcutAction } from '@lib/keymap';
 import { queryKeys } from '@lib/queryKeys';
 import {
 	binaryOverride,
@@ -61,6 +63,7 @@ const SECTION_LABELS: Record<SettingsSection, string> = {
 	confirmations: 'Confirmations',
 	sessions: 'Sessions',
 	notifications: 'Notifications',
+	dictation: 'Dictation',
 	routines: 'Routines',
 	integrations: 'Integrations',
 	advanced: 'Advanced',
@@ -252,6 +255,8 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 	const setForgeProbe = (id: ForgeCliId, probe: BinaryProbe | null) =>
 		setForgeProbes((all) => ({ ...all, [id]: probe }));
 	const [saving, setSaving] = useState(false);
+	// The row another section sent the human to Keyboard for.
+	const [rebinding, setRebinding] = useState<ShortcutAction>();
 	const [failure, setFailure] = useState<string | null>(null);
 	const applyPrefs = usePrefsStore((s) => s.applyPrefs);
 	const queryClient = useQueryClient();
@@ -415,7 +420,10 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 									? 'bg-secondary text-foreground'
 									: 'text-muted-foreground hover:text-foreground'
 							}`}
-							onClick={() => onSection(s)}
+							onClick={() => {
+								setRebinding(undefined);
+								onSection(s);
+							}}
 						>
 							<span className="min-w-0 flex-1 truncate">{SECTION_LABELS[s]}</span>
 							{/* Which section holds the edit, not merely that one does: with
@@ -566,6 +574,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 						{section === 'keyboard' && (
 							<KeyboardSection
 								value={draft.keymapOverrides}
+								focus={rebinding}
 								onChange={(next) => set('keymapOverrides', next)}
 							/>
 						)}
@@ -691,6 +700,17 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 								kinds={draft.notifyKinds}
 								onEnabled={(v) => set('notifyEnabled', v)}
 								onKinds={(next) => set('notifyKinds', next)}
+							/>
+						)}
+
+						{section === 'dictation' && (
+							<DictationSection
+								values={draft}
+								onChange={set}
+								onEditShortcut={() => {
+									setRebinding('dictate');
+									onSection('keyboard');
+								}}
 							/>
 						)}
 

@@ -49,12 +49,13 @@ starting on anything large. In short:
 You need:
 
 - [mise](https://mise.jdx.dev/) for the toolchain (Node 24, pnpm 10, Rust
-  stable). `mise install` reads `.mise.toml`.
+  stable, and CMake for the speech engine). `mise install` reads `.mise.toml`.
 - The system libraries Tauri builds against:
   - **Ubuntu / Debian:**
     ```bash
     sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev \
-      librsvg2-dev libgtk-3-dev libxdo-dev libssl-dev build-essential patchelf file
+      librsvg2-dev libgtk-3-dev libxdo-dev libssl-dev libasound2-dev build-essential \
+      patchelf file
     ```
     That is the list CI uses (`.github/workflows/quality.yml`). For other
     distributions, see [Tauri's prerequisites](https://tauri.app/start/prerequisites/).

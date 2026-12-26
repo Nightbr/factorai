@@ -35,6 +35,26 @@ it.
 - In a Codex session `$` opens it too, and the message gets the `$name` that Codex expects.
 - Built-in commands such as `/compact` are not in the list. Type them in full and send.
 
+## Dictating a message
+
+In a session's **Chat** view, press the microphone beside **Attach** or `Mod+Shift+D`, speak, then
+press **Done** or `Enter`. The words go into your draft at the caret, and nothing is sent until you
+send it. Hold the shortcut instead of tapping it to talk only while it is down.
+
+- The first time, factorai offers to download the speech model (463 MB) from Hugging Face. After
+  that, dictation works offline.
+- Your voice is turned into text on your computer. It is not saved or sent anywhere.
+- English, French, German, Spanish, Italian, Portuguese, Dutch, Polish and 17 more European
+  languages are recognised without choosing one. Keep to one language per dictation.
+- For any other language, choose **Whisper** in **Settings → Dictation**. It knows about 100, is a
+  larger download (845 MB) and is slower, by several seconds per message on Linux and Windows. If it
+  mistakes your language for another, choose yours there too.
+- **Settings → Dictation** also chooses the microphone, deletes a model you no longer need, and
+  switches dictation off.
+- macOS asks for the microphone the first time. If you refused, allow factorai in **System Settings
+  → Privacy & Security → Microphone**.
+- On Linux and Windows, dictation needs a processor with AVX2, which most have had since 2013.
+
 ## Status
 
 Look for the mark beside the session title or on its tab. In the example

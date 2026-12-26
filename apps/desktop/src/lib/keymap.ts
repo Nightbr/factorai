@@ -24,6 +24,7 @@ export type ShortcutAction =
 	| 'openTerminal'
 	| 'addProject'
 	| 'goToRoutines'
+	| 'dictate'
 	| 'switchTheme'
 	| 'openSettings'
 	| 'quit';
@@ -219,6 +220,15 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		action: 'goToRoutines',
 		label: 'Go to Routines',
 		defaultHotkey: null,
+		overTerminal: true,
+		palette: true,
+	},
+	{
+		// Into the Chat composer on screen (F35), so it is offered only there.
+		// Tapped it toggles, held it is push-to-talk.
+		action: 'dictate',
+		label: 'Dictate a message',
+		defaultHotkey: 'Mod+Shift+D',
 		overTerminal: true,
 		palette: true,
 	},

@@ -640,6 +640,11 @@ too loud for a mark repeated once per expanded project.
   reads as ours in colour and as Monaco in density, deliberately, and it is the
   only control in the app that does.
 
+- **A choice whose options carry their own actions** is a list of bordered rows,
+  6px apart, not a select: a radio glyph, the name at 14px, what it is for at
+  12px muted, and the action at the end. The chosen row takes the question card's
+  amber border and wash. Settings' two speech models are the one use.
+
 ### Menus (Dropdown and Context)
 
 - **Row:** 28px, 4px vertical padding, a 28px indicator gutter on the left, 4px
@@ -767,6 +772,14 @@ a guide at its chevron's centre. Opening a row puts one bordered card under it,
 split by hairlines into labelled parts, each with a copy action. A plan is a
 list of check marks in that card, with the current step in medium weight.
 
+A background task's notice is a 28px row on the same grid, with no chevron
+because nothing opens. Its glyph takes the tool rows' glyph column and says how
+the task ended, in the pull request checks' marks: a `working` green check, a
+destructive cross, a muted slash for one that was stopped, a muted bell for
+news of one still going. The words are the CLI's own. The task's name takes the
+secondary foreground and truncates before the outcome does. Other notices, such
+as an interruption, stay centred.
+
 Fenced code uses one quiet surface with its
 language and copy action above a horizontally scrollable code sample.
 Colour the sample with the file viewer's syntax theme, so code reads the same
@@ -778,8 +791,12 @@ actions. The `@` and `/` lookups open one popover above it, with a 12px header
 that names the list and its key. A file is a one-line row. A skill has its name
 in medium weight with a muted argument hint and source, over one muted 12px line
 of description. Its list stops half way through the seventh row, which shows
-that there is more to scroll. File references use the chip shape and expose their full path
-on hover. An attached image shows a small, uncropped thumbnail next to
+that there is more to scroll. File references use the chip shape and expose
+their full path on hover. While dictating, the actions' row becomes the dictation's, at the same
+height: a primary microphone, its state, a 4px level bar in primary on the
+secondary fill, the time in tabular figures, then Cancel and Done. The bar
+follows the voice and nothing else in the row moves. A notice about dictation
+is one 28px line above the composer, with its action at the end. An attached image shows a small, uncropped thumbnail next to
 its name. Use the same removal control as a reference and identify images
 from outside the checkout in a second line.
 

@@ -10,6 +10,8 @@
 
 use crate::error::{AppError, AppResult};
 
+#[cfg(feature = "desktop")]
+pub mod dictation;
 pub mod files;
 pub mod forge;
 pub mod git;

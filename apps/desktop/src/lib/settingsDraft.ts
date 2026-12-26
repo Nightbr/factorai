@@ -32,6 +32,8 @@ export const SETTINGS_SECTIONS = [
 	// Directly after Sessions: it is about the same unit of work, and what it
 	// configures is how a session reaches you when you are elsewhere (F31).
 	'notifications',
+	// Beside the two about a session: it is another way to write to one (F35).
+	'dictation',
 	'routines',
 	// After the sections about the agent and its runs, and before Advanced:
 	// what the forge CLIs need to read a session's pull requests (F33).
@@ -154,6 +156,10 @@ export const SECTION_FOR: Record<keyof SettingsValues, SettingsSection> = {
 	glabBinary: 'integrations',
 	showPullRequests: 'integrations',
 	defaultTracker: 'integrations',
+	dictationEnabled: 'dictation',
+	dictationModel: 'dictation',
+	dictationLanguage: 'dictation',
+	dictationMicrophone: 'dictation',
 };
 
 /**
@@ -264,5 +270,7 @@ function sameValue(
 	// The same rule for the same shape: a kind switched back to its default is
 	// not an edit, whether or not an override is still spelled out for it.
 	if (key === 'notifyKinds') return sameKindSwitches(saved.notifyKinds, draft.notifyKinds);
+	// The list is read again each time it opens, so the same one is a new object.
+	if (key === 'dictationMicrophone') return saved[key]?.id === draft[key]?.id;
 	return saved[key] === draft[key];
 }

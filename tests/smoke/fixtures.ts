@@ -35,6 +35,9 @@ import type {
 	UnreadSession,
 	SettingKey,
 	SopsStatus,
+	Microphone,
+	SpeechModelId,
+	SpeechModelState,
 	TerminalId,
 	TerminalStatusDto,
 	SidebarRow,
@@ -58,6 +61,15 @@ type FixturePullRequest = Omit<PullRequest, 'mergeStatus'> & {
 };
 
 export interface TestFixture {
+	/** Dictation (F35). A model that is absent is not downloaded. The
+	 *  download and delete mocks change `models`; `words` is what is heard. */
+	dictation?: {
+		models?: Partial<Record<SpeechModelId, SpeechModelState>>;
+		microphones?: Microphone[];
+		unsupported?: string;
+		words?: string;
+		downloadMs?: number;
+	};
 	wslHosts?: string[];
 	hostError?: string;
 	projects?: Project[];
