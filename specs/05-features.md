@@ -839,7 +839,9 @@ For a verified live question show the choices and descriptions in Chat
 custom single-line reply and multiple choices when the question allows
 them. Keep each choice local until the user presses the answer button.
 Advance one question at a time and preserve the CLI's final review when
-it has one. Show the recorded result when it arrives. Preserve the ordinary
+it has one. Show the recorded result when it arrives. Claude Code can show a
+question long before it records it. When the record is missing, read the
+question from the live prompt and offer the same card (ADR-0106). Preserve the ordinary
 message draft throughout. No interactive answers on older pages, unmatched
 prompts, title-only signals, permission requests or sign-in dialogs.
 On interruption or a changed prompt offer Terminal with no automatic retry.
@@ -949,7 +951,7 @@ v1 event viewer:
 
 **Backend.** Chat uses `read_chat`, `read_chat_image`, `send_chat`,
 `chat_question_input`, `chat_image_input` and `list_skills` (ADR-0102, ADR-0103,
-ADR-0104, ADR-0107).
+ADR-0104, ADR-0106, ADR-0107).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed

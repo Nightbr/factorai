@@ -10,7 +10,8 @@ interface Question {
 
 export interface QuestionSet {
 	agent: AgentId;
-	callId: string;
+	/** Null while the CLI has not recorded the question (ADR-0106). */
+	callId: string | null;
 	questions: Question[];
 }
 
@@ -139,6 +140,52 @@ export interface QuestionScreen {
 
 const flat = (s: string) => s.replace(/\s+/g, '');
 const choice = /^(?:([❯›])\s*)?(\d+)\.\s+(?:\[([ ✔])\]\s+)?(.+)$/;
+const OTHER = 'Type something else';
+
+// Claude Code drops hints from the left of its footer in a narrow pane.
+const hints = {
+	claude:
+		/^(?:↑\/↓ to navigate|←\/→ to switch|space to toggle|enter to (?:select|submit|confirm)) ·/,
+	codex: /^tab (?:to add notes|or esc to clear notes)/,
+};
+
+/** The prompt at the bottom of the screen: its title, what is asked, the lines
+ *  from the first choice on, and its key hints. */
+function promptOn(screen: string[], claude: boolean) {
+	const lines = screen.filter((l) => l.trim());
+	const header = claude ? /^Ask(?: ·|\s{2})/ : /^Question \d+\/\d+ \(/;
+	let start = lines.length - 1;
+	while (start >= 0 && !header.test(lines[start].trim())) start--;
+	if (start < 0) return null;
+	const body = lines.slice(start + 1);
+	const hint = claude ? hints.claude : hints.codex;
+	let footer = body.length - 1;
+	while (footer >= 0 && !hint.test(body[footer].trim())) footer--;
+	while (footer > 0 && hint.test(body[footer - 1].trim())) footer--;
+	if (footer < 0) return null;
+	const foot = body
+		.splice(footer)
+		.map((l) => l.trim())
+		.join(' ');
+	const first = body.findIndex((l) => choice.test(l.trim()));
+	if (first < 1) return null;
+	const column = body[first].search(/\d/);
+	return {
+		title: lines[start].trim(),
+		// Claude Code draws a bar beside a long question.
+		asked: body
+			.slice(0, first)
+			.map((l) => l.trim().replace(/^│\s*/, ''))
+			.join(' '),
+		rows: body.slice(first).map((l) => {
+			const text = l.trim();
+			const item = choice.exec(text);
+			// A description can wrap onto a line that starts like a choice.
+			return { text, item: item && (item[1] || l.search(/\d/) <= column) ? item : null };
+		}),
+		hint: foot,
+	};
+}
 
 // Match only the current screen in the existing xterm, including its
 // prompt-specific footer and every numbered option (ADR-0103). Do not
@@ -149,20 +196,9 @@ export function matchQuestion(
 	answers: string[] = [],
 ): QuestionScreen | null {
 	const claude = set.agent === 'claude';
-	const lines = screen.map((l) => l.trim()).filter(Boolean);
-	const header = claude ? /^Ask\s/ : /^Question \d+\/\d+ \(/;
-	let start = lines.length - 1;
-	while (start >= 0 && !header.test(lines[start])) start--;
-	if (start < 0) return null;
-	const title = lines[start];
-	const body = lines.slice(start + 1);
-	const footer = body.findIndex((l) =>
-		claude
-			? l.startsWith('↑/↓ to navigate')
-			: l.startsWith('tab to add notes') || l.startsWith('tab or esc to clear notes'),
-	);
-	if (footer < 0) return null;
-	const hint = body.splice(footer).join(' ');
+	const prompt = promptOn(screen, claude);
+	if (!prompt) return null;
+	const { title, asked, rows, hint } = prompt;
 	if (
 		claude
 			? !hint.endsWith('esc to cancel')
@@ -171,27 +207,22 @@ export function matchQuestion(
 				)
 	)
 		return null;
-	const first = body.findIndex((l) => choice.test(l));
-	if (first < 1) return null;
 	if (
 		claude &&
 		set.questions.length > 1 &&
-		body[first] === '❯ 1. Submit answers' &&
-		body[first + 1] === '2. Cancel'
+		rows[0].text === '❯ 1. Submit answers' &&
+		rows[1]?.text === '2. Cancel'
 	) {
 		if (
 			!title.endsWith('Submit') ||
 			answers.length !== set.questions.length ||
 			set.questions.some((q, i) => !answers[i] || !q.header) ||
-			flat(body.slice(0, first).join(' ')) !==
-				flat(set.questions.map((q, i) => `${q.header}:${answers[i]}`).join(' '))
+			flat(asked) !== flat(set.questions.map((q, i) => `${q.header}:${answers[i]}`).join(' '))
 		)
 			return null;
 		return { index: set.questions.length, focus: 0, checked: [], custom: '' };
 	}
-	const index = set.questions.findIndex(
-		(q) => flat(q.question) === flat(body.slice(0, first).join(' ')),
-	);
+	const index = set.questions.findIndex((q) => flat(q.question) === flat(asked));
 	const q = set.questions[index];
 	if (
 		!q ||
@@ -203,9 +234,7 @@ export function matchQuestion(
 	let focus = -1,
 		custom = '',
 		count = 0;
-	for (let i = first; i < body.length; i++) {
-		const text = body[i];
-		const item = choice.exec(text);
+	for (const { text, item } of rows) {
 		if (!item) {
 			if (claude && q.multiSelect && /^❯\s+(Submit|Next)$/.test(text)) focus = q.options.length + 1;
 			if (!claude && text.startsWith('› ') && count === q.options.length + 1)
@@ -228,7 +257,7 @@ export function matchQuestion(
 			)
 				return null;
 		} else if (claude) {
-			if (label !== 'Type something else') custom = label;
+			if (label !== OTHER) custom = label;
 		} else if (!label.startsWith('None of the above')) return null;
 		count++;
 	}
@@ -238,4 +267,63 @@ export function matchQuestion(
 		return null;
 	if (!claude && hint.startsWith('tab or esc') && !custom) return null;
 	return { index, focus, checked, custom };
+}
+
+interface ReadQuestion {
+	index: number;
+	headers: string[];
+	question: Question;
+}
+
+/** The question Claude Code shows, for when it has not recorded the call yet
+ *  (ADR-0106). `tab` is the highlighted one, or null when there is no row of
+ *  them. Take a complete, untouched prompt or nothing. */
+export function readQuestion(screen: string[], tab: number | null): ReadQuestion | null {
+	const prompt = promptOn(screen, true);
+	if (!prompt?.hint.endsWith('esc to cancel')) return null;
+	const single = /^Ask · (.+)$/.exec(prompt.title);
+	const tabs = single ? [single[1]] : prompt.title.split(/\s{2,}/).slice(1);
+	if (!single && tabs.pop() !== 'Submit') return null;
+	const headers = tabs.map((t) => t.replace(/\s*✔$/, ''));
+	const index = single ? 0 : tab;
+	if (index === null || !headers[index] || headers.length > 6) return null;
+	const items: { label: string; description: string }[] = [];
+	let multiSelect: boolean | null = null;
+	for (const { text, item } of prompt.rows) {
+		const last = items.at(-1);
+		if (item) {
+			const [, , n, check, label] = item;
+			multiSelect ??= check !== undefined;
+			if (Number(n) !== items.length + 1 || multiSelect !== (check !== undefined)) return null;
+			items.push({ label, description: '' });
+		} else if (last) last.description = `${last.description} ${text}`.trim();
+	}
+	// Its own last choice is what tells a question from an approval.
+	if (items.pop()?.label !== OTHER) return null;
+	const found = question({
+		header: headers[index],
+		question: prompt.asked,
+		options: items,
+		multiSelect,
+	});
+	return found && { index, headers, question: found };
+}
+
+/** Claude Code shows one question of a set at a time. Keep those already read,
+ *  and the same object while nothing is new. */
+export function collectQuestion(set: QuestionSet | null, read: ReadQuestion): QuestionSet {
+	const { index, headers, question: found } = read;
+	const known = set?.questions ?? [];
+	const same = known.length === headers.length && known.every((q, i) => q.header === headers[i]);
+	const before = same ? known[index] : null;
+	if (set && before && JSON.stringify(before) === JSON.stringify(found)) return set;
+	const add = !!before && !before.question;
+	return {
+		agent: 'claude',
+		callId: null,
+		questions: headers.map((header, i) => {
+			if (i === index) return found;
+			return add ? known[i] : { header, question: '', options: [], multiSelect: false };
+		}),
+	};
 }

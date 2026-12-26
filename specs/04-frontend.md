@@ -239,6 +239,8 @@ other side (ADR-0098), and dictation is not.
 For interactive questions, match structured options to the currently
 displayed xterm buffer. Inspect it only for a blocking question or the
 image markers on the prompt during an explicit image send (ADR-0104).
+`UnrecordedQuestion` reads the question itself from that buffer when Claude
+Code has not recorded the call after 750 ms (ADR-0106).
 Keep the CLI output in xterm. Retain the last parsed delivery position
 for the lifetime of each route and check it on every input step (ADR-0103).
 Read image previews locally via `read_image` with an 8 MiB cap. Check

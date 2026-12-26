@@ -5,7 +5,7 @@ import { ArrowDown, ChevronUp, Copy, MessageSquare, User } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatLinks, UserMessage } from './ChatLinks';
 import { ChatMarkdown } from './ChatMarkdown';
-import { QuestionCard } from './QuestionCard';
+import { QuestionCard, UnrecordedQuestion } from './QuestionCard';
 import { TaskNotice } from './TaskNotice';
 import { ToolGroup, type ToolEntry } from './ToolActivity';
 import { copy } from './copy';
@@ -212,6 +212,8 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 	const missingQuestion =
 		last?.kind !== 'call' ||
 		(last.name !== 'request_user_input' && last.name !== 'AskUserQuestion');
+	// The backend looks the session up in the index before it takes an answer.
+	const unrecorded = indexed && agent === 'claude' && before === null && missingQuestion;
 	const { refetch } = history;
 	useEffect(() => {
 		if (!indexed || !questionTerminal || !following || before !== null || !missingQuestion) return;
@@ -351,6 +353,13 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 							);
 						})}
 					</ChatLinks>
+					{unrecorded && questionTerminal && (
+						<UnrecordedQuestion
+							key={questionTerminal}
+							sessionId={sessionId}
+							terminalId={questionTerminal}
+						/>
+					)}
 					{before !== null && (
 						<Button
 							className="self-center text-xs"

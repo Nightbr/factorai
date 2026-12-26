@@ -1,6 +1,6 @@
 import type { QuestionInput } from '@factorai/types';
 import type { Terminal } from '@xterm/xterm';
-import { matchQuestion, type QuestionSet, type QuestionScreen } from './questions';
+import { matchQuestion, readQuestion, type QuestionSet, type QuestionScreen } from './questions';
 import { pooledTerminal } from '@components/terminal/Terminal';
 import { afterRedraw } from '@lib/chatTerminal';
 import { cmd, terminalDelivery } from '@lib/tauri';
@@ -18,6 +18,25 @@ function visibleLines(term: Terminal) {
 		{ length: term.rows },
 		(_, i) => buf.getLine(buf.baseY + i)?.translateToString(true) ?? '',
 	);
+}
+
+/** The question on the screen of a CLI that has not recorded it (ADR-0106).
+ *  Only the colours say which tab of several is the current one. */
+export function questionOn(term: Terminal) {
+	const lines = visibleLines(term);
+	const buf = term.buffer.active;
+	let tab: number | null = null;
+	for (let y = lines.length - 1; y >= 0; y--) {
+		if (!/^\s*Ask\s{2}/.test(lines[y])) continue;
+		const line = buf.getLine(buf.baseY + y);
+		for (let x = 0; line && tab === null && x < term.cols; x++) {
+			if (!line.getCell(x)?.isInverse()) continue;
+			const before = line.translateToString(true, 0, x).trim();
+			tab = before.split(/\s{2,}/).length - 1;
+		}
+		break;
+	}
+	return readQuestion(lines, tab);
 }
 
 export function activeScreen({ sessionId, terminalId, set }: ActiveQuestion, answers: string[]) {
