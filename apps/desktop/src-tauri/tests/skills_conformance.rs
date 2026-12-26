@@ -9,7 +9,7 @@
 //! cargo test --test skills_conformance -- --ignored --nocapture
 //! ```
 //!
-//! Last observed green against Claude Code **2.1.358** and Codex **0.179.0**.
+//! Last observed green against Claude Code **2.1.358** and Codex **0.180.0**.
 
 use std::process::Command;
 

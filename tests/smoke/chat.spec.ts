@@ -1,4 +1,3 @@
-import type { Skill } from '@factorai/types';
 import { expect, test, type Page } from '@playwright/test';
 import {
 	FOO_ID,
@@ -649,7 +648,7 @@ test('@smoke @ lookup walks the tree, attaches with Enter and leaves literal tex
 	expect(await calls(page, 'list_dir')).not.toContainEqual({ path: `${root}/vendor`, root });
 });
 
-const skills: Skill[] = [
+const skills = [
 	{
 		name: 'deploy-preview',
 		description: 'Build the branch and post its address.',
@@ -671,7 +670,7 @@ const skills: Skill[] = [
 		aliases: ['review'],
 		source: 'bundled',
 	},
-];
+] satisfies TestFixture['skills'];
 
 async function startWithSkills(
 	page: Page,

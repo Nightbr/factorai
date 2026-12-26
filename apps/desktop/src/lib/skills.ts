@@ -2,7 +2,7 @@ import type { AgentId, Skill } from '@factorai/types';
 
 /** What each CLI wants in front of a skill's name. Codex reads `/name` as a
  *  command and refuses it (F3, ADR-0107). */
-export function skillSigil(agent: AgentId | null) {
+function skillSigil(agent: AgentId | null) {
 	return agent === 'codex' ? '$' : '/';
 }
 
