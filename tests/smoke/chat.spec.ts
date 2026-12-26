@@ -691,7 +691,7 @@ test('@smoke selected source lines become a separate, inclusive draft reference'
 	const editor = page.getByTestId('file-view-editor');
 	await expect(editor.locator('.view-lines')).toContainText('name = "foo"');
 	await editor.locator('.view-line').first().click();
-	await page.keyboard.press('ControlOrMeta+Home');
+	await page.keyboard.press('Home');
 	await page.keyboard.press('Shift+ArrowDown');
 	await page.keyboard.press('Shift+ArrowDown');
 	const add = page.getByTestId('viewer-add-to-claude');
