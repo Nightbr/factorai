@@ -1,13 +1,13 @@
 import type { AgentId, SessionSummary } from '@factorai/types';
 import { Button, Textarea, cn } from '@factorai/ui';
 import { ArrowUp, Paperclip, SquareTerminal } from 'lucide-react';
-import { useLayoutEffect, useRef } from 'react';
+import { type ClipboardEvent, useLayoutEffect, useRef, useState } from 'react';
 import { pooledTerminal } from '@components/terminal/Terminal';
 import { useFileSuggestions } from './useFileSuggestions';
 import { useSkillSuggestions } from './useSkillSuggestions';
 import { useDictation } from './Dictation';
 import { useFileDrop } from './ChatFileDrag';
-import { AttachedFiles, stagePickedFiles } from './AttachedFiles';
+import { AttachedFiles, pastedImages, stagePastedImages, stagePickedFiles } from './AttachedFiles';
 import { useImagePreviews } from './AttachedImage';
 import { pickChatFiles } from '@lib/tauri';
 import { reasonOf } from '@lib/errors';
@@ -57,9 +57,12 @@ export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Pr
 	const dictation = useDictation(sessionId, field);
 	const previewStates = Array.from(previews.values());
 	const invalidImage = previewStates.includes('invalid');
+	// An image is staged a moment after its paste. Enter must not go first.
+	const [pasting, setPasting] = useState(0);
 	const canSend =
 		!reason &&
 		!draft.pending &&
+		!pasting &&
 		!dictation.active &&
 		!invalidImage &&
 		!previewStates.includes('loading') &&
@@ -82,6 +85,20 @@ export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Pr
 			field.current?.focus();
 		} catch (error) {
 			edit(sessionId, { error: reasonOf(error) });
+		}
+	}
+	async function paste(e: ClipboardEvent) {
+		const images = pastedImages(e.clipboardData);
+		if (!images.length) return;
+		e.preventDefault();
+		if (draft.pending) return;
+		setPasting((n) => n + 1);
+		try {
+			await stagePastedImages(sessionId, images);
+		} catch (error) {
+			edit(sessionId, { error: reasonOf(error) });
+		} finally {
+			setPasting((n) => n - 1);
 		}
 	}
 	function submit() {
@@ -184,6 +201,7 @@ export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Pr
 						files.onChange(e.currentTarget);
 						skills.onChange(e.currentTarget);
 					}}
+					onPaste={(e) => void paste(e)}
 					onKeyDown={(e) => {
 						if (
 							e.nativeEvent.isComposing ||

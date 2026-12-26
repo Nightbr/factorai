@@ -2,7 +2,7 @@
 //! stays put while the agent appends, unlike a count from the end.
 use std::fmt::Write as _;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Seek, SeekFrom};
+use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write as _};
 use std::path::{Component, Path};
 
 use base64::engine::general_purpose::STANDARD as B64;
@@ -26,6 +26,8 @@ const PAGE: usize = 24;
 const ROWS: usize = 96;
 const TEXT: usize = 16 * 1024;
 const MAX_IMAGE: u64 = 8 * 1024 * 1024;
+/// Where pasted images wait to be sent, in the app's data directory.
+pub const PASTED_IMAGES: &str = "pasted-images";
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -115,6 +117,43 @@ impl ChatImageBatch {
 			}
 		}
 		Ok(step)
+	}
+}
+
+/// Give an image from the clipboard the file both CLIs need (ADR-0109).
+/// Readable by this user alone, as a screenshot can show anything.
+pub fn save_pasted_image(dir: &Path, base64: &str) -> AppResult<String> {
+	let invalid = || AppError::InvalidInput("Paste a PNG, JPEG or WebP image up to 8 MiB.".into());
+	if base64.len() as u64 > MAX_IMAGE.div_ceil(3) * 4 {
+		return Err(invalid());
+	}
+	let bytes = B64.decode(base64).map_err(|_| invalid())?;
+	let suffix = match super::files::sniff_image_mime(&bytes) {
+		Some("image/png") => ".png",
+		Some("image/jpeg") => ".jpg",
+		Some("image/webp") => ".webp",
+		_ => return Err(invalid()),
+	};
+	if bytes.len() as u64 > MAX_IMAGE {
+		return Err(invalid());
+	}
+	std::fs::create_dir_all(dir)?;
+	let mut file = tempfile::Builder::new().prefix("pasted-").suffix(suffix).tempfile_in(dir)?;
+	file.write_all(&bytes)?;
+	let (_, path) = file.keep().map_err(|e| AppError::Io(e.to_string()))?;
+	path.into_os_string().into_string().map_err(|_| invalid())
+}
+
+/// Remove pasted images over a day old. A draft lives in the window, which can
+/// outlast this process on a remote host, so a recent one may still be staged
+/// (ADR-0109).
+pub fn sweep_pasted_images(dir: &Path) {
+	const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
+	for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+		let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
+		if age.is_some_and(|age| age > DAY) {
+			let _ = std::fs::remove_file(entry.path());
+		}
 	}
 }
 
@@ -331,8 +370,26 @@ fn embedded(block: &Value) -> Option<&str> {
 	}
 }
 
-fn images(output: &Value) -> impl Iterator<Item = &str> {
-	output.as_array().into_iter().flatten().filter_map(embedded)
+fn images(content: &Value) -> impl Iterator<Item = &str> {
+	content.as_array().into_iter().flatten().filter_map(embedded)
+}
+
+/// What reaches Claude Code while it works is an attachment and never becomes
+/// a turn. `isMeta` marks what other agents and the CLI itself put there.
+fn queued(record: &Value, rollout: bool) -> Option<&Value> {
+	Some(&record["attachment"]).filter(|a| {
+		!rollout
+			&& record["type"] == "attachment"
+			&& a["type"] == "queued_command"
+			&& a["isMeta"] != true
+			&& matches!(a["origin"]["kind"].as_str(), Some("human" | "task-notification"))
+	})
+}
+
+/// What a message says: text, or blocks that can hold images.
+fn content_of(record: &Value, rollout: bool) -> &Value {
+	let message = &record[if rollout { "payload" } else { "message" }]["content"];
+	queued(record, rollout).map_or(message, |a| &a["prompt"])
 }
 
 // Only visible message blocks belong in Chat. Unknown blocks may carry
@@ -413,25 +470,12 @@ fn marked_turn(text: &str, origin: &Value) -> Option<(Kind, String)> {
 fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 	let Ok(record) = serde_json::from_slice::<Value>(line) else { return vec![] };
 	let msg = &record[if rollout { "payload" } else { "message" }];
-	// What reaches Claude Code while it works is an attachment and never becomes
-	// a turn. `isMeta` marks what other agents and the CLI itself put there.
-	let queued = Some(&record["attachment"]).filter(|a| {
-		!rollout
-			&& record["type"] == "attachment"
-			&& a["type"] == "queued_command"
-			&& a["isMeta"] != true
-			&& matches!(a["origin"]["kind"].as_str(), Some("human" | "task-notification"))
-	});
-	let content = queued.map_or(&msg["content"], |a| &a["prompt"]);
+	let queued = queued(&record, rollout);
+	let content = content_of(&record, rollout);
 	let mut rows = Vec::new();
 	let mut add = |kind, text: String, name: &Value, id: &Value, failed| {
 		let image_count = match kind {
-			Kind::User => content.as_array().map_or(0, |blocks| {
-				blocks
-					.iter()
-					.filter(|b| matches!(b["type"].as_str(), Some("image" | "input_image")))
-					.count()
-			}),
+			Kind::User => images(content).count(),
 			Kind::Result => images(output_of(&record, rollout, id)).count(),
 			_ => 0,
 		};
@@ -489,8 +533,9 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 		_ if queued.is_some() => Kind::User,
 		_ => return rows,
 	};
-	let text = visible_text(content, false);
-	if kind == Kind::User {
+	let user = kind == Kind::User;
+	let text = visible_text(content, user);
+	if user {
 		if rollout && codex::is_injected_context(&text) {
 			return rows;
 		}
@@ -515,7 +560,7 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			return rows;
 		}
 	}
-	if !text.trim().is_empty() {
+	if !text.trim().is_empty() || (user && images(content).next().is_some()) {
 		add(kind, text, &Value::Null, &Value::Null, false);
 	}
 	if let Some(blocks) = content.as_array() {
@@ -593,8 +638,8 @@ fn read_window(file: &mut File, rollout: bool, end: u64, window: u64) -> AppResu
 	Ok(ChatPage { rows, before: (cursor > 0).then_some(cursor), skipped })
 }
 
-/// One image a tool returned, as a `data:` URL. The page only counts them, so
-/// this runs when the reader opens the row (F3). `key` is the row's own.
+/// One image of a human's message or a tool's result, as a `data:` URL. The
+/// page only counts them, so each is read on its own (F3). `key` is the row's.
 pub fn read_image(path: &Path, rollout: bool, key: &str, index: usize) -> AppResult<String> {
 	let missing = || AppError::NotFound("this image in the transcript".into());
 	let offset =
@@ -605,11 +650,15 @@ pub fn read_image(path: &Path, rollout: bool, key: &str, index: usize) -> AppRes
 	BufReader::new(file).take(RECORD).read_until(b'\n', &mut line)?;
 	let row = project(&line, offset, rollout)
 		.into_iter()
-		.find(|row| row.kind == Kind::Result && row.key == key)
+		.find(|row| matches!(row.kind, Kind::User | Kind::Result) && row.key == key)
 		.ok_or_else(missing)?;
 	let record: Value = serde_json::from_slice(&line)?;
-	let output = output_of(&record, rollout, &row.call_id.into());
-	let data = images(output).nth(index).ok_or_else(missing)?;
+	let content = if row.kind == Kind::User {
+		content_of(&record, rollout)
+	} else {
+		output_of(&record, rollout, &row.call_id.into())
+	};
+	let data = images(content).nth(index).ok_or_else(missing)?;
 	// The bytes name the format, not the label beside them. 24 characters hold
 	// every signature.
 	let head = data.get(..24).and_then(|head| B64.decode(head).ok()).unwrap_or_default();
@@ -893,14 +942,14 @@ mod tests {
 		};
 		let rows = message(json!([
 			{"type":"input_text","text":"Describe this"},
-			{"type":"image","source":{"data":"image data"}},
+			{"type":"image","source":{"type":"url","url":"https://invalid.test/a.png"}},
 			{"type":"thinking","text":"private reasoning"},
 			{"type":"unknown","text":"internal"},
 		]));
 		assert_eq!(rows[0].text, "Describe this\n[Image]");
 		let labelled = message(json!([
 			{"type":"input_text","text":"<image name=[Image #1] path=\"/tmp/clipboard.png\">"},
-			{"type":"input_image","image_url":"private"},
+			{"type":"input_image","image_url":"data:image/png;base64,private"},
 			{"type":"input_text","text":"</image>"},
 			{"type":"input_text","text":"[Image #1] Describe this"}
 		]));
@@ -1175,6 +1224,106 @@ mod tests {
 		assert_eq!(rows[0].text, "Script completed\n[Image]");
 		assert_eq!(rows[0].image_count, Some(1));
 		assert_eq!(read_image(rollout.path(), true, &rows[0].key, 0)?, shot);
+		Ok(())
+	}
+
+	#[test]
+	fn an_image_the_human_sent_is_counted_and_read_on_its_own() -> AppResult<()> {
+		let png = B64.encode(b"\x89PNG\r\n\x1a\n0123456789");
+		let jpeg = B64.encode(b"\xff\xd8\xff\xe00123456789abcdef");
+		let image = |data: &str| json!({"type":"image","source":{"type":"base64","data":data}});
+		let text = |text: &str| json!({"type":"text","text":text});
+		let user =
+			|content: Value| json!({"type":"user","message":{"role":"user","content":content}});
+		let mut file = tempfile::NamedTempFile::new()?;
+		for record in [
+			user(json!([text("Like this [Image #1] or [Image #2]"), image(&png), image(&jpeg)])),
+			user(json!([image(&png)])),
+			json!({"type":"attachment","attachment":{"type":"queued_command",
+				"origin":{"kind":"human"},"prompt":[text("And this [Image #3]"), image(&jpeg)]}}),
+			user(json!([text("<command-name>/review</command-name>"), image(&png)])),
+		] {
+			writeln!(file, "{record}")?;
+		}
+		let rows = read(file.path(), false, None)?.rows;
+		let seen: Vec<_> = rows.iter().map(|r| (&r.kind, r.text.as_str(), r.image_count)).collect();
+		assert_eq!(
+			seen,
+			[
+				(&Kind::User, "Like this [Image #1] or [Image #2]", Some(2)),
+				(&Kind::User, "", Some(1)),
+				(&Kind::User, "And this [Image #3]", Some(1)),
+				(&Kind::User, "/review", Some(1)),
+			]
+		);
+		let png = format!("data:image/png;base64,{png}");
+		let jpeg = format!("data:image/jpeg;base64,{jpeg}");
+		for (row, index, url) in
+			[(0, 0, &png), (0, 1, &jpeg), (1, 0, &png), (2, 0, &jpeg), (3, 0, &png)]
+		{
+			assert_eq!(&read_image(file.path(), false, &rows[row].key, index)?, url);
+		}
+		assert!(matches!(
+			read_image(file.path(), false, &rows[1].key, 1),
+			Err(AppError::NotFound(_))
+		));
+
+		let mut rollout = tempfile::NamedTempFile::new()?;
+		let message = json!({"type":"message","role":"user","content":[
+			{"type":"input_text","text":"<image name=[Image #1] path=\"/tmp/clipboard.png\">"},
+			{"type":"input_image","image_url":png},
+			{"type":"input_text","text":"</image>"},
+			{"type":"input_text","text":"[Image #1] Describe this"}
+		]});
+		writeln!(rollout, "{}", json!({"type":"response_item","payload":message}))?;
+		let rows = read(rollout.path(), true, None)?.rows;
+		assert_eq!(
+			(rows[0].text.as_str(), rows[0].image_count),
+			("[Image #1] Describe this", Some(1))
+		);
+		assert_eq!(read_image(rollout.path(), true, &rows[0].key, 0)?, png);
+		Ok(())
+	}
+
+	#[test]
+	fn a_pasted_image_becomes_a_file_the_cli_can_load() -> AppResult<()> {
+		let data = tempfile::tempdir()?;
+		let dir = data.path().join(PASTED_IMAGES);
+		let png = b"\x89PNG\r\n\x1a\n0123456789";
+		let first = save_pasted_image(&dir, &B64.encode(png))?;
+		assert_eq!(std::fs::read(&first)?, png);
+		assert!(first.ends_with(".png"));
+		#[cfg(unix)]
+		{
+			use std::os::unix::fs::PermissionsExt;
+			assert_eq!(std::fs::metadata(&first)?.permissions().mode() & 0o777, 0o600);
+		}
+		// The same picture pasted twice is two attachments.
+		let second = save_pasted_image(&dir, &B64.encode(png))?;
+		assert_ne!(first, second);
+		let batch = ChatImageBatch {
+			images: vec![ChatImage { path: first.clone(), external: true }],
+			text: String::new(),
+			mentions: vec![],
+			staged: 0,
+		};
+		assert!(batch.step(data.path())?.starts_with("\x1b[200~\""));
+
+		let mut large = png.to_vec();
+		large.resize(MAX_IMAGE as usize, 0);
+		save_pasted_image(&dir, &B64.encode(&large))?;
+		large.push(0);
+		for refused in [B64.encode(&large), B64.encode(b"GIF89a"), "not base64".into()] {
+			assert!(matches!(save_pasted_image(&dir, &refused), Err(AppError::InvalidInput(_))));
+		}
+		assert_eq!(std::fs::read_dir(&dir)?.count(), 3);
+
+		let old = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 60 * 60);
+		File::options().write(true).open(&first)?.set_modified(old)?;
+		sweep_pasted_images(&dir);
+		assert!(!Path::new(&first).exists());
+		assert!(Path::new(&second).exists());
+		sweep_pasted_images(&data.path().join("missing"));
 		Ok(())
 	}
 

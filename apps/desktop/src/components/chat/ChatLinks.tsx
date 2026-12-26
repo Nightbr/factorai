@@ -1,6 +1,6 @@
+import type { ChatRow } from '@factorai/types';
 import { Button } from '@factorai/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { Image as ImageIcon } from 'lucide-react';
 import { createContext, useContext, type ReactNode } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
 import { ReplyLink } from '@components/session/UnreadReply';
@@ -15,6 +15,7 @@ import {
 	resolvePath,
 	samePath,
 } from '@lib/paths';
+import { SentImage } from './SentImage';
 import { chatDirectory } from './chatDirectory';
 
 interface Target {
@@ -105,13 +106,22 @@ export function ChatLink({ href, children }: { href?: string; children?: ReactNo
 	);
 }
 
-export function UserMessage({ text, imageCount = 0 }: { text: string; imageCount?: number }) {
+export function UserMessage({ sessionId, row }: { sessionId: string; row: ChatRow }) {
 	const links = useContext(Links);
-	// Only replace the leading CLI markers when the transcript confirms
-	// the same number of attached images. Literal examples stay intact.
-	const prefix = imageCount ? /^(?:\[Image #\d+\][ \t]*)+/.exec(text)?.[0] : null;
-	const images = prefix && prefix.split('[Image #').length === imageCount + 1 ? imageCount : 0;
-	const lines = (images && prefix ? text.slice(prefix.length) : text).split('\n');
+	const { text, imageCount = 0 } = row;
+	// The CLI puts a marker where each image was attached. Leading ones only
+	// repeat the images above. One inside a sentence is part of it, so it stays
+	// and the image carries its name. Literal examples stay intact.
+	const prefix = imageCount ? (/^(?:\[Image #\d+\][ \t]*)+/.exec(text)?.[0] ?? '') : '';
+	const leading = prefix.split('[Image #').length === imageCount + 1;
+	// Images are recorded in the order of their numbers, not of the sentence.
+	const numbers = [...new Set(Array.from(text.matchAll(/\[Image #(\d+)\]/g), (m) => +m[1]))];
+	numbers.sort((a, b) => a - b);
+	const images = Array.from({ length: imageCount }, (_, index) => {
+		if (numbers.length === imageCount) return `Image #${numbers[index]}`;
+		return imageCount > 1 ? `Image (${index + 1} of ${imageCount})` : 'Image';
+	});
+	const lines = (leading ? text.slice(prefix.length) : text).split('\n');
 	const files: { label: string; target: Target }[] = [];
 	while (links && lines.length && files.length < 32) {
 		const label = lines[lines.length - 1];
@@ -123,11 +133,18 @@ export function UserMessage({ text, imageCount = 0 }: { text: string; imageCount
 	}
 	return (
 		<>
-			{images > 0 && (
-				<span className="inline-flex items-center gap-1.5 rounded border border-border bg-card px-1.5 py-0.5 text-xs text-secondary-foreground">
-					<ImageIcon className="size-3.5" aria-hidden />
-					{images === 1 ? '1 image' : `${images} images`}
-				</span>
+			{images.length > 0 && (
+				<div className="mt-1.5 mb-2 flex flex-wrap gap-1.5">
+					{images.map((name, index) => (
+						<SentImage
+							key={name}
+							sessionId={sessionId}
+							rowKey={row.key}
+							index={index}
+							name={name}
+						/>
+					))}
+				</div>
 			)}
 			{lines.some(Boolean) && (
 				<p className="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{lines.join('\n')}</p>

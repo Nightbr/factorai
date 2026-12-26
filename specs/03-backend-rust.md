@@ -250,10 +250,10 @@ get_session_tail(session_id: String, limit: usize) -> SessionPage
 // what the human's own command printed. task is on a background task's notice:
 // completed, failed, stopped, or update for one that has not ended.
 // Claude's queued_command attachments, from the human or a task, are rows too.
-// Surface public text blocks only. On user rows with attached images,
-// imageCount counts image blocks. On a result it counts the images the
-// transcript holds, which leave no placeholder in the text. Never return the
-// image contents here: read_chat_image does, one at a time.
+// Surface public text blocks only. On user rows and results, imageCount counts
+// the images the transcript holds, which leave no placeholder in the text. A
+// user row can be images alone, with no text. Never return the image contents
+// here: read_chat_image does, one at a time.
 // A page holds up to 24 messages and 96 rows, tool calls included. A row's
 // text is at most 16 KiB. A longer JSON input has its long fields shortened,
 // so it still parses. failed is Claude's is_error, or what the head of a Codex
@@ -262,11 +262,16 @@ get_session_tail(session_id: String, limit: usize) -> SessionPage
 // Resolve the indexed file by id. Bound bytes read and text returned. A 1 MiB
 // window with no rows in it widens, up to 16 MiB.
 read_chat(session_id: String, before: Option<u64>) -> ChatPage
-// F3. One image of a result row, as a data: URL. key is the row's, index its
+// F3. One image of a user or result row, as a data: URL. key is the row's, index its
 // place among that row's images. Reads one record, at most 16 MiB. The type
 // comes from the image's own bytes. Anything but a format the viewer shows is
 // InvalidInput, and a row or an index with no image is NotFound.
 read_chat_image(session_id: String, key: String, index: usize) -> String
+// F3, ADR-0109. Write a pasted image to pasted-images/ in the data directory,
+// readable by the user alone, and answer with its absolute path. InvalidInput
+// unless its bytes are a PNG, JPEG or WebP up to 8 MiB. A launch removes the
+// ones over a day old.
+save_pasted_image(base64: String) -> String
 // SessionSummary also carries `worktree` (F21) — the checkout the agent last
 // signalled, LEFT JOINed from `session_worktrees`. Joined into the list rather
 // than fetched per session: the sidebar draws a mark from it on every row, and

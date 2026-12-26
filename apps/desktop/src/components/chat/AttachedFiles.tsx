@@ -31,6 +31,44 @@ export function stagePickedFiles(id: string, root: string, paths: string[]) {
 	useChatStore.getState().attach(id, mentions);
 }
 
+/** The images of a paste, or none when it should go in as text. An app that
+ *  copies text can add a picture of it, so text wins. */
+export function pastedImages(data: DataTransfer) {
+	if (data.getData('text/plain')) return [];
+	// The clipboard can offer one picture in several formats, and the webview
+	// calls each of them "image". Files keep their own names.
+	let picture = false;
+	return Array.from(data.files).filter((file) => {
+		if (!file.type.startsWith('image/')) return false;
+		if (!/^image\.\w+$/.test(file.name)) return true;
+		const first = !picture;
+		picture = true;
+		return first;
+	});
+}
+
+/** Stage images from the clipboard. The CLI loads an image from a path, so
+ *  each one becomes a file first (ADR-0109). */
+export async function stagePastedImages(id: string, images: File[]) {
+	const mentions = [];
+	for (const image of images) {
+		// Refuse before reading. Rust checks the format and the size again.
+		if (image.size > 8 * 1024 * 1024)
+			throw new Error('Paste a PNG, JPEG or WebP image up to 8 MiB.');
+		mentions.push({ path: await cmd.savePastedImage(await base64Of(image)), externalImage: true });
+	}
+	useChatStore.getState().attach(id, mentions);
+}
+
+function base64Of(blob: Blob) {
+	return new Promise<string>((resolve, reject) => {
+		const reader = new FileReader();
+		reader.onload = () => resolve(String(reader.result).split(',')[1] ?? '');
+		reader.onerror = () => reject(new Error('Could not read the clipboard image.'));
+		reader.readAsDataURL(blob);
+	});
+}
+
 export function AttachedFiles({
 	sessionId,
 	root,

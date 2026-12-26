@@ -525,6 +525,88 @@ test('@smoke dropped and picked images preview locally and wait for each live pa
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 });
 
+async function paste(page: Page, files: { name: string; type: string }[], text = '') {
+	return page.getByRole('textbox', { name: 'Message' }).evaluate(
+		(el, { files, text }) => {
+			const png =
+				'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+			const bytes = Uint8Array.from(atob(png), (c) => c.charCodeAt(0));
+			const data = new DataTransfer();
+			for (const { name, type } of files) data.items.add(new File([bytes], name, { type }));
+			if (text) data.setData('text/plain', text);
+			// False when the composer took the paste.
+			return el.dispatchEvent(
+				new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+			);
+		},
+		{ files, text },
+	);
+}
+
+test('@smoke a pasted image is attached once and sent as a file', async ({ page }) => {
+	await start(page);
+	await status(page);
+	await imagePrompt(page, '❯ ', 100);
+	// One picture in two formats, as GTK apps offer it.
+	const taken = await paste(page, [
+		{ name: 'image.png', type: 'image/png' },
+		{ name: 'image.jpeg', type: 'image/jpeg' },
+	]);
+	expect(taken).toBe(false);
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await expect(files.getByRole('listitem')).toHaveCount(1);
+	await expect(files.getByRole('button', { name: /^Preview pasted-/ })).toBeEnabled();
+	expect(await calls(page, 'save_pasted_image')).toHaveLength(1);
+	// Copied files keep their own names, so each is an attachment.
+	await paste(page, [
+		{ name: 'before.png', type: 'image/png' },
+		{ name: 'after.png', type: 'image/png' },
+		{ name: 'notes.pdf', type: 'application/pdf' },
+	]);
+	await expect(files.getByRole('listitem')).toHaveCount(3);
+	await files
+		.getByRole('button', { name: /^Remove/ })
+		.last()
+		.click();
+	await files
+		.getByRole('button', { name: /^Remove/ })
+		.last()
+		.click();
+
+	await page.getByRole('button', { name: 'Send', exact: true }).click();
+	const steps = () => calls(page, 'chat_image_input');
+	await expect.poll(steps).toHaveLength(1);
+	const [{ batch }] = (await steps()) as { batch: { images: unknown[] } }[];
+	expect(batch.images).toEqual([
+		{ path: expect.stringMatching(/\/pasted-images\/pasted-.+\.png$/), external: true },
+	]);
+});
+
+test('@smoke pasted text stays text and an unusable image keeps the draft', async ({ page }) => {
+	await start(page);
+	await status(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await field.fill('Keep this draft');
+	// A spreadsheet copies its cells and a picture of them.
+	const image = { name: 'image.png', type: 'image/png' };
+	expect(await paste(page, [image], 'A1\tB1')).toBe(true);
+	expect(await paste(page, [{ name: 'notes.pdf', type: 'application/pdf' }])).toBe(true);
+	expect(await calls(page, 'save_pasted_image')).toHaveLength(0);
+	await page.evaluate(() => {
+		const large = new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'a.png', { type: 'image/png' });
+		const data = new DataTransfer();
+		data.items.add(large);
+		document.activeElement?.dispatchEvent(
+			new ClipboardEvent('paste', { clipboardData: data, bubbles: true, cancelable: true }),
+		);
+	});
+	await expect(page.getByText('Paste a PNG, JPEG or WebP image up to 8 MiB.')).toBeVisible();
+	expect(await calls(page, 'save_pasted_image')).toHaveLength(0);
+	await expect(field).toHaveValue('Keep this draft');
+	await expect(page.getByRole('list', { name: 'Attached references' })).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+});
+
 test('@smoke a damaged image blocks Send until removed and keeps the text', async ({ page }) => {
 	await start(page);
 	await status(page);
@@ -621,21 +703,50 @@ test('@smoke background tasks that end while the agent works say how, inside its
 	await expect(agent.getByText('Claude Code', { exact: true })).toHaveCount(2);
 });
 
-test('@smoke history counts attached images without reading files or changing literal labels', async ({
+test('@smoke history shows the images a message was sent with and keeps literal labels', async ({
 	page,
 }) => {
 	const data = fixture();
+	const shot = data.images?.[`${root}/logo.png`];
+	if (!shot) throw new Error('Missing fixture image');
+	const url = `data:${shot.mime};base64,${shot.base64}`;
 	data.chatPages[session].rows = [
 		{ ...row('1', 'user', '[Image #1] [Image #2] Compare the two.'), imageCount: 2 },
 		row('2', 'user', '[Image #1] is an example.'),
+		{ ...row('3', 'user', 'The footer [Image #4] moves here [Image #3]'), imageCount: 2 },
+		{ ...row('4', 'user', ''), imageCount: 1 },
 	];
-	await installMockBridge(page, data);
+	await installMockBridge(page, {
+		...data,
+		chatImages: { '1:0': url, '1:1': url, '3:0': url, '4:0': url },
+	});
 	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
 	await showView(page, 'Chat');
 	const chat = page.getByRole('region', { name: 'Conversation' });
-	await expect(chat.getByText('2 images', { exact: true })).toBeVisible();
+	const message = chat.getByRole('article', { name: 'You' });
+	const previews = message.getByRole('button', { name: /^Preview/ });
+	await expect(previews).toHaveCount(5);
+	await expect(previews.nth(0).locator('img')).toHaveAttribute('src', url);
 	await expect(chat.getByText('Compare the two.', { exact: true })).toBeVisible();
 	await expect(chat.getByText('[Image #1] is an example.', { exact: true })).toBeVisible();
+	await expect(message.nth(1).getByRole('button', { name: /^Preview/ })).toHaveCount(0);
+
+	// A marker inside a sentence stays, and names its image. One that cannot
+	// load says so in a frame of the same size.
+	const inline = message.nth(2);
+	await expect(inline.getByText('The footer [Image #4] moves here [Image #3]')).toBeVisible();
+	await expect(inline.getByRole('button', { name: 'Preview Image #4' })).toHaveText(
+		'Cannot load image',
+	);
+	const sizes = await previews.evaluateAll((all) =>
+		all.map((el) => [el.offsetWidth, el.offsetHeight].join()),
+	);
+	expect(new Set(sizes).size).toBe(1);
+	await inline.getByRole('button', { name: 'Preview Image #3' }).click();
+	const dialog = page.getByRole('dialog', { name: 'Image #3' });
+	await expect(dialog.getByRole('img', { name: 'Image #3' })).toHaveAttribute('src', url);
+	await page.keyboard.press('Escape');
+	await expect(message.nth(3).getByRole('button', { name: 'Preview Image' })).toBeEnabled();
 	expect(await calls(page, 'read_image')).toHaveLength(0);
 });
 

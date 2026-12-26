@@ -280,6 +280,7 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		"read_chat_image" => to_value(
 			sessions::read_chat_image(s, arg!("sessionId"), arg!("key"), arg!("index")).await?,
 		)?,
+		"save_pasted_image" => to_value(sessions::save_pasted_image(s, arg!("base64")).await?)?,
 		"get_session_tail" => {
 			to_value(sessions::get_session_tail(s, arg!("sessionId"), arg!("limit")).await?)?
 		}

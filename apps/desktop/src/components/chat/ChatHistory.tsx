@@ -69,11 +69,13 @@ function toBlocks(rows: ChatRow[]): Block[] {
 }
 
 const Message = memo(function Message({
+	sessionId,
 	row,
 	agent,
 	continued,
 	activity,
 }: {
+	sessionId: string;
 	row: ChatRow;
 	agent: AgentId | null;
 	/** The agent spoke last, so its name is already above. */
@@ -144,11 +146,7 @@ const Message = memo(function Message({
 					<Copy />
 				</IconButton>
 			</div>
-			{user ? (
-				<UserMessage text={row.text} imageCount={row.imageCount} />
-			) : (
-				<ChatMarkdown text={row.text} />
-			)}
+			{user ? <UserMessage sessionId={sessionId} row={row} /> : <ChatMarkdown text={row.text} />}
 			{row.truncated && (
 				<p className="text-muted-foreground text-xs">
 					Message truncated. Open Terminal for the full text.
@@ -319,6 +317,7 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 								return (
 									<Message
 										key={block.key}
+										sessionId={sessionId}
 										agent={agent}
 										row={block.message}
 										continued={block.continued}

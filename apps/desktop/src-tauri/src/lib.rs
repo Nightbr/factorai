@@ -77,6 +77,9 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 	// window must not wait on `~/.zshrc`. See `services::shell_path`.
 	services::shell_path::warm();
 
+	let pasted = data_dir.join(services::chat::PASTED_IMAGES);
+	std::thread::spawn(move || services::chat::sweep_pasted_images(&pasted));
+
 	// Anything we left behind last time. A SIGKILL leaves an IDE lockfile
 	// pointing at a port nothing is listening on, which is ADR-0005's
 	// orphan problem on a surface where it is inert rather than dangerous
@@ -364,6 +367,7 @@ pub fn run() {
 		commands::sessions::get_session_tail,
 		commands::sessions::read_chat,
 		commands::sessions::read_chat_image,
+		commands::sessions::save_pasted_image,
 		commands::sessions::session_transcript_path,
 		commands::sessions::search_sessions,
 		commands::sessions::set_session_pinned,
