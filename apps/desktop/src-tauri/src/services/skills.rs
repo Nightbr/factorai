@@ -1,4 +1,4 @@
-//! The skills a session can run, as its own CLI lists them (F3, ADR-0106).
+//! The skills a session can run, as its own CLI lists them (F3, ADR-0107).
 //!
 //! Each CLI answers this without a prompt: Claude Code on the control channel
 //! of its stream-json mode, Codex over `app-server`. One short-lived process
@@ -139,7 +139,7 @@ type Protocol = (Vec<&'static str>, Vec<Value>, Reader);
 
 /// Hooks and MCP servers stay off: a list must not run what a session start
 /// runs. **It still loads the project's settings without a trust dialog**, so
-/// only an agent that is past its own may be asked (ADR-0106).
+/// only an agent that is past its own may be asked (ADR-0107).
 fn claude() -> Protocol {
 	let request = |id: &str, subtype: &str| json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } });
 	(

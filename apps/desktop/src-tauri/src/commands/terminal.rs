@@ -136,7 +136,7 @@ pub async fn send_chat(
 	off_main(move || terminals.send_chat(&id, &session_id, &text, &mentions)).await
 }
 
-/// Starts a process and waits for its answer (F3, ADR-0106).
+/// Starts a process and waits for its answer (F3, ADR-0107).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn list_skills(
 	state: State<'_, AppState>,

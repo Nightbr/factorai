@@ -1131,7 +1131,7 @@ impl TerminalManager {
 		}
 	}
 
-	/// The skills this session can run, from its own CLI (F3, ADR-0106).
+	/// The skills this session can run, from its own CLI (F3, ADR-0107).
 	///
 	/// **Only for an agent past its startup dialogs.** The process that answers
 	/// loads the folder's settings without asking whether to trust it, and those
@@ -4644,7 +4644,7 @@ mod tests {
 		Ok(())
 	}
 
-	/// ADR-0106. The stub answers with its own directory and store, so the test
+	/// ADR-0107. The stub answers with its own directory and store, so the test
 	/// sees what a real CLI would load from.
 	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 	#[cfg(unix)]

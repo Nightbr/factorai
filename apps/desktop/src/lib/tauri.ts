@@ -163,7 +163,7 @@ export const cmd = {
 	listSessions: (projectId: string) => invoke<SessionSummary[]>('list_sessions', { projectId }),
 	readChat: (sessionId: string, before: number | null) =>
 		invoke<ChatPage>('read_chat', { sessionId, before }),
-	/** The skills a running session can call, from its own CLI (F3, ADR-0106).
+	/** The skills a running session can call, from its own CLI (F3, ADR-0107).
 	 *  Starts a process, so ask once and cache. Rejects for a session that is
 	 *  not running or has not reached its first prompt. */
 	listSkills: (sessionId: string) => invoke<Skill[]>('list_skills', { sessionId }),

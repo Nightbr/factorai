@@ -34,7 +34,7 @@ interface Options {
 	text: string;
 }
 
-/** Completes a skill's name in the composer (F3, ADR-0106). */
+/** Completes a skill's name in the composer (F3, ADR-0107). */
 export function useSkillSuggestions({ sessionId, session, agent, running, field, text }: Options) {
 	const id = useId();
 	const [lookup, setLookup] = useState<Lookup | null>(null);

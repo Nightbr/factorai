@@ -87,7 +87,7 @@ export interface TestFixture {
 	sessionPages?: Record<string, SessionPage>;
 	chatPages?: Record<string, ChatPage>;
 	chatFailure?: string;
-	/** What the session's CLI lists for the composer (F3, ADR-0106).
+	/** What the session's CLI lists for the composer (F3, ADR-0107).
 	 *  `'pending'` never answers. */
 	skills?: Skill[] | 'pending';
 	terminalSpawnId?: TerminalId;

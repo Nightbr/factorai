@@ -5718,12 +5718,12 @@ routines while writing one.
   "(app default)" beside it — the number in the box is the one that will be used,
   and editing it is what makes it this routine's own.
 - **The skills list sits beside the prompt field.** Clicking a skill inserts
-  `/name` at the cursor. The names and descriptions come from the CLI, as in Chat
-  (ADR-0107), once this editor can tell that the project's folder is trusted.
-  The descriptions are
-  the point: the question a routine author has is *what can I call from here*,
-  not how to save keystrokes. A `/`-triggered autocomplete inside the textarea
-  is a later improvement, tracked, and deliberately not the first version.
+  `/name` at the cursor. The names and descriptions come from the CLI, as in
+  Chat (ADR-0107), once this editor can tell that the project's folder is
+  trusted. The descriptions are the point: the question a routine author has is
+  *what can I call from here*, not how to save keystrokes. A `/`-triggered
+  autocomplete inside the textarea is a later improvement, tracked, and
+  deliberately not the first version.
 - **Three switches**: enabled, catch-up with its window, and *Open in a tab*.
   Catch-up has an **app-wide default in settings** (a `SettingRow` in F11's
   modal, stored in the SQLite `settings` table because Rust reads it — ADR-0013)

@@ -1,5 +1,5 @@
 //! Do the real CLIs still list their skills the way `services::skills` asks?
-//! (F3, ADR-0106.)
+//! (F3, ADR-0107.)
 //!
 //! Neither protocol is one we own, so nothing in CI can prove either holds.
 //! `#[ignore]` because it needs both CLIs. It sends no prompt, needs no login

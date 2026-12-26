@@ -46,7 +46,7 @@ export const queryKeys = {
 	/** Every session and routine in the workspace, for the command palette
 	 *  (F32). Fetched when the palette opens, not polled. */
 	paletteItems: () => ['palette-items'] as const,
-	/** What the Chat composer offers for `/` (F3, ADR-0106). Sessions of one
+	/** What the Chat composer offers for `/` (F3, ADR-0107). Sessions of one
 	 *  agent, profile and folder share an entry. One the index has not seen yet
 	 *  says neither, so it has its own. */
 	skills: (agent: AgentId | null, sessionId: string, session?: SessionSummary) =>
