@@ -768,6 +768,29 @@ test('@smoke Codex opens the skills with / or $ and always gets $name', async ({
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
 });
 
+test('@smoke typing on after a choice stays in place when a frame is late', async ({ page }) => {
+	const { field } = await startWithSkills(page);
+	await page.evaluate(() => {
+		window.requestAnimationFrame = (run) =>
+			window.setTimeout(() => run(performance.now()), 200) as unknown as number;
+	});
+	const typeOn = async (first: string, then: string) => {
+		await field.press('Enter');
+		await field.pressSequentially(first);
+		await page.waitForTimeout(300);
+		await field.pressSequentially(then);
+	};
+	await field.pressSequentially('/dep');
+	await expect(page.getByRole('option', { name: /deploy-preview/ })).toBeVisible();
+	await typeOn('now', ' please');
+	await expect(field).toHaveValue('/deploy-preview now please');
+	await field.fill('');
+	await field.pressSequentially('Read @README');
+	await expect(page.getByRole('option', { name: 'README.md' })).toBeVisible();
+	await typeOn('first', ' please');
+	await expect(field).toHaveValue('Read first please');
+});
+
 test('@smoke a skill list that is slow never holds the message', async ({ page }) => {
 	const { field, list } = await startWithSkills(page, { skills: 'pending' });
 	await field.pressSequentially('/deploy');

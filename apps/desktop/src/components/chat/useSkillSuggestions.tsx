@@ -2,6 +2,7 @@ import type { AgentId, SessionSummary, Skill, SkillSource } from '@factorai/type
 import { useQuery } from '@tanstack/react-query';
 import { useId, useState, type KeyboardEvent, type RefObject, type SyntheticEvent } from 'react';
 import { SuggestionMenu, SuggestionNote, SuggestionOption } from './SuggestionMenu';
+import { useCaret } from './useCaret';
 import { reasonOf } from '@lib/errors';
 import { queryKeys } from '@lib/queryKeys';
 import { callsSkill, insertSkill, matchSkills, skillTokenAt } from '@lib/skills';
@@ -38,6 +39,7 @@ interface Options {
 export function useSkillSuggestions({ sessionId, session, agent, running, field, text }: Options) {
 	const id = useId();
 	const [lookup, setLookup] = useState<Lookup | null>(null);
+	const placeCaret = useCaret(field);
 	const listing = useQuery({
 		queryKey: queryKeys.skills(agent, sessionId, session),
 		queryFn: () => cmd.listSkills(sessionId),
@@ -65,9 +67,9 @@ export function useSkillSuggestions({ sessionId, session, agent, running, field,
 	function choose(skill: Skill) {
 		if (!lookup) return;
 		const next = insertSkill(text, lookup, skill, agent);
+		placeCaret(next.caret);
 		useChatStore.getState().edit(sessionId, { text: next.text });
 		close();
-		requestAnimationFrame(() => field.current?.setSelectionRange(next.caret, next.caret));
 	}
 
 	/** True when the key was the list's. Everything else is the message's: with
@@ -114,7 +116,7 @@ export function useSkillSuggestions({ sessionId, session, agent, running, field,
 			>
 				{skills.map((skill, i) => (
 					<SuggestionOption
-						key={`${i}-${skill.name}`}
+						key={skill.name}
 						id={`${id}-${i}`}
 						selected={i === index}
 						className="h-auto flex-col items-stretch gap-0 py-1 text-left"

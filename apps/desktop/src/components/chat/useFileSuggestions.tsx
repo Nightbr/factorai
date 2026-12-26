@@ -5,6 +5,7 @@ import { useId, useState, type KeyboardEvent, type RefObject, type SyntheticEven
 import { FileIcon } from '@components/files/FileIcon';
 import { chatDirectory } from './chatDirectory';
 import { SuggestionMenu, SuggestionNote, SuggestionOption } from './SuggestionMenu';
+import { useCaret } from './useCaret';
 import { reasonOf } from '@lib/errors';
 import { useChatStore } from '@store/chatStore';
 
@@ -22,6 +23,7 @@ export function useFileSuggestions(
 ) {
 	const id = useId();
 	const [lookup, setLookup] = useState<Lookup | null>(null);
+	const placeCaret = useCaret(field);
 	const token = lookup ? text.slice(lookup.start + 1, lookup.end) : '';
 	const prefix = token.slice(0, token.lastIndexOf('/') + 1);
 	const filter = token.slice(prefix.length).toLowerCase();
@@ -79,11 +81,11 @@ export function useFileSuggestions(
 		const end = lookup.start + replacement.length;
 		try {
 			if (!descend) store.attach(sessionId, [{ path: entry.path }]);
+			placeCaret(end);
 			store.edit(sessionId, {
 				text: text.slice(0, lookup.start) + replacement + text.slice(lookup.end),
 			});
 			setLookup(descend ? { start: lookup.start, end, index: 0 } : null);
-			requestAnimationFrame(() => field.current?.setSelectionRange(end, end));
 		} catch (error) {
 			store.edit(sessionId, { error: reasonOf(error) });
 			close();
