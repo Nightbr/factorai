@@ -342,7 +342,7 @@ pub async fn chat_question_input(
 	state: State<'_, AppState>,
 	session_id: String,
 	observed: crate::services::terminal::TerminalOutputAck,
-	call_id: String,
+	call_id: Option<String>,
 	input: crate::services::chat::QuestionInput,
 ) -> AppResult<()> {
 	let db = state.db.clone();
@@ -350,7 +350,7 @@ pub async fn chat_question_input(
 	off_main(move || {
 		let transcript = db.read(|conn| indexed_transcript(conn, &session_id))?;
 		let page = crate::services::chat::read(&transcript.path, transcript.codex, None)?;
-		if !page.ends_with_question(&call_id, transcript.codex) {
+		if !page.takes_answer(call_id.as_deref(), transcript.codex) {
 			return Err(AppError::InvalidInput("This question is no longer current.".into()));
 		}
 		terminals.question_input(&session_id, &observed, transcript.codex, &input)

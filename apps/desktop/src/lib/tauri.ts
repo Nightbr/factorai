@@ -528,7 +528,7 @@ export const cmd = {
 	chatQuestionInput: (
 		sessionId: string,
 		observed: TerminalOutputAck,
-		callId: string,
+		callId: string | null,
 		input: QuestionInput,
 	) =>
 		orderedInput(observed.id, () =>

@@ -939,6 +939,70 @@ test('@smoke a custom answer waits for each matching redraw and stops on a chang
 	expect(await steps()).toHaveLength(2);
 });
 
+// Claude Code can hold a message back until its question is answered. The tabs
+// tell which question is up by colour alone (ADR-0106).
+test('@smoke questions the transcript does not have yet are read from the terminal', async ({
+	page,
+}) => {
+	await start(page);
+	const footer = '  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel';
+	const tabs = (first: string, second: string, submit = ' Submit ') =>
+		`  Ask ${first} ${second} ${submit}`;
+	const on = (s: string) => `\x1b[7m${s}\x1b[27m`;
+	const work = [
+		tabs(on(' Autonomy '), ' Pay '),
+		'  │ How does a hired boat get its work, and who decides which order it',
+		'  │ takes when several are open?',
+		'  ❯ 1. You hand it an order',
+		'       It delivers alone, then waits.',
+		'    2. Fully autonomous',
+		'       It picks its own orders.',
+		'    3. Type something else',
+		footer,
+	];
+	const pay = [
+		tabs(' Autonomy ✔ ', on(' Pay ')),
+		'  How is it paid?',
+		'  ❯ 1. Share',
+		'    2. Wage',
+		'    3. Type something else',
+		footer,
+	];
+	const review = [
+		tabs(' Autonomy ✔ ', ' Pay ✔ ', on(' Submit ')),
+		'  Autonomy:  Fully autonomous',
+		'  Pay:       Wage',
+		'  ❯ 1. Submit answers',
+		'    2. Cancel',
+		footer,
+	];
+	const card = page.getByRole('group', { name: 'Agent question' });
+	await questionPrompt(page, work, 200);
+	await expect(card).toContainText('1 of 2');
+	await expect(card.getByRole('heading')).toHaveText(
+		'How does a hired boat get its work, and who decides which order it takes when several are open?',
+	);
+	await expect(card).toContainText('It picks its own orders.');
+	await card.getByRole('radio', { name: 'Fully autonomous' }).click();
+	await card.getByRole('button', { name: 'Next' }).click();
+	await questionPrompt(page, pay, 300);
+	await expect(card).toContainText('2 of 2');
+	await card.getByRole('radio', { name: 'Wage' }).click();
+	await card.getByRole('button', { name: 'Review answers' }).click();
+	await questionPrompt(page, review, 400);
+	await expect(card).toContainText('Fully autonomous');
+	await card.getByRole('button', { name: 'Submit answers' }).click();
+	await expect
+		.poll(async () => (await calls(page, 'chat_question_input')).map((a) => [a?.callId, a?.input]))
+		.toEqual([
+			[null, { kind: 'choice', value: 2 }],
+			[null, { kind: 'choice', value: 2 }],
+			[null, { kind: 'choice', value: 1 }],
+		]);
+	await questionPrompt(page, work, 500, 'permission');
+	await expect(card).toHaveCount(0);
+});
+
 test('@smoke sending from older history returns to the latest conversation', async ({ page }) => {
 	await start(page);
 	await status(page);
