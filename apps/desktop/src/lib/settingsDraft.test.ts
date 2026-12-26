@@ -38,6 +38,10 @@ const SAVED: SettingsValues = {
 	glabBinary: '',
 	defaultTracker: null,
 	showPullRequests: true,
+	dictationEnabled: true,
+	dictationModel: 'parakeet',
+	dictationLanguage: null,
+	dictationMicrophone: null,
 };
 
 describe('isSettingsSection', () => {
@@ -100,6 +104,9 @@ describe('dirtySections', () => {
 			else if (key === 'theme') draft.theme = 'light';
 			else if (key === 'defaultSessionView') draft.defaultSessionView = 'chat';
 			else if (key === 'notifyKinds') draft.notifyKinds = { 'session-exited': false };
+			else if (key === 'dictationModel') draft.dictationModel = 'whisper';
+			else if (key === 'dictationLanguage') draft.dictationLanguage = 'ja';
+			else if (key === 'dictationMicrophone') draft.dictationMicrophone = { id: 'a', name: 'A' };
 			else draft[key] = !SAVED[key];
 			expect(dirtySections(SAVED, draft)).toEqual([SECTION_FOR[key]]);
 		}
@@ -114,6 +121,12 @@ describe('dirtySections', () => {
 	it('does not count a notification kind spelled out at its default', () => {
 		const draft: SettingsValues = { ...SAVED, notifyKinds: { 'session-blocked': true } };
 		expect(dirtySections(SAVED, draft)).toEqual([]);
+	});
+
+	it('does not count the same microphone read again as an edit', () => {
+		const saved: SettingsValues = { ...SAVED, dictationMicrophone: { id: 'a', name: 'Desk' } };
+		const draft: SettingsValues = { ...saved, dictationMicrophone: { id: 'a', name: 'Desk' } };
+		expect(dirtySections(saved, draft)).toEqual([]);
 	});
 
 	it('reports both confirm switches under the one section', () => {

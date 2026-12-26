@@ -48,7 +48,10 @@ async function emit(page: Page, event: string, payload: object = {}) {
 	);
 }
 
-const ready = { model: 'ready', words: 'Run the billing tests.' } as const;
+const ready: TestFixture['dictation'] = {
+	models: { parakeet: 'ready' },
+	words: 'Run the billing tests.',
+};
 
 test('@smoke dictated words land at the caret and are not sent', async ({ page }) => {
 	await openChat(page, ready);
@@ -135,7 +138,7 @@ test('a microphone that closes by itself keeps the words', async ({ page }) => {
 });
 
 test('silence and a refused microphone are explained', async ({ page }) => {
-	await openChat(page, { model: 'ready' });
+	await openChat(page, { models: { parakeet: 'ready' } });
 	await dictate(page).click();
 	await page.getByRole('button', { name: 'Done' }).click();
 	await expect(page.getByText('No speech was heard.')).toBeVisible();
@@ -175,15 +178,105 @@ test('@smoke the speech model is downloaded only when asked for', async ({ page 
 	await expect(message(page)).toHaveValue('Hello.');
 });
 
-test('Settings downloads and deletes the model without Save', async ({ page }) => {
-	await openChat(page, { downloadMs: 300 });
-	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}?settings=sessions`);
-	const settings = page.getByTestId('settings-modal');
-	await settings.getByRole('button', { name: 'Download (463 MB)' }).click();
+/** The Dictation section, over the same chat. */
+async function openSettings(page: Page) {
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}?settings=dictation`);
+	return page.getByTestId('settings-modal');
+}
+
+async function save(page: Page) {
+	await page.getByTestId('settings-save').click();
+	await expect(page.getByTestId('settings-modal')).toBeHidden();
+}
+
+test('Settings downloads and deletes a model without Save', async ({ page }) => {
+	await openChat(page, { models: { whisper: 'ready' }, downloadMs: 300 });
+	const settings = await openSettings(page);
+	await settings.getByRole('button', { name: 'Download Parakeet v3 (463 MB)' }).click();
 	await expect(settings.getByText(/Downloading… \d+%/)).toBeVisible();
-	await settings.getByRole('button', { name: 'Delete model (463 MB)' }).click();
-	await expect(settings.getByRole('button', { name: 'Download (463 MB)' })).toBeVisible();
+	await settings.getByRole('button', { name: 'Delete Parakeet v3 (463 MB)' }).click();
+	await expect(settings.getByRole('button', { name: 'Download Parakeet v3' })).toBeVisible();
+	await expect(settings.getByRole('button', { name: /^Delete Whisper/ })).toBeVisible();
+	expect(await calls(page, 'dictation_delete_model')).toEqual([{ model: 'parakeet' }]);
 	await expect(page.getByTestId('settings-save')).toBeDisabled();
+});
+
+test('@smoke Settings chooses the model, the language and the microphone', async ({ page }) => {
+	const microphones = [
+		{ id: 'coreaudio:desk', name: 'Desk microphone' },
+		{ id: 'coreaudio:buds', name: 'Earbuds' },
+	];
+	await openChat(page, { ...ready, microphones });
+	const settings = await openSettings(page);
+	const language = settings.getByRole('combobox', { name: 'Language' });
+	await expect(language).toBeDisabled();
+	await settings.getByRole('radio', { name: 'Parakeet v3' }).focus();
+	await page.keyboard.press('ArrowDown');
+	const whisper = settings.getByRole('radio', { name: 'Whisper large v3 turbo' });
+	await expect(whisper).toBeChecked();
+	await expect(whisper).toBeFocused();
+	await language.click();
+	await page.getByRole('option', { name: 'Japanese' }).click();
+	await settings.getByRole('combobox', { name: 'Microphone' }).click();
+	await page.getByRole('option', { name: 'Desk microphone' }).click();
+	await save(page);
+
+	// The composer offers the one that was chosen, not the one that is there.
+	await dictate(page).click();
+	await expect(page.getByText('Dictation needs a speech model (845 MB, once).')).toBeVisible();
+	await page.getByRole('button', { name: 'Download' }).click();
+	await expect(page.getByText('The speech model is ready.')).toBeVisible();
+	await dictate(page).first().click();
+	await expect(listening(page)).toBeVisible();
+	expect((await calls(page, 'dictation_start'))?.map((args) => args?.options)).toEqual([
+		{ model: 'whisper', language: 'ja', microphone: 'coreaudio:desk' },
+	]);
+});
+
+test('a chosen microphone that is unplugged keeps its name', async ({ page }) => {
+	const desk = { id: 'coreaudio:desk', name: 'Desk microphone' };
+	await openChat(page, { ...ready, microphones: [desk] });
+	let settings = await openSettings(page);
+	await settings.getByRole('combobox', { name: 'Microphone' }).click();
+	await page.getByRole('option', { name: 'Desk microphone' }).click();
+	await save(page);
+	await page.evaluate(() => {
+		const dictation = window.__FACTORAI_TEST__?.dictation;
+		if (dictation) dictation.microphones = [];
+	});
+	settings = await openSettings(page);
+	await expect(settings.getByRole('combobox', { name: 'Microphone' })).toHaveText(
+		'Desk microphone',
+	);
+	await expect(settings.getByText('Desk microphone is not connected')).toBeVisible();
+	await expect(page.getByTestId('settings-save')).toBeDisabled();
+});
+
+test('switched off, Chat has no microphone and no shortcut', async ({ page }) => {
+	await openChat(page, ready);
+	const settings = await openSettings(page);
+	await settings.getByRole('switch', { name: 'Dictation' }).click();
+	await expect(settings.getByRole('radio', { name: 'Parakeet v3' })).toBeDisabled();
+	await expect(settings.getByRole('button', { name: /^Delete Parakeet/ })).toBeEnabled();
+	await save(page);
+	await expect(dictate(page)).toBeHidden();
+	await message(page).focus();
+	await page.keyboard.press('ControlOrMeta+Shift+D');
+	await page.waitForTimeout(200);
+	expect(await calls(page, 'dictation_start')).toEqual([]);
+});
+
+test('Edit goes to the shortcut in Keyboard', async ({ page }) => {
+	await openChat(page, ready);
+	const settings = await openSettings(page);
+	await expect(settings.getByTestId('settings-dictation-shortcut')).toHaveText(/D$/);
+	await settings.getByRole('button', { name: 'Edit the dictation shortcut' }).click();
+	await expect(settings.getByTestId('settings-nav-keyboard')).toHaveAttribute(
+		'aria-current',
+		'page',
+	);
+	await expect(settings.getByTestId('shortcut-dictate')).toBeFocused();
+	await expect(settings.getByTestId('shortcut-dictate')).toBeInViewport();
 });
 
 test('a computer that cannot run the model says why', async ({ page }) => {
@@ -193,4 +286,8 @@ test('a computer that cannot run the model says why', async ({ page }) => {
 	await page.keyboard.press('ControlOrMeta+Shift+D');
 	await expect(page.getByRole('status').getByText('needs a processor with AVX2')).toBeVisible();
 	expect(await calls(page, 'dictation_start')).toEqual([]);
+	const settings = await openSettings(page);
+	await expect(settings.getByRole('switch', { name: 'Dictation' })).toBeDisabled();
+	await expect(settings.getByText('Dictation needs a processor with AVX2.')).toBeVisible();
+	await expect(settings.getByRole('radio')).toHaveCount(0);
 });

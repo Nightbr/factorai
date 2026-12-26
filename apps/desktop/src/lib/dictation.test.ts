@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { elapsed, insertWords } from './dictation';
+import { elapsed, insertWords, whisperLanguages } from './dictation';
 
 describe('insertWords', () => {
 	/** `|` marks the caret, or both ends of a selection. */
@@ -43,4 +43,14 @@ it('shows how long the microphone has been open', () => {
 		'1:00',
 		'4:59',
 	]);
+});
+
+describe('whisperLanguages', () => {
+	it('names every language, once, in the order of the names', () => {
+		const names = whisperLanguages().map(({ name }) => name);
+		expect(names).toContain('Japanese');
+		expect(new Set(names).size).toBe(names.length);
+		expect(names.filter((name) => /^[a-z]{2,3}$/.test(name))).toEqual([]);
+		expect(names).toEqual([...names].sort((a, b) => a.localeCompare(b, 'en')));
+	});
 });

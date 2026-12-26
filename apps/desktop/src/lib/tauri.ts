@@ -60,7 +60,12 @@ import type {
 	SpawnOpts,
 	DictationEndedEvent,
 	DictationLevelEvent,
+	DictationOptions,
 	DictationStatus,
+	Microphone,
+	SpeechModelId,
+	SpeechModelState,
+	SpeechModelStatus,
 	TerminalDataEvent,
 	TerminalExitEvent,
 	UpdateCheck,
@@ -327,16 +332,21 @@ export const cmd = {
 	checkGlabCli: () => invoke<ForgeCliStatus>('check_glab_cli'),
 	/** Probe one path as if it were the `glab` override, without saving it. */
 	validateGlabBinary: (path: string) => invoke<ClaudeCliStatus>('validate_glab_binary', { path }),
-	/** Whether dictation can start, and where its speech model is (F35). */
+	/** Whether dictation can start, and where its speech models are (F35). */
 	dictationStatus: () => invoke<DictationStatus>('dictation_status'),
-	/** Fetch the speech model. Resolves when it is there, or when the download was
+	/** The microphones there are now. Opens none. */
+	dictationMicrophones: () => invoke<Microphone[]>('dictation_microphones'),
+	/** Fetch a speech model. Resolves when it is there, or when the download was
 	 *  cancelled; `dictation:model` reports the progress. */
-	dictationDownloadModel: () => invoke<void>('dictation_download_model'),
-	dictationCancelDownload: () => invoke<void>('dictation_cancel_download'),
-	dictationDeleteModel: () => invoke<void>('dictation_delete_model'),
+	dictationDownloadModel: (model: SpeechModelId) =>
+		invoke<void>('dictation_download_model', { model }),
+	dictationCancelDownload: (model: SpeechModelId) =>
+		invoke<void>('dictation_cancel_download', { model }),
+	dictationDeleteModel: (model: SpeechModelId) => invoke<void>('dictation_delete_model', { model }),
 	/** Open the microphone (F35). Resolves once it is live, which the first time
 	 *  waits for the human to allow it. `id` names this dictation. */
-	dictationStart: (id: string) => invoke<void>('dictation_start', { id }),
+	dictationStart: (id: string, options: DictationOptions) =>
+		invoke<void>('dictation_start', { id, options }),
 	/** Close the microphone and answer with what was said, empty when that was
 	 *  nothing. */
 	dictationStop: (id: string) => invoke<string>('dictation_stop', { id }),
@@ -994,8 +1004,9 @@ type FixturePullRequests = Omit<PullRequests, 'forge' | 'repositories' | 'pullRe
 };
 
 interface FixtureDictation {
-	/** Mutated by the download and delete mocks. */
-	model?: DictationStatus['model'];
+	/** Absent ones are missing. Mutated by the download and delete mocks. */
+	models?: Partial<Record<SpeechModelId, SpeechModelState>>;
+	microphones?: Microphone[];
 	unsupported?: string;
 	/** What `dictation_stop` hears. */
 	words?: string;
@@ -2110,21 +2121,25 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			}) as unknown as T;
 		case 'dictation_status':
 			return mockDictation(fx) as unknown as T;
+		case 'dictation_microphones':
+			return (fx?.dictation?.microphones ?? []) as unknown as T;
 		case 'dictation_download_model': {
-			const dictation = fx ? (fx.dictation ??= {}) : {};
-			dictation.model = 'downloading';
+			const dictation: FixtureDictation = fx ? (fx.dictation ??= {}) : {};
+			const models = (dictation.models ??= {});
+			const id = args?.model as SpeechModelId;
+			models[id] = 'downloading';
 			const steps = 20;
-			for (let step = 0; step < steps && dictation.model === 'downloading'; step++) {
+			for (let step = 0; step < steps && models[id] === 'downloading'; step++) {
 				emitMock('dictation:model', mockDictation(fx, step / steps));
 				await new Promise((done) => setTimeout(done, (dictation.downloadMs ?? 0) / steps));
 			}
-			dictation.model = dictation.model === 'downloading' ? 'ready' : 'missing';
+			models[id] = models[id] === 'downloading' ? 'ready' : 'missing';
 			emitMock('dictation:model', mockDictation(fx));
 			return undefined as T;
 		}
 		case 'dictation_cancel_download':
 		case 'dictation_delete_model':
-			if (fx?.dictation) fx.dictation.model = 'missing';
+			if (fx?.dictation?.models) fx.dictation.models[args?.model as SpeechModelId] = 'missing';
 			emitMock('dictation:model', mockDictation(fx));
 			return undefined as T;
 		case 'dictation_start':
@@ -2404,11 +2419,13 @@ function emitMock(event: string, payload: unknown) {
 }
 
 function mockDictation(fx: TestFixture | undefined, progress = 0): DictationStatus {
-	const sizeBytes = 485_425_504;
+	const model = (id: SpeechModelId, sizeBytes: number): SpeechModelStatus => {
+		const state = fx?.dictation?.models?.[id] ?? 'missing';
+		const receivedBytes = state === 'downloading' ? Math.round(progress * sizeBytes) : 0;
+		return { id, state, receivedBytes, sizeBytes };
+	};
 	return {
-		model: fx?.dictation?.model ?? 'missing',
-		receivedBytes: Math.round(progress * sizeBytes),
-		sizeBytes,
+		models: [model('parakeet', 485_425_504), model('whisper', 886_381_728)],
 		unsupported: fx?.dictation?.unsupported ?? null,
 	};
 }

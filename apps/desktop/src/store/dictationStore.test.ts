@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { cmd } from '@lib/tauri';
 import { useDictationStore } from './dictationStore';
+import { usePrefsStore } from './prefsStore';
 
 const state = () => useDictationStore.getState();
 const place = vi.fn();
@@ -31,6 +32,17 @@ describe('dictation', () => {
 		await state().finish();
 		expect(place).toHaveBeenCalledExactlyOnceWith('one', 'Run the tests.');
 		expect(state()).toMatchObject({ active: null, notice: null });
+	});
+
+	it('listens the way the preferences say', async () => {
+		usePrefsStore.setState({
+			dictationModel: 'whisper',
+			dictationLanguage: 'ja',
+			dictationMicrophone: { id: 'desk', name: 'Desk' },
+		});
+		await state().start('one', place);
+		const options = { model: 'whisper', language: 'ja', microphone: 'desk' };
+		expect(cmd.dictationStart).toHaveBeenCalledWith(expect.any(String), options);
 	});
 
 	it('follows a session that takes its agent id', async () => {

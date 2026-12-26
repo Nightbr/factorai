@@ -2,11 +2,12 @@ import { Button, IconButton } from '@factorai/ui';
 import { Mic, X } from 'lucide-react';
 import { type RefObject, useEffect, useState } from 'react';
 import { useChordTitle, useShortcuts } from '@hooks/useShortcuts';
-import { useSpeechModel } from '@hooks/useSpeechModel';
+import { useDictationStatus, useSpeechModel } from '@hooks/useSpeechModel';
 import { elapsed, insertWords } from '@lib/dictation';
 import { formatBytes } from '@lib/format';
 import { useChatStore } from '@store/chatStore';
 import { useDictationStore } from '@store/dictationStore';
+import { usePrefsStore } from '@store/prefsStore';
 
 /** A shortcut held this long is push-to-talk: letting go ends the dictation. */
 const HOLD_MS = 300;
@@ -19,7 +20,9 @@ const HOLD_MS = 300;
 export function useDictation(sessionId: string, field: RefObject<HTMLTextAreaElement | null>) {
 	const active = useDictationStore((s) => (s.active?.sessionId === sessionId ? s.active : null));
 	const { finish, cancel } = useDictationStore.getState();
-	const { status } = useSpeechModel();
+	const enabled = usePrefsStore((s) => s.dictationEnabled);
+	const { model } = useSpeechModel(usePrefsStore((s) => s.dictationModel));
+	const unsupported = useDictationStatus()?.unsupported ?? null;
 
 	// The microphone is never open without the bar on screen that closes it.
 	// The words still land in this session's draft.
@@ -51,29 +54,32 @@ export function useDictation(sessionId: string, field: RefObject<HTMLTextAreaEle
 			void finish();
 			return false;
 		}
-		if (!status || status.unsupported || status.model !== 'ready') {
-			if (status) say({ sessionId, message: status.unsupported });
+		if (unsupported || model?.state !== 'ready') {
+			say({ sessionId, message: unsupported });
 			return false;
 		}
 		void start(sessionId, place);
 		return true;
 	}
 
-	useShortcuts({
-		dictate: (_digit, event) => {
-			if (event?.repeat) return;
-			const pressed = performance.now();
-			if (!toggle() || !event) return;
-			// Any key of the chord: macOS never reports a letter let go under Command.
-			const release = () => {
-				window.removeEventListener('keyup', release);
-				window.removeEventListener('blur', release);
-				if (performance.now() - pressed >= HOLD_MS) void finish();
-			};
-			window.addEventListener('keyup', release);
-			window.addEventListener('blur', release);
+	useShortcuts(
+		{
+			dictate: (_digit, event) => {
+				if (event?.repeat) return;
+				const pressed = performance.now();
+				if (!toggle() || !event) return;
+				// Any key of the chord: macOS never reports a letter let go under Command.
+				const release = () => {
+					window.removeEventListener('keyup', release);
+					window.removeEventListener('blur', release);
+					if (performance.now() - pressed >= HOLD_MS) void finish();
+				};
+				window.addEventListener('keyup', release);
+				window.addEventListener('blur', release);
+			},
 		},
-	});
+		{ enabled },
+	);
 
 	function close(end: () => void) {
 		field.current?.focus();
@@ -83,8 +89,8 @@ export function useDictation(sessionId: string, field: RefObject<HTMLTextAreaEle
 	return {
 		active: Boolean(active),
 		finish,
-		notice: <DictationNotice sessionId={sessionId} onDictate={toggle} />,
-		button: status && <DictateButton unsupported={status.unsupported} onClick={toggle} />,
+		notice: enabled && <DictationNotice sessionId={sessionId} onDictate={toggle} />,
+		button: enabled && model && <DictateButton unsupported={unsupported} onClick={toggle} />,
 		bar: active && (
 			<div className="mt-1 flex h-7 items-center gap-2 px-1.5 text-xs">
 				<Mic className="size-3.5 shrink-0 text-primary" />
@@ -166,25 +172,25 @@ function DictationNotice(props: { sessionId: string; onDictate: () => void }) {
 		s.notice?.sessionId === props.sessionId ? s.notice : null,
 	);
 	const say = useDictationStore((s) => s.say);
-	const model = useSpeechModel();
-	const { status } = model;
-	if (!notice || !status) return null;
+	const speech = useSpeechModel(usePrefsStore((s) => s.dictationModel));
+	const { model } = speech;
+	if (!notice || !model) return null;
 
 	const offer = notice.message === null;
 	const text = !offer
 		? notice.message
-		: (model.failure ??
+		: (speech.failure ??
 			{
-				missing: `Dictation needs a speech model (${formatBytes(status.sizeBytes)}, once). Your voice stays on this computer.`,
-				downloading: `Downloading the speech model… ${model.progress}%`,
+				missing: `Dictation needs a speech model (${formatBytes(model.sizeBytes)}, once). Your voice stays on this computer.`,
+				downloading: `Downloading the speech model… ${speech.progress}%`,
 				ready: 'The speech model is ready.',
-			}[status.model]);
+			}[model.state]);
 	return (
 		<div className="mb-1.5 flex min-h-7 items-center gap-2 px-1 text-xs">
 			<span
 				role="status"
 				className={
-					offer && model.failure
+					offer && speech.failure
 						? 'min-w-0 text-destructive [overflow-wrap:anywhere]'
 						: 'min-w-0 text-muted-foreground [overflow-wrap:anywhere]'
 				}
@@ -192,22 +198,22 @@ function DictationNotice(props: { sessionId: string; onDictate: () => void }) {
 				{text}
 			</span>
 			<div className="ml-auto flex shrink-0 items-center gap-1">
-				{offer && status.model === 'missing' && (
-					<Button size="sm" onClick={() => void model.download()}>
+				{offer && model.state === 'missing' && (
+					<Button size="sm" onClick={() => void speech.download()}>
 						Download
 					</Button>
 				)}
-				{offer && status.model === 'downloading' && (
+				{offer && model.state === 'downloading' && (
 					<Button
 						variant="quiet"
 						size="sm"
 						className="px-1.5 text-xs"
-						onClick={() => void model.cancelDownload()}
+						onClick={() => void speech.cancelDownload()}
 					>
 						Cancel
 					</Button>
 				)}
-				{offer && status.model === 'ready' && (
+				{offer && model.state === 'ready' && (
 					<Button size="sm" onClick={props.onDictate}>
 						Dictate
 					</Button>

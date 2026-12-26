@@ -111,6 +111,8 @@ export const queryKeys = {
 	glabCli: () => ['glab-cli'] as const,
 	/** `dictation_status` (F35). Kept current by `dictation:model`. */
 	dictation: () => ['dictation'] as const,
+	/** `dictation_microphones` (F35). Asked again each time the list opens. */
+	microphones: () => ['microphones'] as const,
 	/** `linear_status` (F34). One key: there is one connected workspace. */
 	linear: () => ['linear'] as const,
 	/** `default_tracker` (F34). */

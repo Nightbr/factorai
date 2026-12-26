@@ -1,6 +1,7 @@
 import { create } from 'zustand';
 import { reasonOf } from '@lib/errors';
 import { cmd } from '@lib/tauri';
+import { usePrefsStore } from '@store/prefsStore';
 
 /** Puts what was said into a session's draft. */
 type Place = (sessionId: string, words: string) => void;
@@ -58,7 +59,12 @@ export const useDictationStore = create<DictationState>((set, get) => {
 		start: async (sessionId, place) => {
 			if (get().active) return;
 			const id = crypto.randomUUID();
-			const opened = cmd.dictationStart(id);
+			const prefs = usePrefsStore.getState();
+			const opened = cmd.dictationStart(id, {
+				model: prefs.dictationModel,
+				language: prefs.dictationLanguage,
+				microphone: prefs.dictationMicrophone?.id ?? null,
+			});
 			const active: Active = { id, sessionId, phase: 'starting', since: 0, opened, place };
 			set({ active, level: 0, notice: null });
 			try {
