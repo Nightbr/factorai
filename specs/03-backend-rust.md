@@ -1026,12 +1026,14 @@ different jobs (ADR-0020): `working_count()` decides whether to ask,
 2. If confirmed (`app_quit_confirmed` command), call `kill_all()` on the
    manager (SIGTERM, then SIGKILL after 500ms grace), then `app.exit(0)`.
 3. If cancelled, dismiss.
-4. If **nothing is working but PTYs are live**, no event and no dialog —
+4. If **nothing is working**, no event and no dialog —
    call `kill_all()` here, synchronously, and let the close proceed. The
    confirm was the only caller of `kill_all` on a close, so skipping the
    dialog without this would leave those children to `Drop`, which the
    exit path does not promise to run. Synchronous because the 500ms
-   SIGTERM grace has to elapse before the process goes.
+   SIGTERM grace has to elapse before the process goes. With no PTY live it
+   still ends a usage question that is running (ADR-0112), and returns at once
+   when there is none.
 
 `kill_all()` is also wired to `Drop` on `TerminalManager` as a last-ditch
 backstop so we never leak children on crashes. **No orphan zombies, ever.**

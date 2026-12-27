@@ -43,7 +43,13 @@ one. The profile's own settings still apply, as in every session under it.
 
 **An answer that cannot be read is an error, never 0%.** Signed out, no plan
 limits and failed are three different answers. A changed protocol says that the
-usage is unavailable.
+usage is unavailable. One limit that cannot be read fails the whole answer: it
+may be the one closest to its cap.
+
+**A question ends with the app** (ADR-0005). The CLI is not a terminal, so
+quitting would not know of it, and most questions are asked with no session open.
+The manager that ends the terminals counts the questions, tells each one to stop,
+and waits up to half a second. No question starts after that.
 
 **Keep the limits and drop the rest.** Both answers carry an account id, and
 Claude Code's an email address. They do not leave the service and are not logged.

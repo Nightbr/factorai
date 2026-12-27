@@ -46,13 +46,19 @@ pub struct UsageLimit {
 
 /// Ask `cmd`, the agent's own binary under the profile's environment, for the
 /// profile's usage. `cwd` is an empty folder: neither CLI must load a project's
-/// settings to answer this.
-pub fn read(agent: &AgentDescriptor, mut cmd: Command, cwd: &Path) -> AppResult<AgentUsage> {
+/// settings to answer this. Stops early when `gone` says the app is ending.
+pub fn read(
+	agent: &AgentDescriptor,
+	mut cmd: Command,
+	cwd: &Path,
+	gone: impl Fn() -> bool,
+) -> AppResult<AgentUsage> {
+	let Some(usage) = agent.usage else { return Ok(AgentUsage::NoLimits) };
 	let failed = |why: &str| {
 		warn!(agent = agent.id, why, "could not read usage");
 		AppError::Process(format!("{} {why}.", agent.display_name))
 	};
-	let answer = match agent.usage.ok_or_else(|| failed("does not report usage"))? {
+	let answer = match usage {
 		Usage::Claude => {
 			cmd.args(cli_question::CLAUDE_ARGS).current_dir(cwd);
 			let requests = [
@@ -64,7 +70,7 @@ pub fn read(agent: &AgentDescriptor, mut cmd: Command, cwd: &Path) -> AppResult<
 				),
 			];
 			let mut reader = Claude::default();
-			cli_question::ask(cmd, &requests, |m| reader.read(m), TIMEOUT, &|| false)
+			cli_question::ask(cmd, &requests, |m| reader.read(m), TIMEOUT, &gone)
 		}
 		Usage::Codex => {
 			cmd.args(cli_question::CODEX_ARGS).current_dir(cwd);
@@ -76,7 +82,7 @@ pub fn read(agent: &AgentDescriptor, mut cmd: Command, cwd: &Path) -> AppResult<
 				json!({ "id": LIMITS, "method": "account/rateLimits/read" }),
 			];
 			let mut reader = Codex::default();
-			cli_question::ask(cmd, &requests, |m| reader.read(m), TIMEOUT, &|| false)
+			cli_question::ask(cmd, &requests, |m| reader.read(m), TIMEOUT, &gone)
 		}
 	};
 	answer.unwrap_or_else(|silence| Err(unanswered(silence))).map_err(failed)
@@ -99,13 +105,14 @@ fn unanswered(silence: Silence) -> &'static str {
 	}
 }
 
-/// What reading a CLI's list of limits gave: `rows` said there were some.
-fn limits_of(rows: usize, limits: Vec<UsageLimit>) -> Answer {
-	match (rows, limits.is_empty()) {
-		(_, false) => Ok(AgentUsage::Limits { limits }),
-		(0, true) => Ok(AgentUsage::NoLimits),
-		(_, true) => Err(UNREADABLE),
+/// `None` for a limit that cannot be read. It fails them all: it may be the one
+/// closest to its cap.
+fn limits_of(limits: impl Iterator<Item = Option<UsageLimit>>) -> Answer {
+	let limits: Vec<_> = limits.collect::<Option<_>>().ok_or(UNREADABLE)?;
+	if limits.is_empty() {
+		return Ok(AgentUsage::NoLimits);
 	}
+	Ok(AgentUsage::Limits { limits })
 }
 
 fn percent(value: &Value) -> Option<u32> {
@@ -140,23 +147,30 @@ impl Claude {
 				return Err(REFUSED);
 			}
 			let rows = limits["limits"].as_array().ok_or(UNREADABLE)?;
-			return limits_of(rows.len(), rows.iter().filter_map(claude_limit).collect());
+			return limits_of(rows.iter().map(claude_limit));
 		}
 		if usage["rate_limits_available"] != false {
 			return Err(UNREADABLE);
 		}
 		let has = |key: &str| self.account[key].as_str().is_some_and(|v| v != "none");
-		if has("apiKeySource") || self.account["apiProvider"] != "firstParty" {
+		let provider = self.account["apiProvider"].as_str().ok_or(UNREADABLE)?;
+		if has("apiKeySource") || provider != "firstParty" {
 			return Ok(AgentUsage::NoLimits);
 		}
 		if has("tokenSource") || has("subscriptionType") {
 			return Err(REFUSED);
 		}
-		Ok(AgentUsage::SignedOut)
+		// It says so in a word. A field that is not there says nothing.
+		if self.account["tokenSource"] == "none" {
+			return Ok(AgentUsage::SignedOut);
+		}
+		Err(UNREADABLE)
 	}
 }
 
 fn claude_limit(row: &Value) -> Option<UsageLimit> {
+	let scope = &row["scope"];
+	let name = |of: &Value| of["display_name"].as_str().or(of.as_str()).map(str::to_owned);
 	let window_minutes = match row["group"].as_str() {
 		Some("session") => Some(5 * 60),
 		Some("weekly") => Some(7 * 24 * 60),
@@ -167,7 +181,7 @@ fn claude_limit(row: &Value) -> Option<UsageLimit> {
 	});
 	Some(UsageLimit {
 		window_minutes,
-		scope: row["scope"]["model"]["display_name"].as_str().map(str::to_owned),
+		scope: name(&scope["model"]).or_else(|| name(&scope["surface"])),
 		percent: percent(&row["percent"])?,
 		resets_at,
 	})
@@ -225,15 +239,16 @@ fn codex_limits(result: &Value) -> Answer {
 		.flat_map(|b| [(b, &b["primary"]), (b, &b["secondary"])])
 		.filter(|(_, window)| !window.is_null())
 		.collect();
-	let limits = windows.iter().filter_map(|(bucket, window)| {
+	limits_of(windows.iter().map(|(bucket, window)| {
+		// Only the main bucket goes without a name.
+		let id = bucket["limitId"].as_str().filter(|_| bucket["limitId"] != main["limitId"]);
 		Some(UsageLimit {
 			window_minutes: window["windowDurationMins"].as_u64().and_then(|m| m.try_into().ok()),
-			scope: bucket["limitName"].as_str().map(str::to_owned),
+			scope: bucket["limitName"].as_str().or(id).map(str::to_owned),
 			percent: percent(&window["usedPercent"])?,
 			resets_at: window["resetsAt"].as_i64().map(|s| s.saturating_mul(1000)),
 		})
-	});
-	limits_of(windows.len(), limits.collect())
+	}))
 }
 
 #[cfg(test)]
@@ -322,6 +337,39 @@ mod tests {
 		let renamed = json!({ "rateLimits": { "primary": { "used": 3 } } });
 		assert_eq!(codex(on_a_plan(), renamed), Err(UNREADABLE));
 		assert_eq!(codex(json!({}), json!({})), Err(UNREADABLE));
+		// An account we cannot read is not one without limits, nor signed out.
+		for account in [Value::Null, json!({}), json!({ "apiProvider": "firstParty" })] {
+			assert_eq!(claude_without_limits(account.clone()), Err(UNREADABLE), "{account}");
+		}
+	}
+
+	/// The one we cannot read may be the one closest to its cap.
+	#[test]
+	fn one_unreadable_limit_fails_the_answer() {
+		let session = json!({ "group": "session", "percent": 5 });
+		let renamed = json!({ "group": "weekly", "used": 97 });
+		assert_eq!(claude_plan(json!([session, renamed])), Err(UNREADABLE));
+		let codex_answer = json!({ "rateLimits": {
+			"primary": { "usedPercent": 5 }, "secondary": { "used": 97 } } });
+		assert_eq!(codex(on_a_plan(), codex_answer), Err(UNREADABLE));
+	}
+
+	#[test]
+	fn a_limit_for_something_else_than_a_model_still_says_what_for() {
+		let scope_of = |answer: Answer| match answer {
+			Ok(AgentUsage::Limits { limits }) => limits.last().and_then(|l| l.scope.clone()),
+			other => panic!("{other:?}"),
+		};
+		let row = |scope: Value| claude_plan(json!([{ "percent": 5, "scope": scope }]));
+		let surface = json!({ "model": null, "surface": "Chrome" });
+		assert_eq!(scope_of(row(surface)).as_deref(), Some("Chrome"));
+		let bucket = |id: &str| {
+			json!({ "limitId": id, "limitName": null,
+			"primary": { "usedPercent": 5 }, "secondary": null })
+		};
+		let answer = json!({ "rateLimits": bucket("codex"),
+			"rateLimitsByLimitId": { "codex": bucket("codex"), "review": bucket("review") } });
+		assert_eq!(scope_of(codex(on_a_plan(), answer)).as_deref(), Some("review"));
 	}
 
 	#[test]

@@ -26,7 +26,7 @@ fn ask(agent: &str, store: Option<&std::path::Path>) -> AgentUsage {
 		cmd.env(agent.config_dir_env, store);
 		cmd.env_remove("ANTHROPIC_API_KEY").env_remove("OPENAI_API_KEY");
 	}
-	let answer = usage::read(agent, cmd, empty.path()).expect("an answer");
+	let answer = usage::read(agent, cmd, empty.path(), || false).expect("an answer");
 	let left = std::fs::read_dir(empty.path()).unwrap().count();
 	assert_eq!(left, 0, "the folder it ran in stays empty");
 	answer

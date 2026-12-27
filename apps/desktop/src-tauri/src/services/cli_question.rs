@@ -6,6 +6,7 @@
 //! and share what is here: how it starts, how long it may take, and how it ends.
 use std::io::{BufRead, BufReader, Write};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::{Duration, Instant};
 
@@ -48,6 +49,49 @@ pub fn codex_greeting(id: &str) -> [Value; 2] {
 		} } }),
 		json!({ "method": "initialized" }),
 	]
+}
+
+/// The questions asked for no terminal, so that quitting ends them too
+/// (ADR-0005, ADR-0112). One asked for a live session ends with its session.
+#[derive(Default)]
+pub struct Questions {
+	ending: AtomicBool,
+	running: AtomicUsize,
+}
+
+/// One of them, for as long as its process can run.
+pub struct Question<'a>(&'a Questions);
+
+impl Questions {
+	/// `None` once the app is ending.
+	pub fn begin(&self) -> Option<Question<'_>> {
+		// Counted before the look, so that `end` waits for this one or this one
+		// sees that it must not start.
+		self.running.fetch_add(1, Ordering::SeqCst);
+		let question = Question(self);
+		(!question.gone()).then_some(question)
+	}
+
+	/// Tell every question to stop, start no other, and wait until `deadline`
+	/// for their processes to be gone.
+	pub fn end(&self, deadline: Instant) {
+		self.ending.store(true, Ordering::SeqCst);
+		while self.running.load(Ordering::SeqCst) > 0 && Instant::now() < deadline {
+			std::thread::sleep(POLL);
+		}
+	}
+}
+
+impl Question<'_> {
+	pub fn gone(&self) -> bool {
+		self.0.ending.load(Ordering::SeqCst)
+	}
+}
+
+impl Drop for Question<'_> {
+	fn drop(&mut self) {
+		self.0.running.fetch_sub(1, Ordering::SeqCst);
+	}
 }
 
 /// Why a CLI gave no answer at all.

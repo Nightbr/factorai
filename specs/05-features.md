@@ -6551,7 +6551,9 @@ is withheld from a shell so a `claude` you start by hand is not bound to a
 bridge (F23). This one is given, because a `claude` you start by hand in a
 project's own shell writing its transcript into another identity's store is the
 accident the feature exists to prevent. The two rules sit one line apart in
-`spawn_inner` for that reason.
+`spawn_inner` for that reason. **One shell is the exception**: the one that
+**Sign in** opens runs under the profile it signs in to, because you asked for
+that one (F36).
 
 ### The default profile is *no variable at all*
 
@@ -9192,7 +9194,7 @@ agent's default profile for the other agent, and when no project is open.
 |---|---|
 | limits | mark and percentage, grey, and red from 90% |
 | nobody is signed in | mark dimmed, warning glyph, "Signed out" in the tooltip |
-| nothing, an error, or something we cannot read | the same, with the reason in the tooltip. Never 0% |
+| nothing, an error, or something we cannot read, even in part | the same, with the reason in the tooltip. Never 0% |
 | an account without plan limits, such as an API key | none |
 
 While the first answer is on its way, the mark is there alone. With no entry to

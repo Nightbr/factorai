@@ -41,6 +41,7 @@ use crate::models::{Profile, Tracker};
 use crate::services::agent_cli::find_agent_binary;
 use crate::services::agent_tools::{self, AgentTools, AgentToolsServer};
 use crate::services::chat::ChatImageBatch;
+use crate::services::cli_question::Questions;
 use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
@@ -678,6 +679,8 @@ fn move_links(db: &crate::db::Db, provisional: &str, adopted: &str) -> AppResult
 pub struct TerminalManager {
 	pub output: Arc<OutputWindow>,
 	terminals: Arc<DashMap<TerminalId, Arc<TerminalHandle>>>,
+	/// What `usage` asks, so that `kill_all` ends it as well (ADR-0112).
+	questions: Arc<Questions>,
 	on_data: DataCb,
 	on_status: StatusCb,
 	on_exit: ExitCb,
@@ -761,6 +764,7 @@ impl TerminalManager {
 		Self {
 			output,
 			terminals: Arc::new(DashMap::new()),
+			questions: Arc::default(),
 			claude_dir,
 			codex_dir: agents::ambient_dir(codex_desc()),
 			ui,
@@ -817,6 +821,7 @@ impl TerminalManager {
 		Self {
 			output,
 			terminals: Arc::new(DashMap::new()),
+			questions: Arc::default(),
 			// A synchronous consumer has consumed the bytes when it returns.
 			on_data: Arc::new(move |e| {
 				let ack = TerminalOutputAck {
@@ -1140,7 +1145,12 @@ impl TerminalManager {
 		if profile.missing {
 			return Ok(AgentUsage::SignedOut);
 		}
-		usage::read(agent, self.one_shot(agent, Path::new(&profile.config_dir))?, cwd)
+		let question = self
+			.questions
+			.begin()
+			.ok_or_else(|| AppError::Process("factorai is closing.".into()))?;
+		let cmd = self.one_shot(agent, Path::new(&profile.config_dir))?;
+		usage::read(agent, cmd, cwd, || question.gone())
 	}
 
 	fn binary_for(&self, agent: &AgentDescriptor) -> AppResult<PathBuf> {
@@ -2228,13 +2238,20 @@ impl TerminalManager {
 
 	/// Kill every live terminal. SIGTERM via `child.kill()`, then a 500ms
 	/// grace period, then anything still alive gets force-killed by Drop.
+	///
+	/// The app is quitting, so this also ends the questions that belong to no
+	/// terminal (ADR-0112). With neither, it returns at once.
 	pub fn kill_all(&self) {
 		let ids: Vec<TerminalId> = self.terminals.iter().map(|e| e.key().clone()).collect();
 		debug!(count = ids.len(), "kill_all");
 		for id in &ids {
 			let _ = self.kill(id);
 		}
-		std::thread::sleep(Duration::from_millis(500));
+		let grace = Instant::now() + Duration::from_millis(500);
+		self.questions.end(grace);
+		if !ids.is_empty() {
+			std::thread::sleep(grace.saturating_duration_since(Instant::now()));
+		}
 		for id in &ids {
 			if let Some(entry) = self.terminals.remove(id) {
 				let (_, handle) = entry;
@@ -4793,6 +4810,91 @@ mod tests {
 		assert_eq!(mgr.list_skills("adopted")?.len(), 1);
 		mgr.kill_all();
 		assert!(mgr.list_skills(session).is_err());
+		Ok(())
+	}
+
+	/// A manager whose `claude` is `script`, and a profile with its own store.
+	#[cfg(unix)]
+	fn usage_of(dir: &Path, script: &str) -> anyhow::Result<(TerminalManager, Profile)> {
+		use std::os::unix::fs::PermissionsExt;
+		let cli = dir.join("claude");
+		std::fs::write(&cli, format!("#!/bin/sh\n{script}\n"))?;
+		std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755))?;
+		let (mut mgr, _data, _exit) = make_manager();
+		mgr.binary_override = Some(cli);
+		let profile = Profile {
+			id: "work".into(),
+			agent: "claude".into(),
+			name: "Work".into(),
+			config_dir: dir.join("work-profile").to_string_lossy().into_owned(),
+			is_default: false,
+			is_app_default: false,
+			missing: false,
+			created_at: 0,
+		};
+		Ok((mgr, profile))
+	}
+
+	#[test]
+	#[cfg(unix)]
+	fn usage_is_asked_under_the_profile_in_the_folder_given() -> anyhow::Result<()> {
+		let dir = tempfile::tempdir()?;
+		let cwd = dir.path().join("usage");
+		std::fs::create_dir(&cwd)?;
+		let script = r#"touch "$(dirname "$0")/started"
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"limits","response":{"rate_limits_available":true,"rate_limits":{"limits":[{"group":"weekly","percent":7,"scope":{"model":{"display_name":"%s"}}}]}}}}\n' "$PWD $CLAUDE_CONFIG_DIR"
+cat"#;
+		let (mgr, mut profile) = usage_of(dir.path(), script)?;
+
+		// Claude would create the store, so nothing is started.
+		profile.missing = true;
+		assert_eq!(mgr.usage(&profile, &cwd)?, AgentUsage::SignedOut);
+		assert!(!dir.path().join("started").exists());
+
+		profile.missing = false;
+		let AgentUsage::Limits { limits } = mgr.usage(&profile, &cwd)? else {
+			anyhow::bail!("no limits");
+		};
+		let expected = format!("{} {}", cwd.canonicalize()?.display(), profile.config_dir);
+		assert_eq!(limits[0].scope.as_deref(), Some(expected.as_str()));
+		Ok(())
+	}
+
+	/// ADR-0112: no terminal is live here, so nothing else would end it.
+	#[test]
+	#[cfg(unix)]
+	fn quitting_ends_a_usage_question_and_starts_no_other() -> anyhow::Result<()> {
+		let dir = tempfile::tempdir()?;
+		let pid_file = dir.path().join("pid");
+		// Ignores the end of its input, like a CLI stuck on something else.
+		let script = r#"echo $$ > "$0.tmp" && mv "$0.tmp" "$(dirname "$0")/pid"; exec sleep 30"#;
+		let (mgr, profile) = usage_of(dir.path(), script)?;
+		let (asker, cwd) = (mgr.clone(), dir.path().to_path_buf());
+		let asked = profile.clone();
+		let question = std::thread::spawn(move || asker.usage(&asked, &cwd).is_err());
+		let until = Instant::now() + Duration::from_secs(5);
+		while !pid_file.exists() {
+			assert!(Instant::now() < until, "the CLI did not start");
+			std::thread::sleep(Duration::from_millis(5));
+		}
+		let pid: i32 = std::fs::read_to_string(&pid_file)?.trim().parse()?;
+		// SAFETY: signal 0 only asks whether the process is there.
+		let alive = || unsafe { libc::kill(pid, 0) == 0 };
+		assert!(alive());
+
+		let started = Instant::now();
+		mgr.kill_all();
+		let took = started.elapsed();
+		let left = alive();
+		// SAFETY: our own child, so that a failure here leaves nothing behind.
+		unsafe { libc::kill(pid, libc::SIGKILL) };
+		assert!(!left, "the CLI outlived the app");
+		assert!(took < Duration::from_millis(600), "{took:?}");
+		assert!(question.join().expect("the question"), "no answer came");
+
+		std::fs::remove_file(&pid_file)?;
+		assert!(mgr.usage(&profile, dir.path()).is_err());
+		assert!(!pid_file.exists(), "started after the app began to quit");
 		Ok(())
 	}
 
