@@ -399,11 +399,7 @@ export function chatRow(key: string, kind: ChatRow['kind'], text: string): ChatR
 	};
 }
 
-/** One routine in `FOO`, with the fields a spec cares about overridable (F22).
- *
- *  A factory rather than a literal in the spec, so the spec needs no direct
- *  dependency on `@factorai/types` — the root workspace does not carry one, and
- *  every other fixture reaches the shared types through this file. */
+/** One routine in `FOO`, with the fields a spec cares about overridable (F22). */
 export function routineFixture(over: Partial<Routine> = {}): Routine {
 	return {
 		id: 'routine-0000-4000-8000-000000000001',

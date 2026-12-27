@@ -1,17 +1,6 @@
+import type { PullRequest, PullRequests } from '@factorai/types';
 import { type Page, expect, test } from '@playwright/test';
-import {
-	FOO_ID,
-	ZULU_ID,
-	fixtureWithChanges,
-	installMockBridge,
-	type TestFixture,
-	zuluProject,
-} from './fixtures';
-
-// From the fixture rather than `@factorai/types`: the root workspace carries
-// no dependency on it (see `fixtures.ts`).
-type PullRequests = Required<TestFixture>['pullRequests'][string];
-type PullRequest = PullRequests['pullRequests'][number];
+import { FOO_ID, ZULU_ID, fixtureWithChanges, installMockBridge, zuluProject } from './fixtures';
 
 /**
  * The panel's PR tab (specs/05-features.md F33).
