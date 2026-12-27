@@ -334,6 +334,7 @@ pub fn run() {
 		#[cfg(feature = "terminal-bench")]
 		terminal_bench::bench_subscribe,
 		commands::profiles::list_profiles,
+		commands::profiles::profile_usage,
 		commands::profiles::create_profile,
 		commands::profiles::rename_profile,
 		commands::profiles::set_default_profile,
