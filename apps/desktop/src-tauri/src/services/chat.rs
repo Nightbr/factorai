@@ -512,22 +512,28 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 		};
 		rows.push(row);
 	};
-	// Each CLI writes one record when a turn is over, with the time it counted.
+	// Each CLI writes one record when a turn is over, with the time it counted
+	// when it counted one. Codex writes another when the human stops a turn.
+	// Its count is not read: an interruption is timed alike for both CLIs
+	// (ADR-0111).
 	let ended = if rollout {
 		// A turn inside another one names a root that is not itself.
 		let root = &msg["root_turn_id"];
-		(record["type"] == "event_msg"
-			&& msg["type"] == "task_complete"
-			&& (root.is_null() || *root == msg["turn_id"]))
-			.then(|| &msg["duration_ms"])
+		let whole = record["type"] == "event_msg" && (root.is_null() || *root == msg["turn_id"]);
+		match msg["type"].as_str() {
+			Some("task_complete") if whole => Some((msg["duration_ms"].as_u64(), false)),
+			Some("turn_aborted") if whole && msg["reason"] == "interrupted" => Some((None, true)),
+			_ => None,
+		}
 	} else {
 		(record["type"] == "system" && record["subtype"] == "turn_duration")
-			.then(|| &record["durationMs"])
+			.then(|| (record["durationMs"].as_u64(), false))
 	};
-	if let Some(duration) = ended {
+	if let Some((duration, interrupted)) = ended {
 		add(Kind::End, String::new(), &Value::Null, &Value::Null, false);
 		if let Some(row) = rows.last_mut() {
-			row.duration_ms = duration.as_u64();
+			row.duration_ms = duration;
+			row.interrupted = interrupted;
 		}
 		return rows;
 	}
@@ -560,24 +566,33 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 	{
 		return rows;
 	}
+	// Codex marks an interruption in a message: the developer's under its
+	// multi-agent runtime, the user's otherwise.
+	let aborted = |text: &str| rollout && content.is_array() && text.starts_with("<turn_aborted>");
 	let kind = match msg["role"].as_str() {
 		Some("user") => Kind::User,
 		Some("assistant") => Kind::Assistant,
 		_ if queued.is_some() => Kind::User,
+		Some("developer") if aborted(&visible_text(content, true)) => Kind::Notice,
 		_ => return rows,
 	};
 	let user = kind == Kind::User;
 	let text = visible_text(content, user);
+	if kind == Kind::Notice || (user && aborted(&text)) {
+		// The turn ends in an event of its own, which Codex writes whether or
+		// not it writes this marker.
+		add(Kind::Notice, "Turn interrupted".into(), &Value::Null, &Value::Null, false);
+		return rows;
+	}
 	if user {
 		if rollout && codex::is_injected_context(&text) {
 			return rows;
 		}
 		if content.is_array()
-			&& (matches!(
+			&& matches!(
 				text.as_str(),
 				"[Request interrupted by user for tool use]" | "[Request interrupted by user]"
-			) || (rollout && text.starts_with("<turn_aborted>")))
-		{
+			) {
 			add(Kind::Notice, "Turn interrupted".into(), &Value::Null, &Value::Null, false);
 			add(Kind::End, String::new(), &Value::Null, &Value::Null, false);
 			if let Some(row) = rows.last_mut() {
@@ -1183,15 +1198,61 @@ mod tests {
 		let claude = json!({"type":"user","message":{"role":"user","content":[
 			{"type":"text","text":"[Request interrupted by user]"}
 		]}});
-		let codex = json!({"type":"response_item","payload":{"type":"message","role":"user","content":[
-			{"type":"input_text","text":"<turn_aborted>\nThe user interrupted the turn."}
-		]}});
-		for (rollout, record) in [(false, claude), (true, codex)] {
-			let rows = project(record.to_string().as_bytes(), 0, rollout);
-			let ends: Vec<_> =
-				rows.iter().map(|r| (&r.kind, r.interrupted, r.duration_ms)).collect();
-			assert_eq!(ends, [(&Kind::Notice, false, None), (&Kind::End, true, None)]);
+		let rows = project(claude.to_string().as_bytes(), 0, false);
+		let ends: Vec<_> = rows.iter().map(|r| (&r.kind, r.interrupted, r.duration_ms)).collect();
+		assert_eq!(ends, [(&Kind::Notice, false, None), (&Kind::End, true, None)]);
+	}
+
+	#[test]
+	fn codex_marks_an_interruption_in_a_message_and_ends_the_turn_in_an_event() {
+		let rows = |record: Value| -> Vec<_> {
+			project(record.to_string().as_bytes(), 0, true)
+				.into_iter()
+				.map(|r| (r.kind, r.interrupted, r.duration_ms))
+				.collect()
+		};
+		let said = |role: &str, text: &str| {
+			rows(json!({"type":"response_item","payload":{"type":"message","role":role,
+				"content":[{"type":"input_text","text":text}]}}))
+		};
+		// The marker is the developer's under the multi-agent runtime and the
+		// user's otherwise. It never ends the turn, so one that has both the
+		// marker and the event is not ended twice.
+		for role in ["developer", "user"] {
+			let marker = said(role, "<turn_aborted>\nThe user interrupted the previous turn.");
+			assert_eq!(marker, [(Kind::Notice, false, None)]);
 		}
+		assert!(said("developer", "<permissions instructions>").is_empty());
+
+		let event = |payload: Value| rows(json!({"type":"event_msg","payload":payload}));
+		// Its own count is not read: both CLIs time an interruption alike.
+		let counted = json!({"type":"turn_aborted","turn_id":"a","reason":"interrupted",
+			"duration_ms":900});
+		assert_eq!(event(counted), [(Kind::End, true, None)]);
+		let rooted = json!({"type":"turn_aborted","turn_id":"a","root_turn_id":"a",
+			"reason":"interrupted"});
+		assert_eq!(event(rooted), [(Kind::End, true, None)]);
+		let inner = json!({"type":"turn_aborted","turn_id":"b","root_turn_id":"a",
+			"reason":"interrupted"});
+		assert!(event(inner).is_empty());
+		// The message that replaced a turn closes it.
+		let replaced = json!({"type":"turn_aborted","turn_id":"a","reason":"replaced"});
+		assert!(event(replaced).is_empty());
+	}
+
+	#[test]
+	fn a_recorded_rollout_ends_each_of_its_turns() -> AppResult<()> {
+		// Codex 0.179.0 writes `task_complete` with no count of its own.
+		let rollout = concat!(
+			env!("CARGO_MANIFEST_DIR"),
+			"/../../../tests/fixtures/codex/0.179.0/sessions/2026/12/21/",
+			"rollout-2026-12-21T21-44-51-01a29a59-93f0-7561-b8be-73e0fcf7e654.jsonl"
+		);
+		let page = read(Path::new(rollout), true, None)?;
+		let rows: Vec<_> = page.rows.iter().map(|r| (&r.kind, r.duration_ms)).collect();
+		let turn = [(&Kind::User, None), (&Kind::Assistant, None), (&Kind::End, None)];
+		assert_eq!(rows, [turn, turn].concat());
+		Ok(())
 	}
 
 	#[test]
