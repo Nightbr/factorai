@@ -776,7 +776,8 @@ start again from the latest page rather than hide a gap.
 Show the speaker and time, render assistant Markdown with the unread reader's
 web link and image rules, and fold tool activity into disclosures. Summarise
 a question in plain language and retain its input in the disclosure. Name the
-agent once a turn: later replies in it show their time and copy on hover. A
+agent once a turn, in a header above what it said and did. A reply shows its
+copy action and its time under it, on hover or keyboard focus. A
 human message carries no name, because its side says who wrote it: it sits at
 the right of the column, and shows its copy action, date and time under it on
 hover or keyboard focus. File
@@ -852,12 +853,69 @@ or waits for approval stays outside the fold, and a question never enters one.
 What the reader opened stays open when new records arrive or a run folds. A row
 about one file in the checkout also opens it in the viewer, at its line.
 
+**A turn says how long it took, and folds to its answer once it is over**
+(ADR-0111). A turn is what the agent did between two moments it stopped. It
+opens at a message of the human, or after the turn before it ended, which is
+how a background task wakes the agent. It closes where the CLI recorded its
+end: Claude Code's `turn_duration` record, Codex's `task_complete` for a turn
+that is not inside another, or an interruption, which Claude Code records as a
+message and Codex as a `turn_aborted` event. The human's next message closes
+a turn whose end was never recorded.
+
+The agent's header carries the turn's state after the name and the time the
+agent started on it:
+
+| The turn | The header says | The time is |
+|---|---|---|
+| The CLI works on it | `Working for 12s` | counted from the turn's first record, by this computer's clock, and never below zero |
+| The CLI waits for an answer or an approval | `Waiting for you` | |
+| It ended | `Worked for 2m 17s` | the CLI's own count |
+| It was interrupted | `Interrupted after 41s` | the span of its records |
+
+A turn the human's next message closed reads `Worked for` with the span of its
+records. When that message came while the agent worked, the rest of the turn
+is timed from its own records too: the CLI counts such a turn from its first
+prompt, which is the time of neither part. A turn whose first record is above
+the loaded page says `Working`, `Worked` or `Interrupted` with no time, unless
+the CLI counted one: the time arrives with the earlier rows. Every ended turn
+shows its time, a one-line answer included. Durations read `42s`, `2m 17s`,
+`1h 3m 5s`.
+
+The clock and the CLI's count are two measures. The clock counts every second
+since the turn's first record, a wait for the human included. The count is the
+CLI's own and can be shorter, so `Worked for` may read less than the clock did.
+It reads more when the turn began at a record Chat does not show.
+
+The header is there as soon as the CLI works on a turn that has a row, before
+the agent's first record. A turn that ended before the agent said or did
+anything has no header. The last turn says nothing after its time when its end
+was never recorded and the CLI neither works nor waits. It stays that way when
+the CLI works again after it sat at its prompt, or starts: what the CLI does
+next is another turn, and the header waits for the row that says so.
+
+An ended turn is folded. What still shows is what the human wrote and decided,
+what they were told and the agent's closing reply: their messages, what their
+own command printed, a question with its answer and the words that led into
+it, a background task's notice and any other notice, and every reply after the
+agent's last call. A turn that ended on a call keeps its last reply. The
+header's line opens the turn and folds it again, by click or from the keyboard.
+It is a control with a chevron only when the fold hides something. An opened
+turn reads as a running one does, its runs of calls still folded into their
+sentence.
+
+A turn that runs is never folded. The turn the reader follows folds when its
+end is read, unless a row of it is open or they had left the latest row since
+the last read, by scrolling or by opening a turn above: then it stays open,
+because what someone is reading does not close under them. Turns read from history arrive folded. Chat forgets which
+turns were opened when it leaves the screen, as it forgets the rows the reader
+opened.
+
 Enter sends a prompt, or queues it while the agent cannot take one (see "The
 queue"). Shift+Enter adds a line. Leave IME composition alone.
 A stopped agent keeps its draft, and Enter says "Session stopped". If the CLI
-needs a decision, show the reason above the composer. The header's Session view select is the
-one way to Terminal, so the composer repeats no button for it. Keep the draft
-on errors.
+needs a decision, show the reason above the composer. The header's Session view
+select is the one way to Terminal, so the composer repeats no button for it.
+Keep the draft on errors.
 A turn that ended with a script, an agent or a server still running takes a
 prompt like any other (ADR-0110). Claude Code reports `working` for as long as
 one runs, so the quiet terminal is the evidence there (F10). A title alone
@@ -1038,7 +1096,8 @@ v1 event viewer:
 **Backend.** Chat uses `read_chat`, `read_chat_image`, `save_pasted_image`,
 `send_chat`, `chat_question_input`, `chat_image_input`, `list_skills`, the queue
 commands and the `chat:queue` event
-(ADR-0102, ADR-0103, ADR-0104, ADR-0106, ADR-0107, ADR-0109, ADR-0110, ADR-0112).
+(ADR-0102, ADR-0103, ADR-0104, ADR-0106, ADR-0107, ADR-0109, ADR-0110, ADR-0111,
+ADR-0112).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed

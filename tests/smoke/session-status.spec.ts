@@ -11,13 +11,10 @@
  * hook `pending-session.spec.ts` uses for `sessions:changed`.
  */
 import { expect, test } from '@playwright/test';
+import type { TerminalStatus } from '@factorai/types';
 import { fixtureOneProjectOneSession, installMockBridge } from './fixtures';
 
 const TERMINAL_ID = 'mock-terminal-id';
-
-/** The statuses these tests emit. Spelled here rather than imported: the root
- *  workspace carries no dependency on `@factorai/types` (see `fixtures.ts`). */
-type TerminalStatus = 'working' | 'awaiting_process' | 'waiting_input' | 'stopped';
 
 /** Open the fixture's only session, so there is a live PTY with a dot. */
 async function openSession(page: import('@playwright/test').Page) {

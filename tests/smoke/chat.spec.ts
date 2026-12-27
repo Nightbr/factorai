@@ -1078,6 +1078,288 @@ test('@smoke a damaged image blocks Send until removed and keeps the text', asyn
 	await expect(send).toBeEnabled();
 });
 
+/** A call and its result, as two records. */
+const tool = (id: string, name: string, input: object, output: string) => [
+	{ ...row(`${id}-call`, 'call', JSON.stringify(input)), callId: id, name },
+	{ ...row(`${id}-result`, 'result', output), callId: id },
+];
+
+/** Hand Chat a new latest page, as the index does when the transcript grows. */
+async function record(page: Page, rows: object[]) {
+	await page.evaluate(
+		({ projectId, session, rows }) => {
+			const current = window.__FACTORAI_TEST__?.chatPages?.[session];
+			if (current) current.rows = rows as typeof current.rows;
+			window.__FACTORAI_EMIT__?.('sessions:changed', { projectId });
+		},
+		{ projectId: FOO_ID, session, rows },
+	);
+}
+
+/** What the CLI in the session's terminal is doing. */
+async function live(
+	page: Page,
+	status: 'working' | 'waiting_input',
+	attention: 'permission' | null = null,
+) {
+	await page.evaluate(
+		({ id, status, attention }) =>
+			window.__FACTORAI_EMIT__?.('terminal:status', {
+				id,
+				status,
+				attention,
+				signal: null,
+				promptReady: status === 'waiting_input' && !attention,
+				lastActivity: Date.now(),
+			}),
+		{ id: terminal, status, attention },
+	);
+}
+
+test('@smoke a finished turn says how long it took and folds to its answer', async ({ page }) => {
+	const data = fixture();
+	data.chatPages[session] = {
+		before: null,
+		skipped: false,
+		rows: [
+			row('ask', 'user', 'Rename the crate'),
+			row('first', 'assistant', 'Reading the manifest.'),
+			...tool('read', 'Read', { file_path: `${root}/Cargo.toml` }, 'name = "foo"'),
+			row('done', 'assistant', 'Renamed. The tests pass.'),
+			{ ...row('end-1', 'end', ''), durationMs: 137_000 },
+			{ ...row('bump', 'user', 'Now bump the version'), timestamp: '2026-12-22T12:20:00Z' },
+			row('second', 'assistant', 'Bumping it.'),
+			{ ...row('edit', 'call', '{"file_path":"Cargo.toml"}'), callId: 'edit', name: 'Edit' },
+			{ ...row('stop', 'notice', 'Turn interrupted'), timestamp: '2026-12-22T12:20:41Z' },
+			{ ...row('end-2', 'end', ''), interrupted: true, timestamp: '2026-12-22T12:20:41Z' },
+			row('thanks', 'user', 'Thanks'),
+			row('plain', 'assistant', 'Any time.'),
+			{ ...row('end-3', 'end', ''), durationMs: 3200 },
+		],
+	};
+	await start(page, data);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const turn = (name: string) => chat.getByRole('button', { name, exact: true });
+	const said = (text: string) => chat.getByText(text, { exact: true });
+
+	// The CLI's own count, beside the agent's name. The work is behind it.
+	const worked = turn('Worked for 2m 17s');
+	await expect(worked).toHaveAttribute('aria-expanded', 'false');
+	await expect(said('Renamed. The tests pass.')).toBeVisible();
+	await expect(said('Reading the manifest.')).toHaveCount(0);
+	await expect(chat.locator('summary')).toHaveCount(0);
+	await expect(said('Claude Code')).toHaveCount(3);
+
+	// A turn that was stopped is timed from its records, and keeps its notice
+	// and the last thing the agent said.
+	await expect(turn('Interrupted after 41s')).toHaveAttribute('aria-expanded', 'false');
+	await expect(said('Turn interrupted')).toBeVisible();
+	await expect(said('Bumping it.')).toBeVisible();
+
+	// A plain answer has its time too, and nothing to open.
+	await expect(said('Worked for 3s')).toBeVisible();
+	await expect(turn('Worked for 3s')).toHaveCount(0);
+
+	// The line opens the turn, from the keyboard too, and folds it again.
+	await worked.focus();
+	await page.keyboard.press('Enter');
+	await expect(worked).toHaveAttribute('aria-expanded', 'true');
+	await expect(said('Reading the manifest.')).toBeVisible();
+	await expect(chat.locator('summary')).toHaveCount(1);
+	await expect(said('Bumping it.')).toBeVisible();
+	await worked.click();
+	await expect(worked).toHaveAttribute('aria-expanded', 'false');
+	await expect(said('Reading the manifest.')).toHaveCount(0);
+});
+
+test('@smoke a running turn counts its time, and folds at its end unless you are reading it', async ({
+	page,
+}) => {
+	const data = fixture();
+	const asked = { ...row('ask', 'user', 'Rename the crate') };
+	asked.timestamp = new Date(Date.now() - 75_000).toISOString();
+	data.chatPages[session] = { before: null, skipped: false, rows: [asked] };
+	await start(page, data);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const turn = (name: string) => chat.getByRole('button', { name, exact: true });
+	const said = (text: string) => chat.getByText(text, { exact: true });
+
+	// The agent has the turn before its first record lands.
+	await live(page, 'working');
+	// Counted from the message, which is 75 seconds old when the page starts.
+	const clock = chat.getByText(/^Working for [1-9]m \d{1,2}s$/);
+	await expect(clock).toBeVisible();
+	await expect(said('Claude Code')).toHaveCount(1);
+	const first = [
+		asked,
+		row('first', 'assistant', 'Reading the manifest.'),
+		...tool('read', 'Read', { file_path: `${root}/Cargo.toml` }, 'name = "foo"'),
+	];
+	await record(page, first);
+	await expect(said('Reading the manifest.')).toBeVisible();
+	await expect(clock).toBeVisible();
+	await expect(said('Claude Code')).toHaveCount(1);
+	// A turn that runs is never folded, so its line opens nothing.
+	await expect(chat.getByRole('button', { name: /Working for/ })).toHaveCount(0);
+	await live(page, 'waiting_input', 'permission');
+	await expect(said('Waiting for you')).toBeVisible();
+	await expect(clock).toHaveCount(0);
+	await live(page, 'working');
+	await expect(clock).toBeVisible();
+
+	// Its end is recorded while the reader follows: it folds to its answer.
+	const one = [
+		...first,
+		row('done', 'assistant', 'Renamed.'),
+		{ ...row('end-1', 'end', ''), durationMs: 80_000 },
+	];
+	await record(page, one);
+	await live(page, 'waiting_input');
+	await expect(turn('Worked for 1m 20s')).toHaveAttribute('aria-expanded', 'false');
+	await expect(said('Renamed.')).toBeVisible();
+	await expect(said('Reading the manifest.')).toHaveCount(0);
+	await expect(chat.getByText(/Working for|Waiting for you/)).toHaveCount(0);
+
+	// A row of the next one is open when it ends: it stays as it is.
+	const second = [
+		...one,
+		row('ask-2', 'user', 'And the lock file?'),
+		row('look', 'assistant', 'Checking it.'),
+		...tool('lock', 'Read', { file_path: `${root}/Cargo.lock` }, 'version = 4'),
+	];
+	await record(page, second);
+	await chat.locator('summary').click();
+	await expect(chat.getByRole('region', { name: 'Output' })).toContainText('version = 4');
+	await record(page, [
+		...second,
+		row('done-2', 'assistant', 'It is current.'),
+		{ ...row('end-2', 'end', ''), durationMs: 4000 },
+	]);
+	const kept = turn('Worked for 4s');
+	await expect(kept).toHaveAttribute('aria-expanded', 'true');
+	await expect(said('Checking it.')).toBeVisible();
+	await expect(chat.getByRole('region', { name: 'Output' })).toContainText('version = 4');
+	await kept.click();
+	await expect(said('Checking it.')).toHaveCount(0);
+	await expect(said('It is current.')).toBeVisible();
+});
+
+test('@smoke Chat opened on a turn that runs counts its time', async ({ page }) => {
+	// The CLI was already working when the reader came to Chat.
+	const data = fixture();
+	const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+	data.chatPages[session] = {
+		before: null,
+		skipped: false,
+		rows: [
+			{ ...row('ask', 'user', 'Rename the crate'), timestamp: ago(90) },
+			{ ...row('first', 'assistant', 'Reading the manifest.'), timestamp: ago(80) },
+			// A call that has no result yet.
+			tool('build', 'Bash', { command: 'cargo build' }, '')[0],
+		],
+	};
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await live(page, 'working');
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByText(/^Working for [1-9]m \d{1,2}s$/)).toBeVisible();
+});
+
+test('@smoke a turn the CLI left without an end does not count what it does next', async ({
+	page,
+}) => {
+	// A CLI that was closed mid-turn, or one too old to say where a turn ends.
+	const data = fixture();
+	const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+	const old = [
+		{ ...row('ask', 'user', 'Rename the crate'), timestamp: hours(3) },
+		{ ...row('half', 'assistant', 'Reading the manifest.'), timestamp: hours(3) },
+	];
+	data.chatPages[session] = { before: null, skipped: false, rows: old };
+	await start(page, data);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByText('Reading the manifest.')).toBeVisible();
+
+	// It starts, then sits at its prompt. Neither is work on that turn.
+	const state = chat.getByText(/^(Working for|Waiting for you)/);
+	await live(page, 'working');
+	await live(page, 'waiting_input', 'permission');
+	await live(page, 'waiting_input');
+	await live(page, 'working');
+	await expect(chat.getByText('Claude Code', { exact: true })).toHaveCount(1);
+	await expect(state).toHaveCount(0);
+
+	// The message that started the work says which turn it is.
+	const sent = { ...row('ask-2', 'user', 'And the tests'), timestamp: hours(0) };
+	await record(page, [...old, sent]);
+	await expect(chat.getByText(/^Working for \d{1,2}s$/)).toBeVisible();
+	await expect(chat.getByText(/^Worked for/)).toHaveCount(1);
+});
+
+test('@smoke a turn that ends while you read above it stays open', async ({ page }) => {
+	const data = fixture();
+	const running = [row('ask', 'user', 'Walk me through it'), ...replies(0, 20)];
+	data.chatPages[session] = { before: null, skipped: false, rows: running };
+	await start(page, data);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const reply = (n: number) => chat.getByText(`Reply ${n}.`, { exact: true });
+	await expect(reply(19)).toBeInViewport();
+	await chat.evaluate((el) => el.scrollTo({ top: 200 }));
+	const latest = page.getByRole('button', { name: 'Latest', exact: true });
+	await expect(latest).toBeVisible();
+	const ended = [
+		...running,
+		...tool('test', 'Bash', { command: 'cargo test' }, 'ok'),
+		row('done', 'assistant', 'That is all of it.'),
+		{ ...row('end', 'end', ''), durationMs: 61_000 },
+	];
+	await record(page, ended);
+	await latest.click();
+	const line = chat.getByRole('button', { name: 'Worked for 1m 1s', exact: true });
+	await expect(line).toHaveAttribute('aria-expanded', 'true');
+	await expect(reply(3)).toHaveCount(1);
+	await expect(chat.getByText('That is all of it.')).toBeInViewport();
+
+	// The next one ends in front of them, so it folds.
+	const next = [...ended, row('ask-2', 'user', 'Again, shorter'), ...replies(20, 23)];
+	await record(page, next);
+	await expect(reply(22)).toBeInViewport();
+	const shorter = [
+		...next,
+		...tool('test-2', 'Bash', { command: 'cargo test' }, 'ok'),
+		row('done-2', 'assistant', 'Shorter.'),
+		{ ...row('end-2', 'end', ''), durationMs: 2000 },
+	];
+	await record(page, shorter);
+	const short = chat.getByRole('button', { name: 'Worked for 2s', exact: true });
+	await expect(short).toHaveAttribute('aria-expanded', 'false');
+	await expect(reply(22)).toHaveCount(0);
+	await expect(line).toHaveAttribute('aria-expanded', 'true');
+
+	// Opening a turn above takes them off the latest row with no scroll at all.
+	const third = [...shorter, row('ask-3', 'user', 'Once more'), row('go', 'assistant', 'Going.')];
+	await record(page, third);
+	await expect(chat.getByText('Going.')).toBeInViewport();
+	await expect(short).toBeInViewport({ ratio: 1 });
+	await short.click();
+	await expect(reply(22)).toHaveCount(1);
+	await expect(latest).toBeVisible();
+	await record(page, [
+		...third,
+		...tool('test-3', 'Bash', { command: 'cargo test' }, 'ok'),
+		row('done-3', 'assistant', 'Thrice.'),
+		{ ...row('end-3', 'end', ''), durationMs: 7000 },
+	]);
+	await latest.click();
+	await expect(chat.getByRole('button', { name: 'Worked for 7s', exact: true })).toHaveAttribute(
+		'aria-expanded',
+		'true',
+	);
+	await expect(chat.getByText('Going.')).toHaveCount(1);
+});
+
 test('@smoke a message you sent is a bubble at the right, with its copy and time on hover', async ({
 	page,
 }) => {
@@ -1165,6 +1447,7 @@ test('@smoke background tasks that end while the agent works say how, inside its
 		notice('5', 'completed', 'Background command "Run the suite" completed (exit code 0)'),
 		notice('6', 'failed', long),
 		row('7', 'assistant', 'One half failed.'),
+		{ ...row('7-end', 'end', ''), durationMs: 9000 },
 		notice('8', 'update', 'Monitor event: "build"'),
 		row('9', 'assistant', 'The build moved on.'),
 	];
@@ -1185,10 +1468,13 @@ test('@smoke background tasks that end while the agent works say how, inside its
 		' failed with exit code 1',
 	);
 	expect((await notes.nth(1).boundingBox())?.height).toBe(28);
-	// Named for the first turn, and for the one the last notice started.
-	const agent = chat.getByRole('article', { name: 'Claude Code' });
-	await expect(agent).toHaveCount(3);
-	await expect(agent.getByText('Claude Code', { exact: true })).toHaveCount(2);
+	// Named for the first turn, and for the one the last notice started. The
+	// first has ended, so it shows its notices and its closing reply.
+	await expect(chat.getByText('Claude Code', { exact: true })).toHaveCount(2);
+	await expect(chat.getByRole('article', { name: 'Claude Code' })).toContainText([
+		'One half failed.',
+		'The build moved on.',
+	]);
 });
 
 test('@smoke history shows the images a message was sent with and keeps literal labels', async ({

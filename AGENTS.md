@@ -89,6 +89,7 @@ Run all of these green before calling a task done, in this order:
 pnpm install --frozen-lockfile
 pnpm format:check
 pnpm bytes:check
+pnpm adr:check
 pnpm lint
 pnpm typecheck
 pnpm test
@@ -130,7 +131,8 @@ rulesets, and a direct push is refused for everyone, the owner included. The
   `gh pr merge --auto --squash` and merge once Quality is green. Anyone else's
   PR waits for a maintainer's approval. Red CI is fixed on the branch, never
   merged around.
-- **Never `--no-verify`.** If a hook blocks the commit, fix the cause.
+- **Never `--no-verify`.** If a hook blocks the commit or the push, fix the
+  cause.
 - Change the contract (new command, new event, renamed field) and the spec is
   updated in the same PR. Make a decision worth recording and the ADR lands in
   the same PR: `NNNN-kebab-case-title.md`, context / decision / consequences,

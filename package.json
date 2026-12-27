@@ -4,6 +4,7 @@
 	"description": "Agentic Development Environment (ADE) for the AI era",
 	"license": "MIT",
 	"scripts": {
+		"prepare": "node scripts/install-git-hooks.mjs",
 		"dev": "turbo dev",
 		"build": "turbo build",
 		"lint": "turbo lint",
@@ -18,10 +19,12 @@
 		"deps:fix": "syncpack fix-mismatches",
 		"deps:unused": "knip",
 		"bytes:check": "node scripts/check-text-bytes.mjs",
+		"adr:check": "node scripts/check-adr-numbers.mjs",
 		"capture:hero": "node scripts/capture-hero-video.mjs",
 		"docs:shots": "playwright test --config playwright.shots.config.ts"
 	},
 	"devDependencies": {
+		"@factorai/types": "workspace:*",
 		"@playwright/test": "1.60.0",
 		"@types/node": "22.13.4",
 		"knip": "5.38.2",

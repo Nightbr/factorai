@@ -11,6 +11,7 @@ Run, in this order, all green:
 pnpm install --frozen-lockfile
 pnpm format:check
 pnpm bytes:check
+pnpm adr:check
 pnpm lint
 pnpm typecheck
 pnpm test
@@ -65,6 +66,15 @@ extension in `BINARY_EXTENSIONS`, and the list **fails closed**: a new kind of
 binary asset turns the check red until someone names it, which is the right
 direction for a check whose whole job is telling text from not-text.
 
+`adr:check` was added 2026-12-27. Two branches that each take the next ADR
+number do not conflict, because the file names differ, so `main` keeps both and
+one citation then means two decisions. 0076 and 0082 each merged twice that
+way, and nothing noticed. `scripts/check-adr-numbers.mjs` fails on a number
+with more than one file and names the next free one. CI checks a pull request
+as merged into `main`, so the second branch to arrive is the one that fails.
+The two collisions already on `main` are listed in the script and stay: a
+merged ADR is never renumbered.
+
 **Formatting is gated as of 2026-08-16, both sides**, and the two fixers are
 `pnpm format` (oxfmt, whole repo) and `cargo fmt`. It is in the list for the
 same reason `deps:check` is: the repo was *not* format-clean, in 32 JS/TS/CSS
@@ -93,6 +103,14 @@ reasons — which is how a gate becomes decoration. `knip.jsonc` now states the
 why beside every ignore, and colocated tests are **entry points rather than
 ignored**: with tests invisible, anything exported solely so a test can reach it
 reads as dead, and following that advice deletes the export and breaks the test.
+
+## Before a push
+
+**`git push` runs four of these by itself** (ADR-0114): `format:check`,
+`cargo fmt --check`, `lint` and `deps:unused`, from `.githooks/pre-push`, which
+`pnpm install` wires up. They take about twelve seconds together. A refused push
+names the command that failed and the fixer. The hook covers the first push of a
+branch, which goes out ahead of the gate; the gate stays the whole list above.
 
 ## CI
 

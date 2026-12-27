@@ -196,7 +196,9 @@ export interface ChatPage {
 
 export interface ChatRow {
 	key: string;
-	kind: 'user' | 'assistant' | 'call' | 'result' | 'notice';
+	/** `end` is where a turn ended: the CLI's own record of it, or the human's
+	 *  interruption. It has nothing to read (ADR-0111). */
+	kind: 'user' | 'assistant' | 'call' | 'result' | 'notice' | 'end';
 	/** Images attached to a prompt, or the ones a tool returned. The transcript
 	 *  holds each of them, and `read_chat_image` reads one. */
 	imageCount?: number;
@@ -211,6 +213,11 @@ export interface ChatRow {
 	/** How the background task in a notice ended, or `update` for one that has
 	 *  not. Absent on every other notice. */
 	task?: 'completed' | 'failed' | 'stopped' | 'update';
+	/** How long the turn took, as its CLI counted it. Only on an `end`, and
+	 *  absent when the CLI wrote none, as for an interruption. */
+	durationMs?: number;
+	/** The human stopped the turn. Only on an `end`. */
+	interrupted?: boolean;
 }
 
 export interface SessionPage {
