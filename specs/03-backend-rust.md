@@ -1816,7 +1816,7 @@ names (`lib/pullRequests.ts`).
 - **`of_listed`** asks for the stacks of a branch's first 20 pull requests, after
   `gh pr list`, which has no field for it. A branch with none is not asked about. When
   it fails, the pull requests are shown without a stack.
-- **A host that refuses the field** (`Field 'stack' doesn't exist`) is asked again
+- **A host that refuses the field** (`Field 'stack' doesn't exist on type`) is asked again
   without it, and is kept in a process-wide set, so that later polls ask once.
 - A stack of which only one pull request can be seen is none.
 - **Tests**: `tests/pull_request_stacks.rs` runs a stub `gh`.

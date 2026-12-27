@@ -114,9 +114,10 @@ fn forget_stacks(host: &str) {
 	WITHOUT.write().insert(host.to_owned());
 }
 
-/// GraphQL's words for a name that its schema does not have.
+/// GraphQL's words for a name that its schema does not have, whichever part of
+/// [`STACK`] it is.
 fn is_refusal(trouble: &Trouble) -> bool {
-	trouble.message.contains("Field 'stack' doesn't exist")
+	trouble.message.contains("doesn't exist on type")
 }
 
 #[cfg(test)]
