@@ -456,6 +456,8 @@ test('@smoke the view select hands focus to the view it opens and works from the
 	await expect(page.getByRole('option', { name: 'Chat', exact: true })).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(field).toBeFocused();
+	// The Enter that chose the view is not also typed into it.
+	await expect(field).toHaveValue('');
 	// Closing it without a choice leaves the reader where they were.
 	await view(page).focus();
 	await page.keyboard.press('Enter');
