@@ -983,7 +983,8 @@ it opens.
   and the figure at the right in full tone. Under it a 4px bar on `secondary`,
   filled in the muted grey.
 - **The popover** is 320px wide, on the menus' surface and shadow. It is not a
-  menu: it holds text, a meter and buttons, so it is announced as a dialog.
+  menu: it holds text, a meter and buttons, so it is announced as a dialog. Its
+  footer is a 28px strip with a 12px link to Settings, no louder than the limits.
 
 ### Crash Box
 

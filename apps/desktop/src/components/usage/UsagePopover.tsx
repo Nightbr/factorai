@@ -64,11 +64,11 @@ export function UsagePopover({ onLeave }: { onLeave: () => void }) {
 					<p className="text-muted-foreground text-xs">Open a project to sign in.</p>
 				)}
 			</div>
-			<footer className="border-t border-border p-1.5">
+			<footer className="flex h-7 items-center border-t border-border px-1.5">
 				<Button
 					variant="quiet"
 					size="sm"
-					className="px-1.5"
+					className="h-5 px-1.5 text-xs"
 					data-testid="usage-manage-profiles"
 					onClick={() => {
 						onLeave();
