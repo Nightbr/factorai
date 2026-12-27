@@ -519,7 +519,7 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 		(record["type"] == "event_msg"
 			&& msg["type"] == "task_complete"
 			&& (root.is_null() || *root == msg["turn_id"]))
-		.then(|| &msg["duration_ms"])
+			.then(|| &msg["duration_ms"])
 	} else {
 		(record["type"] == "system" && record["subtype"] == "turn_duration")
 			.then(|| &record["durationMs"])
@@ -675,9 +675,8 @@ fn read_window(
 		}
 		// A record holds one message at most, and it comes before its calls. The
 		// end of a turn is no message: it stays with the rows it ends.
-		let message = batch
-			.first()
-			.is_some_and(|r| !matches!(r.kind, Kind::Call | Kind::Result | Kind::End));
+		let message =
+			batch.first().is_some_and(|r| !matches!(r.kind, Kind::Call | Kind::Result | Kind::End));
 		messages += usize::from(message);
 		rows.extend(batch.into_iter().rev());
 		cursor = offset.saturating_sub(1);
@@ -1169,8 +1168,9 @@ mod tests {
 			let line = json!({"type":"event_msg","payload":payload});
 			project(line.to_string().as_bytes(), 0, true)
 		};
-		let done =
-			codex(json!({"type":"task_complete","turn_id":"a","root_turn_id":"a","duration_ms":4200}));
+		let done = codex(
+			json!({"type":"task_complete","turn_id":"a","root_turn_id":"a","duration_ms":4200}),
+		);
 		assert_eq!((&done[0].kind, done[0].duration_ms), (&Kind::End, Some(4200)));
 		// Older rollouts name no root turn.
 		assert_eq!(codex(json!({"type":"task_complete","turn_id":"a"})).len(), 1);
@@ -1197,9 +1197,8 @@ mod tests {
 	#[test]
 	fn a_page_does_not_start_at_the_end_of_a_turn() -> AppResult<()> {
 		let mut file = tempfile::NamedTempFile::new()?;
-		let said = |role: &str, text: String| {
-			json!({"type":role,"message":{"role":role,"content":text}})
-		};
+		let said =
+			|role: &str, text: String| json!({"type":role,"message":{"role":role,"content":text}});
 		writeln!(file, "{}", said("user", "Before".into()))?;
 		writeln!(file, "{}", said("assistant", "Answer".into()))?;
 		writeln!(file, "{}", json!({"type":"system","subtype":"turn_duration","durationMs":5}))?;
