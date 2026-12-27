@@ -123,7 +123,7 @@ async function deliver(terminal: TerminalId, cardId: string, byHand: boolean) {
 		if (!target) throw new Error('Safe paste is unavailable. Check Terminal before sending.');
 		if (quiet.has(terminal))
 			await afterRedraw(target.term, target.signal, () => promptIsEmpty(target.term)).catch(() => {
-				throw new Error('The prompt is not on screen. Close what is open in Terminal, then retry.');
+				throw new Error('Close what is open in Terminal, then retry.');
 			});
 		await writeMessage(id, terminal, card, target);
 	} catch (error) {

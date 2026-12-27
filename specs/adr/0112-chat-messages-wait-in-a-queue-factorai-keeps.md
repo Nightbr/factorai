@@ -97,3 +97,9 @@ An xterm made for a PTY that already runs has missed the CLI's request for
 bracketed paste. It is given the mode when the terminal is adopted, since both
 supported CLIs ask for it as they start. Without that Chat could not send after
 a reload.
+
+That xterm also starts blank, and the CLI draws only what changes. So after a
+reload a message with an image can fail, because its image is never seen on the
+screen, until the CLI draws its prompt again. The message stays with the reason.
+A window reloaded over an open dialog has also forgotten that a command opened
+it.
