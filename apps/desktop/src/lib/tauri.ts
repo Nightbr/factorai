@@ -81,8 +81,11 @@ import type {
 	Spawned,
 	Tracker,
 	TrackerChoice,
+	ChatQueue,
+	QueuedMention,
 } from '@factorai/types';
 import { createTerminalDelivery } from './terminalDelivery';
+import { mockChatQueue } from './mockChatQueue';
 import { basename, isWindowsPath } from '@lib/paths';
 import { desktopPath, distro, windowsHost, wslFolder } from '@lib/wsl';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
@@ -530,6 +533,20 @@ export const cmd = {
 	terminalWrite,
 	sendChat: (id: TerminalId, sessionId: string, text: string, mentions: Mention[]) =>
 		orderedInput(id, () => invoke<void>('send_chat', { id, sessionId, text, mentions })),
+	/** Every queue, for a window that has just loaded (F3, ADR-0112). A card that
+	 *  was being sent comes back as failed. Changes arrive as `chat:queue`. */
+	chatQueues: () => invoke<ChatQueue[]>('chat_queues'),
+	queueChat: (id: TerminalId, text: string, mentions: QueuedMention[]) =>
+		invoke<void>('queue_chat', { id, text, mentions }),
+	/** Take a card before delivering it. Rejects when something else has it, or
+	 *  when the queue may not go on by itself and no human asked. */
+	claimQueuedChat: (id: TerminalId, cardId: string, byHand: boolean) =>
+		invoke<void>('claim_queued_chat', { id, cardId, byHand }),
+	settleQueuedChat: (cardId: string, error: string | null) =>
+		invoke<void>('settle_queued_chat', { cardId, error }),
+	resumeChatQueue: (id: TerminalId) => invoke<void>('resume_chat_queue', { id }),
+	deleteQueuedChat: (cardId: string) => invoke<void>('delete_queued_chat', { cardId }),
+	clearChatQueue: (sessionId: string) => invoke<void>('clear_chat_queue', { sessionId }),
 	chatImageInput: (sessionId: string, observed: TerminalOutputAck, batch: ChatImageBatch) =>
 		orderedInput(observed.id, () =>
 			invoke<void>('chat_image_input', { sessionId, observed, batch }),
@@ -959,6 +976,8 @@ export const events = {
 		listen<DictationEndedEvent>('dictation:ended', cb),
 	onDictationModel: (cb: (p: DictationStatus) => void) =>
 		listen<DictationStatus>('dictation:model', cb),
+	/** A session's queue changed (F3, ADR-0112). */
+	onChatQueue: (cb: (p: ChatQueue) => void) => listen<ChatQueue>('chat:queue', cb),
 	/** A session took its agent's id (F30, ADR-0062). */
 	onSessionAdopted: (cb: (p: SessionAdoptedEvent) => void) =>
 		listen<SessionAdoptedEvent>('session:adopted', cb),
@@ -1055,6 +1074,10 @@ interface TestFixture {
 	shortTerminal?: { text: string; code: number };
 	liveTerminals?: TerminalStatusDto[];
 	terminalListDelayMs?: number;
+	/** The Chat queues (F3, ADR-0112). The mock keeps them here, as SQLite does. */
+	chatQueues?: ChatQueue[];
+	/** Which session each spawned terminal is, as the mock's own record. */
+	agentSessions?: Record<TerminalId, string>;
 	/** Make `terminal_spawn` reject with this `AppError`, as a missing CLI does. */
 	terminalSpawnFails?: { kind: string; message: string };
 	/** Make a command reject with this `AppError`, by name. `open` stands for the
@@ -2403,12 +2426,24 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa(text) });
 				window.__FACTORAI_EMIT__?.('terminal:exit', { id, code, killed: false });
 			}
+			if (fx && opts?.terminalId && opts.sessionId)
+				(fx.agentSessions ??= {})[opts.terminalId] = opts.sessionId;
 			return { id: opts?.terminalId, agent } as unknown as T;
 		}
 		case 'shell_spawn':
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_name':
 			return 'zsh' as unknown as T;
+		case 'chat_queues':
+		case 'queue_chat':
+		case 'claim_queued_chat':
+		case 'settle_queued_chat':
+		case 'resume_chat_queue':
+		case 'delete_queued_chat':
+		case 'clear_chat_queue':
+			return mockChatQueue(name, args ?? {}, fx, (queue) =>
+				window.__FACTORAI_EMIT__?.('chat:queue', queue),
+			) as unknown as T;
 		case 'chat_image_input':
 		case 'chat_question_input':
 		case 'send_chat':

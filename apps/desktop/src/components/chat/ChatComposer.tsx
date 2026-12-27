@@ -1,18 +1,21 @@
 import type { AgentId, SessionSummary } from '@factorai/types';
 import { Button, Textarea, cn } from '@factorai/ui';
-import { ArrowUp, Paperclip } from 'lucide-react';
+import { ArrowUp, ListEnd, Paperclip } from 'lucide-react';
 import { type ClipboardEvent, useLayoutEffect, useRef, useState } from 'react';
-import { pooledTerminal } from '@components/terminal/Terminal';
+import { ChatQueueTray } from './ChatQueueTray';
 import { useFileSuggestions } from './useFileSuggestions';
 import { useSkillSuggestions } from './useSkillSuggestions';
 import { useDictation } from './Dictation';
 import { useFileDrop } from './ChatFileDrag';
 import { AttachedFiles, pastedImages, stagePastedImages, stagePickedFiles } from './AttachedFiles';
 import { useImagePreviews } from './AttachedImage';
+import { chatTarget } from '@lib/chatDelivery';
+import { queueComesFirst } from '@lib/chatQueue';
 import { pickChatFiles } from '@lib/tauri';
 import { reasonOf } from '@lib/errors';
 import { agentName } from '@lib/agents';
 import { requestText } from '@lib/sessionIndicator';
+import { useChatQueueStore } from '@store/chatQueueStore';
 import { emptyDraft, useChatStore } from '@store/chatStore';
 import { usePrefsStore } from '@store/prefsStore';
 import { type LiveTerminal, useTerminalStore } from '@store/terminalStore';
@@ -44,13 +47,17 @@ export function ChatComposer({ sessionId, session, agent, root }: Props) {
 	const edit = useChatStore((s) => s.edit);
 	const live = useTerminalStore((s) => s.bySession[sessionId]);
 	const expanded = usePrefsStore((s) => s.chatWidth === 'expanded');
+	const queue = useChatQueueStore((s) => s.queues[sessionId]);
 	const reason = blockedReason(live);
+	const running = Boolean(live && live.status !== 'stopped');
+	// What Enter does, and what the button says (ADR-0112).
+	const queues = running && (reason !== null || queueComesFirst(queue, live));
 	const files = useFileSuggestions(sessionId, root, field, draft.text);
 	const skills = useSkillSuggestions({
 		sessionId,
 		session,
 		agent,
-		running: Boolean(live && live.status !== 'stopped'),
+		running,
 		field,
 		text: draft.text,
 	});
@@ -62,7 +69,7 @@ export function ChatComposer({ sessionId, session, agent, root }: Props) {
 	// An image is staged a moment after its paste. Enter must not go first.
 	const [pasting, setPasting] = useState(0);
 	const canSend =
-		!reason &&
+		running &&
 		!draft.pending &&
 		!pasting &&
 		!dictation.active &&
@@ -105,24 +112,14 @@ export function ChatComposer({ sessionId, session, agent, root }: Props) {
 	}
 	function submit() {
 		if (!canSend || !live) return;
-		const entry = pooledTerminal(sessionId);
-		if (!entry?.term.modes.bracketedPasteMode || entry.terminalId() !== live.terminalId) {
-			edit(sessionId, { error: 'Safe paste is unavailable. Check Terminal before sending.' });
-			return;
+		const chat = useChatStore.getState();
+		if (queues) void chat.queue(sessionId, live.terminalId);
+		else {
+			sending.current = new AbortController();
+			const target = chatTarget(sessionId, sending.current.signal);
+			if (target) void chat.send(sessionId, live.terminalId, target);
+			else edit(sessionId, { error: 'Safe paste is unavailable. Check Terminal before sending.' });
 		}
-		sending.current = new AbortController();
-		void useChatStore.getState().send(sessionId, live.terminalId, {
-			term: entry.term,
-			signal: sending.current.signal,
-			isReady: () => {
-				const current = useTerminalStore.getState().bySession[sessionId];
-				return (
-					current?.terminalId === live.terminalId &&
-					pooledTerminal(sessionId) === entry &&
-					!blockedReason(current)
-				);
-			},
-		});
 		field.current?.focus();
 	}
 	return (
@@ -148,6 +145,14 @@ export function ChatComposer({ sessionId, session, agent, root }: Props) {
 				>
 					{draft.error ?? reason}
 				</p>
+			)}
+			{queue && queue.cards.length > 0 && (
+				<ChatQueueTray
+					queue={queue}
+					live={live}
+					agent={agent}
+					focusComposer={() => field.current?.focus()}
+				/>
 			)}
 			<div
 				ref={setNodeRef}
@@ -236,8 +241,8 @@ export function ChatComposer({ sessionId, session, agent, root }: Props) {
 							className="ml-auto gap-1 @min-[22rem]:ml-0"
 							onClick={submit}
 						>
-							{draft.pending ? 'Sending…' : 'Send'}
-							<ArrowUp />
+							{draft.pending && !draft.queueing ? 'Sending…' : queues ? 'Queue' : 'Send'}
+							{queues ? <ListEnd /> : <ArrowUp />}
 						</Button>
 					</div>
 				)}

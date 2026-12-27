@@ -8,6 +8,7 @@ import { SettingsModal } from '@components/settings/SettingsModal';
 import { FileViewerModal } from '@components/viewer/FileViewerModal';
 import { type DiffMode, isDiffMode, parsePosition, useFileViewer } from '@hooks/useFileViewer';
 import { useNativeContextMenu } from '@hooks/useNativeContextMenu';
+import { useChatQueues } from '@hooks/useChatQueues';
 import { useDictationEvents } from '@hooks/useDictationEvents';
 import { useNotificationCenter } from '@hooks/useNotificationCenter';
 import { useRoutineFires } from '@hooks/useRoutineFires';
@@ -71,6 +72,7 @@ function RootLayout() {
 	// to be released when the viewer closes and the modal is gone.
 	useWatchedOpenFile(viewer.path);
 	useDictationEvents();
+	useChatQueues();
 
 	useEffect(() => {
 		let unlisten: (() => void) | undefined;

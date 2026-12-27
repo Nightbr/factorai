@@ -852,17 +852,20 @@ or waits for approval stays outside the fold, and a question never enters one.
 What the reader opened stays open when new records arrive or a run folds. A row
 about one file in the checkout also opens it in the viewer, at its line.
 
-Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
-A stopped or busy agent can still have a draft. If the CLI needs a decision,
-show the reason above the composer. The header's Session view select is the
+Enter sends a prompt, or queues it while the agent cannot take one (see "The
+queue"). Shift+Enter adds a line. Leave IME composition alone.
+A stopped agent keeps its draft, and Enter says "Session stopped". If the CLI
+needs a decision, show the reason above the composer. The header's Session view select is the
 one way to Terminal, so the composer repeats no button for it. Keep the draft
 on errors.
 A turn that ended with a script, an agent or a server still running takes a
 prompt like any other (ADR-0110). Claude Code reports `working` for as long as
 one runs, so the quiet terminal is the evidence there (F10). A title alone
-never is.
+never is. A failed turn leaves a prompt that takes a message as well (ADR-0112).
 Terminal typing, a paste or history recall can leave unsent input. Refuse to
 append a Chat prompt to it until submission or cancellation in Terminal.
+Claude Code can put a message back in its prompt when it is interrupted. Refuse
+there too, and say how to clear it (ADR-0112).
 A number typed at a question or an approval is an answer, not unsent input.
 Keep this guard on the PTY across renderer reloads, without saving any text.
 A successful write hands input to the CLI and returns the reader to the
@@ -938,6 +941,43 @@ is attached. When the clipboard has text as well, paste the text. When it has
 one picture in several formats, attach it once. If the image cannot be used,
 say why and keep the draft.
 
+### The queue
+
+**A message sent while the agent cannot take one waits its turn** (#249,
+ADR-0112): while it works or starts, asks for something, or holds unsent input
+in Terminal. The button reads **Queue** exactly when Enter would queue, and
+there is no setting. Each ready prompt takes the next message, in order, one a
+turn, with its files and images. This does not need Chat, or the session, on
+screen. A queue holds up to 50 messages, each with the limits of a draft.
+
+**The tray** sits between the reason and the composer, and only when something
+waits. Its header folds it and says `Queued · N` with what it waits for, such as
+"Waits for your answer to the permission". Folded, it also names the next
+message. A row shows its message on one line, a chip for its files, its images
+or its skill, and **Delete**. **Clear** asks once, with the number.
+
+**It stops when a turn does not finish.**
+
+| Header | When | Goes on with |
+| --- | --- | --- |
+| `Paused · interrupted` | the turn was cut, from Chat's agent or in Terminal, or its request was dismissed | **Resume** |
+| `Paused · failed` | the turn ended on an error | **Resume** |
+| `Held · session stopped` | no process runs | a restart, then **Resume** |
+| `Held · restarted` | another process took the session, also after an app restart | **Resume** |
+
+While it is stopped, a row's **Send** sends that message alone, and a new message
+at a ready prompt goes at once. Neither resumes the rest.
+
+**A message that could not be sent keeps its place** with the reason and
+**Retry**, and nothing goes past it. One whose delivery was cut by a reload or a
+quit may be in the conversation already. It says so and is never sent again by
+itself.
+
+Closing the tab keeps the queue, and the close question names how many messages
+wait. Deleting the session deletes them. They follow a Codex session to its
+adopted id (ADR-0062). A pasted image that a message refers to outlives the
+daily sweep. Nothing outside the Chat view shows a queue.
+
 ### Session controls
 
 **The header has a close `×`**, an `IconButton` at the right
@@ -996,8 +1036,9 @@ v1 event viewer:
 > sub-agent transcript view — both cheap to render and bounded.
 
 **Backend.** Chat uses `read_chat`, `read_chat_image`, `save_pasted_image`,
-`send_chat`, `chat_question_input`, `chat_image_input` and `list_skills`
-(ADR-0102, ADR-0103, ADR-0104, ADR-0106, ADR-0107, ADR-0109, ADR-0110).
+`send_chat`, `chat_question_input`, `chat_image_input`, `list_skills`, the queue
+commands and the `chat:queue` event
+(ADR-0102, ADR-0103, ADR-0104, ADR-0106, ADR-0107, ADR-0109, ADR-0110, ADR-0112).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed
@@ -8264,6 +8305,10 @@ Four kinds today, all from sessions:
   to leave what you are doing. The id is older than the split and is a stored
   key, so whoever had switched it off keeps it off. A question the agent asks in
   plain prose is a finished turn: nothing reports it as a request.
+- **A finished turn with a message queued behind it sends nothing** (F3,
+  ADR-0112), of either kind above that says a turn is over. The one that empties
+  the queue does, and so does the one that pauses it. A queue that stops because
+  a message could not be sent is announced as `session-needs-input`.
 - **`session-awaiting-process` is off by default** because that state is the
   calm one on purpose (ADR-0077): nothing is asked of you and the agent wakes
   itself.

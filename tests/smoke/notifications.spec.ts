@@ -103,6 +103,34 @@ test.describe('F31 desktop notifications', () => {
 		});
 	});
 
+	test('@smoke a finished turn says nothing while a queued message follows it (ADR-0112)', async ({
+		page,
+	}) => {
+		await announceFinishedTurns(page);
+		const card = { mentions: [], state: 'waiting' as const, error: null };
+		const queue = {
+			sessionId: SESSION_ID,
+			terminalId: TERMINAL_ID,
+			paused: null,
+			cards: [{ ...card, id: 'one', text: 'Next' }],
+		};
+		await openWorkingSession(page, { ...fixtureOneProjectOneSession(), chatQueues: [queue] });
+		await lookAway(page);
+
+		await emitStatus(page, 'waiting_input');
+		await page.waitForTimeout(AFTER_WINDOW_MS);
+		expect(await banners(page)).toHaveLength(0);
+
+		// Interrupted: Rust pauses the queue before it reports the end of the turn.
+		await emitStatus(page, 'working');
+		await page.evaluate(
+			(queue) => window.__FACTORAI_EMIT__?.('chat:queue', { ...queue, paused: 'interrupted' }),
+			queue,
+		);
+		await emitStatus(page, 'waiting_input');
+		await expect.poll(() => banners(page)).toHaveLength(1);
+	});
+
 	test('@smoke a Codex that reports nothing still asks through its title, with no reason to give', async ({
 		page,
 	}) => {

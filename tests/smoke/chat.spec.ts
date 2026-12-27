@@ -1,3 +1,4 @@
+import type { ChatQueue } from '@factorai/types';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
 	FOO_ID,
@@ -78,6 +79,40 @@ async function start(page: Page, data: TestFixture = fixture()) {
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 	await showView(page, 'Chat');
 }
+/** The messages that wait, above the composer (ADR-0112). */
+const tray = (page: Page) => page.getByRole('region', { name: 'Queued messages' });
+
+/** Queue messages through the composer, which must not be ready to send. */
+async function enqueue(page: Page, texts: string[]) {
+	const field = page.getByRole('textbox', { name: 'Message' });
+	for (const text of texts) {
+		await field.fill(text);
+		await field.press('Enter');
+		await expect(field).toHaveValue('');
+	}
+	await expect(tray(page)).toContainText(`Queued · ${texts.length}`);
+}
+
+/** Change the session's queue as Rust does by itself. */
+async function change(page: Page, patch: Partial<ChatQueue>) {
+	await page.evaluate((patch) => {
+		const queue = window.__FACTORAI_TEST__?.chatQueues?.[0];
+		if (!queue) throw new Error('Nothing is queued');
+		Object.assign(queue, patch);
+		window.__FACTORAI_EMIT__?.('chat:queue', structuredClone(queue));
+	}, patch);
+}
+
+async function report(page: Page, patch: { status: string; promptReady?: boolean }) {
+	await page.evaluate((event) => window.__FACTORAI_EMIT__?.('terminal:status', event), {
+		id: terminal,
+		attention: null,
+		signal: null,
+		promptReady: false,
+		...patch,
+	});
+}
+
 async function calls(page: Page, name: string) {
 	return page.evaluate(
 		(name) =>
@@ -489,7 +524,7 @@ test('@smoke the view select marks the current view at the end of its row', asyn
 	).toHaveCount(0);
 });
 
-test('@smoke Chat holds a draft during approval and sends once when the CLI is ready', async ({
+test('@smoke a message sent while the agent asks waits in the queue and goes once', async ({
 	page,
 }) => {
 	await start(page);
@@ -499,21 +534,192 @@ test('@smoke Chat holds a draft during approval and sends once when the CLI is r
 	await field.press('Shift+Enter');
 	await field.pressSequentially('and explain');
 	await status(page, 'permission');
-	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
-	await field.press('Enter');
-	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	const queue = page.getByRole('button', { name: 'Queue', exact: true });
+	await expect(queue).toBeEnabled();
 	// The reason shows above the composer. The header's select is the way to Terminal.
 	await expect(reason(page, 'Permission needed')).toBeVisible();
 	await expect(page.getByRole('button', { name: 'Open Terminal' })).toHaveCount(0);
 	await showView(page, 'Terminal');
 	await showView(page, 'Chat');
 	await expect(field).toHaveValue('Read this\nand explain');
-	await status(page);
 	await field.press('Enter');
 	await expect(field).toHaveValue('');
+	await expect(tray(page)).toContainText('Queued · 1');
+	await expect(tray(page)).toContainText('Waits for your answer to the permission');
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await status(page);
+	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
 	expect(await calls(page, 'send_chat')).toEqual([
 		{ id: terminal, sessionId: session, text: 'Read this\nand explain', mentions: [] },
 	]);
+	await expect(tray(page)).toHaveCount(0);
+});
+
+test('@smoke queued messages go one a turn, in order, with Chat closed too', async ({ page }) => {
+	await start(page);
+	const sent = async () => (await calls(page, 'send_chat')).map((args) => args?.text);
+	await report(page, { status: 'working' });
+	await enqueue(page, ['First', 'Second', 'Third']);
+	await expect(tray(page).getByRole('listitem')).toHaveText([/First/, /Second/, /Third/]);
+	await status(page);
+	await status(page);
+	await expect.poll(sent).toEqual(['First']);
+	await report(page, { status: 'working' });
+	await showView(page, 'Terminal');
+	await status(page);
+	await expect.poll(sent).toEqual(['First', 'Second']);
+	await report(page, { status: 'working' });
+	await page.goto(`/#/projects/${FOO_ID}`);
+	await status(page);
+	await expect.poll(sent).toEqual(['First', 'Second', 'Third']);
+	expect(await calls(page, 'claim_queued_chat')).toHaveLength(3);
+});
+
+test('@smoke a paused queue waits for Resume, and a new message or one card can still go', async ({
+	page,
+}) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	const sent = async () => (await calls(page, 'send_chat')).map((args) => args?.text);
+	await report(page, { status: 'working' });
+	await enqueue(page, ['First', 'Second', 'Third']);
+	await change(page, { paused: 'interrupted' });
+	await status(page);
+	await expect(tray(page)).toContainText('Paused · interrupted');
+	await expect(tray(page)).toContainText('3 held');
+	await field.fill('Look here first');
+	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeEnabled();
+	await field.press('Enter');
+	await expect.poll(sent).toEqual(['Look here first']);
+	await tray(page).getByRole('button', { name: 'Send Second' }).click();
+	await expect.poll(sent).toEqual(['Look here first', 'Second']);
+	await report(page, { status: 'working' });
+	await status(page);
+	await expect(tray(page)).toContainText('2 held');
+	await page.waitForTimeout(1200);
+	expect(await sent()).toHaveLength(2);
+	await tray(page).getByRole('button', { name: 'Resume' }).click();
+	await expect.poll(sent).toEqual(['Look here first', 'Second', 'First']);
+	await expect(tray(page)).toContainText('Queued · 1');
+});
+
+test('@smoke a queue from the last run is held, and one from before a reload goes on', async ({
+	page,
+}) => {
+	const card = (id: string) => ({
+		id,
+		text: id,
+		mentions: [],
+		state: 'waiting' as const,
+		error: null,
+	});
+	const cards = [card('Old one'), card('Old two')];
+	await start(page, {
+		...fixture(),
+		chatQueues: [{ sessionId: session, terminalId: 'the-last-run', paused: null, cards }],
+	});
+	await status(page);
+	await expect(tray(page)).toContainText('Held · restarted');
+	await page.waitForTimeout(1200);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+	await tray(page).getByRole('button', { name: 'Resume' }).click();
+	await expect.poll(() => calls(page, 'send_chat')).toHaveLength(1);
+
+	// Rust and its terminal outlive the window's contents.
+	const reloaded = await page.context().newPage();
+	await start(reloaded, {
+		...fixture(),
+		liveTerminals: [
+			{
+				id: terminal,
+				sessionId: session,
+				projectId: FOO_ID,
+				status: 'waiting_input',
+				attention: null,
+				signal: 'done',
+				promptReady: true,
+				lastActivity: 1,
+				agent: 'claude',
+				kind: 'agent',
+				clientKey: null,
+			},
+		],
+		chatQueues: [{ sessionId: session, terminalId: terminal, paused: null, cards }],
+	});
+	await expect
+		.poll(async () => (await calls(reloaded, 'send_chat')).map((args) => args?.text))
+		.toEqual(['Old one']);
+});
+
+test('@smoke a card that cannot be sent keeps its reason and waits for Retry', async ({ page }) => {
+	await start(page);
+	await report(page, { status: 'working' });
+	await enqueue(page, ['First', 'Second']);
+	await page.evaluate(() => {
+		if (window.__FACTORAI_TEST__) window.__FACTORAI_TEST__.chatFailure = 'The terminal changed.';
+	});
+	await status(page);
+	await expect(tray(page).getByRole('alert')).toHaveText('The terminal changed.');
+	await page.waitForTimeout(1200);
+	expect(await calls(page, 'send_chat')).toHaveLength(1);
+	await page.evaluate(() => {
+		if (window.__FACTORAI_TEST__) window.__FACTORAI_TEST__.chatFailure = undefined;
+	});
+	await tray(page).getByRole('button', { name: 'Retry First' }).click();
+	await expect(tray(page).getByRole('listitem')).toHaveCount(1);
+	expect(await calls(page, 'send_chat')).toHaveLength(2);
+});
+
+test('@smoke the queue folds, deletes and clears from the keyboard', async ({ page }) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await report(page, { status: 'working' });
+	await enqueue(page, ['First', 'Second', 'Third', 'Fourth']);
+	await tray(page).getByRole('button', { name: 'Fold the queue' }).press('Enter');
+	await expect(tray(page).getByRole('listitem')).toHaveCount(0);
+	await expect(tray(page)).toContainText('Queued · 4');
+	await expect(tray(page)).toContainText('Next: First');
+	await tray(page).getByRole('button', { name: 'Show the queue' }).press('Enter');
+	await tray(page).getByRole('button', { name: 'Delete Second' }).press('Enter');
+	await expect(tray(page).getByRole('listitem')).toHaveText([/First/, /Third/, /Fourth/]);
+	await expect(tray(page).getByRole('button', { name: 'Delete Third' })).toBeFocused();
+	await page.keyboard.press('Enter');
+	await expect(tray(page).getByRole('listitem')).toHaveCount(2);
+	const clear = tray(page).getByRole('button', { name: 'Clear' });
+	await clear.press('Enter');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('Clear 2 queued messages?');
+	await page.keyboard.press('Escape');
+	await expect(tray(page).getByRole('listitem')).toHaveCount(2);
+	await clear.press('Enter');
+	await dialog.getByRole('button', { name: 'Clear 2 messages' }).press('Enter');
+	await expect(tray(page)).toHaveCount(0);
+	await expect(field).toBeFocused();
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke a stopped session keeps its draft, and closing one names what is queued', async ({
+	page,
+}) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	await report(page, { status: 'working' });
+	await enqueue(page, ['First', 'Second']);
+	await page.keyboard.press('ControlOrMeta+w');
+	const dialog = page.getByRole('dialog');
+	await expect(dialog).toContainText('Its 2 queued messages are kept until you resume the queue.');
+	await page.keyboard.press('Escape');
+	await page.evaluate(
+		(id) => window.__FACTORAI_EMIT__?.('terminal:exit', { id, code: 0, killed: false }),
+		terminal,
+	);
+	await expect(reason(page, 'Session stopped')).toBeVisible();
+	await expect(tray(page)).toContainText('Held · session stopped');
+	await expect(tray(page).getByRole('button', { name: 'Resume' })).toBeDisabled();
+	await field.fill('Not lost');
+	await field.press('Enter');
+	await expect(field).toHaveValue('Not lost');
+	expect(await calls(page, 'queue_chat')).toHaveLength(2);
 });
 
 test('@smoke Chat sends while a background script runs, and never on a title alone', async ({
@@ -541,7 +747,8 @@ test('@smoke Chat sends while a background script runs, and never on a title alo
 	// A title says waiting, with no evidence of a prompt (ADR-0102).
 	await report('waiting_input', false);
 	await expect(page.getByText('Check the prompt in Terminal')).toBeVisible();
-	await expect(send).toBeDisabled();
+	await expect(send).toHaveCount(0);
+	await expect(page.getByRole('button', { name: 'Queue', exact: true })).toBeEnabled();
 	// The turn is over and a dev server or a test run is still up (ADR-0110).
 	for (const status of ['waiting_input', 'awaiting_process']) {
 		await report(status, true);
@@ -1449,7 +1656,7 @@ test('@smoke a matching question needs an explicit answer and never accepts an a
 	expect(await calls(page, 'chat_question_input')).toHaveLength(0);
 	await questionPrompt(page, prompt, 180, 'permission');
 	await expect(card).toHaveCount(0);
-	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
+	await expect(page.getByRole('button', { name: 'Queue', exact: true })).toBeEnabled();
 	await questionPrompt(
 		page,
 		prompt.map((s) => s.replace('Restart', 'Allow')),

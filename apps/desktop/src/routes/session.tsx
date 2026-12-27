@@ -1,5 +1,6 @@
 import { ChatComposer } from '@components/chat/ChatComposer';
 import { ChatHistory } from '@components/chat/ChatHistory';
+import { useQueuedCount } from '@store/chatQueueStore';
 import { useChatStore } from '@store/chatStore';
 import { ReadReplyButton } from '@components/session/UnreadReply';
 import type { SessionSummary, TerminalId } from '@factorai/types';
@@ -206,6 +207,7 @@ function SessionView() {
 	// irreversible, and this header used to do it on one unguarded click —
 	// see `00-overview.md` § "The operating model".
 	const [closing, setClosing] = useState(false);
+	const queued = useQueuedCount(sessionId);
 	const setPinned = useSetSessionPinned();
 	const navigate = useNavigate();
 
@@ -535,6 +537,7 @@ function SessionView() {
 			<CloseSessionConfirm
 				sessionName={closing ? sessionLabel(sessionId, sessionsQ.data) : null}
 				canConfirm={Boolean(live)}
+				queued={queued}
 				onCancel={() => setClosing(false)}
 				onConfirm={() => live && void closeSession(live.terminalId)}
 			/>

@@ -1,6 +1,7 @@
 import type { Project, SessionSummary } from '@factorai/types';
 import { notify } from '@hooks/useNotificationCenter';
 import { routineSessionLabel } from '@lib/cron';
+import { nextCard, queueStuck } from '@lib/chatQueue';
 import { queryKeys } from '@lib/queryKeys';
 import {
 	createStatusTracker,
@@ -9,6 +10,7 @@ import {
 	type SessionNoticeContext,
 } from '@lib/sessionNotifications';
 import { events } from '@lib/tauri';
+import { useChatQueueStore } from '@store/chatQueueStore';
 import { usePrefsStore } from '@store/prefsStore';
 import { useTerminalStore } from '@store/terminalStore';
 import { focusManager, useQueryClient } from '@tanstack/react-query';
@@ -72,7 +74,24 @@ export function useSessionNotifications(): void {
 		tracker.observe(useTerminalStore.getState().bySession, Date.now());
 		const unsubscribe = useTerminalStore.subscribe((state, prev) => {
 			if (state.bySession === prev.bySession) return;
-			for (const event of tracker.observe(state.bySession, Date.now())) send(event);
+			for (const event of tracker.observe(state.bySession, Date.now())) {
+				// Between two queued turns nothing is asked of you (ADR-0112).
+				const turnOver =
+					event.kind === 'session-needs-input' || event.kind === 'session-awaiting-process';
+				const queue = useChatQueueStore.getState().queues[event.sessionId];
+				if (turnOver && nextCard(queue, state.bySession[event.sessionId])) continue;
+				send(event);
+			}
+		});
+		// The turn's end said nothing because more was to come. When the queue
+		// then stops with messages left, that is the news.
+		const unsubscribeQueues = useChatQueueStore.subscribe((state, prev) => {
+			const { bySession } = useTerminalStore.getState();
+			for (const [sessionId, queue] of Object.entries(state.queues)) {
+				const live = bySession[sessionId];
+				if (!live?.promptReady || !queueStuck(prev.queues[sessionId], queue)) continue;
+				send({ kind: 'session-needs-input', sessionId, projectId: live.projectId });
+			}
 		});
 
 		// Its own listener beside the root's, in either order: the tracker
@@ -93,6 +112,7 @@ export function useSessionNotifications(): void {
 		return () => {
 			cancelled = true;
 			unsubscribe();
+			unsubscribeQueues();
 			off?.();
 		};
 	}, [router, queryClient]);

@@ -224,6 +224,10 @@ refreshes, which only happens to a reader at the end. Keep the terminal mounted,
 inert and out of view while reading Chat. Focus the composer on entry and
 restore xterm focus on return.
 Keep drafts out of localStorage and PTY output out of React.
+`chatQueueStore` copies the queues that Rust owns, from `chat:queue`.
+`chatDelivery.ts` sends from them for the whole window, mounted once at the root
+by `useChatQueues`. The composer and the queue write through `chatPrompt.ts`, so
+one check of the prompt covers both (ADR-0112).
 `tools.ts` turns a call into words, a file, a diff or a plan, with no React in
 it. `ToolActivity.tsx` draws the rows and the folded runs. A closed row renders
 no body, so `OutputImage.tsx` asks for a tool's image only once its row is
@@ -301,8 +305,8 @@ so.
 Each live entry holds execution (`status`) and a nullable request
 (`attention`) together. Both come from `terminal_list` on adoption and
 `terminal:status` thereafter, keyed by PTY ID. `promptReady` travels with
-them and is the only thing the Chat composer reads to decide it may send
-(ADR-0110). A spawn's seed has none. Requests never transfer
+them and is what the Chat composer and the queue read to decide that a message
+may be sent (ADR-0110, ADR-0112). A spawn's seed has none. Requests never transfer
 to a restarted session. Close, restart and quit consult execution alone.
 An `awaiting_process` with a permission request still protects its shell.
 
