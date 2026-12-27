@@ -1,6 +1,6 @@
 import { Button, cn, IconButton, Popover, PopoverContent, PopoverTrigger } from '@factorai/ui';
 import { Gauge, TriangleAlert } from 'lucide-react';
-import { type ReactElement, useState } from 'react';
+import { type ReactElement, useRef, useState } from 'react';
 import { AgentMark } from '@components/layout/AgentMark';
 import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { UsagePopover } from '@components/usage/UsagePopover';
@@ -83,6 +83,9 @@ function UsageCard({
 	rail: boolean;
 	children: ReactElement;
 }) {
+	// Closed to go somewhere else, which takes focus itself: the shell a sign-in
+	// opens, so that Enter runs what is typed there, or Settings.
+	const left = useRef(false);
 	return (
 		<Popover open={open} onOpenChange={onOpenChange}>
 			<footer
@@ -100,8 +103,17 @@ function UsageCard({
 				sideOffset={rail ? 12 : 6}
 				aria-label="Usage"
 				className="w-80"
+				onCloseAutoFocus={(e) => {
+					if (left.current) e.preventDefault();
+					left.current = false;
+				}}
 			>
-				<UsagePopover onLeave={() => onOpenChange(false)} />
+				<UsagePopover
+					onLeave={() => {
+						left.current = true;
+						onOpenChange(false);
+					}}
+				/>
 			</PopoverContent>
 		</Popover>
 	);

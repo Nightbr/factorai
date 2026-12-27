@@ -9206,7 +9206,8 @@ says so. The header has **Refresh usage**.
 
 - **Sign in**, on a signed-out profile, opens a shell in the project's footer
   (F23) that runs **under that profile** and not the project's, with
-  `claude auth login` or `codex login` typed and not run. The shell belongs to a
+  `claude auth login` or `codex login` typed and not run. The shell has the
+  caret, so Enter runs it. The shell belongs to a
   project, so with none open the button is disabled and a line says why. Once
   that process has ended, the chip starts an ordinary shell again.
 - **Manage profiles** opens that section of Settings (F25).

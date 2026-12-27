@@ -169,6 +169,8 @@ test.describe('usage', () => {
 				timeout: 10_000,
 			})
 			.toContain('claude auth login');
+		// Enter runs it, so the caret is there and not back on the usage button.
+		await expect(page.getByTestId('shell-pane').locator('textarea')).toBeFocused();
 	});
 
 	test('@smoke a crash costs the footer and not the project list', async ({ page }) => {
