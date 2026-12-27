@@ -345,6 +345,7 @@ async fn pump(
 							| "profiles:changed"
 							| "routines:changed"
 							| "routine:fire"
+							| "chat:queue"
 							| "session:adopted"
 							| "session:worktree"
 							| "file:changed"

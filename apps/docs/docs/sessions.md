@@ -32,6 +32,18 @@ choose **Settings → Appearance → Chat width → Expanded**. The message fiel
 **Switch chat width** in the command palette (`Mod+K`) moves between the two without opening
 Settings. It has no shortcut until you give it one in **Settings → Keyboard**.
 
+## Queueing messages in Chat
+
+You can write to an agent that is busy. While it works or waits for an answer, the button in **Chat**
+reads **Queue** and `Enter` adds your message to a list above the field. Each time the agent finishes
+a turn, factorai sends the next one, also while you look at another session.
+
+- **Delete** removes one message and **Clear** removes them all.
+- If you interrupt the agent or a turn fails, the queue pauses. Press **Resume** to go on, or **Send**
+  on one message to send only that one.
+- Messages stay when you close the session or quit factorai. They wait for **Resume** when you open
+  the session again.
+
 ## Calling a skill in Chat
 
 In a session's **Chat** view, type `/` to see the skills the session can run, with what each one
