@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
 	FOO_ID,
 	chatRow as row,
@@ -387,6 +387,30 @@ test('@smoke the view select hands focus to the view it opens and works from the
 	await page.keyboard.press('Escape');
 	await expect(view(page)).toBeFocused();
 	await expect(view(page)).toHaveText('Chat');
+});
+
+test('@smoke the view select marks the current view at the end of its row', async ({ page }) => {
+	await start(page);
+	await view(page).click();
+	const current = page.getByRole('option', { name: 'Chat', exact: true });
+	const check = current.locator('svg.lucide-check');
+	await expect(check).toBeVisible();
+	// The row starts with the view's own glyph, so the mark cannot sit there too.
+	const box = async (target: Locator) => {
+		const rect = await target.boundingBox();
+		if (!rect) throw new Error('not laid out');
+		return rect;
+	};
+	const option = await box(current);
+	const glyph = await box(current.locator('svg.lucide-message-square'));
+	const name = await box(current.getByText('Chat', { exact: true }));
+	const mark = await box(check);
+	expect(glyph.x - option.x).toBeLessThan(12);
+	expect(mark.x).toBeGreaterThanOrEqual(name.x + name.width);
+	expect(option.x + option.width - (mark.x + mark.width)).toBeLessThan(12);
+	await expect(
+		page.getByRole('option', { name: 'Terminal', exact: true }).locator('svg.lucide-check'),
+	).toHaveCount(0);
 });
 
 test('@smoke Chat holds a draft during approval and sends once when the CLI is ready', async ({
