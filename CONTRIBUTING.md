@@ -111,6 +111,7 @@ pnpm format && pnpm lint && pnpm typecheck && pnpm test
 pnpm install --frozen-lockfile
 pnpm format:check
 pnpm bytes:check
+pnpm adr:check
 pnpm lint
 pnpm typecheck
 pnpm test

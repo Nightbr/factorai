@@ -18,6 +18,7 @@
 		"deps:fix": "syncpack fix-mismatches",
 		"deps:unused": "knip",
 		"bytes:check": "node scripts/check-text-bytes.mjs",
+		"adr:check": "node scripts/check-adr-numbers.mjs",
 		"capture:hero": "node scripts/capture-hero-video.mjs",
 		"docs:shots": "playwright test --config playwright.shots.config.ts"
 	},
