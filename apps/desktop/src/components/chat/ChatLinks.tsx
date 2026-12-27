@@ -134,7 +134,7 @@ export function UserMessage({ sessionId, row }: { sessionId: string; row: ChatRo
 	return (
 		<>
 			{images.length > 0 && (
-				<div className="mt-1.5 mb-2 flex flex-wrap gap-1.5">
+				<div className="mb-2 flex flex-wrap gap-1.5 last:mb-0">
 					{images.map((name, index) => (
 						<SentImage
 							key={name}

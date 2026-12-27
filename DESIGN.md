@@ -763,8 +763,12 @@ readable in history without leaving live controls on an old question.
 One 24px select in the session header switches between Terminal and Chat. It
 shows the current view's glyph and name, and only the glyph when the viewer
 narrows the session. Centre a reading column
-up to 48rem wide on the terminal ground. A human message takes a muted
-secondary fill. Its images sit above the text in 176 by 112px frames, whole and
+up to 48rem wide on the terminal ground. A human message is a bubble at the
+right of the column, as wide as its text and at most 85% of the column: a muted
+secondary fill, a hairline border, the card radius. It carries no name and no
+glyph. A 20px row under it holds its copy action and its date and time in 12px
+muted, shown on hover or keyboard focus. The row is always there, so nothing
+moves when it shows. Its images sit above the text in 176 by 112px frames, whole and
 uncropped, with a hairline border on the background. Agent prose sits directly on the ground, with the
 agent mark and a 12px name and time. The name appears once a turn.
 

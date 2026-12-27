@@ -734,6 +734,46 @@ test('@smoke a damaged image blocks Send until removed and keeps the text', asyn
 	await expect(send).toBeEnabled();
 });
 
+test('@smoke a message you sent is a bubble at the right, with its copy and time on hover', async ({
+	page,
+}) => {
+	await start(page);
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const message = chat.getByRole('article', { name: 'You' }).last();
+	await expect(message).toContainText('Why is the session expiring?');
+	// Its side says who wrote it, so the name is only there for a screen reader.
+	await expect(message.getByText('You', { exact: true })).toHaveCount(0);
+	const box = async (of: typeof message) => {
+		const found = await of.boundingBox();
+		if (!found) throw new Error('Not on screen');
+		return found;
+	};
+	// It ends where the agent's own prose does.
+	const mine = await box(message);
+	const theirs = await box(chat.locator('figure'));
+	expect(mine.x + mine.width).toBeCloseTo(theirs.x + theirs.width, 0);
+	expect(mine.width).toBeLessThan(theirs.width * 0.85 + 1);
+	expect(mine.x).toBeGreaterThan(theirs.x);
+
+	const time = message.locator('time');
+	const meta = time.locator('xpath=..');
+	await expect(meta).toHaveCSS('opacity', '0');
+	await message.hover();
+	await expect(meta).toHaveCSS('opacity', '1');
+	await expect(time).toHaveText(/^Dec 2[23], \d{2}:\d{2}$/);
+	// The row was already there, so showing it moves nothing.
+	expect(await box(message)).toEqual(mine);
+	await page.mouse.move(0, 0);
+	await expect(meta).toHaveCSS('opacity', '0');
+	await message.getByRole('button', { name: 'Copy message' }).focus();
+	await expect(meta).toHaveCSS('opacity', '1');
+	await page.keyboard.press('Enter');
+	await expect
+		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+		.toBe('Why is the session expiring?');
+});
+
 test('@smoke a background task and a command the human ran do not read as typed messages', async ({
 	page,
 }) => {

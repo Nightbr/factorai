@@ -767,7 +767,10 @@ start again from the latest page rather than hide a gap.
 Show the speaker and time, render assistant Markdown with the unread reader's
 web link and image rules, and fold tool activity into disclosures. Summarise
 a question in plain language and retain its input in the disclosure. Name the
-agent once a turn: later replies in it show their time and copy on hover. File
+agent once a turn: later replies in it show their time and copy on hover. A
+human message carries no name, because its side says who wrote it: it sits at
+the right of the column, and shows its copy action, date and time under it on
+hover or keyboard focus. File
 links in replies and standalone `@path` lines in a message can open the
 viewer at a line on click. Resolve them inside the active checkout through
 the file tree. Never fetch images or inspect linked files on render. Allow
