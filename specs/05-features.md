@@ -775,7 +775,10 @@ start again from the latest page rather than hide a gap.
 Show the speaker and time, render assistant Markdown with the unread reader's
 web link and image rules, and fold tool activity into disclosures. Summarise
 a question in plain language and retain its input in the disclosure. Name the
-agent once a turn: later replies in it show their time and copy on hover. File
+agent once a turn: later replies in it show their time and copy on hover. A
+human message carries no name, because its side says who wrote it: it sits at
+the right of the column, and shows its copy action, date and time under it on
+hover or keyboard focus. File
 links in replies and standalone `@path` lines in a message can open the
 viewer at a line on click. Resolve them inside the active checkout through
 the file tree. Never fetch images or inspect linked files on render. Allow
@@ -850,7 +853,9 @@ about one file in the checkout also opens it in the viewer, at its line.
 
 Enter sends a prompt. Shift+Enter adds a line. Leave IME composition alone.
 A stopped or busy agent can still have a draft. If the CLI needs a decision,
-show the reason and a direct way to reach Terminal. Keep the draft on errors.
+show the reason above the composer. The header's Session view select is the
+one way to Terminal, so the composer repeats no button for it. Keep the draft
+on errors.
 Terminal typing, a paste or history recall can leave unsent input. Refuse to
 append a Chat prompt to it until submission or cancellation in Terminal.
 A number typed at a question or an approval is an answer, not unsent input.

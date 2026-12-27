@@ -639,6 +639,12 @@ too loud for a mark repeated once per expanded project.
   class names, which are not API and change under an upgrade. So this widget
   reads as ours in colour and as Monaco in density, deliberately, and it is the
   only control in the app that does.
+- **A select's option** starts with its own glyph when it has one, then its
+  name, and the chosen option carries a check at the end of its row. The check
+  has no gutter at the start: that is where the glyph goes, and a gutter held
+  open there indents every option by 24px for a mark only one of them has.
+  Menus keep theirs, where a checked row's mark shares a column with the glyphs
+  of the action rows around it.
 
 - **A choice whose options carry their own actions** is a list of bordered rows,
   6px apart, not a select: a radio glyph, the name at 14px, what it is for at
@@ -759,9 +765,14 @@ shows the current view's glyph and name, and only the glyph when the viewer
 narrows the session. Centre a reading column
 up to 48rem wide on the terminal ground. That is the Boxed width, and the
 default. Expanded drops the cap: the conversation takes the session pane inside
-a 24px margin on each side, and nothing in it keeps a measure of its own.
-A human message takes a muted
-secondary fill. Its images sit above the text in 176 by 112px frames, whole and
+a 24px margin on each side, and nothing in it keeps a fixed measure of its own.
+A human message is a bubble at the
+right of the column, as wide as its text and at most 85% of the column at
+either width: a muted
+secondary fill, a hairline border, the card radius. It carries no name and no
+glyph. A 20px row under it holds its copy action and its date and time in 12px
+muted, shown on hover or keyboard focus. The row is always there, so nothing
+moves when it shows. Its images sit above the text in 176 by 112px frames, whole and
 uncropped, with a hairline border on the background. Agent prose sits directly on the ground, with the
 agent mark and a 12px name and time. The name appears once a turn.
 

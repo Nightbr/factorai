@@ -157,23 +157,10 @@ export function KeyboardSection({ value, focus, onChange }: KeyboardSectionProps
 							) : undefined
 						}
 					>
+						{/* The chord is last so every row's chord ends on the same right
+						    edge: the reset and the × come and go per row, and on the far
+						    side they pushed the chords out of their column. */}
 						<div className="flex items-center gap-1">
-							{/* The chord is the button: clicking it starts the capture,
-							    which is one control rather than a label beside an Edit. */}
-							<Button
-								variant={recording ? 'default' : 'secondary'}
-								size="sm"
-								data-testid={`shortcut-${spec.action}`}
-								className="min-w-24 font-mono text-xs"
-								autoFocus={spec.action === focus}
-								onClick={() => record(spec.action)}
-							>
-								{recording
-									? 'Press keys…'
-									: hotkey
-										? displayChord(spec.action, hotkey, platform)
-										: 'Unbound'}
-							</Button>
 							{/* Only while there is something to reset *to*: a link on a row
 							    that already shows the shipped chord is a control that does
 							    nothing. */}
@@ -201,6 +188,22 @@ export function KeyboardSection({ value, focus, onChange }: KeyboardSectionProps
 									<X />
 								</IconButton>
 							)}
+							{/* The chord is the button: clicking it starts the capture,
+							    which is one control rather than a label beside an Edit. */}
+							<Button
+								variant={recording ? 'default' : 'secondary'}
+								size="sm"
+								data-testid={`shortcut-${spec.action}`}
+								className="min-w-24 font-mono text-xs"
+								autoFocus={spec.action === focus}
+								onClick={() => record(spec.action)}
+							>
+								{recording
+									? 'Press keys…'
+									: hotkey
+										? displayChord(spec.action, hotkey, platform)
+										: 'Unbound'}
+							</Button>
 						</div>
 					</SettingRow>
 				);

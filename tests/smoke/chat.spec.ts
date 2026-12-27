@@ -64,6 +64,9 @@ function longFixture() {
 /** The header's view select. Its name is part of the one in Settings. */
 const view = (page: Page) => page.getByRole('combobox', { name: 'Session view', exact: true });
 
+/** Why the composer cannot send, in the line above it. */
+const reason = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
+
 async function showView(page: Page, name: 'Terminal' | 'Chat') {
 	await view(page).click();
 	await page.getByRole('option', { name, exact: true }).click();
@@ -461,6 +464,30 @@ test('@smoke the view select hands focus to the view it opens and works from the
 	await expect(view(page)).toHaveText('Chat');
 });
 
+test('@smoke the view select marks the current view at the end of its row', async ({ page }) => {
+	await start(page);
+	await view(page).click();
+	const current = page.getByRole('option', { name: 'Chat', exact: true });
+	const check = current.locator('svg.lucide-check');
+	await expect(check).toBeVisible();
+	// The row starts with the view's own glyph, so the mark cannot sit there too.
+	const box = async (target: Locator) => {
+		const rect = await target.boundingBox();
+		if (!rect) throw new Error('not laid out');
+		return rect;
+	};
+	const option = await box(current);
+	const glyph = await box(current.locator('svg.lucide-message-square'));
+	const name = await box(current.getByText('Chat', { exact: true }));
+	const mark = await box(check);
+	expect(glyph.x - option.x).toBeLessThan(12);
+	expect(mark.x).toBeGreaterThanOrEqual(name.x + name.width);
+	expect(option.x + option.width - (mark.x + mark.width)).toBeLessThan(12);
+	await expect(
+		page.getByRole('option', { name: 'Terminal', exact: true }).locator('svg.lucide-check'),
+	).toHaveCount(0);
+});
+
 test('@smoke Chat holds a draft during approval and sends once when the CLI is ready', async ({
 	page,
 }) => {
@@ -474,7 +501,10 @@ test('@smoke Chat holds a draft during approval and sends once when the CLI is r
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
 	await field.press('Enter');
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
-	await page.getByText('Open Terminal', { exact: true }).click();
+	// The reason shows above the composer. The header's select is the way to Terminal.
+	await expect(reason(page, 'Permission needed')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Open Terminal' })).toHaveCount(0);
+	await showView(page, 'Terminal');
 	await showView(page, 'Chat');
 	await expect(field).toHaveValue('Read this\nand explain');
 	await status(page);
@@ -774,6 +804,46 @@ test('@smoke a damaged image blocks Send until removed and keeps the text', asyn
 	await page.getByRole('button', { name: 'Remove broken.png' }).click();
 	await expect(field).toHaveValue('Keep this draft');
 	await expect(send).toBeEnabled();
+});
+
+test('@smoke a message you sent is a bubble at the right, with its copy and time on hover', async ({
+	page,
+}) => {
+	await start(page);
+	await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const message = chat.getByRole('article', { name: 'You' }).last();
+	await expect(message).toContainText('Why is the session expiring?');
+	// Its side says who wrote it, so the name is only there for a screen reader.
+	await expect(message.getByText('You', { exact: true })).toHaveCount(0);
+	const box = async (of: typeof message) => {
+		const found = await of.boundingBox();
+		if (!found) throw new Error('Not on screen');
+		return found;
+	};
+	// It ends where the agent's own prose does.
+	const mine = await box(message);
+	const theirs = await box(chat.locator('figure'));
+	expect(mine.x + mine.width).toBeCloseTo(theirs.x + theirs.width, 0);
+	expect(mine.width).toBeLessThan(theirs.width * 0.85 + 1);
+	expect(mine.x).toBeGreaterThan(theirs.x);
+
+	const time = message.locator('time');
+	const meta = time.locator('xpath=..');
+	await expect(meta).toHaveCSS('opacity', '0');
+	await message.hover();
+	await expect(meta).toHaveCSS('opacity', '1');
+	await expect(time).toHaveText(/^Dec 2[23], \d{2}:\d{2}$/);
+	// The row was already there, so showing it moves nothing.
+	expect(await box(message)).toEqual(mine);
+	await page.mouse.move(0, 0);
+	await expect(meta).toHaveCSS('opacity', '0');
+	await message.getByRole('button', { name: 'Copy message' }).focus();
+	await expect(meta).toHaveCSS('opacity', '1');
+	await page.keyboard.press('Enter');
+	await expect
+		.poll(() => page.evaluate(() => navigator.clipboard.readText()))
+		.toBe('Why is the session expiring?');
 });
 
 test('@smoke a background task and a command the human ran do not read as typed messages', async ({
@@ -1658,7 +1728,7 @@ test('@smoke Chat and Terminal remain reachable beside a long branch, checkout a
 	await expect(page.getByTestId('session-branch')).toContainText(branch);
 	await showView(page, 'Chat');
 	await status(page, 'permission');
-	await expect(page.getByRole('button', { name: 'Open Terminal' })).toBeVisible();
+	await expect(reason(page, 'Permission needed')).toBeVisible();
 	const header = page.locator('main > header');
 	expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 	await expect(view(page)).toBeInViewport({ ratio: 1 });

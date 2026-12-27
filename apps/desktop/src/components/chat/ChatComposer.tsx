@@ -1,6 +1,6 @@
 import type { AgentId, SessionSummary } from '@factorai/types';
 import { Button, Textarea, cn } from '@factorai/ui';
-import { ArrowUp, Paperclip, SquareTerminal } from 'lucide-react';
+import { ArrowUp, Paperclip } from 'lucide-react';
 import { type ClipboardEvent, useLayoutEffect, useRef, useState } from 'react';
 import { pooledTerminal } from '@components/terminal/Terminal';
 import { useFileSuggestions } from './useFileSuggestions';
@@ -34,10 +34,9 @@ interface Props {
 	session?: SessionSummary;
 	root: string | null;
 	agent: AgentId | null;
-	onTerminal: () => void;
 }
 
-export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Props) {
+export function ChatComposer({ sessionId, session, agent, root }: Props) {
 	const field = useRef<HTMLTextAreaElement>(null);
 	const sending = useRef<AbortController | null>(null);
 	const draft = useChatStore((s) => s.drafts[sessionId] ?? emptyDraft);
@@ -135,33 +134,19 @@ export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Pr
 		>
 			{dictation.notice}
 			{(reason || draft.error) && (
-				<div className="mb-1.5 flex min-h-7 items-center gap-2 px-1 text-xs">
-					<span
-						role="status"
-						className={cn(
-							'min-w-0 max-h-14 overflow-y-auto [overflow-wrap:anywhere]',
-							draft.error
-								? 'text-destructive'
-								: live?.attention
-									? 'text-primary'
-									: 'text-muted-foreground',
-						)}
-					>
-						{draft.error ?? reason}
-					</span>
-					<Button
-						className="ml-auto shrink-0 px-1 text-xs"
-						size="sm"
-						variant="quiet"
-						onClick={() => {
-							if (draft.error) edit(sessionId, { error: undefined });
-							onTerminal();
-						}}
-					>
-						<SquareTerminal />
-						Open Terminal
-					</Button>
-				</div>
+				<p
+					role="status"
+					className={cn(
+						'mb-1.5 max-h-14 overflow-y-auto px-1 text-xs [overflow-wrap:anywhere]',
+						draft.error
+							? 'text-destructive'
+							: live?.attention
+								? 'text-primary'
+								: 'text-muted-foreground',
+					)}
+				>
+					{draft.error ?? reason}
+				</p>
 			)}
 			<div
 				ref={setNodeRef}
