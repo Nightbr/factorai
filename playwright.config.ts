@@ -34,7 +34,12 @@ export default defineConfig({
 	// attempts, and `installMockBridge` prints the aborted requests either way
 	// (see `tests/smoke/fixtures.ts`), so a flaky pass still says what happened.
 	retries: 1,
-	workers: 1,
+	// A quarter of the cores (2026-12-27). One worker was the setting from the
+	// first commit, when the suite was a handful of tests. At 554 tests one
+	// worker took 21.6 minutes on a 16-core machine, and four take 6.8 with the
+	// same 554 passing. `fullyParallel` stays off: the tests of a file still run
+	// in order, in one worker, and only whole files run side by side.
+	workers: '25%',
 	reporter: process.env.CI ? 'github' : 'list',
 	use: {
 		baseURL: BASE_URL,
