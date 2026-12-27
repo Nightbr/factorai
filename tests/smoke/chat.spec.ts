@@ -1012,6 +1012,37 @@ test('@smoke a running turn counts its time, and folds at its end unless you are
 	await expect(said('It is current.')).toBeVisible();
 });
 
+test('@smoke a turn the CLI left without an end does not count what it does next', async ({
+	page,
+}) => {
+	// A CLI that was closed mid-turn, or one too old to say where a turn ends.
+	const data = fixture();
+	const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+	const old = [
+		{ ...row('ask', 'user', 'Rename the crate'), timestamp: hours(3) },
+		{ ...row('half', 'assistant', 'Reading the manifest.'), timestamp: hours(3) },
+	];
+	data.chatPages[session] = { before: null, skipped: false, rows: old };
+	await start(page, data);
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByText('Reading the manifest.')).toBeVisible();
+
+	// It starts, then sits at its prompt. Neither is work on that turn.
+	const state = chat.getByText(/^(Working for|Waiting for you)/);
+	await live(page, 'working');
+	await live(page, 'waiting_input', 'permission');
+	await live(page, 'waiting_input');
+	await live(page, 'working');
+	await expect(chat.getByText('Claude Code', { exact: true })).toHaveCount(1);
+	await expect(state).toHaveCount(0);
+
+	// The message that started the work says which turn it is.
+	const sent = { ...row('ask-2', 'user', 'And the tests'), timestamp: hours(0) };
+	await record(page, [...old, sent]);
+	await expect(chat.getByText(/^Working for \d{1,2}s$/)).toBeVisible();
+	await expect(chat.getByText(/^Worked for/)).toHaveCount(1);
+});
+
 test('@smoke a turn that ends while you read above it stays open', async ({ page }) => {
 	const data = fixture();
 	const running = [row('ask', 'user', 'Walk me through it'), ...replies(0, 20)];

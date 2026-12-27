@@ -155,6 +155,11 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 			(live?.attention === 'question' || live?.attention === 'permission')
 		);
 	});
+	// The CLI is at its prompt, or has not said yet what it does.
+	const atRest = useTerminalStore((s) => {
+		const live = s.bySession[sessionId];
+		return !live || live.status === 'stopped' || live.promptReady !== false;
+	});
 	const questionTerminal = useTerminalStore((s) => {
 		const live = s.bySession[sessionId];
 		return live?.attention === 'question' && live.status !== 'working' ? live.terminalId : null;
@@ -223,6 +228,12 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 	// before the question lands in the rollout. Catch up only while a
 	// blocking question is missing from the conversation the user follows (F3).
 	const lastRow = page?.rows.at(-1);
+	// The latest row as of the CLI's last rest. A turn it left without an end
+	// is not what it works on next, until a row says so (F3).
+	const [rested, setRested] = useState<string | null>(null);
+	if (atRest && lastRow && lastRow.kind !== 'user' && rested !== lastRow.key)
+		setRested(lastRow.key);
+	const left = lastRow !== undefined && rested === lastRow.key;
 	const missingQuestion =
 		lastRow?.kind !== 'call' ||
 		(lastRow.name !== 'request_user_input' && lastRow.name !== 'AskUserQuestion');
@@ -314,8 +325,11 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 			}),
 		[sessionId],
 	);
-	const stateOf = (turn: Turn): TurnState =>
-		turn.state !== 'open' ? turn.state : working ? 'working' : waiting ? 'waiting' : null;
+	const stateOf = (turn: Turn): TurnState => {
+		if (turn.state !== 'open') return turn.state;
+		if (left) return null;
+		return working ? 'working' : waiting ? 'waiting' : null;
+	};
 	// Only a turn that has not ended can have a call that runs or waits.
 	const current = running?.blocks.at(-1);
 	const draw = (block: Block): ReactNode => {
