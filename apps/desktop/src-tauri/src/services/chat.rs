@@ -1240,18 +1240,72 @@ mod tests {
 		assert!(event(replaced).is_empty());
 	}
 
+	/// A row as far as the end of a turn goes: its kind, whether the turn was
+	/// interrupted there, and the time the CLI counted.
+	type Ended = (Kind, bool, Option<u64>);
+
+	fn plain(kind: Kind) -> Ended {
+		(kind, false, None)
+	}
+
+	fn recorded(fixture: &str, rollout: bool) -> AppResult<Vec<Ended>> {
+		let path =
+			Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../tests/fixtures").join(fixture);
+		let page = read(&path, rollout, None)?;
+		Ok(page.rows.into_iter().map(|r| (r.kind, r.interrupted, r.duration_ms)).collect())
+	}
+
 	#[test]
-	fn a_recorded_rollout_ends_each_of_its_turns() -> AppResult<()> {
-		// Codex 0.179.0 writes `task_complete` with no count of its own.
-		let rollout = concat!(
-			env!("CARGO_MANIFEST_DIR"),
-			"/../../../tests/fixtures/codex/0.179.0/sessions/2026/12/21/",
-			"rollout-2026-12-21T21-44-51-01a29a59-93f0-7561-b8be-73e0fcf7e654.jsonl"
-		);
-		let page = read(Path::new(rollout), true, None)?;
-		let rows: Vec<_> = page.rows.iter().map(|r| (&r.kind, r.duration_ms)).collect();
-		let turn = [(&Kind::User, None), (&Kind::Assistant, None), (&Kind::End, None)];
-		assert_eq!(rows, [turn, turn].concat());
+	fn a_recorded_claude_session_ends_each_turn_as_it_was_left() -> AppResult<()> {
+		let rows = recorded("claude/2.1.358/4b88319c-0459-45ea-8d89-7db28824da16.jsonl", false)?;
+		let expected = [
+			// It completed, and Claude Code counted it.
+			plain(Kind::User),
+			plain(Kind::Assistant),
+			(Kind::End, false, Some(1028)),
+			// Escape while the reply streamed.
+			plain(Kind::User),
+			plain(Kind::Assistant),
+			plain(Kind::Notice),
+			(Kind::End, true, None),
+			// Escape while a command ran.
+			plain(Kind::User),
+			plain(Kind::Call),
+			plain(Kind::Result),
+			plain(Kind::Notice),
+			(Kind::End, true, None),
+			plain(Kind::User),
+			plain(Kind::Assistant),
+			(Kind::End, false, Some(1017)),
+		];
+		assert_eq!(rows, expected);
+		Ok(())
+	}
+
+	#[test]
+	fn a_recorded_rollout_ends_each_turn_as_it_was_left() -> AppResult<()> {
+		// Codex 0.180.0: Escape during the first turn, then a turn that completed.
+		let rows = recorded(
+			"codex/0.180.0/sessions/2026/12/27/rollout-2026-12-27T17-15-07-01a2b848-ca9e-7422-ae02-c19999d6d91f.jsonl",
+			true,
+		)?;
+		let expected = [
+			plain(Kind::User),
+			plain(Kind::Notice),
+			(Kind::End, true, None),
+			plain(Kind::User),
+			plain(Kind::Assistant),
+			(Kind::End, false, Some(1029)),
+		];
+		assert_eq!(rows, expected);
+
+		// The 0.179.0 recording was stripped of its counts. Each turn still ends.
+		let rows = recorded(
+			"codex/0.179.0/sessions/2026/12/21/rollout-2026-12-21T21-44-51-01a29a59-93f0-7561-b8be-73e0fcf7e654.jsonl",
+			true,
+		)?;
+		let turn = || [plain(Kind::User), plain(Kind::Assistant), plain(Kind::End)];
+		assert_eq!(rows, turn().into_iter().chain(turn()).collect::<Vec<_>>());
 		Ok(())
 	}
 

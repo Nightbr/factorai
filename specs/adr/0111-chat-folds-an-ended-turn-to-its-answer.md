@@ -18,14 +18,22 @@ Claude Code writes `turn_duration`, for a short turn too. Codex writes
 `task_complete`, also for a turn inside another one, where the root's id is not
 its own. Neither marks a turn as failed.
 
+A turn the human stops gets no such record. Claude Code writes a message,
+`[Request interrupted by user]`. Codex writes a `turn_aborted` event, and
+before it a message that opens with `<turn_aborted>`, in the user's role or the
+developer's depending on its runtime. The recordings are in
+`tests/fixtures/claude/` and `tests/fixtures/codex/0.180.0/`.
+
 ## Decision
 
 **The reader hands the end of a turn to the renderer as a row.** `read_chat`
 gains one row kind, `end`, with `durationMs` when the CLI counted and
 `interrupted` when the turn was stopped. It comes from `turn_duration`, from a
 `task_complete` whose root is itself or absent, and from an interruption, after
-its notice. An end is not a message: it never starts a page and does not count
-toward one.
+its notice: Claude Code's message, or Codex's `turn_aborted` event for a root
+turn the human interrupted. Codex's message gives only the notice, since the
+event is always there and the message's role is not. An end is not a message:
+it does not count toward a page.
 
 **The renderer groups rows into turns.** A turn opens at a message of the
 human, or after the turn before it ended. It closes at an end row. The human's
@@ -62,10 +70,22 @@ The Chat contract has one more row kind, mirrored by hand in `packages/types`.
 
 A message sent while the agent works closes a turn. The part before it folds to
 its last reply, timed from its records, and the agent is named again after the
-message.
+message. The CLI counts the whole from the first prompt, so the part after the
+message is timed from its own records as well.
+
+The clock of a running turn and the time of an ended one are two measures. The
+clock is this computer's count since the turn's first record, a wait for the
+human included. The settled time is the CLI's, which can be shorter. A header
+can read `Working for 12m` and settle on `Worked for 1m 24s`.
 
 A turn with no recorded end is timed only once the next message closes it. As
-the last turn it shows no state once the CLI stops, and stays open.
+the last turn it shows no state once the CLI stops, and stays open. A CLI closed
+mid-turn leaves one, and so does one too old to write the record. Its header
+does not take the state of what the CLI does next: after the CLI sat at its
+prompt, or while it starts, the header waits for a new row.
+
+A turn that ended before the agent said or did anything has no header, so an
+interruption there shows its notice and no time.
 
 A turn cut by the top of the loaded page has no time unless the CLI counted
 one.

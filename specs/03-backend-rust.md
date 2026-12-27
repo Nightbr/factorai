@@ -253,8 +253,11 @@ get_session_tail(session_id: String, limit: usize) -> SessionPage
 // An end row is where a turn ended (ADR-0111), with no text. It comes from
 // Claude Code's turn_duration record or from Codex's task_complete for a root
 // turn, with durationMs as the CLI counted it. An interruption gives its notice
-// and then an end with interrupted set and no duration. An end is not a
-// message: it never starts a page and does not count towards its 24.
+// and an end with interrupted set and no duration: Claude Code's interruption
+// record gives both, Codex's <turn_aborted> message gives the notice, in the
+// user's role or the developer's, and its turn_aborted event for a root turn
+// the human interrupted gives the end. An end is not a message: it does not
+// count towards a page's 24.
 // Surface public text blocks only. On user rows and results, imageCount counts
 // the images the transcript holds, which leave no placeholder in the text. A
 // user row can be images alone, with no text. Never return the image contents

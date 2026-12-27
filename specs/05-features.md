@@ -858,7 +858,8 @@ about one file in the checkout also opens it in the viewer, at its line.
 opens at a message of the human, or after the turn before it ended, which is
 how a background task wakes the agent. It closes where the CLI recorded its
 end: Claude Code's `turn_duration` record, Codex's `task_complete` for a turn
-that is not inside another, or an interruption. The human's next message closes
+that is not inside another, or an interruption, which Claude Code records as a
+message and Codex as a `turn_aborted` event. The human's next message closes
 a turn whose end was never recorded.
 
 The agent's header carries the turn's state after the name and the time the
@@ -872,13 +873,25 @@ agent started on it:
 | It was interrupted | `Interrupted after 41s` | the span of its records |
 
 A turn the human's next message closed reads `Worked for` with the span of its
-records. A turn whose first record is above the loaded page says `Working`,
-`Worked` or `Interrupted` with no time, unless the CLI counted one: the time
-arrives with the earlier rows. Every ended turn shows its time, a one-line
-answer included. Durations read `42s`, `2m 17s`, `1h 3m 5s`. The header is
-there as soon as the CLI works on a turn, before the agent's first record. The
-last turn says nothing after its time when its end was never recorded and the
-CLI neither works nor waits.
+records. When that message came while the agent worked, the rest of the turn
+is timed from its own records too: the CLI counts such a turn from its first
+prompt, which is the time of neither part. A turn whose first record is above
+the loaded page says `Working`, `Worked` or `Interrupted` with no time, unless
+the CLI counted one: the time arrives with the earlier rows. Every ended turn
+shows its time, a one-line answer included. Durations read `42s`, `2m 17s`,
+`1h 3m 5s`.
+
+The clock and the CLI's count are two measures. The clock counts every second
+since the turn's first record, a wait for the human included. The count is the
+CLI's own and can be shorter, so `Worked for` may read less than the clock did.
+After a turn that a record Chat does not show started, it reads more.
+
+The header is there as soon as the CLI works on a turn that has a row, before
+the agent's first record. A turn that ended before the agent said or did
+anything has no header. The last turn says nothing after its time when its end
+was never recorded and the CLI neither works nor waits. It stays that way when
+the CLI works again after it sat at its prompt, or starts: what the CLI does
+next is another turn, and the header waits for the row that says so.
 
 An ended turn is folded. What still shows is what the human wrote and decided,
 what they were told and the agent's closing reply: their messages, what their
@@ -892,8 +905,8 @@ sentence.
 
 A turn that runs is never folded. The turn the reader follows folds when its
 end is read, unless a row of it is open or they had left the latest row since
-the last read: then it stays open, because what someone is reading does not
-close under them. Turns read from history arrive folded. Chat forgets which
+the last read, by scrolling or by opening a turn above: then it stays open,
+because what someone is reading does not close under them. Turns read from history arrive folded. Chat forgets which
 turns were opened when it leaves the screen, as it forgets the rows the reader
 opened.
 
