@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { installMockBridge } from '../smoke/fixtures';
+import { installMockBridge, openPanelFooter } from '../smoke/fixtures';
 import { around, Gif } from './capture';
 import { world } from './world';
 
@@ -9,15 +9,13 @@ test('installation: checking for an update, downloading, restart to update', asy
 		updateFound: { version: '0.51.0', checkMs: 900, downloadMs: 1600 },
 	});
 	await page.goto('/');
-	const footer = page.getByTestId('sidebar-footer');
+	const footer = await openPanelFooter(page);
 	await expect(footer.getByTestId('update-check')).toBeVisible();
 
-	const sidebar = page.getByTestId('sidebar');
 	const clip = await around([footer], 0);
-	// A little of the sidebar above the footer, so the picture says where on
+	// A little of the panel above the footer, so the picture says where on
 	// screen this is.
 	const box = { ...clip, y: clip.y - 48, height: clip.height + 48 };
-	await expect(sidebar).toBeVisible();
 
 	const gif = new Gif(page, box);
 	await gif.frame(1400);

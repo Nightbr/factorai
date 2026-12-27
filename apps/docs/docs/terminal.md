@@ -48,6 +48,5 @@ rebind the row to get it back. `Mod+F` stays the terminal's. See
 
 ## Zoom
 
-`−` and `+` beside the zoom level in the sidebar footer scale the whole app in 10% steps, 50–200%.
-Click the level to reset to 100. With the sidebar collapsed, use its **Updates and zoom** menu. The
-level persists.
+`−` and `+` beside the zoom level, at the bottom of the file panel, scale the whole app in 10%
+steps, 50–200%. Click the level to reset to 100. The level persists.

@@ -334,6 +334,8 @@ pub fn run() {
 		#[cfg(feature = "terminal-bench")]
 		terminal_bench::bench_subscribe,
 		commands::profiles::list_profiles,
+		commands::profiles::profile_usage,
+		commands::profiles::usage_history,
 		commands::profiles::create_profile,
 		commands::profiles::rename_profile,
 		commands::profiles::set_default_profile,
@@ -543,7 +545,7 @@ pub fn run() {
 							"app:quit-requested",
 							json!({ "liveCount": live, "workingCount": working }),
 						);
-					} else if live > 0 {
+					} else {
 						// Nothing is working, so nothing is asked — but kill-on-quit
 						// is still non-optional (ADR-0005). The dialog's confirm was
 						// the only thing that ever called `kill_all` on a close, so
@@ -554,6 +556,8 @@ pub fn run() {
 						// Synchronous on purpose, and the close proceeds when it
 						// returns: `kill_all`'s 500ms SIGTERM grace has to finish
 						// before the process goes or the grace period is a no-op.
+						// With no session live it still ends a usage question that is
+						// running (ADR-0112), and returns at once without one.
 						state.terminals.kill_all();
 					}
 				}

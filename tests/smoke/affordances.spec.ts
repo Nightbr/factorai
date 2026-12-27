@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fixtureTwoProjectsManySessions, installMockBridge } from './fixtures';
+import { fixtureTwoProjectsManySessions, installMockBridge, openPanelFooter } from './fixtures';
 
 /**
  * House rules for interactive affordances (`DESIGN.md`): every clickable thing
@@ -24,7 +24,7 @@ test('@smoke clickable elements resolve to cursor:pointer', async ({ page }) => 
 	expect(await cursorOf('button[aria-label="Sort and expand projects"]')).toBe('pointer');
 	expect(await cursorOf('a[href*="/projects/"]')).toBe('pointer');
 	// Disabled stays inert.
-	const zoomOut = page.getByTestId('zoom-controls').getByRole('button', { name: 'Zoom out' });
+	const zoomOut = (await openPanelFooter(page)).getByRole('button', { name: 'Zoom out' });
 	for (let i = 0; i < 5; i++) await zoomOut.click();
 	expect(await zoomOut.evaluate((el) => getComputedStyle(el).cursor)).not.toBe('pointer');
 });

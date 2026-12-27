@@ -354,14 +354,13 @@ appear when all of them fit (Q18), and below a panel of about 280px its tabs giv
 up 2px of padding a side, so five icons and a count fit the narrowest panel.
 
 **Chrome heights are explicit, never derived.** Top bar 42px (`h-10.5`); file
-panel header, sidebar footer and the session's shell footer 36px (`h-9`);
-session tab 30px (`h-7.5`); menu row 28px; sidebar rows 26–28px; **collapsed
-sidebar 48px wide, on a 36px cell**. The sidebar
-footer and the shell footer share a height because they share a **line**: they
-sit level across the bottom of the window, and 6px between them read as a
-misalignment rather than as two surfaces. A row sized by padding moves the moment a taller
+panel header, file panel footer, sidebar footer and the project's shell footer
+36px (`h-9`); session tab 30px (`h-7.5`); menu row 28px; sidebar rows 26–28px;
+**collapsed sidebar 48px wide, on a 36px cell**. The three footers share a height
+because they share a **line**: they sit level across the bottom of the window, and
+6px between them read as a misalignment rather than as separate surfaces. A row sized by padding moves the moment a taller
 child appears in it, and the thing that appears is by definition the thing you
-were already looking at — the sidebar footer once grew 6px to announce a staged
+were already looking at — this footer once grew 6px to announce a staged
 update the badge inside it was already announcing.
 
 **Spacing rhythm** is 4 / 6 / 8 / 12px. Gaps inside a row are 4–8px; a chrome
@@ -992,6 +991,43 @@ never the amber fill `outline` gives, because the edge already says whose move i
 is. Built on `Button`, so focus and disabled are the primitive's. Used only by the
 First-Run hero today; a second use should be the same kind of fork in the road.
 
+### Usage
+
+How much of a plan is used (F36), in the sidebar's 36px footer and in the popover
+it opens.
+
+- **Grey, then destructive red from 90%.** Never amber: a limit filling up is not
+  your turn. The mark, the figure and the bar turn together.
+- **In the footer**, an agent's 14px mark and a 12px figure in tabular numerals,
+  6px apart, 12px between agents. No bar: the figure is the whole message, unless
+  it is shown as a circle.
+- **As circles**, a 22px ring with a 2px line around a 12px mark, in one tone. It
+  fills clockwise from twelve o'clock over a track at 25%, with flat ends: round
+  ones close it at 97%. The strip stays 36px, and the ring's room is there before
+  the first answer.
+- **Without a figure**, the mark at 50% and a warning triangle in the same grey. A
+  profile that is signed out is not a fault, so it is not red.
+- **The footer's button has no focus ring.** Closing the popover gives it focus
+  back, and a ring round the strip would stay. Focus is `foreground` instead, and
+  red stays red.
+- **In the popover**, one 12px line a limit: its name, when it starts over at 70%,
+  and the figure at the right in full tone. Under it a 4px bar on `secondary`,
+  filled in the muted grey.
+- **A limit with a chart** has a 12px chevron after its name, which turns down when
+  it is open. The whole line and its bar are the button, and quiet: no block on
+  hover.
+- **The chart** is 56px tall and as wide as the bar, between two hairlines: nothing
+  and 100%, the only one that is labelled. This period is a 2px line in full tone,
+  or red from 90%, with an 8px dot at its last answer. Past ones are 1.5px in the
+  muted grey at 60%, all alike: which week is which matters less than whether this
+  one stands out. Its sentence is above, in full tone. The start, the reset and a
+  legend are under it, muted. While the pointer is on the chart, the sentence is the
+  moment and the legend's words are the figures. The sentence keeps its line when
+  there is none, so that nothing moves.
+- **The popover** is 320px wide, on the menus' surface and shadow. It is not a
+  menu: it holds text, a meter and buttons, so it is announced as a dialog. Its
+  footer is a 28px strip with a 12px link to Settings, no louder than the limits.
+
 ### Crash Box
 
 What a surface leaves when it could not draw itself (F17, ADR-0093). It stands
@@ -1010,7 +1046,8 @@ floating, because the frame round it is still working.
   192px tall. The message in full tone, the component stack muted under it.
 - **Actions:** Try again is `outline`; Copy details and Report an issue are
   `quiet`. Never Reload, which belongs to the full screen.
-- **Where 448px has no meaning**, in the 48px rail, the box is one destructive
+- **Where 448px has no meaning**, in the 48px rail and the file panel's 36px
+  footer, the box is one destructive
   triangle Icon Button whose name says what crashed and what pressing it does.
 
 ### First-Run Halo

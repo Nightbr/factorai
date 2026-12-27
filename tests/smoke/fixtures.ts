@@ -8,6 +8,7 @@
  */
 
 import type {
+	AgentUsage,
 	ChatPage,
 	ChatRow,
 	ClaudeCliStatus,
@@ -50,11 +51,12 @@ import type {
 	LinkedPullRequest,
 	PullRequest,
 	PullRequests,
+	UsagePeriod,
 } from '@factorai/types';
 import { readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
 
-import type { Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 type FixturePullRequest = Omit<PullRequest, 'mergeStatus'> & {
 	mergeStatus?: PullRequest['mergeStatus'];
@@ -91,6 +93,14 @@ export interface TestFixture {
 	 *  mocks, so a spec can drive the Profiles section and read back what it did.
 	 *  Absent means the one seeded default a fresh install has. */
 	profiles?: Profile[];
+	/** What each profile's CLI says of its plan, by profile id (F36). A string is
+	 *  the reason it could not say. A profile not named here has no plan limits,
+	 *  so the sidebar has no footer. */
+	usage?: Record<string, AgentUsage | string>;
+	/** What was saved of a limit (F36), oldest period first: by
+	 *  `<profile>:<minutes>`, and `:<scope>` for a limit that has one. A limit not
+	 *  named here has nothing saved. */
+	usageHistory?: Record<string, UsagePeriod[]>;
 	/** Fires the runner has decided on and nothing has started yet (F22,
 	 *  ADR-0030) — what `routine_pending_fires` answers on mount. The launch-time
 	 *  catch-up fire arrives this way and no other: a `routine:fire` event emitted
@@ -244,6 +254,15 @@ declare global {
 		 *  a test assert on the arguments the renderer sent. */
 		__FACTORAI_TEST_CALLS__?: Array<{ name: string; args?: Record<string, unknown> }>;
 	}
+}
+
+/** Open the file panel and return its footer, where the updater and the zoom
+ *  controls are (specs/05-features.md F14, F15). The panel starts closed. */
+export async function openPanelFooter(page: Page): Promise<Locator> {
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	const footer = page.getByTestId('panel-footer');
+	await expect(footer).toBeVisible();
+	return footer;
 }
 
 /**

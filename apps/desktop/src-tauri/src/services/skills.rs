@@ -4,11 +4,8 @@
 //! of its stream-json mode, Codex over `app-server`. One short-lived process
 //! per question, and nothing here reads a `SKILL.md`.
 use std::collections::HashSet;
-use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
-use std::process::{Child, Command, Stdio};
-use std::sync::mpsc::{self, RecvTimeoutError};
-use std::time::{Duration, Instant};
+use std::process::Command;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -16,14 +13,7 @@ use tracing::warn;
 
 use crate::agents::{self, AgentDescriptor};
 use crate::error::{AppError, AppResult};
-
-/// Both answer in under two seconds here. A cold start on a loaded machine is
-/// what the rest is for.
-const TIMEOUT: Duration = Duration::from_secs(15);
-/// How often a wait looks at the session it is for.
-const POLL: Duration = Duration::from_millis(20);
-/// What a CLI gets to leave by itself once its input closes.
-const GRACE: Duration = Duration::from_secs(1);
+use crate::services::cli_question::{self, Silence, TIMEOUT};
 
 /// Mirrored as `Skill` in `@factorai/types`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -62,19 +52,21 @@ pub fn list(
 		agents::CODEX => codex(cwd),
 		_ => claude(),
 	};
-	cmd.args(args)
-		.current_dir(cwd)
-		.stdin(Stdio::piped())
-		.stdout(Stdio::piped())
-		.stderr(Stdio::null());
-	let failed = |why: &str| {
+	cmd.args(args).current_dir(cwd);
+	let answer = cli_question::ask(cmd, &requests, |m| reader.read(m), TIMEOUT, &gone);
+	answer.unwrap_or_else(|silence| Err(unanswered(silence))).map(distinct).map_err(|why| {
 		warn!(agent = agent.id, why, "could not list skills");
 		AppError::Process(format!("{} {why}.", agent.display_name))
-	};
-	let mut child = cmd.spawn().map_err(|_| failed("did not start"))?;
-	let answer = ask(&mut child, &requests, &mut reader, TIMEOUT, &gone);
-	finish(child, &gone);
-	answer.map(distinct).map_err(failed)
+	})
+}
+
+fn unanswered(silence: Silence) -> &'static str {
+	match silence {
+		Silence::DidNotStart => "did not start",
+		Silence::Left => "stopped before it listed its skills",
+		Silence::Gone => "closed before it listed its skills",
+		Silence::TimedOut => "did not list its skills in time",
+	}
 }
 
 /// Codex can report one name from two folders. Both rows would insert the same
@@ -85,103 +77,25 @@ fn distinct(mut skills: Vec<Skill>) -> Vec<Skill> {
 	skills
 }
 
-fn ask(
-	child: &mut Child,
-	requests: &[Value],
-	reader: &mut Reader,
-	timeout: Duration,
-	gone: &impl Fn() -> bool,
-) -> Result<Vec<Skill>, &'static str> {
-	const LEFT: &str = "stopped before it listed its skills";
-	let deadline = Instant::now() + timeout;
-	let (tx, lines) = mpsc::channel();
-	let stdout = child.stdout.take().ok_or(LEFT)?;
-	std::thread::spawn(move || {
-		for line in BufReader::new(stdout).lines().map_while(Result::ok) {
-			if tx.send(line).is_err() {
-				break;
-			}
-		}
-	});
-	// Kept open until the answer is in: both CLIs leave when it closes.
-	let stdin = child.stdin.as_mut().ok_or(LEFT)?;
-	for request in requests {
-		writeln!(stdin, "{request}").map_err(|_| LEFT)?;
-	}
-	stdin.flush().map_err(|_| LEFT)?;
-	loop {
-		match lines.recv_timeout(POLL) {
-			Ok(line) => {
-				let Ok(message) = serde_json::from_str(&line) else { continue };
-				if let Some(answer) = reader.read(&message) {
-					return answer;
-				}
-			}
-			Err(RecvTimeoutError::Disconnected) => return Err(LEFT),
-			Err(RecvTimeoutError::Timeout) => {}
-		}
-		if gone() {
-			return Err("closed before it listed its skills");
-		}
-		if Instant::now() >= deadline {
-			return Err("did not list its skills in time");
-		}
-	}
-}
+type Protocol = (&'static [&'static str], Vec<Value>, Reader);
 
-/// Close the input, which both CLIs take as the end, and make sure of it. A
-/// session that ends takes the process with it at once: the app does not wait
-/// long for its children when it quits.
-fn finish(mut child: Child, gone: &impl Fn() -> bool) {
-	drop(child.stdin.take());
-	let deadline = Instant::now() + GRACE;
-	while !gone() && Instant::now() < deadline {
-		if !matches!(child.try_wait(), Ok(None)) {
-			return;
-		}
-		std::thread::sleep(POLL);
-	}
-	let _ = child.kill();
-	let _ = child.wait();
-}
-
-type Protocol = (Vec<&'static str>, Vec<Value>, Reader);
-
-/// Hooks and MCP servers stay off: a list must not run what a session start
-/// runs. **It still loads the project's settings without a trust dialog**, so
-/// only an agent that is past its own may be asked (ADR-0107).
+/// **It still loads the project's settings without a trust dialog**, so only an
+/// agent that is past its own may be asked (ADR-0107).
 fn claude() -> Protocol {
-	let request = |id: &str, subtype: &str| json!({ "type": "control_request", "request_id": id, "request": { "subtype": subtype } });
 	(
+		cli_question::CLAUDE_ARGS,
 		vec![
-			"-p",
-			"--input-format",
-			"stream-json",
-			"--output-format",
-			"stream-json",
-			"--verbose",
-			"--no-session-persistence",
-			"--strict-mcp-config",
-			"--settings",
-			r#"{"disableAllHooks":true}"#,
+			cli_question::claude_request(COMMANDS, json!({ "subtype": "initialize" })),
+			cli_question::claude_request(SKILLS, json!({ "subtype": "reload_skills" })),
 		],
-		vec![request(COMMANDS, "initialize"), request(SKILLS, "reload_skills")],
 		Reader::Claude(None),
 	)
 }
 
 fn codex(cwd: &Path) -> Protocol {
-	(
-		vec!["app-server"],
-		vec![
-			json!({ "id": COMMANDS, "method": "initialize", "params": { "clientInfo": {
-				"name": "factorai", "title": "factorai", "version": env!("CARGO_PKG_VERSION"),
-			} } }),
-			json!({ "method": "initialized" }),
-			json!({ "id": SKILLS, "method": "skills/list", "params": { "cwds": [cwd] } }),
-		],
-		Reader::Codex,
-	)
+	let [initialize, initialized] = cli_question::codex_greeting(COMMANDS);
+	let list = json!({ "id": SKILLS, "method": "skills/list", "params": { "cwds": [cwd] } });
+	(cli_question::CODEX_ARGS, vec![initialize, initialized, list], Reader::Codex)
 }
 
 /// The two requests that get an answer, by id.
@@ -492,52 +406,5 @@ mod tests {
 			let answer = Reader::Codex.read(&json!({ "id": SKILLS, "result": result }));
 			assert_eq!(answer, Some(Err(UNREADABLE)));
 		}
-	}
-
-	#[cfg(unix)]
-	fn run(script: &str, timeout: Duration, gone: bool) -> (Result<Vec<Skill>, &'static str>, u32) {
-		let mut child = Command::new("/bin/sh")
-			.args(["-c", script])
-			.stdin(Stdio::piped())
-			.stdout(Stdio::piped())
-			.spawn()
-			.expect("a shell");
-		let pid = child.id();
-		let answer = ask(&mut child, &[json!({ "id": 1 })], &mut Reader::Codex, timeout, &|| gone);
-		finish(child, &|| gone);
-		(answer, pid)
-	}
-
-	#[cfg(unix)]
-	fn alive(pid: u32) -> bool {
-		// SAFETY: signal 0 only asks whether the process is there.
-		unsafe { libc::kill(pid as libc::pid_t, 0) == 0 }
-	}
-
-	#[test]
-	#[cfg(unix)]
-	fn the_process_answers_once_and_leaves() {
-		let script = r#"read -r _; echo noise; echo '{"id":"skills","result":{"data":[]}}'; cat"#;
-		let (answer, pid) = run(script, TIMEOUT, false);
-		assert_eq!(answer, Ok(Vec::new()));
-		assert!(!alive(pid));
-	}
-
-	#[test]
-	#[cfg(unix)]
-	fn a_process_that_never_answers_is_killed() {
-		// Ignores the end of its input, like a CLI stuck on something else.
-		let silent = "exec sleep 30";
-		let (answer, pid) = run(silent, Duration::from_millis(60), false);
-		assert_eq!(answer, Err("did not list its skills in time"));
-		assert!(!alive(pid));
-		// The app waits half a second for its children when it quits (ADR-0005).
-		let started = Instant::now();
-		let (answer, pid) = run(silent, TIMEOUT, true);
-		assert!(started.elapsed() < Duration::from_millis(400), "{:?}", started.elapsed());
-		assert_eq!(answer, Err("closed before it listed its skills"));
-		assert!(!alive(pid));
-		let (answer, _) = run("exit 0", TIMEOUT, false);
-		assert_eq!(answer, Err("stopped before it listed its skills"));
 	}
 }
