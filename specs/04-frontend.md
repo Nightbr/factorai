@@ -300,7 +300,9 @@ so.
 
 Each live entry holds execution (`status`) and a nullable request
 (`attention`) together. Both come from `terminal_list` on adoption and
-`terminal:status` thereafter, keyed by PTY ID. Requests never transfer
+`terminal:status` thereafter, keyed by PTY ID. `promptReady` travels with
+them and is the only thing the Chat composer reads to decide it may send
+(ADR-0110). A spawn's seed has none. Requests never transfer
 to a restarted session. Close, restart and quit consult execution alone.
 An `awaiting_process` with a permission request still protects its shell.
 

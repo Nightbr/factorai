@@ -183,6 +183,8 @@ pub struct TerminalStatusDto {
 	pub status: TerminalStatus,
 	pub attention: Option<Attention>,
 	pub signal: Option<Signal>,
+	/// Whether Chat may send a prompt now (F3, ADR-0110).
+	pub prompt_ready: bool,
 	pub last_activity: i64,
 	/// Agent or shell (F23).
 	pub kind: TerminalKind,
@@ -222,6 +224,9 @@ pub struct TerminalStatusEvent {
 	pub status: TerminalStatus,
 	pub attention: Option<Attention>,
 	pub signal: Option<Signal>,
+	/// Whether Chat may send a prompt now (F3, ADR-0110). Decided here, so
+	/// the composer and the writer never disagree.
+	pub prompt_ready: bool,
 	pub last_activity: i64,
 }
 
@@ -1196,9 +1201,9 @@ impl TerminalManager {
 			.iter()
 			.map(|entry| {
 				let h = entry.value();
-				let (status, attention, signal) = {
+				let (status, attention, signal, prompt_ready) = {
 					let live = h.status.lock();
-					(live.status, live.source.attention(), live.source.signal())
+					(live.status, live.source.attention(), live.source.signal(), live.chat_ready())
 				};
 				TerminalStatusDto {
 					id: entry.key().clone(),
@@ -1207,6 +1212,7 @@ impl TerminalManager {
 					status,
 					attention,
 					signal,
+					prompt_ready,
 					last_activity: h.last_activity.load(Ordering::Relaxed),
 					kind: h.kind,
 					client_key: h.client_key.clone(),
@@ -2499,9 +2505,13 @@ impl LiveStatus {
 				&& self.source.attention() == Some(Attention::Permission))
 	}
 
+	/// The CLI is at its prompt and asks nothing. Claude keeps its root
+	/// `working` over a background child after the turn, so that report
+	/// counts too once execution has ruled the turn over (F3, ADR-0110).
 	fn chat_ready(&self) -> bool {
-		self.status == TerminalStatus::WaitingInput
-			&& matches!(self.source.signal(), Some(Signal::Idle | Signal::Done))
+		matches!(self.status, TerminalStatus::WaitingInput | TerminalStatus::AwaitingProcess)
+			&& (matches!(self.source.signal(), Some(Signal::Idle | Signal::Done))
+				|| self.source.turn_ambiguous())
 	}
 
 	fn past_startup(&self) -> bool {
@@ -2517,8 +2527,8 @@ impl LiveStatus {
 			return false;
 		}
 		let status = source.execution(evidence.tree, evidence.busy);
-		let changed = (status, source.attention(), source.signal())
-			!= (self.status, self.source.attention(), self.source.signal());
+		let before =
+			(self.status, self.source.attention(), self.source.signal(), self.chat_ready());
 		// A request for permission can be the trust dialog itself (ADR-0082),
 		// and a title alone cannot tell them apart.
 		self.started |= match &source {
@@ -2532,7 +2542,7 @@ impl LiveStatus {
 		self.source = source;
 		self.status = status;
 		self.revision += 1;
-		changed
+		before != (status, self.source.attention(), self.source.signal(), self.chat_ready())
 	}
 }
 
@@ -2575,15 +2585,22 @@ fn transition_status(
 	sample: Option<u64>,
 ) {
 	let _order = handle.status_order.lock();
-	let (status, attention, signal) = {
+	let (status, attention, signal, prompt_ready) = {
 		let mut current = handle.status.lock();
 		if !current.update(source, evidence, sample) {
 			return;
 		}
-		(current.status, current.source.attention(), current.source.signal())
+		(current.status, current.source.attention(), current.source.signal(), current.chat_ready())
 	};
 	let last_activity = handle.last_activity.load(Ordering::Relaxed);
-	(on_status)(TerminalStatusEvent { id: id.clone(), status, attention, signal, last_activity });
+	(on_status)(TerminalStatusEvent {
+		id: id.clone(),
+		status,
+		attention,
+		signal,
+		prompt_ready,
+		last_activity,
+	});
 }
 
 const IDLE_RECHECK: Duration = Duration::from_millis(1500);
@@ -4640,6 +4657,19 @@ mod tests {
 		mgr.write(&id, b"1")?;
 		report(State::Done);
 		send(session)?;
+		// A turn beside a background shell: shut while it draws, open once it
+		// ends, though the root still says working (ADR-0110).
+		let beside = |busy| {
+			handle.status.lock().update(
+				Source::Reports { root: Some(State::Working), children: shell() },
+				Evidence { tree: Background::Server, busy },
+				None,
+			);
+		};
+		beside(true);
+		assert!(send(session).is_err());
+		beside(false);
+		send(session)?;
 		*handle.adopted.lock() = Some("adopted".into());
 		assert!(send(session).is_err());
 		mgr.kill_all();
@@ -4829,9 +4859,55 @@ mod tests {
 		}
 		live.source = Source::CodexActionRequired;
 		assert!(!live.chat_ready());
+		// The prompt is there whatever the process tree holds (ADR-0110).
 		live.source = Source::Reports { root: Some(State::Done), children: Default::default() };
 		live.status = TerminalStatus::AwaitingProcess;
+		assert!(live.chat_ready());
+		// A title never is evidence of a prompt, with or without a script.
+		live.source = Source::Title(TerminalStatus::WaitingInput);
 		assert!(!live.chat_ready());
+	}
+
+	/// Claude keeps its root `working` while a background child runs, so no
+	/// `idle` or `done` ever comes. The quiet PTY is the evidence (ADR-0110).
+	#[test]
+	fn chat_sends_past_a_background_child_once_the_turn_is_over() {
+		let background = Source::Reports { root: Some(State::Working), children: shell() };
+		let mut live = LiveStatus::new(TerminalStatus::Working);
+		live.update(background.clone(), Evidence { tree: Background::Work, busy: true }, None);
+		assert!(!live.chat_ready(), "mid-turn");
+		for (tree, status) in [
+			(Background::Work, TerminalStatus::AwaitingProcess),
+			(Background::Server, TerminalStatus::WaitingInput),
+			(Background::Stale, TerminalStatus::WaitingInput),
+			(Background::None, TerminalStatus::WaitingInput),
+		] {
+			live.update(background.clone(), Evidence { tree, busy: false }, None);
+			assert_eq!(live.status, status);
+			assert!(live.chat_ready(), "{tree:?}");
+		}
+		// A request over the same child is a request, not a prompt.
+		let asks = Source::Reports {
+			root: Some(State::Blocked(Attention::Permission)),
+			children: shell(),
+		};
+		live.update(asks, Evidence { tree: Background::Work, busy: false }, None);
+		assert!(!live.chat_ready());
+	}
+
+	/// The server and the title both read `waiting_input` with no signal, so
+	/// only readiness tells the renderer that one of them takes a prompt.
+	#[test]
+	fn readiness_alone_is_a_change_worth_an_event() {
+		let mut live = LiveStatus::new(TerminalStatus::WaitingInput);
+		let background = Source::Reports { root: Some(State::Working), children: shell() };
+		let quiet = Evidence { tree: Background::Server, busy: false };
+		assert!(live.update(background.clone(), quiet, None));
+		assert_eq!(
+			(live.status, live.source.attention(), live.source.signal()),
+			(TerminalStatus::WaitingInput, None, None)
+		);
+		assert!(!live.update(background, quiet, None));
 	}
 
 	#[test]

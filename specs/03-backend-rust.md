@@ -386,6 +386,7 @@ terminal_write(id: TerminalId, data: String) -> ()
 // F3. Only a ready agent PTY matching both ids. Validate every mention
 // before writing a single bracketed paste and submit. Recheck identity,
 // shutdown, prompt status and unsubmitted terminal input at the writer.
+// Ready is promptReady below: one rule for the composer and the writer.
 // No automatic retry.
 send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mention>) -> ()
 // F3, ADR-0107. What the session's own CLI says it can run: { name,
@@ -451,11 +452,15 @@ check_claude_cli() -> ClaudeCliStatus
 // reaches the renderer.
 app_quit_confirmed() -> ()
 // TerminalStatusDto = { id, sessionId, projectId, status, attention, signal,
-//   lastActivity, kind, clientKey, cwd, agent }. Shells have a null sessionId.
+//   promptReady, lastActivity, kind, clientKey, cwd, agent }. Shells have a
+//   null sessionId.
 // attention is permission | question | auth | input | null (ADR-0082).
 // signal is idle | done | error | action_required | null (F28, ADR-0084).
 // action_required is a Codex title with no report, and F31's request (ADR-0097).
-// The three fields travel atomically in terminal:status on any change.
+// promptReady says Chat may send (F3, ADR-0110): the turn is over, as
+// waiting_input or awaiting_process, and the root reports idle or done, or
+// reports working over a child while the PTY is quiet. Never from a title.
+// The four fields travel atomically in terminal:status on any change.
 // Work guards always read status. A request can coexist with awaiting_process.
 // status is `working | awaiting_process | waiting_input | stopped | unknown`
 // (F10, F30). There is no `idle`, and `running` was renamed `working` when its
@@ -632,7 +637,7 @@ ensure_single_instance_for_update() -> ()
 | `indexer:progress`     | `{ processed, total, phase }`        | IndexerService      |
 | `sessions:changed`     | `{ projectId, sessionIds: [...], issues, pullRequests }` — `issues`: one names an issue it did not name before (F34); `pullRequests`: one has a linked pull request it did not have (F33) | watcher |
 | `terminal:data`        | `{ id, epoch, through, bytesB64: base64 }`              | TerminalManager     |
-| `terminal:status`      | `{ id, status, attention, signal, lastActivity }`       | TerminalManager     |
+| `terminal:status`      | `{ id, status, attention, signal, promptReady, lastActivity }` | TerminalManager |
 | `terminal:exit`        | `{ id, code, killed }`               | TerminalManager     |
 | `dictation:level`      | `{ id, level }` | the microphone, every 80 ms while it is open; `level` is 0 to 1 (F35) |
 | `dictation:ended`      | `{ id }` | the microphone closed by itself. `dictation_stop` still answers (F35) |
