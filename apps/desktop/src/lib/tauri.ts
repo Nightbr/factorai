@@ -469,7 +469,7 @@ export const cmd = {
 	 *  CLI once and waits for its answer, up to fifteen seconds. */
 	profileUsage: (id: string) => invoke<AgentUsage>('profile_usage', { id }),
 	/** One limit's current period and up to four past ones, oldest first, from
-	 *  the answers saved so far (F36, ADR-0113). Asks no CLI. */
+	 *  the answers saved so far (F36, ADR-0115). Asks no CLI. */
 	usageHistory: (id: string, windowMinutes: number, scope: string | null) =>
 		invoke<UsagePeriod[]>('usage_history', { id, windowMinutes, scope }),
 	/** Create one, making its config directory if it is missing and leaving it

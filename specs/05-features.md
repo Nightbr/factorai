@@ -9213,7 +9213,7 @@ says so. The header has **Refresh usage**.
 - **Manage profiles** opens that section of Settings (F25).
 
 **A click on a limit opens its chart** under it, and closes the one that was open
-(ADR-0113). Enter and Space do the same.
+(ADR-0115). Enter and Space do the same.
 
 - The current period is a line from its start to its reset, and up to four past
   ones are faint behind it, on the same scale.

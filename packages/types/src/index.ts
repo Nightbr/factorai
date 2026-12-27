@@ -1553,7 +1553,7 @@ export interface UsageLimit {
 }
 
 /** One run of a limit, from when it started over to when it does next, as
- *  factorai saw it (F36, ADR-0113). Times are epoch milliseconds. */
+ *  factorai saw it (F36, ADR-0115). Times are epoch milliseconds. */
 export interface UsagePeriod {
 	startsAt: number;
 	resetsAt: number;

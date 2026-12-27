@@ -20,7 +20,7 @@ const WIDTH = 294;
 const HEIGHT = 56;
 
 /**
- * One limit over its current period, on top of the last few (F36, ADR-0113).
+ * One limit over its current period, on top of the last few (F36, ADR-0115).
  * Every period is drawn from its start to its reset, so that the same place in
  * each is the same moment of it.
  */

@@ -409,7 +409,7 @@ list_skills(session_id: String) -> Vec<Skill>
 // 'noLimits' }. Rejects when the CLI does not answer or cannot be read. Saves the
 // limits for usage_history.
 profile_usage(id: String) -> AgentUsage
-// F36, ADR-0113. One limit's current period and up to four past ones, oldest
+// F36, ADR-0115. One limit's current period and up to four past ones, oldest
 // first: [{ starts_at, resets_at, points: [{ at, percent }] }]. Empty when none
 // was saved. Starts no CLI.
 usage_history(id: String, window_minutes: u32, scope: Option<String>) -> Vec<UsagePeriod>

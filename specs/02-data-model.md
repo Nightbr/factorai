@@ -845,7 +845,7 @@ each time. A row follows its session and goes with it, as an issue's link does.
 | first_at       | INTEGER    | epoch ms, the first answer with this percentage        |
 | last_at        | INTEGER    | epoch ms, the last one in a row                        |
 
-**A row is a percentage and the time it stood for** (ADR-0113), so an unchanged
+**A row is a percentage and the time it stood for** (ADR-0115), so an unchanged
 answer makes the last row longer. Two rows are in one period when their
 `resets_at` are less than half a window apart: a CLI moves it by seconds. Each
 write keeps the rows of the limit's last five periods, which is what a chart draws,

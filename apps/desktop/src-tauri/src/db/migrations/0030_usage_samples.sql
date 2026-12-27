@@ -1,4 +1,4 @@
--- How much of a plan was used, as factorai saw it (F36, ADR-0113).
+-- How much of a plan was used, as factorai saw it (F36, ADR-0115).
 --
 -- One row for a percentage and the time it stood for, not one for each answer:
 -- a limit nobody is using gives the same number every five minutes.

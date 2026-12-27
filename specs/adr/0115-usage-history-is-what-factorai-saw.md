@@ -1,4 +1,4 @@
-# ADR-0113 — Usage history is what factorai saw
+# ADR-0115 — Usage history is what factorai saw
 
 **Accepted 2026-12-27.** Extends
 [ADR-0112](0112-usage-is-asked-of-the-agents-cli.md). Issue

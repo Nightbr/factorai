@@ -1,5 +1,5 @@
 //! What a limit's percentage was over its current period and the last few (F36,
-//! ADR-0113).
+//! ADR-0115).
 //!
 //! No CLI keeps this for us, so factorai saves each answer it gets. It asks for
 //! none of its own: a period has nothing for the time the app was closed, and

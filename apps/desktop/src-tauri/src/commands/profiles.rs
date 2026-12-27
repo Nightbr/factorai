@@ -122,7 +122,7 @@ pub fn suggest_profile_dir(name: String) -> String {
 
 /// How much of its plan a profile has used (F36, ADR-0112). Starts the agent's
 /// CLI in a folder of our own that nothing is ever written to, and waits for
-/// its answer, which it saves for the history (ADR-0113).
+/// its answer, which it saves for the history (ADR-0115).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn profile_usage(state: State<'_, AppState>, id: String) -> AppResult<AgentUsage> {
 	let profile = state.db.with(|c| profiles::get(c, &id))?;
@@ -140,7 +140,7 @@ pub async fn profile_usage(state: State<'_, AppState>, id: String) -> AppResult<
 }
 
 /// One limit's current period and up to four past ones, oldest first (F36,
-/// ADR-0113). Asks no CLI.
+/// ADR-0115). Asks no CLI.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn usage_history(
 	state: State<'_, AppState>,
