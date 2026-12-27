@@ -78,7 +78,7 @@ services/
   issue_keys.rs       # the keys a branch or a prompt names, for linear.rs to
                       #   ask about (F34). No network
   pull_request_links/ # the pull requests linked to a session (F33, ADR-0101)
-  pull_request_stacks.rs # the stacks they are in, as GitHub has them (ADR-0116)
+  pull_request_stacks.rs # the stacks they are in, as GitHub has them (ADR-0118)
   git.rs              # repository status, blobs, graph (ADR-0009)
   routines.rs         # the store, the scheduler, and RoutineRunner — the
                       #   wall-clock tick, the cap, catch-up (F22, ADR-0026)
@@ -1840,7 +1840,7 @@ The `session_pull_requests` table.
 ### `pull_request_stacks`
 
 `services/pull_request_stacks.rs`, F33 and
-[ADR-0116](adr/0116-a-stack-is-the-forges-own-or-read-from-branch-names.md). GitHub
+[ADR-0118](adr/0118-a-stack-is-the-forges-own-or-read-from-branch-names.md). GitHub
 only: on GitLab, and where GitHub has no stack, the renderer reads one from the branch
 names (`lib/pullRequests.ts`).
 

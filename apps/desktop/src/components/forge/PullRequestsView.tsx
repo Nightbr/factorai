@@ -62,7 +62,7 @@ import { type Unlinked, useUnlinkedStore } from '@store/unlinkedStore';
  * It writes nothing to a forge. Open first, newest first, and the first one
  * expanded — the PR you are working on is almost always the newest open one, and
  * the closed ones under it are history you can still open. The ones that sit on each
- * other are one card, a stack (ADR-0116).
+ * other are one card, a stack (ADR-0118).
  */
 export function PullRequestsView() {
 	const { sessionId = null } = useParams({ strict: false }) as { sessionId?: string };

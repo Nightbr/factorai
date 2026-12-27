@@ -93,7 +93,7 @@ export interface StackLine {
 	into: number | null;
 }
 
-/** PRs that sit on each other (F33, ADR-0116). */
+/** PRs that sit on each other (F33, ADR-0118). */
 export interface ListedStack {
 	/** The branch that the bottom one merges into. */
 	baseRef: string;
@@ -120,7 +120,7 @@ const isDescribed = (card: ListedPullRequest): card is StackRow['card'] => card.
 
 /**
  * The cards of the tab with the ones that sit on each other drawn as one stack (F33,
- * ADR-0116): the forge's own stacks, which can hold PRs that are not the session's,
+ * ADR-0118): the forge's own stacks, which can hold PRs that are not the session's,
  * then what the branch names say of the rest. A stack takes the place of its first
  * card.
  */
