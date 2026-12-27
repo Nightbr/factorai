@@ -1,5 +1,6 @@
 import type { AgentId, Profile, UsageLimit } from '@factorai/types';
 import { Button, cn } from '@factorai/ui';
+import { useQueryClient } from '@tanstack/react-query';
 import { TriangleAlert } from 'lucide-react';
 import { useId } from 'react';
 import { AgentMark } from '@components/layout/AgentMark';
@@ -22,6 +23,7 @@ export function UsagePopover({ onLeave }: { onLeave: () => void }) {
 	const usages = useProfileUsage(profiles, USAGE_FRESH);
 	const { projectId, root } = useActiveProject();
 	const settings = useSettingsModal();
+	const queryClient = useQueryClient();
 	const agents = [...new Set(profiles.map((p) => p.agent))];
 	const canSignIn = Boolean(projectId && root);
 	const signedOut = usages.some((u) => u.usage.state === 'signedOut');
@@ -36,7 +38,18 @@ export function UsagePopover({ onLeave }: { onLeave: () => void }) {
 		<div data-testid="usage-popover">
 			<header className="flex h-9 items-center justify-between border-b border-border pr-2 pl-3">
 				<h2 className="font-medium text-sm">Usage</h2>
-				<RefreshButton label="Refresh usage" queryKey={queryKeys.usage()} />
+				<RefreshButton
+					label="Refresh usage"
+					queryKey={queryKeys.usage()}
+					// A CLI that is out is waited for. Invalidating would drop its answer
+					// and start another beside it.
+					onRefresh={() =>
+						void queryClient.refetchQueries(
+							{ queryKey: queryKeys.usage(), type: 'active' },
+							{ cancelRefetch: false },
+						)
+					}
+				/>
 			</header>
 			<div className="space-y-4 p-3">
 				{agents.map((agent) => (
@@ -124,7 +137,8 @@ function ProfileRow({
 			)}
 			{usage.state === 'limits' &&
 				usage.limits.map((limit) => (
-					<LimitRow key={`${limit.windowMinutes}:${limit.scope}`} limit={limit} />
+					// Two limits can have one name: not every CLI says what each is for.
+					<LimitRow key={`${limitName(limit)}:${limit.resetsAt}:${limit.percent}`} limit={limit} />
 				))}
 		</div>
 	);

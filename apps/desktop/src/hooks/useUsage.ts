@@ -9,9 +9,12 @@ import { cmd, events } from '@lib/tauri';
 import { endedTurns, isUsageDue, usageProfile } from '@lib/usage';
 import { useTerminalStore } from '@store/terminalStore';
 
-/** One profile's usage as a surface draws it. `failed` is the agent's CLI not
- *  answering, or answering in a form we cannot read: never 0%. */
-type UsageState = AgentUsage | { state: 'loading' } | { state: 'failed'; why: string };
+/** What asking gave. `failed` is the agent's CLI not answering, or answering in
+ *  a form we cannot read: never 0%. */
+type Answer = AgentUsage | { state: 'failed'; why: string };
+
+/** One profile's usage as a surface draws it. */
+type UsageState = Answer | { state: 'loading' };
 
 export interface ProfileUsage {
 	profile: Profile;
@@ -48,21 +51,28 @@ export function useFooterProfiles(): readonly Profile[] {
 	);
 }
 
-/** Their usage, asked when nothing younger than `maxAge` is known. */
+/**
+ * Their usage, asked when nothing younger than `maxAge` is known.
+ *
+ * **A failure is data, not a query error.** A query that has only ever failed
+ * goes back to `pending` each time it asks, and asks on every mount whatever its
+ * age. The warning would blink, and opening the popover would start a CLI each
+ * time.
+ */
 export function useProfileUsage(profiles: readonly Profile[], maxAge: number): ProfileUsage[] {
 	const answers = useQueries({
 		queries: profiles.map(({ id }) => ({
 			queryKey: queryKeys.usage(id),
-			queryFn: () => cmd.profileUsage(id),
+			queryFn: (): Promise<Answer> =>
+				cmd.profileUsage(id).catch((e) => ({ state: 'failed', why: reasonOf(e) })),
 			staleTime: maxAge,
 			retry: false,
 		})),
 	});
-	return profiles.map((profile, i) => {
-		const { data, error } = answers[i];
-		if (error) return { profile, usage: { state: 'failed', why: reasonOf(error) } };
-		return { profile, usage: data ?? { state: 'loading' } };
-	});
+	return profiles.map((profile, i) => ({
+		profile,
+		usage: answers[i].data ?? { state: 'loading' },
+	}));
 }
 
 /** How often to look for an answer that is due. Asking is `isUsageDue`'s call. */
@@ -89,8 +99,8 @@ export function useUsageRefresh(): void {
 				.getQueryCache()
 				.findAll({ queryKey: queryKeys.usage(), type: 'active', fetchStatus: 'idle' });
 			for (const { queryKey, state } of shown) {
-				const askedAt = Math.max(state.dataUpdatedAt, state.errorUpdatedAt);
-				if (!isUsageDue(askedAt, turnEndedAt.get(String(queryKey[1])), Date.now())) continue;
+				const turn = turnEndedAt.get(String(queryKey[1]));
+				if (!isUsageDue(state.dataUpdatedAt, turn, Date.now())) continue;
 				void queryClient.refetchQueries({ queryKey, exact: true });
 			}
 		}

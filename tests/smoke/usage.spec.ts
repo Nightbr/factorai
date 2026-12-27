@@ -245,8 +245,50 @@ test.describe('usage', () => {
 		await page.getByTestId('sidebar-usage').click();
 		await expect.poll(() => times('home')).toBe(2);
 		const before = await times('work');
-		await page.getByRole('button', { name: 'Refresh usage' }).click();
+		// A second click while the first is out starts no second CLI.
+		await page.getByRole('button', { name: 'Refresh usage' }).evaluate((button: HTMLElement) => {
+			button.click();
+			button.click();
+		});
 		await expect.poll(() => times('work')).toBe(before + 1);
+		await page.clock.runFor(5_000);
+		expect(await times('work')).toBe(before + 1);
+	});
+
+	test('@smoke a window nobody sees asks nothing until it is back', async ({ page }) => {
+		await page.clock.install({ time: NOW });
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await expect.poll(() => asked(page)).toHaveLength(2);
+		const turn = (state: string) =>
+			page.evaluate((value) => {
+				Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+				document.dispatchEvent(new Event('visibilitychange'));
+			}, state);
+		await turn('hidden');
+		await page.clock.runFor(6 * 60_000);
+		expect(await asked(page)).toHaveLength(2);
+		await turn('visible');
+		await expect.poll(() => asked(page)).toHaveLength(4);
+	});
+
+	test('@smoke a failure is an answer: it is not asked again for a minute', async ({ page }) => {
+		await page.clock.install({ time: NOW });
+		await installMockBridge(
+			page,
+			fixture({ usage: { home: 'Claude Code did not answer in time.', codex: limits(1, 2) } }),
+		);
+		await page.goto('/');
+		await expect(page.getByTestId('usage-claude')).toHaveAttribute('data-state', 'failed');
+		const times = async () => (await asked(page)).filter((id) => id === 'home').length;
+		expect(await times()).toBe(1);
+		await page.getByTestId('sidebar-usage').click();
+		const row = page.getByTestId('usage-profile-home');
+		await expect(row).toContainText('Claude Code did not answer in time.');
+		await page.clock.runFor(30_000);
+		expect(await times()).toBe(1);
+		await page.clock.runFor(5 * 60_000);
+		await expect.poll(times).toBe(2);
 	});
 
 	test('@smoke switched off, no CLI is started to ask', async ({ page }) => {
