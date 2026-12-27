@@ -422,6 +422,7 @@ chat_image_input(session_id: String, observed: TerminalOutputAck, batch: ChatIma
 // chat_queues is read once, by a renderer that has just loaded: a card still
 // `sending` then belonged to the one before it and becomes `failed`.
 chat_queues() -> Vec<ChatQueue>
+// queue_chat rejects what send_chat or chat_image_input would refuse.
 queue_chat(id: TerminalId, text: String, mentions: Vec<QueuedMention>) -> ()
 // Before any byte. Rejects unless the card is there and none is being sent.
 // Without by_hand also unless it is first, `waiting`, and the queue is not

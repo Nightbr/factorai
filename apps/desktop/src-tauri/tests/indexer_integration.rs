@@ -547,10 +547,22 @@ fn a_deleted_transcript_is_reaped_from_the_index() {
 	indexer.full_scan().expect("first scan");
 	assert_eq!(counts(&db, &session_id), (1, 2), "indexed before the delete");
 
+	db.with(|conn| {
+		conn.execute(
+			"INSERT INTO chat_queue_cards(id, session_id, position, text, mentions, state)
+			 VALUES ('c', ?1, 1, 'Next', '[]', 'waiting')",
+			[&session_id],
+		)?;
+		Ok(())
+	})
+	.expect("queue");
 	std::fs::remove_file(store.join(format!("{session_id}.jsonl"))).expect("rm transcript");
 	indexer.full_scan().expect("second scan");
 
 	assert_eq!(counts(&db, &session_id), (0, 0), "the row and its fts entries both go");
+	let count = "SELECT count(*) FROM chat_queue_cards";
+	let cards: i64 = db.with(|conn| Ok(conn.query_row(count, [], |r| r.get(0))?)).unwrap();
+	assert_eq!(cards, 0, "and its queued messages (F3)");
 	assert_eq!(only_project(&db).session_count, 0);
 }
 

@@ -511,6 +511,11 @@ mod tests {
 				 VALUES ('s1', 'https://github.com/octo/billing/pull/42', 'hand', 1)",
 				[],
 			)?;
+			conn.execute(
+				"INSERT INTO chat_queue_cards(id, session_id, position, text, mentions, state)
+				 VALUES ('c', 's1', 1, 'Next', '[]', 'waiting')",
+				[],
+			)?;
 			Ok(())
 		})
 		.unwrap();
@@ -535,6 +540,9 @@ mod tests {
 		let count = "SELECT count(*) FROM session_pull_requests";
 		let links: i64 = db.with(|conn| Ok(conn.query_row(count, [], |r| r.get(0))?)).unwrap();
 		assert_eq!(links, 0, "nor a pull request list it (F33)");
+		let count = "SELECT count(*) FROM chat_queue_cards";
+		let cards: i64 = db.with(|conn| Ok(conn.query_row(count, [], |r| r.get(0))?)).unwrap();
+		assert_eq!(cards, 0, "nor a message wait for it (F3)");
 	}
 
 	#[test]

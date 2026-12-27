@@ -16,6 +16,7 @@ pub async fn chat_queues(state: State<'_, AppState>) -> AppResult<Vec<ChatQueue>
 	off_main(move || queues.load()).await
 }
 
+/// Rejects what could never be sent, so that the message stays a draft.
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn queue_chat(
 	state: State<'_, AppState>,
@@ -23,8 +24,12 @@ pub async fn queue_chat(
 	text: String,
 	mentions: Vec<QueuedMention>,
 ) -> AppResult<()> {
-	let (queues, session) = (state.queues.clone(), state.terminals.agent_session(&id)?);
-	off_main(move || queues.add(&session, &id, &text, &mentions)).await
+	let (queues, terminals) = (state.queues.clone(), state.terminals.clone());
+	off_main(move || {
+		terminals.check_chat(&id, &text, &mentions)?;
+		queues.add(|| terminals.agent_session(&id), &id, &text, &mentions)
+	})
+	.await
 }
 
 /// Take a card before delivering it. Rejects when something else took it, or
@@ -36,8 +41,8 @@ pub async fn claim_queued_chat(
 	card_id: String,
 	by_hand: bool,
 ) -> AppResult<()> {
-	let (queues, session) = (state.queues.clone(), state.terminals.agent_session(&id)?);
-	off_main(move || queues.claim(&session, &id, &card_id, by_hand)).await
+	let (queues, terminals) = (state.queues.clone(), state.terminals.clone());
+	off_main(move || queues.claim(|| terminals.agent_session(&id), &id, &card_id, by_hand)).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]
@@ -52,8 +57,8 @@ pub async fn settle_queued_chat(
 
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn resume_chat_queue(state: State<'_, AppState>, id: String) -> AppResult<()> {
-	let (queues, session) = (state.queues.clone(), state.terminals.agent_session(&id)?);
-	off_main(move || queues.resume(&session, &id)).await
+	let (queues, terminals) = (state.queues.clone(), state.terminals.clone());
+	off_main(move || queues.resume(|| terminals.agent_session(&id), &id)).await
 }
 
 #[cfg_attr(feature = "desktop", tauri::command)]

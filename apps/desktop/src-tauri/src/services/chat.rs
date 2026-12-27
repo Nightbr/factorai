@@ -11,6 +11,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::chat_queue::QueuedMention;
 use super::ide::{protocol::Mention, scope};
 use super::jsonl::{tag_inner, title_display};
 use crate::agents::codex;
@@ -122,6 +123,36 @@ impl ChatImageBatch {
 		}
 		Ok(step)
 	}
+}
+
+/// What a send would refuse, asked before a message is left to wait for its turn
+/// (ADR-0112). Images are told from files as `lib/chatImages.ts` tells them.
+pub fn check(cwd: &Path, text: &str, items: &[QueuedMention]) -> AppResult<()> {
+	let is_image = |item: &&QueuedMention| {
+		let extension = Path::new(&item.path).extension().and_then(|e| e.to_str());
+		item.line_start.is_none()
+			&& item.line_end.is_none()
+			&& extension.is_some_and(|e| {
+				["png", "jpg", "jpeg", "webp"].iter().any(|known| e.eq_ignore_ascii_case(known))
+			})
+	};
+	let (images, files): (Vec<_>, Vec<_>) = items.iter().partition(is_image);
+	let mentions: Vec<_> = files
+		.into_iter()
+		.map(|item| Mention {
+			path: item.path.clone(),
+			line_start: item.line_start,
+			line_end: item.line_end,
+		})
+		.collect();
+	if images.is_empty() {
+		return prompt(cwd, text, &mentions).map(drop);
+	}
+	let images = images
+		.into_iter()
+		.map(|item| ChatImage { path: item.path.clone(), external: item.external_image })
+		.collect();
+	ChatImageBatch { images, text: text.to_owned(), mentions, staged: 0 }.step(cwd).map(drop)
 }
 
 /// Give an image from the clipboard the file both CLIs need (ADR-0109).
@@ -937,6 +968,30 @@ mod tests {
 		assert!(batch.step(&cwd).is_err());
 		std::fs::remove_file(outside)?;
 		assert!(batch.step(&cwd).is_err());
+		Ok(())
+	}
+
+	#[test]
+	fn a_message_that_cannot_be_sent_is_refused_before_it_waits() -> AppResult<()> {
+		let dir = tempfile::tempdir()?;
+		let cwd = dunce::canonicalize(dir.path())?;
+		std::fs::write(cwd.join("notes.md"), "x")?;
+		std::fs::write(cwd.join("shot.PNG"), b"\x89PNG\r\n\x1a\n")?;
+		let item = |name: &str| QueuedMention {
+			path: cwd.join(name).display().to_string(),
+			line_start: None,
+			line_end: None,
+			external_image: false,
+		};
+		check(&cwd, "Read this", &[item("notes.md"), item("shot.PNG")])?;
+		check(&cwd, "", &[item("shot.PNG")])?;
+		for text in ["  ", "Red \x1b[31mlog", "x".repeat(64 * 1024 + 1).as_str()] {
+			assert!(check(&cwd, text, &[]).is_err());
+		}
+		assert!(check(&cwd, "Read", &[item("gone.md")]).is_err());
+		assert!(check(&cwd, "Look", &[item("gone.png")]).is_err());
+		assert!(check(&cwd, "Look", &vec![item("shot.PNG"); 5]).is_err());
+		assert!(check(&cwd, "Read", &vec![item("notes.md"); 33]).is_err());
 		Ok(())
 	}
 

@@ -41,7 +41,7 @@ use crate::models::Tracker;
 use crate::services::agent_cli::find_agent_binary;
 use crate::services::agent_tools::{self, AgentTools, AgentToolsServer};
 use crate::services::chat::ChatImageBatch;
-use crate::services::chat_queue::{ChatQueues, QueuePause};
+use crate::services::chat_queue::{ChatQueues, QueuePause, QueuedMention};
 use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
@@ -677,6 +677,29 @@ fn move_links(db: &crate::db::Db, provisional: &str, adopted: &str) -> AppResult
 	})
 }
 
+/// The queue moves before the event, which is what makes the renderer read it
+/// under the new id.
+fn moving_queue(queues: Arc<ChatQueues>, then: AdoptedCb) -> AdoptedCb {
+	Arc::new(move |e: SessionAdoptedEvent| {
+		if let Err(error) = queues.adopt(&e.provisional, &e.adopted) {
+			warn!(%error, "could not move a session's queue to its new id");
+		}
+		then(e);
+	})
+}
+
+/// The queue stops before the event, which can show a ready prompt (ADR-0112).
+fn pausing_queue(queues: Arc<ChatQueues>, then: StatusCb) -> StatusCb {
+	Arc::new(move |e: TerminalStatusEvent| {
+		if let Some(reason) = e.cut {
+			if let Err(error) = queues.pause(&e.id, reason) {
+				warn!(id = %e.id, %error, "could not pause the queue");
+			}
+		}
+		then(e);
+	})
+}
+
 #[derive(Clone)]
 pub struct TerminalManager {
 	pub output: Arc<OutputWindow>,
@@ -762,7 +785,6 @@ impl TerminalManager {
 		let app_ide_status = app.clone();
 		let app_adopted = app.clone();
 		let app_worktree = app;
-		let pausing = queues.clone();
 		Self {
 			output,
 			terminals: Arc::new(DashMap::new()),
@@ -775,32 +797,29 @@ impl TerminalManager {
 			on_ide_status: Arc::new(move |e| {
 				let _ = app_ide_status.emit("ide:status", e);
 			}),
-			on_adopted: Arc::new(move |e| {
-				// Before the event, which is what makes the renderer read them
-				// under the new id.
-				if let Err(error) = move_links(&db, &e.provisional, &e.adopted) {
-					warn!(%error, "could not move what is linked to a session to its new id");
-				}
-				if let Err(error) = queues.adopt(&e.provisional, &e.adopted) {
-					warn!(%error, "could not move a session's queue to its new id");
-				}
-				let _ = app_adopted.emit("session:adopted", e);
-			}),
+			on_adopted: moving_queue(
+				queues.clone(),
+				Arc::new(move |e| {
+					// Before the event, which is what makes the renderer read them
+					// under the new id.
+					if let Err(error) = move_links(&db, &e.provisional, &e.adopted) {
+						warn!(%error, "could not move what is linked to a session to its new id");
+					}
+					let _ = app_adopted.emit("session:adopted", e);
+				}),
+			),
 			on_data: Arc::new(move |e| {
 				if let Err(error) = app_data.emit("terminal:data", &e) {
 					warn!(id = %e.id, %error, "retrying terminal output");
 					delivery.retry(&e.id, &e.epoch, e.through);
 				}
 			}),
-			on_status: Arc::new(move |e| {
-				// Before the event, which can show a ready prompt.
-				if let Some(reason) = e.cut {
-					if let Err(error) = pausing.pause(&e.id, reason) {
-						warn!(id = %e.id, %error, "could not pause the queue");
-					}
-				}
-				let _ = app_status.emit("terminal:status", e);
-			}),
+			on_status: pausing_queue(
+				queues,
+				Arc::new(move |e| {
+					let _ = app_status.emit("terminal:status", e);
+				}),
+			),
 			on_exit: Arc::new(move |e| {
 				let _ = app_exit.emit("terminal:exit", e);
 			}),
@@ -2050,6 +2069,12 @@ impl TerminalManager {
 			.ok_or_else(|| AppError::NotFound("Session stopped".into()))
 	}
 
+	/// Whether this message could be sent here at a ready prompt (ADR-0112).
+	pub fn check_chat(&self, id: &str, text: &str, items: &[QueuedMention]) -> AppResult<()> {
+		let session = self.agent_session(id)?;
+		super::chat::check(&self.chat_handle(id, &session)?.cwd, text, items)
+	}
+
 	pub fn send_chat(
 		&self,
 		id: &str,
@@ -2121,7 +2146,9 @@ impl TerminalManager {
 		} else {
 			w.write_keys(data)
 		};
-		handle.drafting.store(w.edited, Ordering::Relaxed);
+		// Between two images the prompt holds Chat's own text, and a focus report
+		// from xterm must not read as a human's (ADR-0104).
+		handle.drafting.store(w.edited && w.staged_images == 0, Ordering::Relaxed);
 		drop(w);
 		result.map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
 		handle.last_activity.store(now_ms(), Ordering::Relaxed);
@@ -4876,7 +4903,11 @@ mod tests {
 		assert!(mgr.send_chat(&id, session, "unrelated", &[]).is_err());
 		batch.staged = 1;
 		assert!(mgr.image_input(session, &observed, &batch).is_err());
+		mgr.write(&id, b"\x1b[O")?;
+		assert_eq!(handle.writer.lock().staged_images, 1);
+		assert!(handle.status.lock().chat_ready(), "a window switch is no draft");
 		mgr.write(&id, b"untouched")?;
+		assert!(!handle.status.lock().chat_ready());
 		assert_eq!(handle.writer.lock().staged_images, 0);
 		assert!(mgr.send_chat(&id, session, "unrelated", &[]).is_err());
 		mgr.kill_all();
@@ -5002,6 +5033,57 @@ mod tests {
 		assert_eq!(cuts(&[Idle, Working, Idle, Idle]), [QueuePause::Interrupted]);
 		assert_eq!(cuts(&[Idle, Working, asks, Idle]), [QueuePause::Interrupted]);
 		assert_eq!(cuts(&[Idle, Working, Error, Error, Idle]), [QueuePause::Failed]);
+	}
+
+	/// The renderer sends at a ready prompt, so what stops the queue must be
+	/// written before the event that shows one (ADR-0112).
+	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+	async fn a_queue_stops_and_moves_before_the_event_that_says_so() -> AppResult<()> {
+		let tmp = tempfile::TempDir::new()?;
+		let db = crate::db::Db::open(tmp.path())?;
+		let queues = Arc::new(ChatQueues::new(db, Arc::new(|_| {})));
+		let read = {
+			let queues = queues.clone();
+			move || queues.load().expect("queues").pop().expect("one queue")
+		};
+		let (mgr, _data, _exit) = make_manager();
+		let session = "11111111-2222-3333-4444-555555555555";
+		#[cfg(unix)]
+		let argv = vec!["/bin/sh".into(), "-c".into(), "sleep 15".into()];
+		#[cfg(windows)]
+		let argv = powershell("Start-Sleep -Seconds 15");
+		let id = mgr
+			.spawn_inner(agent_req(session, "11111111-aaaa-4bbb-8ccc-dddddddddddd"), Some(argv))?;
+		let handle = mgr.terminals.get(&id).map(|h| h.value().clone()).expect("a live handle");
+		queues.add(|| mgr.agent_session(&id), &id, "Next", &[])?;
+
+		let seen = Arc::new(StdMutex::new(Vec::new()));
+		let (sink, at_event) = (seen.clone(), read.clone());
+		let on_status = pausing_queue(
+			queues.clone(),
+			Arc::new(move |e| sink.lock().unwrap().push((e.prompt_ready, at_event().paused))),
+		);
+		for state in [State::Working, State::Done, State::Working, State::Idle] {
+			let source = Source::Reports { root: Some(state), children: Default::default() };
+			transition_status(&id, &handle, &on_status, source, Evidence::NONE, None);
+		}
+		// A spawn is `working` already, so the first report changes nothing.
+		let interrupted = Some(QueuePause::Interrupted);
+		assert_eq!(*seen.lock().unwrap(), [(true, None), (false, None), (true, interrupted)]);
+
+		let moved = Arc::new(StdMutex::new(String::new()));
+		let sink = moved.clone();
+		let adopted =
+			moving_queue(queues, Arc::new(move |_| *sink.lock().unwrap() = read().session_id));
+		adopted(SessionAdoptedEvent {
+			id,
+			provisional: session.into(),
+			adopted: "own".into(),
+			project_id: "p".into(),
+		});
+		assert_eq!(*moved.lock().unwrap(), "own");
+		mgr.kill_all();
+		Ok(())
 	}
 
 	/// Claude keeps its root `working` while a background child runs, so no
