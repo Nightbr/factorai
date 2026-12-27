@@ -155,10 +155,12 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 			(live?.attention === 'question' || live?.attention === 'permission')
 		);
 	});
-	// The CLI is at its prompt, or has not said yet what it does.
+	// The CLI is at its prompt, or was just started and has not said what it
+	// does. No terminal yet is no evidence: a reload finds one that may be
+	// working.
 	const atRest = useTerminalStore((s) => {
 		const live = s.bySession[sessionId];
-		return !live || live.status === 'stopped' || live.promptReady !== false;
+		return live !== undefined && (live.status === 'stopped' || live.promptReady !== false);
 	});
 	const questionTerminal = useTerminalStore((s) => {
 		const live = s.bySession[sessionId];

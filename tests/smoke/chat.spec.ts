@@ -1012,6 +1012,29 @@ test('@smoke a running turn counts its time, and folds at its end unless you are
 	await expect(said('It is current.')).toBeVisible();
 });
 
+test('@smoke Chat opened on a turn that runs counts its time', async ({ page }) => {
+	// The CLI was already working when the reader came to Chat.
+	const data = fixture();
+	const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+	data.chatPages[session] = {
+		before: null,
+		skipped: false,
+		rows: [
+			{ ...row('ask', 'user', 'Rename the crate'), timestamp: ago(90) },
+			{ ...row('first', 'assistant', 'Reading the manifest.'), timestamp: ago(80) },
+			// A call that has no result yet.
+			tool('build', 'Bash', { command: 'cargo build' }, '')[0],
+		],
+	};
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await live(page, 'working');
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByText(/^Working for [1-9]m \d{1,2}s$/)).toBeVisible();
+});
+
 test('@smoke a turn the CLI left without an end does not count what it does next', async ({
 	page,
 }) => {
