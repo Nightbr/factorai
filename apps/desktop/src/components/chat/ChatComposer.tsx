@@ -16,15 +16,16 @@ import { requestText } from '@lib/sessionIndicator';
 import { emptyDraft, useChatStore } from '@store/chatStore';
 import { type LiveTerminal, useTerminalStore } from '@store/terminalStore';
 
+/** Why the prompt cannot go now. Rust decides readiness (ADR-0110) and
+ *  rechecks it at the writer. The rest only names what stands in the way. */
 function blockedReason(live?: LiveTerminal) {
 	if (!live || live.status === 'stopped') return 'Session stopped';
 	if (live.attention) return requestText[live.attention];
 	if (live.signal === 'action_required') return 'Action required';
+	if (live.promptReady) return null;
 	if (live.status === 'working') return 'Working…';
 	if (live.status === 'awaiting_process') return 'Waiting on a background process';
-	if (live.status !== 'waiting_input' || (live.signal !== 'idle' && live.signal !== 'done'))
-		return 'Check the prompt in Terminal';
-	return null;
+	return 'Check the prompt in Terminal';
 }
 
 interface Props {

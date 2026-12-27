@@ -10,6 +10,7 @@ function dto(sessionId: string, over: Partial<TerminalStatusDto> = {}): Terminal
 		status: 'waiting_input',
 		attention: null,
 		signal: null,
+		promptReady: false,
 		lastActivity: 0,
 		kind: 'agent',
 		clientKey: null,
@@ -60,6 +61,7 @@ describe('adoptLive', () => {
 			status: 'waiting_input',
 			attention: null,
 			signal: null,
+			promptReady: false,
 			lastActivity: 0,
 			// Carried from the DTO (F30): the header mark reads it after a reload.
 			agent: 'claude',
@@ -134,6 +136,19 @@ describe('adoptLive', () => {
 		store().setStatus('pty-a', 'waiting_input', 'permission');
 		expect(live().status).toBe('working');
 		expect(live().attention).toBeFalsy();
+	});
+
+	it('takes the prompt readiness Rust decided, and a stopped session has none', () => {
+		// ADR-0110: a background script leaves no `idle` to read it from.
+		const store = useTerminalStore.getState;
+		store().adoptLive([dto('a', { status: 'awaiting_process', promptReady: true })]);
+		expect(store().bySession.a.promptReady).toBe(true);
+		store().setStatus('pty-a', 'working');
+		expect(store().bySession.a.promptReady).toBe(false);
+		store().setStatus('pty-a', 'waiting_input', null, null, 0, true);
+		expect(store().bySession.a.promptReady).toBe(true);
+		store().setStatus('pty-a', 'stopped', null, null, 0, true);
+		expect(store().bySession.a.promptReady).toBe(false);
 	});
 
 	it('merges rather than replacing, so a spawn racing the call survives', () => {

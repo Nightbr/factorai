@@ -223,7 +223,7 @@ function RootLayout() {
 			.onTerminalStatus((e) =>
 				useTerminalStore
 					.getState()
-					.setStatus(e.id, e.status, e.attention, e.signal, e.lastActivity),
+					.setStatus(e.id, e.status, e.attention, e.signal, e.lastActivity, e.promptReady),
 			)
 			.then((fn) => {
 				if (cancelled) fn();

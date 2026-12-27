@@ -339,6 +339,8 @@ export interface TerminalStatusDto {
 	status: TerminalStatus;
 	attention: TerminalAttention | null;
 	signal: TerminalSignal | null;
+	/** Whether Chat may send a prompt now (F3, ADR-0110). */
+	promptReady: boolean;
 	lastActivity: number;
 	kind: TerminalKind;
 	/** The renderer's own pane key for a shell, handed straight back so a
@@ -821,6 +823,9 @@ export interface TerminalStatusEvent {
 	status: TerminalStatus;
 	attention: TerminalAttention | null;
 	signal: TerminalSignal | null;
+	/** Whether Chat may send a prompt now (F3, ADR-0110). Rust decides it and
+	 *  rechecks it at the writer, so the composer never re-derives it. */
+	promptReady: boolean;
 	lastActivity: number;
 }
 

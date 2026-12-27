@@ -361,6 +361,7 @@ async function status(page: Page, attention: 'permission' | null = null) {
 				status: 'waiting_input',
 				signal: attention ? null : 'idle',
 				attention,
+				promptReady: !attention,
 			});
 		},
 		{ id: terminal, attention },
@@ -440,6 +441,45 @@ test('@smoke Chat holds a draft during approval and sends once when the CLI is r
 	await expect(field).toHaveValue('');
 	expect(await calls(page, 'send_chat')).toEqual([
 		{ id: terminal, sessionId: session, text: 'Read this\nand explain', mentions: [] },
+	]);
+});
+
+test('@smoke Chat sends while a background script runs, and never on a title alone', async ({
+	page,
+}) => {
+	await start(page);
+	const field = page.getByRole('textbox', { name: 'Message' });
+	const send = page.getByRole('button', { name: 'Send', exact: true });
+	const report = (status: string, promptReady: boolean) =>
+		page.evaluate(
+			({ id, status, promptReady }) => {
+				window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa('\x1b[?2004h') });
+				// Claude Code reports neither idle nor done while its script runs.
+				window.__FACTORAI_EMIT__?.('terminal:status', {
+					id,
+					status,
+					attention: null,
+					signal: null,
+					promptReady,
+				});
+			},
+			{ id: terminal, status, promptReady },
+		);
+	await field.fill('I have installed it');
+	// A title says waiting, with no evidence of a prompt (ADR-0102).
+	await report('waiting_input', false);
+	await expect(page.getByText('Check the prompt in Terminal')).toBeVisible();
+	await expect(send).toBeDisabled();
+	// The turn is over and a dev server or a test run is still up (ADR-0110).
+	for (const status of ['waiting_input', 'awaiting_process']) {
+		await report(status, true);
+		await expect(send).toBeEnabled();
+		await expect(page.getByText('Check the prompt in Terminal')).toHaveCount(0);
+	}
+	await field.press('Enter');
+	await expect(field).toHaveValue('');
+	expect(await calls(page, 'send_chat')).toEqual([
+		{ id: terminal, sessionId: session, text: 'I have installed it', mentions: [] },
 	]);
 });
 
@@ -1276,6 +1316,7 @@ async function questionPrompt(
 				status: 'waiting_input',
 				attention,
 				signal: null,
+				promptReady: false,
 			});
 		},
 		{ lines, through, id: terminal, attention },

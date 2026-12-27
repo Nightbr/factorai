@@ -217,6 +217,7 @@ test('@smoke WSL reconnect only acknowledges output for the new window', async (
 				clientKey: null,
 				attention: null,
 				signal: null,
+				promptReady: false,
 				lastActivity: Date.now(),
 				cwd: '/home/alice/code/foo',
 			},
