@@ -75,6 +75,10 @@ pnpm install
 pnpm dev            # the full app
 ```
 
+`pnpm install` also points git at `.githooks/`. From then on a push first runs
+the four checks that take seconds (formatting on both sides, lint and unused
+code), so the commonest red pull request stops on your machine.
+
 `pnpm --filter @factorai/desktop vite:dev` runs the renderer alone in a browser
 against a mocked backend. It is quicker for UI work, and it is what the
 Playwright tests use.
@@ -146,7 +150,7 @@ because it sends real clicks to whatever window is under them.
 
 The rules that most often send a PR back, all from [AGENTS.md](AGENTS.md):
 
-- never `--no-verify`; if a hook blocks the commit, fix the cause;
+- never `--no-verify`; if a hook blocks the commit or the push, fix the cause;
 - no `as any`, `#[allow(...)]` or `// oxlint-disable` to silence a real warning;
 - no `unwrap()` in Rust outside `setup()`;
 - the `@factorai/ui` primitives (`Button`, `Input`, `Select`), not raw elements;
