@@ -11,9 +11,11 @@
 
 use crate::runtime::State;
 
-use crate::error::AppResult;
+use crate::commands::off_main;
+use crate::error::{AppError, AppResult};
 use crate::models::{Profile, ProfileInput};
 use crate::services::profiles;
+use crate::services::usage::AgentUsage;
 use crate::state::AppState;
 
 /// Every profile, default first.
@@ -115,4 +117,20 @@ pub fn set_project_profile(
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn suggest_profile_dir(name: String) -> String {
 	profiles::suggested_dir(&name).to_string_lossy().into_owned()
+}
+
+/// How much of its plan a profile has used (F36, ADR-0112). Starts the agent's
+/// CLI in a folder of our own that nothing is ever written to, and waits for
+/// its answer.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn profile_usage(state: State<'_, AppState>, id: String) -> AppResult<AgentUsage> {
+	let profile = state.db.with(|c| profiles::get(c, &id))?;
+	let terminals = state.terminals.clone();
+	let cwd = state.data_dir.join("usage");
+	off_main(move || {
+		std::fs::create_dir_all(&cwd)
+			.map_err(|e| AppError::Process(format!("could not create {}: {e}", cwd.display())))?;
+		terminals.usage(&profile, &cwd)
+	})
+	.await
 }

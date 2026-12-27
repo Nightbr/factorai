@@ -3,9 +3,9 @@
 //! A project is a folder in the workspace (`projects`); an agent store is a
 //! **discovery source** we read to find out which folders an agent has worked
 //! in. Two agents are known: Claude Code and Codex CLI. Each is an
-//! [`AgentDescriptor`] plus four capabilities — spawn, discovery, transcripts,
-//! status — of which only spawn is required (ADR-0060). A capability an agent
-//! lacks is rendered as absent by the UI, never defaulted.
+//! [`AgentDescriptor`] plus five capabilities — spawn, discovery, transcripts,
+//! status, usage — of which only spawn is required (ADR-0060, ADR-0112). A
+//! capability an agent lacks is rendered as absent by the UI, never defaulted.
 //!
 //! Every agent's store is **read-only** to us. ADR-0004 says that of
 //! `~/.claude/`; it generalises here.
@@ -45,6 +45,14 @@ pub struct AgentDescriptor {
 	pub id_source: IdSource,
 	/// Status dialect, independent of who supplies the session ID (ADR-0082).
 	pub status: Option<Status>,
+	/// How to ask how much of the plan is used (F36, ADR-0112).
+	pub usage: Option<Usage>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Usage {
+	Claude,
+	Codex,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -72,6 +80,7 @@ const REGISTRY: [AgentDescriptor; 2] = [
 		config_dir_must_exist: false,
 		id_source: IdSource::Ours,
 		status: Some(Status::Claude),
+		usage: Some(Usage::Claude),
 	},
 	AgentDescriptor {
 		id: CODEX,
@@ -81,6 +90,7 @@ const REGISTRY: [AgentDescriptor; 2] = [
 		config_dir_must_exist: true,
 		id_source: IdSource::Agent,
 		status: Some(Status::Codex),
+		usage: Some(Usage::Codex),
 	},
 ];
 

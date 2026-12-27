@@ -37,10 +37,11 @@ use uuid::Uuid;
 
 use crate::agents::{self, claude, codex, AgentDescriptor, IdSource};
 use crate::error::{AppError, AppResult};
-use crate::models::Tracker;
+use crate::models::{Profile, Tracker};
 use crate::services::agent_cli::find_agent_binary;
 use crate::services::agent_tools::{self, AgentTools, AgentToolsServer};
 use crate::services::chat::ChatImageBatch;
+use crate::services::cli_question::Questions;
 use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
@@ -53,6 +54,7 @@ use crate::services::proc_tree::{self, Background};
 use crate::services::pull_request_links;
 use crate::services::skills::{self, Skill};
 use crate::services::terminal_output::OutputWindow;
+use crate::services::usage::{self, AgentUsage};
 
 pub type TerminalId = String;
 
@@ -170,6 +172,9 @@ pub struct ShellSpawnOpts {
 	pub cwd: String,
 	pub cols: u16,
 	pub rows: u16,
+	/// Run under this profile instead of the project's, to sign in to it (F36).
+	#[serde(default)]
+	pub profile_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -478,6 +483,8 @@ struct PtyRequest {
 	kind: TerminalKind,
 	/// Which agent this runs (F30); `None` for a shell, whose argv is `$SHELL`.
 	agent: Option<&'static AgentDescriptor>,
+	/// A shell's own profile, over the project's: its agent and store (F36).
+	identity: Option<(&'static AgentDescriptor, PathBuf)>,
 }
 
 impl TerminalHandle {
@@ -672,6 +679,8 @@ fn move_links(db: &crate::db::Db, provisional: &str, adopted: &str) -> AppResult
 pub struct TerminalManager {
 	pub output: Arc<OutputWindow>,
 	terminals: Arc<DashMap<TerminalId, Arc<TerminalHandle>>>,
+	/// What `usage` asks, so that `kill_all` ends it as well (ADR-0112).
+	questions: Arc<Questions>,
 	on_data: DataCb,
 	on_status: StatusCb,
 	on_exit: ExitCb,
@@ -755,6 +764,7 @@ impl TerminalManager {
 		Self {
 			output,
 			terminals: Arc::new(DashMap::new()),
+			questions: Arc::default(),
 			claude_dir,
 			codex_dir: agents::ambient_dir(codex_desc()),
 			ui,
@@ -811,6 +821,7 @@ impl TerminalManager {
 		Self {
 			output,
 			terminals: Arc::new(DashMap::new()),
+			questions: Arc::default(),
 			// A synchronous consumer has consumed the bytes when it returns.
 			on_data: Arc::new(move |e| {
 				let ack = TerminalOutputAck {
@@ -1095,7 +1106,7 @@ impl TerminalManager {
 	/// (F30 § "Add to agent context"). Synchronous and short: the CLI hands the
 	/// message to the running TUI and exits; a failure is the CLI's own words.
 	fn codex_queue(&self, handle: &TerminalHandle, thread: &str, message: &str) -> AppResult<()> {
-		let mut cmd = self.one_shot(handle, codex_desc())?;
+		let mut cmd = self.one_shot(codex_desc(), &handle.store_dir)?;
 		cmd.args(codex::queue_argv(thread, message))
 			.current_dir(&handle.cwd)
 			.stdin(std::process::Stdio::null());
@@ -1108,22 +1119,38 @@ impl TerminalManager {
 		Ok(())
 	}
 
-	/// A session's own CLI, to run once without a terminal: the binary a spawn
-	/// would resolve, and the store the session runs under, spelled the same
+	/// An agent's own CLI, to run once without a terminal: the binary a spawn
+	/// would resolve, and a session's or a profile's store, spelled the same
 	/// way. The ambient directory is "no variable", a profile's is the variable.
-	fn one_shot(
-		&self,
-		handle: &TerminalHandle,
-		agent: &AgentDescriptor,
-	) -> AppResult<std::process::Command> {
+	fn one_shot(&self, agent: &AgentDescriptor, store: &Path) -> AppResult<std::process::Command> {
 		let mut cmd = std::process::Command::new(self.binary_for(agent)?);
 		super::child_env::changes_for_current_env().apply_to_command(&mut cmd);
-		if handle.store_dir == *self.ambient_dir_for(agent) {
+		if store == self.ambient_dir_for(agent) {
 			cmd.env_remove(agent.config_dir_env);
 		} else {
-			cmd.env(agent.config_dir_env, &handle.store_dir);
+			cmd.env(agent.config_dir_env, store);
 		}
+		cmd.env_remove("CLAUDE_CODE_SSE_PORT");
 		Ok(cmd)
+	}
+
+	/// How much of its plan `profile` has used, from its own CLI run in `cwd`,
+	/// an empty folder (F36, ADR-0112).
+	///
+	/// **A store that is not there is signed out, and is not asked.** Claude
+	/// would create it and Codex would refuse to start.
+	pub fn usage(&self, profile: &Profile, cwd: &Path) -> AppResult<AgentUsage> {
+		let agent = agents::descriptor(&profile.agent)
+			.ok_or_else(|| AppError::InvalidInput("Unknown agent.".into()))?;
+		if profile.missing {
+			return Ok(AgentUsage::SignedOut);
+		}
+		let question = self
+			.questions
+			.begin()
+			.ok_or_else(|| AppError::Process("factorai is closing.".into()))?;
+		let cmd = self.one_shot(agent, Path::new(&profile.config_dir))?;
+		usage::read(agent, cmd, cwd, || question.gone())
 	}
 
 	fn binary_for(&self, agent: &AgentDescriptor) -> AppResult<PathBuf> {
@@ -1152,8 +1179,7 @@ impl TerminalManager {
 			.agent
 			.filter(|_| handle.status.lock().past_startup())
 			.ok_or_else(|| AppError::InvalidInput("The agent is not ready.".into()))?;
-		let mut cmd = self.one_shot(&handle, agent)?;
-		cmd.env_remove("CLAUDE_CODE_SSE_PORT");
+		let cmd = self.one_shot(agent, &handle.store_dir)?;
 		skills::list(agent, cmd, &handle.cwd, || {
 			handle.killed.load(Ordering::Relaxed) || !self.terminals.contains_key(&id)
 		})
@@ -1537,7 +1563,14 @@ impl TerminalManager {
 	/// The session id is carried for one purpose — which footer this belongs to,
 	/// so closing that session kills its shells — and [`TerminalKind::Shell`]
 	/// keeps it out of every pass that would read it as a session (ADR-0031).
-	pub fn spawn_shell(&self, opts: ShellSpawnOpts) -> AppResult<TerminalId> {
+	/// `profile` is the one `opts.profile_id` names, looked up by the caller.
+	pub fn spawn_shell(
+		&self,
+		opts: ShellSpawnOpts,
+		profile: Option<&Profile>,
+	) -> AppResult<TerminalId> {
+		let identity = profile
+			.and_then(|p| Some((agents::descriptor(&p.agent)?, PathBuf::from(&p.config_dir))));
 		let shell = crate::services::shell_path::user_shell();
 		let id = self.spawn_inner(
 			PtyRequest {
@@ -1551,6 +1584,7 @@ impl TerminalManager {
 				initial_prompt: None,
 				kind: TerminalKind::Shell,
 				agent: None,
+				identity,
 			},
 			Some(vec![shell.to_string_lossy().into_owned()]),
 		)?;
@@ -1646,6 +1680,7 @@ impl TerminalManager {
 				initial_prompt: opts.initial_prompt,
 				kind: TerminalKind::Agent,
 				agent: Some(agent),
+				identity: None,
 			},
 			argv_override,
 		)
@@ -1682,10 +1717,14 @@ impl TerminalManager {
 		// "Spawn"), where Claude creates its directory on demand. An empty
 		// directory is what Codex expects on a first run; the login prompt it
 		// then shows is the correct outcome.
-		if env_agent.config_dir_must_exist {
-			std::fs::create_dir_all(&claude_dir).map_err(|e| {
-				AppError::Process(format!("could not create {}: {e}", claude_dir.display()))
-			})?;
+		let mut stores = vec![(env_agent, claude_dir.clone())];
+		stores.extend(req.identity);
+		for (agent, dir) in &stores {
+			if agent.config_dir_must_exist {
+				std::fs::create_dir_all(dir).map_err(|e| {
+					AppError::Process(format!("could not create {}: {e}", dir.display()))
+				})?;
+			}
 		}
 		// Resolved before argv, because the transcript probe that decides
 		// `--resume` vs `--session-id` is keyed by the folder Claude will run in.
@@ -1816,10 +1855,15 @@ impl TerminalManager {
 		// **The variable is the agent's** (F30): `CLAUDE_CONFIG_DIR` for Claude
 		// and the shell, `CODEX_HOME` for Codex, compared against that agent's
 		// own ambient directory.
-		if claude_dir == self.ambient_dir_for(env_agent) {
-			cmd.env_remove(env_agent.config_dir_env);
-		} else {
-			cmd.env(env_agent.config_dir_env, &claude_dir);
+		//
+		// A shell opened to sign in to a profile has that profile's store as
+		// well, last, so it wins over the project's for the same agent (F36).
+		for (agent, dir) in &stores {
+			if dir == self.ambient_dir_for(agent) {
+				cmd.env_remove(agent.config_dir_env);
+			} else {
+				cmd.env(agent.config_dir_env, dir);
+			}
 		}
 
 		// **The IDE bridge (F20), and it must never be able to break a session.**
@@ -2194,13 +2238,20 @@ impl TerminalManager {
 
 	/// Kill every live terminal. SIGTERM via `child.kill()`, then a 500ms
 	/// grace period, then anything still alive gets force-killed by Drop.
+	///
+	/// The app is quitting, so this also ends the questions that belong to no
+	/// terminal (ADR-0112). With neither, it returns at once.
 	pub fn kill_all(&self) {
 		let ids: Vec<TerminalId> = self.terminals.iter().map(|e| e.key().clone()).collect();
 		debug!(count = ids.len(), "kill_all");
 		for id in &ids {
 			let _ = self.kill(id);
 		}
-		std::thread::sleep(Duration::from_millis(500));
+		let grace = Instant::now() + Duration::from_millis(500);
+		self.questions.end(grace);
+		if !ids.is_empty() {
+			std::thread::sleep(grace.saturating_duration_since(Instant::now()));
+		}
 		for id in &ids {
 			if let Some(entry) = self.terminals.remove(id) {
 				let (_, handle) = entry;
@@ -3289,22 +3340,47 @@ mod tests {
 		assert!(seen.contains(&expected), "expected {expected} in stream, got: {seen}");
 
 		let cwd = tempfile::TempDir::new().unwrap();
-		let shell = mgr
-			.spawn_shell(ShellSpawnOpts {
+		let in_a_shell = |profile: Option<&Profile>| {
+			let opts = ShellSpawnOpts {
 				terminal_id: Uuid::new_v4().to_string(),
 				client_key: "shell:1".into(),
 				project_id: "11111111-aaaa-4bbb-8ccc-dddddddddddd".into(),
 				cwd: cwd.path().to_string_lossy().into_owned(),
 				cols: 80,
 				rows: 24,
-			})
-			.expect("spawn the shell");
-		// The shell has to reach its prompt before it can be typed at — the same
-		// wait `write_input_reaches_child_process` takes.
-		std::thread::sleep(Duration::from_millis(200));
-		mgr.write(&shell, b"printf 'CFG[%s]' \"$CLAUDE_CONFIG_DIR\"; exit\n").expect("write");
-		let seen = read_back(&shell);
+				profile_id: profile.map(|p| p.id.clone()),
+			};
+			let shell = mgr.spawn_shell(opts, profile).expect("spawn the shell");
+			// The shell has to reach its prompt before it can be typed at — the same
+			// wait `write_input_reaches_child_process` takes.
+			std::thread::sleep(Duration::from_millis(200));
+			let print = b"printf 'CFG[%s]CDX[%s]' \"$CLAUDE_CONFIG_DIR\" \"$CODEX_HOME\"; exit\n";
+			mgr.write(&shell, print).expect("write");
+			read_back(&shell)
+		};
+		let seen = in_a_shell(None);
 		assert!(seen.contains(&expected), "expected {expected} in the shell, got: {seen}");
+
+		// A shell opened to sign in to a profile runs under that one (F36), and
+		// the project's own stays for the other agent.
+		let work = cwd.path().join("work");
+		let mut profile = Profile {
+			id: "p1".into(),
+			agent: agents::CLAUDE.into(),
+			name: "Work".into(),
+			config_dir: work.to_string_lossy().into_owned(),
+			is_default: false,
+			is_app_default: false,
+			missing: true,
+			created_at: 0,
+		};
+		let seen = in_a_shell(Some(&profile));
+		assert!(seen.contains(&format!("CFG[{}]", work.display())), "got: {seen}");
+		profile.agent = agents::CODEX.into();
+		let seen = in_a_shell(Some(&profile));
+		let both = format!("{expected}CDX[{}]", work.display());
+		assert!(seen.contains(&both), "expected {both}, got: {seen}");
+		assert!(work.is_dir(), "Codex refuses to start without its folder");
 	}
 
 	/// **The default profile means no variable at all** (F25, ADR-0036), and
@@ -3977,6 +4053,7 @@ mod tests {
 			initial_prompt: None,
 			kind: TerminalKind::Shell,
 			agent: None,
+			identity: None,
 		}
 	}
 
@@ -3993,6 +4070,7 @@ mod tests {
 			initial_prompt: None,
 			kind: TerminalKind::Agent,
 			agent: Some(claude_desc()),
+			identity: None,
 		}
 	}
 
@@ -4732,6 +4810,91 @@ mod tests {
 		assert_eq!(mgr.list_skills("adopted")?.len(), 1);
 		mgr.kill_all();
 		assert!(mgr.list_skills(session).is_err());
+		Ok(())
+	}
+
+	/// A manager whose `claude` is `script`, and a profile with its own store.
+	#[cfg(unix)]
+	fn usage_of(dir: &Path, script: &str) -> anyhow::Result<(TerminalManager, Profile)> {
+		use std::os::unix::fs::PermissionsExt;
+		let cli = dir.join("claude");
+		std::fs::write(&cli, format!("#!/bin/sh\n{script}\n"))?;
+		std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755))?;
+		let (mut mgr, _data, _exit) = make_manager();
+		mgr.binary_override = Some(cli);
+		let profile = Profile {
+			id: "work".into(),
+			agent: "claude".into(),
+			name: "Work".into(),
+			config_dir: dir.join("work-profile").to_string_lossy().into_owned(),
+			is_default: false,
+			is_app_default: false,
+			missing: false,
+			created_at: 0,
+		};
+		Ok((mgr, profile))
+	}
+
+	#[test]
+	#[cfg(unix)]
+	fn usage_is_asked_under_the_profile_in_the_folder_given() -> anyhow::Result<()> {
+		let dir = tempfile::tempdir()?;
+		let cwd = dir.path().join("usage");
+		std::fs::create_dir(&cwd)?;
+		let script = r#"touch "$(dirname "$0")/started"
+printf '{"type":"control_response","response":{"subtype":"success","request_id":"limits","response":{"rate_limits_available":true,"rate_limits":{"limits":[{"group":"weekly","percent":7,"scope":{"model":{"display_name":"%s"}}}]}}}}\n' "$PWD $CLAUDE_CONFIG_DIR"
+cat"#;
+		let (mgr, mut profile) = usage_of(dir.path(), script)?;
+
+		// Claude would create the store, so nothing is started.
+		profile.missing = true;
+		assert_eq!(mgr.usage(&profile, &cwd)?, AgentUsage::SignedOut);
+		assert!(!dir.path().join("started").exists());
+
+		profile.missing = false;
+		let AgentUsage::Limits { limits } = mgr.usage(&profile, &cwd)? else {
+			anyhow::bail!("no limits");
+		};
+		let expected = format!("{} {}", cwd.canonicalize()?.display(), profile.config_dir);
+		assert_eq!(limits[0].scope.as_deref(), Some(expected.as_str()));
+		Ok(())
+	}
+
+	/// ADR-0112: no terminal is live here, so nothing else would end it.
+	#[test]
+	#[cfg(unix)]
+	fn quitting_ends_a_usage_question_and_starts_no_other() -> anyhow::Result<()> {
+		let dir = tempfile::tempdir()?;
+		let pid_file = dir.path().join("pid");
+		// Ignores the end of its input, like a CLI stuck on something else.
+		let script = r#"echo $$ > "$0.tmp" && mv "$0.tmp" "$(dirname "$0")/pid"; exec sleep 30"#;
+		let (mgr, profile) = usage_of(dir.path(), script)?;
+		let (asker, cwd) = (mgr.clone(), dir.path().to_path_buf());
+		let asked = profile.clone();
+		let question = std::thread::spawn(move || asker.usage(&asked, &cwd).is_err());
+		let until = Instant::now() + Duration::from_secs(5);
+		while !pid_file.exists() {
+			assert!(Instant::now() < until, "the CLI did not start");
+			std::thread::sleep(Duration::from_millis(5));
+		}
+		let pid: i32 = std::fs::read_to_string(&pid_file)?.trim().parse()?;
+		// SAFETY: signal 0 only asks whether the process is there.
+		let alive = || unsafe { libc::kill(pid, 0) == 0 };
+		assert!(alive());
+
+		let started = Instant::now();
+		mgr.kill_all();
+		let took = started.elapsed();
+		let left = alive();
+		// SAFETY: our own child, so that a failure here leaves nothing behind.
+		unsafe { libc::kill(pid, libc::SIGKILL) };
+		assert!(!left, "the CLI outlived the app");
+		assert!(took < Duration::from_millis(600), "{took:?}");
+		assert!(question.join().expect("the question"), "no answer came");
+
+		std::fs::remove_file(&pid_file)?;
+		assert!(mgr.usage(&profile, dir.path()).is_err());
+		assert!(!pid_file.exists(), "started after the app began to quit");
 		Ok(())
 	}
 

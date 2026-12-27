@@ -1,0 +1,335 @@
+import { expect, type Page, test } from '@playwright/test';
+import {
+	FOO_ID,
+	fixtureOneProjectOneSession,
+	installMockBridge,
+	type TestFixture,
+} from './fixtures';
+
+/**
+ * How much of each agent's plan is used (specs/05-features.md F36, ADR-0112).
+ *
+ * What a CLI's answer means is Rust's (`services::usage`), and which limit and
+ * when to ask again are `lib/usage.test.ts`. Here is what those become on
+ * screen, and when a CLI is started to ask.
+ */
+
+type AgentUsage = Exclude<NonNullable<TestFixture['usage']>[string], string>;
+type Profile = NonNullable<TestFixture['profiles']>[number];
+
+const NOW = new Date('2026-12-27T12:00:00');
+const HOUR = 3_600_000;
+
+function profile(id: string, agent: Profile['agent'], name: string, isDefault = false): Profile {
+	return {
+		id,
+		agent,
+		name,
+		configDir: `/home/mock/${id}`,
+		isDefault,
+		isAppDefault: id === 'home',
+		missing: false,
+		createdAt: 0,
+	};
+}
+
+function limits(session: number, week: number, opus?: number): AgentUsage {
+	const weekly = { windowMinutes: 10080, resetsAt: NOW.getTime() + 50 * HOUR };
+	return {
+		state: 'limits',
+		limits: [
+			{ windowMinutes: 300, scope: null, percent: session, resetsAt: NOW.getTime() + 2 * HOUR },
+			{ ...weekly, scope: null, percent: week },
+			...(opus === undefined ? [] : [{ ...weekly, scope: 'Opus', percent: opus }]),
+		],
+	};
+}
+
+/** Two Claude profiles, the project on the second, and Codex. */
+function fixture(over: Partial<TestFixture> = {}): TestFixture {
+	const base = fixtureOneProjectOneSession();
+	return {
+		...base,
+		projects: base.projects?.map((p) => ({ ...p, profileId: 'work', profileName: 'Work' })),
+		claudeCli: { installed: true, binaryPath: '/usr/bin/claude', version: '2.1.358' },
+		codexCli: { installed: true, binaryPath: '/usr/bin/codex', version: '0.180.0' },
+		profiles: [
+			profile('home', 'claude', 'Home', true),
+			profile('work', 'claude', 'Work'),
+			profile('codex', 'codex', 'Default', true),
+		],
+		usage: { home: limits(5, 8), work: limits(12, 41, 63), codex: limits(92, 30) },
+		...over,
+	};
+}
+
+async function calls(page: Page, name: string): Promise<Record<string, unknown>[]> {
+	const all = await page.evaluate(() => window.__FACTORAI_TEST_CALLS__ ?? []);
+	return all.filter((c) => c.name === name).map((c) => c.args ?? {});
+}
+
+/** The profiles asked so far, in order. */
+async function asked(page: Page): Promise<unknown[]> {
+	return (await calls(page, 'profile_usage')).map((args) => args.id);
+}
+
+test.describe('usage', () => {
+	test('@smoke the footer shows the open project’s profile, and the default for the other agent', async ({
+		page,
+	}) => {
+		await page.clock.setFixedTime(NOW);
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+
+		// No project open: each agent's default.
+		const claude = page.getByTestId('usage-claude');
+		const codex = page.getByTestId('usage-codex');
+		await expect(claude).toHaveText('8%');
+		await expect(claude).toHaveAttribute(
+			'title',
+			'Claude Code · Home · Weekly limit 8% used · resets Tue 14:00',
+		);
+		// The one closest to its cap, in red from 90%.
+		await expect(codex).toHaveText('92%');
+		await expect(codex).toHaveClass(/text-destructive/);
+		await expect(claude).not.toHaveClass(/text-destructive/);
+		expect(await asked(page)).toEqual(['home', 'codex']);
+
+		await page.goto(`/#/projects/${FOO_ID}`);
+		await expect(claude).toHaveText('63%');
+		await expect(claude).toHaveAttribute('title', /^Claude Code · Work · Weekly limit, Opus 63%/);
+		await expect(codex).toHaveText('92%');
+	});
+
+	test('@smoke signed out and failed keep the mark, and an API key has no entry', async ({
+		page,
+	}) => {
+		const why = 'Codex did not answer in time.';
+		await installMockBridge(page, fixture({ usage: { home: { state: 'signedOut' }, codex: why } }));
+		await page.goto('/');
+		const claude = page.getByTestId('usage-claude');
+		await expect(claude).toHaveAttribute('data-state', 'signedOut');
+		await expect(claude).toHaveAttribute('title', 'Claude Code · Home · Signed out');
+		await expect(claude).toHaveText('');
+		await expect(page.getByTestId('usage-codex')).toHaveAttribute(
+			'title',
+			`Codex · Default · ${why}`,
+		);
+		// The project's profile is on an API key: Codex alone is left.
+		await page.goto(`/#/projects/${FOO_ID}`);
+		await expect(claude).toHaveCount(0);
+		await expect(page.getByTestId('usage-codex')).toBeVisible();
+	});
+
+	test('@smoke with nothing to show the sidebar has no footer', async ({ page }) => {
+		await installMockBridge(page, fixture({ usage: {} }));
+		await page.goto('/');
+		await expect.poll(() => asked(page)).toHaveLength(2);
+		await expect(page.getByTestId('sidebar-footer')).toHaveCount(0);
+	});
+
+	test('@smoke the popover lists every profile and signs one in without running anything', async ({
+		page,
+	}) => {
+		await installMockBridge(
+			page,
+			fixture({
+				usage: { home: { state: 'signedOut' }, work: limits(12, 41, 63), codex: limits(92, 30) },
+			}),
+		);
+		await page.goto('/');
+		await page.getByTestId('sidebar-usage').click();
+		const popover = page.getByTestId('usage-popover');
+		await expect(popover.getByRole('heading', { level: 3 })).toHaveText(['Claude Code', 'Codex']);
+		await expect(popover.getByTestId('usage-profile-work')).toContainText(/5-hour limit.*12%/);
+		await expect(popover.getByTestId('usage-profile-work')).toContainText(
+			/Weekly limit, Opus.*63%/,
+		);
+		await expect(popover.getByTestId('usage-profile-codex')).toContainText('92%');
+		// Opening asked for the one the footer does not show, and only that one.
+		expect((await asked(page)).toSorted()).toEqual(['codex', 'home', 'work']);
+
+		// A shell belongs to a project, and none is open.
+		const signIn = popover.getByRole('button', { name: 'Sign in to Home' });
+		await expect(signIn).toBeDisabled();
+		await expect(popover).toContainText('Open a project to sign in.');
+		await page.keyboard.press('Escape');
+		await expect(popover).toHaveCount(0);
+
+		await page.goto(`/#/projects/${FOO_ID}`);
+		await page.getByTestId('sidebar-usage').click();
+		await signIn.click();
+		await expect(popover).toHaveCount(0);
+		await expect(page.getByTestId('shell-pane')).toBeVisible();
+		await expect.poll(async () => (await calls(page, 'shell_spawn')).length).toBe(1);
+		// Under the profile that is signed out, not the project's own.
+		expect((await calls(page, 'shell_spawn'))[0].opts).toMatchObject({ profileId: 'home' });
+		await expect
+			.poll(async () => (await calls(page, 'terminal_write')).map((c) => c.data), {
+				timeout: 10_000,
+			})
+			.toContain('claude auth login');
+		// Enter runs it, so the caret is there and not back on the usage button.
+		await expect(page.getByTestId('shell-pane').locator('textarea')).toBeFocused();
+	});
+
+	test('@smoke a crash costs the footer and not the project list', async ({ page }) => {
+		const broken = { state: 'limits', limits: null } as unknown as AgentUsage;
+		const fx = fixture({ usage: { home: broken, codex: limits(1, 2) } });
+		await installMockBridge(page, fx);
+		await page.goto('/');
+		await expect(page.getByRole('button', { name: 'Usage crashed. Try again' })).toBeVisible();
+		await expect(page.locator('aside').getByText('foo')).toBeVisible();
+	});
+
+	test('@smoke closed with Escape, the button has focus again and no outline', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await expect(page.getByTestId('usage-codex')).toHaveText('92%');
+		const looks = (id: string) =>
+			page.getByTestId(id).evaluate((e) => {
+				const { boxShadow, outlineStyle, color } = getComputedStyle(e);
+				return { ring: /[1-9]\d*px/.test(boxShadow) || outlineStyle !== 'none', color };
+			});
+		for (const id of ['sidebar-usage', 'rail-usage']) {
+			if (id === 'rail-usage') await page.getByTestId('sidebar-collapse').click();
+			const before = await looks(id);
+			await page.getByTestId(id).click();
+			await expect(page.getByTestId('usage-popover')).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(page.getByTestId(id)).toBeFocused();
+			await page.mouse.move(700, 300);
+			await expect.poll(async () => (await looks(id)).ring).toBe(false);
+			// The keyboard's focus is a tone. Red stays red: the rail's one button is.
+			const tone = expect.poll(async () => (await looks(id)).color);
+			await (id === 'rail-usage' ? tone.toBe(before.color) : tone.not.toBe(before.color));
+		}
+	});
+
+	test('@smoke Manage profiles opens that section', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await page.getByTestId('sidebar-usage').click();
+		await page.getByTestId('usage-manage-profiles').click();
+		await expect(page.getByTestId('usage-popover')).toHaveCount(0);
+		await expect(page.getByTestId('settings-nav-profiles')).toHaveAttribute('aria-current', 'page');
+	});
+
+	test('@smoke the collapsed rail has one button for the same popover', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await expect(page.getByTestId('usage-codex')).toHaveText('92%');
+		await page.getByTestId('sidebar-collapse').click();
+		const button = page.getByTestId('rail-usage');
+		await expect(button).toHaveAttribute('title', 'Claude Code 8% · Codex 92%');
+		await expect(page.getByTestId('sidebar-usage')).toHaveCount(0);
+		await button.click();
+		await expect(page.getByTestId('usage-popover')).toContainText('Weekly limit');
+		// Collapsing drew the same answers again and started nothing.
+		expect((await asked(page)).filter((id) => id === 'codex')).toHaveLength(1);
+	});
+
+	test('@smoke it asks again after five minutes, a minute after a turn, and on the button', async ({
+		page,
+	}) => {
+		await page.clock.install({ time: NOW });
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await page.locator('aside').getByText('foo').click();
+		await page.getByText('Refactor the auth middleware').click();
+		await expect(page.getByTestId('usage-claude')).toHaveText('63%');
+		const times = async (id: string) => (await asked(page)).filter((a) => a === id).length;
+		await expect.poll(() => times('work')).toBe(1);
+		await expect.poll(async () => (await calls(page, 'terminal_spawn')).length).toBe(1);
+
+		const status = (value: string) =>
+			page.evaluate((status) => {
+				const [call] = (window.__FACTORAI_TEST_CALLS__ ?? []).filter(
+					(c) => c.name === 'terminal_spawn',
+				);
+				const { terminalId } = call.args?.opts as { terminalId: string };
+				window.__FACTORAI_EMIT__?.('terminal:status', {
+					id: terminalId,
+					status,
+					attention: null,
+					lastActivity: Date.now(),
+				});
+			}, value);
+
+		// A turn that ends seconds after an answer waits for its minute.
+		await status('working');
+		await status('waiting_input');
+		await page.clock.runFor(30_000);
+		expect(await times('work')).toBe(1);
+		await page.clock.runFor(40_000);
+		await expect.poll(() => times('work')).toBe(2);
+		// The other agent had no turn.
+		expect(await times('codex')).toBe(1);
+
+		await page.clock.runFor(4 * 60_000);
+		await expect.poll(() => times('codex')).toBe(2);
+
+		await page.getByTestId('sidebar-usage').click();
+		await expect.poll(() => times('home')).toBe(2);
+		const before = await times('work');
+		// A second click while the first is out starts no second CLI.
+		await page.getByRole('button', { name: 'Refresh usage' }).evaluate((button: HTMLElement) => {
+			button.click();
+			button.click();
+		});
+		await expect.poll(() => times('work')).toBe(before + 1);
+		await page.clock.runFor(5_000);
+		expect(await times('work')).toBe(before + 1);
+	});
+
+	test('@smoke a window nobody sees asks nothing until it is back', async ({ page }) => {
+		await page.clock.install({ time: NOW });
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await expect.poll(() => asked(page)).toHaveLength(2);
+		const turn = (state: string) =>
+			page.evaluate((value) => {
+				Object.defineProperty(document, 'visibilityState', { value, configurable: true });
+				document.dispatchEvent(new Event('visibilitychange'));
+			}, state);
+		await turn('hidden');
+		await page.clock.runFor(6 * 60_000);
+		expect(await asked(page)).toHaveLength(2);
+		await turn('visible');
+		await expect.poll(() => asked(page)).toHaveLength(4);
+	});
+
+	test('@smoke a failure is an answer: it is not asked again for a minute', async ({ page }) => {
+		await page.clock.install({ time: NOW });
+		await installMockBridge(
+			page,
+			fixture({ usage: { home: 'Claude Code did not answer in time.', codex: limits(1, 2) } }),
+		);
+		await page.goto('/');
+		await expect(page.getByTestId('usage-claude')).toHaveAttribute('data-state', 'failed');
+		const times = async () => (await asked(page)).filter((id) => id === 'home').length;
+		expect(await times()).toBe(1);
+		await page.getByTestId('sidebar-usage').click();
+		const row = page.getByTestId('usage-profile-home');
+		await expect(row).toContainText('Claude Code did not answer in time.');
+		await page.clock.runFor(30_000);
+		expect(await times()).toBe(1);
+		await page.clock.runFor(5 * 60_000);
+		await expect.poll(times).toBe(2);
+	});
+
+	test('@smoke switched off, no CLI is started to ask', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.goto('/?settings=agents');
+		await expect(page.getByTestId('sidebar-footer')).toBeVisible();
+		await page.getByTestId('settings-show-usage').click();
+		await page.getByTestId('settings-save').click();
+		await expect(page.getByTestId('sidebar-footer')).toHaveCount(0);
+
+		await page.reload();
+		await expect(page.locator('aside').getByText('foo')).toBeVisible();
+		await expect.poll(async () => (await calls(page, 'check_agent_cli')).length).toBeGreaterThan(0);
+		expect(await asked(page)).toEqual([]);
+		await expect(page.getByTestId('sidebar-footer')).toHaveCount(0);
+	});
+});

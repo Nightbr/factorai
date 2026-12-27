@@ -29,7 +29,11 @@ A profile is a name, an agent, and a configuration directory, set as `CLAUDE_CON
 
 ### Sign in to a profile
 
-Sign in once per directory on the host that runs the agent. Use the profile
+The quickest way: open a project, click the usage at the foot of the sidebar, and
+click **Sign in** beside the profile. A terminal opens under that profile with
+the command typed. Press Enter to run it.
+
+By hand, sign in once per directory on the host that runs the agent. Use the profile
 directory shown in Settings in place of the example path.
 
 On **Windows**, open a fresh PowerShell window. Run the two lines for your

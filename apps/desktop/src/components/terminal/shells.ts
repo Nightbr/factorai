@@ -72,18 +72,30 @@ function killPane(pane: ShellPaneTab): void {
  * start. Held here, not in the persisted store, because a reload must not type
  * it a second time into whatever shell comes back.
  */
-const pendingInput = new Map<string, string>();
-
-/** Open a shell in `projectId`'s footer at `cwd`, with `text` typed but not run. */
-export function openShellWithInput(projectId: string, cwd: string, text: string): void {
-	const chip = useShellStore.getState().open(projectId, cwd);
-	const pane = chip.panes[0];
-	if (pane) pendingInput.set(pane.key, text);
+interface ShellInput {
+	text: string;
+	/** The profile the shell runs under, to sign in to it (F36). Without one it is
+	 *  the project's, as for every other shell. */
+	profileId?: string;
 }
 
-/** The text queued for a pane, once: the first spawn takes it. */
-export function takeShellInput(paneKey: string): string | undefined {
-	const text = pendingInput.get(paneKey);
+const pendingInput = new Map<string, ShellInput>();
+
+/** Open a shell in `projectId`'s footer at `cwd`, with `text` typed but not run. */
+export function openShellWithInput(
+	projectId: string,
+	cwd: string,
+	text: string,
+	profileId?: string,
+): void {
+	const chip = useShellStore.getState().open(projectId, cwd);
+	const pane = chip.panes[0];
+	if (pane) pendingInput.set(pane.key, { text, profileId });
+}
+
+/** What is queued for a pane, once: the first spawn takes it. */
+export function takeShellInput(paneKey: string): ShellInput | undefined {
+	const input = pendingInput.get(paneKey);
 	pendingInput.delete(paneKey);
-	return text;
+	return input;
 }

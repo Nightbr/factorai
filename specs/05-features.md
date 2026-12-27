@@ -78,7 +78,7 @@ The rail holds, top to bottom: the toggle; a search icon; **one glyph per
 project, groups flattened away**, each its avatar badged with the status dot
 F10 already puts there. The overflow menu ADR-0038 gave it, for indexing, the
 updater and the zoom controls, went when those moved to the file panel's footer
-(F12, 2026-12-26).
+(F12, 2026-12-26). At its foot is one button for each agent's usage (F36).
 
 **The rail routes. It does not expand.** Clicking a glyph goes to that project
 and leaves the sidebar at 48px; the search icon opens the command palette
@@ -3801,6 +3801,7 @@ the surfaces beside it do not notice.
 | Shell footer | round the strip | the session above it | the project changes |
 | File panel | inside its column | the session, the top bar's toggle | the project changes |
 | File panel footer | inside its strip | the tabs, the viewer | you try again |
+| Usage | round the sidebar's footer | the project list | you try again |
 | A tab of the file panel | under the tab strip | the other tabs | the tab or the checkout changes, and in Issues the session |
 | Viewer, in its column, in the split and expanded | under the file tabs or the modal's header, and round the pane | the other open files | the file or its diff changes |
 | Settings | round the form, and round each section under the nav | the other sections, their unsaved edits, Save | the section changes, or Settings opens again |
@@ -3825,7 +3826,8 @@ that leads out of the crash, and the outer one is for a crash in that strip.
   out of it.
 - **The collapsed rail** is 48px wide and has no room for a box. It shows one
   icon button, named `The sidebar crashed. Try again`. The file panel's footer is
-  36px tall and does the same, as `The panel footer crashed. Try again`.
+  36px tall and does the same, as `The panel footer crashed. Try again`, and so does
+  the sidebar's, as `Usage crashed. Try again`.
 
 ### The full screen, for what has no box
 
@@ -6549,7 +6551,9 @@ is withheld from a shell so a `claude` you start by hand is not bound to a
 bridge (F23). This one is given, because a `claude` you start by hand in a
 project's own shell writing its transcript into another identity's store is the
 accident the feature exists to prevent. The two rules sit one line apart in
-`spawn_inner` for that reason.
+`spawn_inner` for that reason. **One shell is the exception**: the one that
+**Sign in** opens runs under the profile it signs in to, because you asked for
+that one (F36).
 
 ### The default profile is *no variable at all*
 
@@ -7819,7 +7823,8 @@ handling a case that cannot occur.
 
 ### The seam, in this codebase
 
-ADR-0060's four capabilities, and what Codex offers for each:
+ADR-0060's four capabilities, and what Codex offers for each (a fifth, usage, is
+F36 and ADR-0112):
 
 | capability | Claude Code | Codex CLI 0.155.1 |
 |---|---|---|
@@ -9170,3 +9175,56 @@ the reason as its title, on a processor without AVX2.
 
 **Out of scope:** dictating into Terminal, text that appears while you speak, a
 custom vocabulary and rewriting what was said.
+
+## F36 — Usage
+
+How much of each agent's plan is used, at the foot of the sidebar, so that an
+agent running into a limit is not a surprise. The agent's own CLI says it
+(ADR-0112). factorai holds no credential and asks nobody else.
+
+**The footer** is a 36px strip under the project list. It has one entry for each
+installed agent: its mark, and the percentage used of the limit **closest to its
+cap**, which is the one that stops you first. The tooltip names the profile, the
+limit and when it starts over.
+
+**Whose usage.** The open project's profile, for the agent that project runs. The
+agent's default profile for the other agent, and when no project is open.
+
+| The CLI says | The entry |
+|---|---|
+| limits | mark and percentage, grey, and red from 90% |
+| nobody is signed in | mark dimmed, warning glyph, "Signed out" in the tooltip |
+| nothing, an error, or something we cannot read, even in part | the same, with the reason in the tooltip. Never 0% |
+| an account without plan limits, such as an API key | none |
+
+While the first answer is on its way, the mark is there alone. With no entry to
+show, the sidebar has no footer.
+
+**A click opens a popover** with every profile, by agent: each of its limits with
+the percentage, a bar and the time it starts over. A profile without plan limits
+says so. The header has **Refresh usage**.
+
+- **Sign in**, on a signed-out profile, opens a shell in the project's footer
+  (F23) that runs **under that profile** and not the project's, with
+  `claude auth login` or `codex login` typed and not run. The shell has the
+  caret, so Enter runs it. The shell belongs to a
+  project, so with none open the button is disabled and a line says why. Once
+  that process has ended, the chip starts an ordinary shell again.
+- **Manage profiles** opens that section of Settings (F25).
+
+**The collapsed rail** has one button in place of the strip, for the same popover.
+Its tooltip has each agent's figure, and it is red when one of them is.
+
+**When a CLI is asked:**
+
+- at launch, for the profiles in the footer;
+- when an answer is five minutes old and the window is visible;
+- after a turn of a session under that profile, at most once a minute;
+- when the popover opens, for what is over a minute old;
+- on **Refresh usage**.
+
+**Settings, Agents, Show usage** is on by default. Off, the footer is gone and no
+CLI is started to ask. It is a renderer preference (ADR-0013).
+
+**Out of scope:** usage over time (#233), a split by project, session, model or
+skill, and a notification when a limit is close.

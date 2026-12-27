@@ -5,6 +5,7 @@ use tauri::{AppHandle, Manager};
 use crate::commands::off_main;
 use crate::commands::projects::project_path;
 use crate::error::AppResult;
+use crate::services::profiles;
 use crate::services::terminal::{ShellSpawnOpts, SpawnOpts, TerminalOutputAck, TerminalStatusDto};
 use crate::state::AppState;
 
@@ -85,7 +86,11 @@ pub struct Spawned {
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn shell_spawn(state: State<'_, AppState>, opts: ShellSpawnOpts) -> AppResult<String> {
 	let terminals = state.terminals.clone();
-	off_main(move || terminals.spawn_shell(opts)).await
+	let profile = match opts.profile_id.as_deref() {
+		Some(id) => Some(state.db.with(|c| profiles::get(c, id))?),
+		None => None,
+	};
+	off_main(move || terminals.spawn_shell(opts, profile.as_ref())).await
 }
 
 /// Kill every shell in one project's footer (ADR-0032).

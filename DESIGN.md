@@ -354,12 +354,11 @@ appear when all of them fit (Q18), and below a panel of about 280px its tabs giv
 up 2px of padding a side, so five icons and a count fit the narrowest panel.
 
 **Chrome heights are explicit, never derived.** Top bar 42px (`h-10.5`); file
-panel header, file panel footer and the project's shell footer 36px (`h-9`);
-session tab 30px (`h-7.5`); menu row 28px; sidebar rows 26–28px; **collapsed
-sidebar 48px wide, on a 36px cell**. The panel
-footer and the shell footer share a height because they share a **line**: they
-sit level across the bottom of the window, and 6px between them read as a
-misalignment rather than as two surfaces. A row sized by padding moves the moment a taller
+panel header, file panel footer, sidebar footer and the project's shell footer
+36px (`h-9`); session tab 30px (`h-7.5`); menu row 28px; sidebar rows 26–28px;
+**collapsed sidebar 48px wide, on a 36px cell**. The three footers share a height
+because they share a **line**: they sit level across the bottom of the window, and
+6px between them read as a misalignment rather than as separate surfaces. A row sized by padding moves the moment a taller
 child appears in it, and the thing that appears is by definition the thing you
 were already looking at — this footer once grew 6px to announce a staged
 update the badge inside it was already announcing.
@@ -968,6 +967,27 @@ top-right corner. Hover steps the fill to `secondary` and the edge to full amber
 never the amber fill `outline` gives, because the edge already says whose move it
 is. Built on `Button`, so focus and disabled are the primitive's. Used only by the
 First-Run hero today; a second use should be the same kind of fork in the road.
+
+### Usage
+
+How much of a plan is used (F36), in the sidebar's 36px footer and in the popover
+it opens.
+
+- **Grey, then destructive red from 90%.** Never amber: a limit filling up is not
+  your turn. The mark, the figure and the bar turn together.
+- **In the footer**, an agent's 14px mark and a 12px figure in tabular numerals,
+  6px apart, 12px between agents. No bar: the figure is the whole message.
+- **Without a figure**, the mark at 50% and a warning triangle in the same grey. A
+  profile that is signed out is not a fault, so it is not red.
+- **The footer's button has no focus ring.** Closing the popover gives it focus
+  back, and a ring round the strip would stay. Focus is `foreground` instead, and
+  red stays red.
+- **In the popover**, one 12px line a limit: its name, when it starts over at 70%,
+  and the figure at the right in full tone. Under it a 4px bar on `secondary`,
+  filled in the muted grey.
+- **The popover** is 320px wide, on the menus' surface and shadow. It is not a
+  menu: it holds text, a meter and buttons, so it is announced as a dialog. Its
+  footer is a 28px strip with a 12px link to Settings, no louder than the limits.
 
 ### Crash Box
 

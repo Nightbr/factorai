@@ -174,6 +174,7 @@ mark it, because which side of the line a command is on is a property of what
 it does rather than of its contract; the ones that are, as of 2026-09-20:
 
 - **Spawns a process, or waits on one**: `terminal_spawn`, `shell_spawn`,
+  `profile_usage`,
   `sops_decrypt`, `sops_encrypt`, `sops_aws_context`, `check_claude_cli`, `validate_claude_binary`,
   `reveal_in_file_manager`.
 - **Walks the filesystem, or reads something large**: `list_import_candidates`,
@@ -402,6 +403,11 @@ send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mentio
 // in the session's folder and profile. Rejects unless the agent is live and has
 // been past its startup dialogs.
 list_skills(session_id: String) -> Vec<Skill>
+// F36, ADR-0112. How much of its plan a profile has used, from the agent's CLI
+// run once in an empty folder: { state: 'limits', limits: [{ window_minutes?,
+// scope?, percent, resets_at? }] }, { state: 'signedOut' } or { state:
+// 'noLimits' }. Rejects when the CLI does not answer or cannot be read.
+profile_usage(id: String) -> AgentUsage
 // F3, ADR-0103. A single step of an explicit answer. observed carries the
 // terminal id, epoch and cumulative position last parsed by xterm. Require
 // the same output position, live agent, blocking question and last call.
@@ -440,7 +446,9 @@ terminal_list() -> Vec<TerminalStatusDto>       // both kinds; `kind` says which
 // to fall back to. No session id: a shell belongs to the project (ADR-0032).
 // `client_key` is the renderer's pane key, round-tripped so a reloaded renderer
 // can re-find the pane a live shell belongs to; Rust never reads it.
-shell_spawn(opts: ShellSpawnOpts) -> TerminalId  // terminal_id, client_key, project_id, cwd, cols, rows
+// `profile_id` runs the shell under that profile, over the project's, to sign in
+// to it (F36). Without one it is the project's, as for every other shell.
+shell_spawn(opts: ShellSpawnOpts) -> TerminalId  // terminal_id, client_key, project_id, cwd, cols, rows, profile_id?
 // A shell's whole lifetime is the project it was opened in. Called by
 // `Remove project` and by nothing about a session. The agent is killed by the
 // caller's own `terminal_kill`, on the id it already holds.
@@ -1018,12 +1026,14 @@ different jobs (ADR-0020): `working_count()` decides whether to ask,
 2. If confirmed (`app_quit_confirmed` command), call `kill_all()` on the
    manager (SIGTERM, then SIGKILL after 500ms grace), then `app.exit(0)`.
 3. If cancelled, dismiss.
-4. If **nothing is working but PTYs are live**, no event and no dialog —
+4. If **nothing is working**, no event and no dialog —
    call `kill_all()` here, synchronously, and let the close proceed. The
    confirm was the only caller of `kill_all` on a close, so skipping the
    dialog without this would leave those children to `Drop`, which the
    exit path does not promise to run. Synchronous because the 500ms
-   SIGTERM grace has to elapse before the process goes.
+   SIGTERM grace has to elapse before the process goes. With no PTY live it
+   still ends a usage question that is running (ADR-0112), and returns at once
+   when there is none.
 
 `kill_all()` is also wired to `Drop` on `TerminalManager` as a last-ditch
 backstop so we never leak children on crashes. **No orphan zombies, ever.**
