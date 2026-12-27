@@ -233,6 +233,9 @@ enum Kind {
 	Call,
 	Result,
 	Notice,
+	/// Where a turn ended. Nothing to read: it says when the rows before it
+	/// stopped being work in progress (F3, ADR-0110).
+	End,
 }
 
 /// How the background task in a notice ended. `Update` is news of one that has
@@ -281,6 +284,12 @@ struct ChatRow {
 	/// Only on the notice of a background task.
 	#[serde(skip_serializing_if = "Option::is_none")]
 	task: Option<Task>,
+	/// How long the turn took, as its CLI counted it. Only on an end.
+	#[serde(skip_serializing_if = "Option::is_none")]
+	duration_ms: Option<u64>,
+	/// The human stopped the turn. Only on an end.
+	#[serde(skip_serializing_if = "std::ops::Not::not")]
+	interrupted: bool,
 }
 
 fn clipped(mut text: String, limit: usize) -> String {
@@ -498,9 +507,30 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			call_id: id.as_str().map(|s| clipped(s.into(), 256)),
 			failed,
 			task: None,
+			duration_ms: None,
+			interrupted: false,
 		};
 		rows.push(row);
 	};
+	// Each CLI writes one record when a turn is over, with the time it counted.
+	let ended = if rollout {
+		// A turn inside another one names a root that is not itself.
+		let root = &msg["root_turn_id"];
+		(record["type"] == "event_msg"
+			&& msg["type"] == "task_complete"
+			&& (root.is_null() || *root == msg["turn_id"]))
+		.then(|| &msg["duration_ms"])
+	} else {
+		(record["type"] == "system" && record["subtype"] == "turn_duration")
+			.then(|| &record["durationMs"])
+	};
+	if let Some(duration) = ended {
+		add(Kind::End, String::new(), &Value::Null, &Value::Null, false);
+		if let Some(row) = rows.last_mut() {
+			row.duration_ms = duration.as_u64();
+		}
+		return rows;
+	}
 
 	if rollout {
 		if record["type"] != "response_item" {
@@ -549,6 +579,10 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			) || (rollout && text.starts_with("<turn_aborted>")))
 		{
 			add(Kind::Notice, "Turn interrupted".into(), &Value::Null, &Value::Null, false);
+			add(Kind::End, String::new(), &Value::Null, &Value::Null, false);
+			if let Some(row) = rows.last_mut() {
+				row.interrupted = true;
+			}
 			return rows;
 		}
 		let origin = &queued.unwrap_or(&record)["origin"];
@@ -639,8 +673,11 @@ fn read_window(
 			batch.truncate(RUN);
 			skipped = true;
 		}
-		// A record holds one message at most, and it comes before its calls.
-		let message = batch.first().is_some_and(|r| !matches!(r.kind, Kind::Call | Kind::Result));
+		// A record holds one message at most, and it comes before its calls. The
+		// end of a turn is no message: it stays with the rows it ends.
+		let message = batch
+			.first()
+			.is_some_and(|r| !matches!(r.kind, Kind::Call | Kind::Result | Kind::End));
 		messages += usize::from(message);
 		rows.extend(batch.into_iter().rev());
 		cursor = offset.saturating_sub(1);
@@ -1112,6 +1149,68 @@ mod tests {
 		assert!(!failed(json!("Exit code: 0\nOutput:\nExit code: 1")));
 		assert!(!failed(json!([{"type":"input_text","text":"Script completed\nOutput:"}])));
 		assert!(!failed(json!("The tests say Script failed")));
+	}
+
+	#[test]
+	fn the_end_of_a_turn_is_a_row_with_the_time_the_cli_counted() {
+		let claude = json!({"type":"system","subtype":"turn_duration","durationMs":137_000,
+			"timestamp":"2026-01-01T10:02:17Z"});
+		let rows = project(claude.to_string().as_bytes(), 9, false);
+		assert_eq!(rows.len(), 1);
+		assert_eq!(
+			(&rows[0].kind, rows[0].duration_ms, rows[0].interrupted),
+			(&Kind::End, Some(137_000), false)
+		);
+		assert_eq!(rows[0].timestamp.as_deref(), Some("2026-01-01T10:02:17Z"));
+		let other = json!({"type":"system","subtype":"stop_hook_summary"});
+		assert!(project(other.to_string().as_bytes(), 0, false).is_empty());
+
+		let codex = |payload: Value| {
+			let line = json!({"type":"event_msg","payload":payload});
+			project(line.to_string().as_bytes(), 0, true)
+		};
+		let done =
+			codex(json!({"type":"task_complete","turn_id":"a","root_turn_id":"a","duration_ms":4200}));
+		assert_eq!((&done[0].kind, done[0].duration_ms), (&Kind::End, Some(4200)));
+		// Older rollouts name no root turn.
+		assert_eq!(codex(json!({"type":"task_complete","turn_id":"a"})).len(), 1);
+		// A turn inside another one does not end the one the human reads.
+		assert!(codex(json!({"type":"task_complete","turn_id":"b","root_turn_id":"a"})).is_empty());
+	}
+
+	#[test]
+	fn an_interruption_ends_the_turn_without_a_time() {
+		let claude = json!({"type":"user","message":{"role":"user","content":[
+			{"type":"text","text":"[Request interrupted by user]"}
+		]}});
+		let codex = json!({"type":"response_item","payload":{"type":"message","role":"user","content":[
+			{"type":"input_text","text":"<turn_aborted>\nThe user interrupted the turn."}
+		]}});
+		for (rollout, record) in [(false, claude), (true, codex)] {
+			let rows = project(record.to_string().as_bytes(), 0, rollout);
+			let ends: Vec<_> =
+				rows.iter().map(|r| (&r.kind, r.interrupted, r.duration_ms)).collect();
+			assert_eq!(ends, [(&Kind::Notice, false, None), (&Kind::End, true, None)]);
+		}
+	}
+
+	#[test]
+	fn a_page_does_not_start_at_the_end_of_a_turn() -> AppResult<()> {
+		let mut file = tempfile::NamedTempFile::new()?;
+		let said = |role: &str, text: String| {
+			json!({"type":role,"message":{"role":role,"content":text}})
+		};
+		writeln!(file, "{}", said("user", "Before".into()))?;
+		writeln!(file, "{}", said("assistant", "Answer".into()))?;
+		writeln!(file, "{}", json!({"type":"system","subtype":"turn_duration","durationMs":5}))?;
+		for n in 1..PAGE {
+			writeln!(file, "{}", said("user", n.to_string()))?;
+		}
+		let page = read(file.path(), false, None)?;
+		assert_eq!(page.rows[0].text, "Answer");
+		assert_eq!(page.rows[1].kind, Kind::End);
+		assert_eq!(page.rows.len(), PAGE + 1);
+		Ok(())
 	}
 
 	#[test]
