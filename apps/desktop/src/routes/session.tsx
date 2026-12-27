@@ -528,7 +528,6 @@ function SessionView() {
 									sessionId={sessionId}
 									session={session}
 									agent={agent}
-									onTerminal={() => switchView(false)}
 								/>
 							</div>
 						</SurfaceBoundary>
