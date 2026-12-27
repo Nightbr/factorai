@@ -142,6 +142,27 @@ test.describe('window-level errors', () => {
 		expect(report).not.toContain(FOO_ID);
 	});
 
+	test('@smoke an error the browser raised without a script does not put the page’s address in the report', async ({
+		page,
+		context,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto(`/#/projects/${FOO_ID}`);
+		await expect(page.getByTestId('shell-footer')).toBeVisible();
+
+		await page.evaluate(() =>
+			window.dispatchEvent(
+				new ErrorEvent('error', { message: 'a notice', filename: location.href, lineno: 0 }),
+			),
+		);
+		await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Copy details' }).click();
+
+		const copied = () => page.evaluate(() => navigator.clipboard.readText());
+		await expect.poll(copied).toContain('(no stack: the browser gave a message only)');
+		expect(await copied()).not.toContain(FOO_ID);
+	});
+
 	test('@smoke repeats count up on one toast rather than stacking', async ({ page }) => {
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/');

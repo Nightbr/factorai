@@ -152,9 +152,15 @@ describe('originOf', () => {
 		expect(originOf({ ...at, error: 'thrown' })).toContain('what was thrown is not an Error');
 	});
 
-	it('claims no position the event does not have', () => {
-		expect(originOf({ error: null, filename: '', lineno: 0, colno: 0 })).toBe(
-			'\n(no stack: the browser gave a message only)',
+	it('claims no position the event does not have, and never gives the page’s address', () => {
+		const page = 'tauri://localhost/#/projects/8f2c?file=/home/alice/secret.ts';
+		for (const filename of ['', page]) {
+			expect(originOf({ error: null, filename, lineno: 0, colno: 0 })).toBe(
+				'\n(no stack: the browser gave a message only)',
+			);
+		}
+		expect(originOf({ error: null, filename: page, lineno: 3, colno: 1 })).toContain(
+			'at tauri://localhost/:3:1)',
 		);
 	});
 });

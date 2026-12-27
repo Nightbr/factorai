@@ -126,13 +126,17 @@ export function classify(err: unknown, mounted: boolean): ErrorDisposition {
 
 /**
  * What stands in for the stack of an `error` event that has none: why there is
- * none, and the one position the event itself carries. Empty when there is a stack.
+ * none, and the position the event itself carries, if it is one in a script.
+ *
+ * An event that no script raised has the page's address and line 0. That is no
+ * position, and the address holds a project's id and a file's path.
  */
 export function originOf(e: Pick<ErrorEvent, 'error' | 'filename' | 'lineno' | 'colno'>): string {
 	if (e.error instanceof Error) return '';
 	const why =
 		e.error == null ? 'the browser gave a message only' : 'what was thrown is not an Error';
-	const where = e.filename ? `, at ${e.filename}:${e.lineno}:${e.colno}` : '';
+	const [file] = e.filename.split(/[?#]/);
+	const where = file && e.lineno > 0 ? `, at ${file}:${e.lineno}:${e.colno}` : '';
 	return `\n(no stack: ${why}${where})`;
 }
 
