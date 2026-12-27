@@ -218,6 +218,24 @@ export function isDirty(saved: SettingsValues, draft: SettingsValues): boolean {
 	return dirtySections(saved, draft).length > 0;
 }
 
+/**
+ * What Save writes to the preference store: the rows this draft changed, over
+ * what is stored at that moment (specs/04-frontend.md § prefsStore).
+ *
+ * Not the whole draft. The draft is a snapshot from when the modal opened, and a
+ * preference can change behind it: **Switch theme** and **Switch chat width**
+ * run from the palette, or from a shortcut, with the modal open. Writing every
+ * key would put those back without anybody having touched their row.
+ */
+export function prefsToSave(saved: SettingsValues, draft: SettingsValues, current: Prefs): Prefs {
+	const next = { ...current };
+	const take = <K extends keyof Prefs>(key: K) => {
+		if (!sameValue(saved, draft, key)) next[key] = draft[key];
+	};
+	for (const key of Object.keys(current) as (keyof Prefs)[]) take(key);
+	return next;
+}
+
 /** The routines-open-a-tab row as a switch: only `true` is on, the rule Rust's
  *  `default_open_tab` applies to the same row. */
 export function openTabOf(value: string | null | undefined): boolean {

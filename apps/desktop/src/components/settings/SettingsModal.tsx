@@ -40,6 +40,7 @@ import {
 	dirtySections,
 	openTabOf,
 	openTabSetting,
+	prefsToSave,
 	SETTINGS_SECTIONS,
 	trackerOf,
 	CATCHUP,
@@ -50,7 +51,7 @@ import {
 import { cmd } from '@lib/tauri';
 import { distro } from '@lib/wsl';
 import { THEME_PREFS, themePrefOf } from '@lib/theme';
-import { currentPrefs, type Prefs, usePrefsStore } from '@store/prefsStore';
+import { currentPrefs, usePrefsStore } from '@store/prefsStore';
 import { useUpdater } from '@hooks/useUpdater';
 import type { AgentId, ClaudeCliStatus, UpdateChannel } from '@factorai/types';
 import { AGENTS } from '@lib/agents';
@@ -239,9 +240,10 @@ interface SettingsFormProps {
 
 function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: SettingsFormProps) {
 	// Snapshotted once, on mount: this is what Cancel returns to and what the
-	// dirty dots are measured against. A preference changed behind the modal —
-	// the diff footer's own inline toggle is the only one that can — is picked up
-	// next time it opens rather than moving under an open draft.
+	// dirty dots are measured against. A preference changed behind the modal (a
+	// palette action or a shortcut can, with the modal open) is picked up next
+	// time it opens rather than moving under an open draft, and Save writes only
+	// the rows this draft changed, so it does not put that change back.
 	const [saved] = useState<SettingsValues>(() => ({ ...currentPrefs(), ...savedSqlite }));
 	const [draft, setDraft] = useState<SettingsValues>(saved);
 	// One probe per agent (F30): a bad Codex path must not block Save because
@@ -393,7 +395,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				glabBinary: forgePaths.glab ?? '',
 				defaultTracker: draft.defaultTracker,
 			});
-			applyPrefs(prefsOf(draft));
+			applyPrefs(prefsToSave(saved, draft, currentPrefs()));
 			if (channelChanged && !import.meta.env.DEV) checkNow();
 			onClose();
 		} catch (e) {
@@ -809,20 +811,3 @@ const CHANNELS: readonly { id: UpdateChannel; label: string }[] = [
 	{ id: 'stable', label: 'Stable' },
 	{ id: 'alpha', label: 'Alpha' },
 ];
-
-/** The draft minus the values that aren't renderer preferences — the ones
- *  that live in SQLite because Rust reads them. */
-function prefsOf(values: SettingsValues): Prefs {
-	const {
-		claudeBinary: _binary,
-		codexBinary: _codex,
-		routinesCatchupHours: _catchup,
-		routinesMaxConcurrent: _concurrent,
-		routinesOpenTab: _openTab,
-		updateChannel: _channel,
-		ghBinary: _gh,
-		glabBinary: _glab,
-		...prefs
-	} = values;
-	return prefs;
-}

@@ -10,11 +10,13 @@ import {
 	isSettingsSection,
 	openTabOf,
 	openTabSetting,
+	prefsToSave,
 	settingsSectionOf,
 	SECTION_FOR,
 	SETTINGS_SECTIONS,
 	type SettingsValues,
 } from './settingsDraft';
+import type { Prefs } from '@store/prefsStore';
 
 const SAVED: SettingsValues = {
 	claudeBinary: '',
@@ -233,5 +235,48 @@ describe('update channel', () => {
 	it('writes stable as no row at all', () => {
 		expect(channelSetting('stable')).toBeNull();
 		expect(channelSetting('alpha')).toBe('alpha');
+	});
+});
+
+describe('prefsToSave', () => {
+	const stored = (over: Partial<Prefs> = {}): Prefs => ({
+		clock24: true,
+		theme: 'system',
+		chatWidth: 'boxed',
+		diffInline: false,
+		confirmCloseSession: true,
+		confirmCloseMiddleClick: true,
+		frontmatterOpen: true,
+		defaultSessionView: 'terminal',
+		restoreTabs: true,
+		keymapOverrides: {},
+		notifyEnabled: true,
+		notifyKinds: {},
+		showPullRequests: true,
+		dictationEnabled: true,
+		dictationModel: 'parakeet',
+		dictationLanguage: null,
+		dictationMicrophone: null,
+		...over,
+	});
+
+	it('leaves a preference switched behind the open modal as it is stored', () => {
+		// Switch chat width and Switch theme run from the palette with Settings
+		// open. The draft never saw them, so they are not its to put back.
+		const now = stored({ chatWidth: 'expanded', theme: 'dark' });
+		const next = prefsToSave(SAVED, { ...SAVED, clock24: false }, now);
+		expect(next).toEqual({ ...now, clock24: false });
+	});
+
+	it('writes a row the draft changed, over whatever is stored', () => {
+		const now = stored({ chatWidth: 'expanded', theme: 'dark' });
+		const next = prefsToSave(SAVED, { ...SAVED, theme: 'light', chatWidth: 'expanded' }, now);
+		expect(next.theme).toBe('light');
+		expect(next.chatWidth).toBe('expanded');
+	});
+
+	it('carries preferences only, not the rows that live in SQLite', () => {
+		const next = prefsToSave(SAVED, { ...SAVED, claudeBinary: '/opt/claude' }, stored());
+		expect(Object.keys(next).sort()).toEqual(Object.keys(stored()).sort());
 	});
 });

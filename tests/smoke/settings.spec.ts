@@ -184,6 +184,33 @@ test.describe('settings', () => {
 		await expect(width).toHaveText('Expanded');
 	});
 
+	test('@smoke Save keeps a chat width switched from the palette while Settings is open', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/?settings=appearance');
+		const width = page.getByTestId('settings-chat-width');
+		await expect(width).toHaveText('Boxed');
+
+		// The palette opens over the modal, and its action writes the preference at
+		// once. The draft was taken before that and still says Boxed.
+		await page.keyboard.press('ControlOrMeta+k');
+		await page.getByTestId('palette-input').fill('chat width');
+		await page.getByTestId('palette-action-switchChatWidth').click();
+		await expect(page.getByTestId('palette-input')).toHaveCount(0);
+		await expect(page.getByTestId('settings-dirty-appearance')).toHaveCount(0);
+
+		// A Save about another row is not about the width, so it leaves it alone.
+		await page.getByTestId('settings-clock24').click();
+		await page.getByTestId('settings-save').click();
+		await expect(page.getByTestId('settings-modal')).toHaveCount(0);
+
+		await page.reload();
+		await page.goto('/?settings=appearance');
+		await expect(width).toHaveText('Expanded');
+		await expect(page.getByTestId('settings-clock24')).toHaveAttribute('aria-checked', 'false');
+	});
+
 	test('@smoke the tab digits are one row that refuses to be split', async ({ page }) => {
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/?settings=keyboard');
