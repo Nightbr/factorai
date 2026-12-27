@@ -36,7 +36,7 @@ use crate::models::{
 	PullRequestCheck, PullRequestState, PullRequests, PullRequestsStatus, ReviewDecision,
 };
 use crate::services::agent_cli::{self, ClaudeCliStatus};
-use crate::services::{child_env, glab};
+use crate::services::{child_env, glab, pull_request_stacks};
 
 const GH: &str = "gh";
 
@@ -246,6 +246,7 @@ fn github(
 				branch,
 				repositories: vec![],
 				pull_requests: vec![],
+				stacks: vec![],
 				message: Some(e.to_string()),
 			};
 		}
@@ -262,6 +263,7 @@ fn github(
 			branch,
 			repositories: vec![],
 			pull_requests: vec![],
+			stacks: vec![],
 			message: message.flatten(),
 		};
 	}
@@ -272,6 +274,7 @@ fn github(
 			forge: None,
 			branch,
 			repositories: vec![],
+			stacks: pull_request_stacks::of_listed(&bin, &pull_requests),
 			pull_requests,
 			message: None,
 		},
@@ -281,6 +284,7 @@ fn github(
 			branch,
 			repositories: vec![],
 			pull_requests: vec![],
+			stacks: vec![],
 			message: Some(format!("could not read gh's answer: {e}")),
 		},
 	}
@@ -293,6 +297,7 @@ pub(crate) fn status_only(status: PullRequestsStatus, branch: Option<String>) ->
 		branch,
 		repositories: vec![],
 		pull_requests: vec![],
+		stacks: vec![],
 		message: None,
 	}
 }
