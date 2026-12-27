@@ -1552,6 +1552,15 @@ export interface UsageLimit {
 	resetsAt: number | null;
 }
 
+/** One run of a limit, from when it started over to when it does next, as
+ *  factorai saw it (F36, ADR-0113). Times are epoch milliseconds. */
+export interface UsagePeriod {
+	startsAt: number;
+	resetsAt: number;
+	/** Oldest first, never empty. There is none for a time nobody asked. */
+	points: { at: number; percent: number }[];
+}
+
 /** What `createProfile` accepts. `isDefault` is not part of it: promotion goes
  *  through `setDefaultProfile`, which has to clear the old default in the same
  *  transaction. */

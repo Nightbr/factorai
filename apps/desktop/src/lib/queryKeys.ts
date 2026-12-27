@@ -109,6 +109,10 @@ export const queryKeys = {
 	/** One profile's plan limits (F36). Without an id it is the prefix. */
 	usage: (profileId?: string) =>
 		profileId ? (['usage', profileId] as const) : (['usage'] as const),
+	/** One limit's saved percentages (F36). Not under `usage`: that prefix is what
+	 *  starts a CLI again. Without a limit it is every one of the profile's. */
+	usageHistory: (profileId: string, ...limit: [minutes: number, scope: string | null] | []) =>
+		['usage-history', profileId, ...limit] as const,
 	/** The release metadata shipped in the bundle (F29). No parameters: there is
 	 *  one build, and it cannot change while the app is running — so this is
 	 *  fetched once, cached forever, and read only while About is open. */

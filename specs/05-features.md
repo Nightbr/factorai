@@ -9212,6 +9212,26 @@ says so. The header has **Refresh usage**.
   that process has ended, the chip starts an ordinary shell again.
 - **Manage profiles** opens that section of Settings (F25).
 
+**A click on a limit opens its chart** under it, and closes the one that was open
+(ADR-0113). Enter and Space do the same.
+
+- The current period is a line from its start to its reset, and up to four past
+  ones are faint behind it, on the same scale.
+- One sentence says where the pace since the period started leads: "At this pace,
+  full on Tue 14:00", or "At this pace, 71% at the reset". It is left out in the
+  first tenth of a period, with nothing used and with nothing left.
+- Pointing at the chart reads each line at the nearest answer. Its label for a
+  screen reader has the current percentage and the last one seen in each past
+  period.
+- With no past period yet, it says that they show later.
+- A limit without a length or a reset time has no period, so it has no chart. Nor
+  do two limits that the CLI gives no way to tell apart.
+
+**What a chart is made of** is each answer factorai got from a CLI for another
+reason. It starts none for the history, so a period has no points for the time the
+app was closed, its window hidden or **Show usage** off, and few for a profile
+that only the popover shows. The line joins the points there are.
+
 **The collapsed rail** has one button in place of the strip, for the same popover.
 Its tooltip has each agent's figure, and it is red when one of them is.
 
@@ -9224,7 +9244,9 @@ Its tooltip has each agent's figure, and it is red when one of them is.
 - on **Refresh usage**.
 
 **Settings, Agents, Show usage** is on by default. Off, the footer is gone and no
-CLI is started to ask. It is a renderer preference (ADR-0013).
+CLI is started to ask. What was saved for the charts stays. It is a renderer
+preference (ADR-0013).
 
-**Out of scope:** usage over time (#233), a split by project, session, model or
-skill, and a notification when a limit is close.
+**Out of scope:** tokens and cost, a split by project, session, model or skill,
+past percentages from Codex's transcripts, and a notification when a limit is
+close or its pace too high.

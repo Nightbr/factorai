@@ -82,6 +82,7 @@ import type {
 	Spawned,
 	Tracker,
 	TrackerChoice,
+	UsagePeriod,
 } from '@factorai/types';
 import { createTerminalDelivery } from './terminalDelivery';
 import { basename, isWindowsPath } from '@lib/paths';
@@ -467,6 +468,10 @@ export const cmd = {
 	/** How much of its plan a profile has used (F36, ADR-0112). Starts the agent's
 	 *  CLI once and waits for its answer, up to fifteen seconds. */
 	profileUsage: (id: string) => invoke<AgentUsage>('profile_usage', { id }),
+	/** One limit's current period and up to four past ones, oldest first, from
+	 *  the answers saved so far (F36, ADR-0113). Asks no CLI. */
+	usageHistory: (id: string, windowMinutes: number, scope: string | null) =>
+		invoke<UsagePeriod[]>('usage_history', { id, windowMinutes, scope }),
 	/** Create one, making its config directory if it is missing and leaving it
 	 *  **empty** — the CLI populates it on first run and asks the user to log in,
 	 *  which is the only place authentication happens. */
@@ -1170,6 +1175,9 @@ interface TestFixture {
 	 *  the reason it could not say. A profile not named here has no plan limits,
 	 *  so a test that is not about usage has no footer. */
 	usage?: Record<string, AgentUsage | string>;
+	/** `usage_history`'s answer, by `<profile>:<minutes>`, and `:<scope>` for a
+	 *  limit that has one. Absent is a limit with nothing saved. */
+	usageHistory?: Record<string, UsagePeriod[]>;
 	/** Fires waiting to be started (F22, ADR-0030). */
 	pendingRoutineFires?: RoutineFireEvent[];
 	/** The `settings` table (F11). Mutated by `set_setting`, so a test can Save
@@ -1915,6 +1923,10 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			const usage = fx?.usage?.[String(args?.id)] ?? { state: 'noLimits' };
 			if (typeof usage === 'string') throw { kind: 'Process', message: usage };
 			return usage as unknown as T;
+		}
+		case 'usage_history': {
+			const key = [args?.id, args?.windowMinutes, args?.scope].filter((v) => v != null).join(':');
+			return (fx?.usageHistory?.[key] ?? []) as unknown as T;
 		}
 		case 'list_profiles':
 			return (fx?.profiles ?? [seededDefaultProfile()]) as unknown as T;

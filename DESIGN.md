@@ -985,6 +985,16 @@ it opens.
 - **In the popover**, one 12px line a limit: its name, when it starts over at 70%,
   and the figure at the right in full tone. Under it a 4px bar on `secondary`,
   filled in the muted grey.
+- **A limit with a chart** has a 12px chevron after its name, which turns down when
+  it is open. The whole line and its bar are the button, and quiet: no block on
+  hover.
+- **The chart** is 56px tall and as wide as the bar, between two hairlines: nothing
+  and 100%, the only one that is labelled. This period is a 2px line in full tone,
+  or red from 90%, with an 8px dot at its last answer. Past ones are 1.5px in the
+  muted grey at 60%, all alike: which week is which matters less than whether this
+  one stands out. Its sentence is above, in full tone. The start, the reset and a
+  legend are under it, muted, and the legend's words become the figures while the
+  pointer is on the chart.
 - **The popover** is 320px wide, on the menus' surface and shadow. It is not a
   menu: it holds text, a meter and buttons, so it is announced as a dialog. Its
   footer is a 28px strip with a 12px link to Settings, no louder than the limits.

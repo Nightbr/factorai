@@ -63,8 +63,16 @@ export function useProfileUsage(profiles: readonly Profile[], maxAge: number): P
 	const answers = useQueries({
 		queries: profiles.map(({ id }) => ({
 			queryKey: queryKeys.usage(id),
-			queryFn: (): Promise<Answer> =>
-				cmd.profileUsage(id).catch((e) => ({ state: 'failed', why: reasonOf(e) })),
+			queryFn: async ({ client }): Promise<Answer> => {
+				try {
+					const usage = await cmd.profileUsage(id);
+					// Asking saved it: a chart that is open has a new point.
+					void client.invalidateQueries({ queryKey: queryKeys.usageHistory(id) });
+					return usage;
+				} catch (e) {
+					return { state: 'failed', why: reasonOf(e) };
+				}
+			},
 			staleTime: maxAge,
 			retry: false,
 		})),
