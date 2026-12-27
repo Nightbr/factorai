@@ -979,6 +979,9 @@ it opens.
   6px apart, 12px between agents. No bar: the figure is the whole message.
 - **Without a figure**, the mark at 50% and a warning triangle in the same grey. A
   profile that is signed out is not a fault, so it is not red.
+- **The footer's button has no focus ring.** Closing the popover gives it focus
+  back, and a ring round the strip would stay. Focus is `foreground` instead, and
+  red stays red.
 - **In the popover**, one 12px line a limit: its name, when it starts over at 70%,
   and the figure at the right in full tone. Under it a 4px bar on `secondary`,
   filled in the muted grey.

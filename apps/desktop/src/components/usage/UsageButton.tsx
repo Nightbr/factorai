@@ -51,7 +51,10 @@ function Usage({ rail }: { rail: boolean }) {
 					aria-label={summary}
 					title={shown.map((u) => `${agentName(u.profile.agent)} ${figure(u)}`).join(' · ')}
 					data-testid="rail-usage"
-					className={cn(shown.some(nearlyUsed) && 'text-destructive')}
+					className={cn(
+						QUIET_FOCUS,
+						shown.some(nearlyUsed) && 'text-destructive focus-visible:text-destructive',
+					)}
 				>
 					<Gauge />
 				</IconButton>
@@ -60,7 +63,7 @@ function Usage({ rail }: { rail: boolean }) {
 					variant="quiet"
 					aria-label={summary}
 					data-testid="sidebar-usage"
-					className="h-full min-w-0 gap-3 px-1.5 py-0 font-normal text-xs"
+					className={cn('h-full min-w-0 gap-3 px-1.5 py-0 font-normal text-xs', QUIET_FOCUS)}
 				>
 					{shown.map((u) => (
 						<Entry key={u.profile.agent} usage={u} title={describe(u, clock24)} />
@@ -70,6 +73,11 @@ function Usage({ rail }: { rail: boolean }) {
 		</UsageCard>
 	);
 }
+
+/** No ring (DESIGN.md, Usage): closing the card gives this button focus back, and
+ *  a box round the strip would stay there. The keyboard's focus is the tone. */
+const QUIET_FOCUS =
+	'focus-visible:text-foreground focus-visible:ring-0 focus-visible:ring-offset-0';
 
 /** The strip the button sits in, and the card it opens. */
 function UsageCard({

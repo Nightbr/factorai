@@ -182,6 +182,30 @@ test.describe('usage', () => {
 		await expect(page.locator('aside').getByText('foo')).toBeVisible();
 	});
 
+	test('@smoke closed with Escape, the button has focus again and no outline', async ({ page }) => {
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await expect(page.getByTestId('usage-codex')).toHaveText('92%');
+		const looks = (id: string) =>
+			page.getByTestId(id).evaluate((e) => {
+				const { boxShadow, outlineStyle, color } = getComputedStyle(e);
+				return { ring: /[1-9]\d*px/.test(boxShadow) || outlineStyle !== 'none', color };
+			});
+		for (const id of ['sidebar-usage', 'rail-usage']) {
+			if (id === 'rail-usage') await page.getByTestId('sidebar-collapse').click();
+			const before = await looks(id);
+			await page.getByTestId(id).click();
+			await expect(page.getByTestId('usage-popover')).toBeVisible();
+			await page.keyboard.press('Escape');
+			await expect(page.getByTestId(id)).toBeFocused();
+			await page.mouse.move(700, 300);
+			await expect.poll(async () => (await looks(id)).ring).toBe(false);
+			// The keyboard's focus is a tone. Red stays red: the rail's one button is.
+			const tone = expect.poll(async () => (await looks(id)).color);
+			await (id === 'rail-usage' ? tone.toBe(before.color) : tone.not.toBe(before.color));
+		}
+	});
+
 	test('@smoke Manage profiles opens that section', async ({ page }) => {
 		await installMockBridge(page, fixture());
 		await page.goto('/');
