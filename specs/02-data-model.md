@@ -832,6 +832,29 @@ again does not ask again. It follows its session and goes with it, as a link doe
 **Only the link** (ADR-0101): what the pull request says is read from its forge
 each time. A row follows its session and goes with it, as an issue's link does.
 
+### `chat_queue_cards` — messages waiting for a session's next prompt (migration 0030, F3)
+
+| col        | type    | notes                                                        |
+| ---------- | ------- | ------------------------------------------------------------ |
+| id         | TEXT PK | a uuid                                                       |
+| session_id | TEXT    | no foreign key, as for `session_issues`: a message can wait before the transcript is indexed |
+| position   | INTEGER | the order they go in                                         |
+| text       | TEXT    | the message                                                  |
+| mentions   | TEXT    | JSON of its files, line ranges and images                    |
+| state      | TEXT    | `waiting`, `sending` (claimed, so its bytes may be in the terminal) or `failed` |
+| error      | TEXT?   | why it failed                                                |
+
+### `chat_queues` — whose prompt they wait for (migration 0030, F3)
+
+| col         | type    | notes                                                       |
+| ----------- | ------- | ----------------------------------------------------------- |
+| session_id  | TEXT PK | one row for each session that has cards                     |
+| terminal_id | TEXT    | the PTY they go to. No later one has this id, so a restart holds the queue |
+| paused      | TEXT?   | `interrupted` or `failed`: the last turn did not finish     |
+
+Both follow a session to its adopted id and go with it. A card still `sending`
+when a renderer loads becomes `failed` (ADR-0112).
+
 ### `project_trackers` — a project's own issue tracker (migration 0026, F34)
 
 | col        | type    | notes                                       |

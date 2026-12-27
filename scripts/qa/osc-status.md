@@ -100,6 +100,22 @@ Those IDs are not stored in the fixtures.
   record. Its `msg` decoded to "1 shell still running". The reader discards
   that text.
 
+## How a turn ends (#249)
+
+Added 2026-12-27 for [ADR-0112](../../specs/adr/0112-chat-messages-wait-in-a-queue-factorai-keeps.md).
+Claude Code 2.1.358 and codex-cli 0.180.0 on Linux x86_64, loopback server, no
+account.
+
+| Case | Claude Code | Codex |
+| --- | --- | --- |
+| Turn finishes | root `done` | root `done` |
+| Escape or Ctrl+C during a turn | `working` to `idle` within ~60 ms | the same |
+| The same, before any output | the message is back in the prompt, and the next paste is added to it | the prompt is empty |
+| The API answers 400 | root `error`, and the prompt takes the next message | the same |
+
+A pasted prompt and its Enter are followed by the root's `working` after ~17 ms
+in Claude Code and ~2 ms in Codex.
+
 ## Recommendation for #124
 
 1. **Keep one live responder per Claude PTY.** Install a bounded parser before

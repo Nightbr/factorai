@@ -41,6 +41,7 @@ use crate::models::Tracker;
 use crate::services::agent_cli::find_agent_binary;
 use crate::services::agent_tools::{self, AgentTools, AgentToolsServer};
 use crate::services::chat::ChatImageBatch;
+use crate::services::chat_queue::{ChatQueues, QueuePause};
 use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
 use crate::services::ide::server::IdeServer;
@@ -228,6 +229,10 @@ pub struct TerminalStatusEvent {
 	/// the composer and the writer never disagree.
 	pub prompt_ready: bool,
 	pub last_activity: i64,
+	/// Set when this change ended a turn that did not finish. For Rust alone,
+	/// which pauses the session's queue before the event goes (ADR-0112).
+	#[serde(skip)]
+	pub cut: Option<QueuePause>,
 }
 
 /// The agent asked us to show a file (F20). `frontmost` is already decided
@@ -609,6 +614,10 @@ struct TerminalHandle {
 	last_probe: Mutex<Option<Instant>>,
 	master: Mutex<Option<PtyMaster>>,
 	writer: Mutex<TerminalInput>,
+	/// What the last key typed in Terminal made of `TerminalInput::edited`,
+	/// readable without the writer: a blocked write holds that lock, and the
+	/// reader that would unblock it must not wait for it (ADR-0098).
+	drafting: AtomicBool,
 	/// A killer cloned from the child at spawn time. We deliberately do NOT
 	/// store the `Child` itself here: the waiter thread owns it and blocks on
 	/// `wait()` for the process's entire lifetime. If we held the `Child`
@@ -742,6 +751,7 @@ impl TerminalManager {
 		claude_dir: PathBuf,
 		ui: Arc<UiState>,
 		db: crate::db::Db,
+		queues: Arc<ChatQueues>,
 	) -> Self {
 		let output = Arc::new(OutputWindow::default());
 		let delivery = output.clone();
@@ -752,6 +762,7 @@ impl TerminalManager {
 		let app_ide_status = app.clone();
 		let app_adopted = app.clone();
 		let app_worktree = app;
+		let pausing = queues.clone();
 		Self {
 			output,
 			terminals: Arc::new(DashMap::new()),
@@ -770,6 +781,9 @@ impl TerminalManager {
 				if let Err(error) = move_links(&db, &e.provisional, &e.adopted) {
 					warn!(%error, "could not move what is linked to a session to its new id");
 				}
+				if let Err(error) = queues.adopt(&e.provisional, &e.adopted) {
+					warn!(%error, "could not move a session's queue to its new id");
+				}
 				let _ = app_adopted.emit("session:adopted", e);
 			}),
 			on_data: Arc::new(move |e| {
@@ -779,6 +793,12 @@ impl TerminalManager {
 				}
 			}),
 			on_status: Arc::new(move |e| {
+				// Before the event, which can show a ready prompt.
+				if let Some(reason) = e.cut {
+					if let Err(error) = pausing.pause(&e.id, reason) {
+						warn!(id = %e.id, %error, "could not pause the queue");
+					}
+				}
 				let _ = app_status.emit("terminal:status", e);
 			}),
 			on_exit: Arc::new(move |e| {
@@ -1933,6 +1953,7 @@ impl TerminalManager {
 				staged_images: 0,
 				used_through: 0,
 			}),
+			drafting: AtomicBool::new(false),
 			killer: Mutex::new(killer),
 			// `Working` until the first title says otherwise, which takes about
 			// 300ms. A spawning session genuinely is doing something — resolving
@@ -2020,6 +2041,15 @@ impl TerminalManager {
 			.ok_or_else(|| AppError::NotFound("The session changed. Check Terminal.".into()))
 	}
 
+	/// The session a live agent's PTY belongs to now, for its queue (ADR-0112).
+	pub fn agent_session(&self, id: &str) -> AppResult<String> {
+		self.terminals
+			.get(id)
+			.filter(|h| h.agent.is_some() && !h.killed.load(Ordering::Relaxed))
+			.and_then(|h| h.effective_id())
+			.ok_or_else(|| AppError::NotFound("Session stopped".into()))
+	}
+
 	pub fn send_chat(
 		&self,
 		id: &str,
@@ -2091,8 +2121,11 @@ impl TerminalManager {
 		} else {
 			w.write_keys(data)
 		};
+		handle.drafting.store(w.edited, Ordering::Relaxed);
+		drop(w);
 		result.map_err(|e| AppError::Io(format!("terminal write: {e}")))?;
 		handle.last_activity.store(now_ms(), Ordering::Relaxed);
+		observe_draft(&id.to_owned(), &handle, &self.on_status);
 		Ok(())
 	}
 
@@ -2488,6 +2521,10 @@ struct LiveStatus {
 	/// The root once reported something only an agent past its startup dialogs
 	/// can, so its folder is trusted (ADR-0107).
 	started: bool,
+	/// Terminal holds input nobody submitted, so Chat must wait (F3).
+	drafting: bool,
+	/// The root reported `working` and nothing has ended that turn yet.
+	in_turn: bool,
 }
 
 impl LiveStatus {
@@ -2507,11 +2544,35 @@ impl LiveStatus {
 
 	/// The CLI is at its prompt and asks nothing. Claude keeps its root
 	/// `working` over a background child after the turn, so that report
-	/// counts too once execution has ruled the turn over (F3, ADR-0110).
+	/// counts too once execution has ruled the turn over (F3, ADR-0110). A
+	/// turn that failed leaves the prompt as one that finished (ADR-0112).
 	fn chat_ready(&self) -> bool {
-		matches!(self.status, TerminalStatus::WaitingInput | TerminalStatus::AwaitingProcess)
-			&& (matches!(self.source.signal(), Some(Signal::Idle | Signal::Done))
+		!self.drafting
+			&& matches!(self.status, TerminalStatus::WaitingInput | TerminalStatus::AwaitingProcess)
+			&& (matches!(self.source.signal(), Some(Signal::Idle | Signal::Done | Signal::Error))
 				|| self.source.turn_ambiguous())
+	}
+
+	/// How the turn ended, when it did not finish. Both CLIs report `done` for
+	/// one that finished, `error` for one that failed and go back to `idle` from
+	/// one a human stopped, a dismissed request included (ADR-0112).
+	fn turn_cut(&mut self, source: &Source) -> Option<QueuePause> {
+		let root = match source {
+			Source::Reports { root: Some(root), .. } => *root,
+			Source::CodexAsked => State::Working,
+			_ => return None,
+		};
+		let was = self.in_turn;
+		self.in_turn = match root {
+			State::Working => true,
+			State::Blocked(_) => was,
+			State::Idle | State::Done | State::Error => false,
+		};
+		match root {
+			State::Idle if was => Some(QueuePause::Interrupted),
+			State::Error if self.source.signal() != Some(Signal::Error) => Some(QueuePause::Failed),
+			_ => None,
+		}
 	}
 
 	fn past_startup(&self) -> bool {
@@ -2519,7 +2580,14 @@ impl LiveStatus {
 	}
 
 	fn new(status: TerminalStatus) -> Self {
-		Self { source: Source::Title(status), status, revision: 0, started: false }
+		Self {
+			source: Source::Title(status),
+			status,
+			revision: 0,
+			started: false,
+			drafting: false,
+			in_turn: false,
+		}
 	}
 
 	fn update(&mut self, source: Source, evidence: Evidence, sample: Option<u64>) -> bool {
@@ -2585,22 +2653,57 @@ fn transition_status(
 	sample: Option<u64>,
 ) {
 	let _order = handle.status_order.lock();
-	let (status, attention, signal, prompt_ready) = {
+	let event = {
 		let mut current = handle.status.lock();
+		let stale = sample.is_some_and(|r| r != current.revision);
+		let cut = if stale { None } else { current.turn_cut(&source) };
 		if !current.update(source, evidence, sample) {
 			return;
 		}
-		(current.status, current.source.attention(), current.source.signal(), current.chat_ready())
+		status_event(id, handle, &current, cut)
 	};
-	let last_activity = handle.last_activity.load(Ordering::Relaxed);
-	(on_status)(TerminalStatusEvent {
+	(on_status)(event);
+}
+
+fn status_event(
+	id: &TerminalId,
+	handle: &TerminalHandle,
+	current: &LiveStatus,
+	cut: Option<QueuePause>,
+) -> TerminalStatusEvent {
+	TerminalStatusEvent {
 		id: id.clone(),
-		status,
-		attention,
-		signal,
-		prompt_ready,
-		last_activity,
-	});
+		status: current.status,
+		attention: current.source.attention(),
+		signal: current.source.signal(),
+		prompt_ready: current.chat_ready(),
+		last_activity: handle.last_activity.load(Ordering::Relaxed),
+		cut,
+	}
+}
+
+/// What a human leaves unsubmitted in Terminal shuts Chat, and clearing it
+/// opens Chat again. The renderer has no other way to know (F3, ADR-0112).
+fn observe_draft(id: &TerminalId, handle: &TerminalHandle, on_status: &StatusCb) {
+	if handle.status.lock().drafting == handle.drafting.load(Ordering::Relaxed) {
+		return;
+	}
+	let _order = handle.status_order.lock();
+	// Read again here, so that two writes that race leave the later answer.
+	let edited = handle.drafting.load(Ordering::Relaxed);
+	let event = {
+		let mut current = handle.status.lock();
+		if current.drafting == edited {
+			return;
+		}
+		let before = current.chat_ready();
+		current.drafting = edited;
+		if before == current.chat_ready() {
+			return;
+		}
+		status_event(id, handle, &current, None)
+	};
+	(on_status)(event);
 }
 
 const IDLE_RECHECK: Duration = Duration::from_millis(1500);
@@ -4650,7 +4753,9 @@ mod tests {
 		assert!(send("another").is_err());
 		mgr.write(&id, b"draft")?;
 		assert!(send(session).is_err());
+		assert!(!handle.status.lock().chat_ready(), "the composer knows about the draft");
 		mgr.write(&id, b"\r")?;
+		assert!(handle.status.lock().chat_ready());
 		report(State::Blocked(Attention::Permission));
 		assert!(send(session).is_err());
 		// The number that approves a call answers it. It leaves no draft (F3).
@@ -4855,7 +4960,12 @@ mod tests {
 			State::Blocked(Attention::Question),
 		] {
 			live.source = Source::Reports { root: Some(state), children: Default::default() };
-			assert_eq!(live.chat_ready(), matches!(state, State::Idle | State::Done));
+			// A failed turn leaves the prompt too (ADR-0112).
+			let ready = matches!(state, State::Idle | State::Done | State::Error);
+			assert_eq!(live.chat_ready(), ready);
+			live.drafting = true;
+			assert!(!live.chat_ready(), "over a draft in Terminal");
+			live.drafting = false;
 		}
 		live.source = Source::CodexActionRequired;
 		assert!(!live.chat_ready());
@@ -4866,6 +4976,32 @@ mod tests {
 		// A title never is evidence of a prompt, with or without a script.
 		live.source = Source::Title(TerminalStatus::WaitingInput);
 		assert!(!live.chat_ready());
+	}
+
+	/// The root reports of each case in `tests/fixtures/osc-7501` and of the
+	/// interruptions ADR-0112 records.
+	#[test]
+	fn only_a_turn_that_did_not_finish_is_cut() {
+		use State::{Done, Error, Idle, Working};
+		let asks = State::Blocked(Attention::Permission);
+		let cuts = |states: &[State]| {
+			let mut live = LiveStatus::new(TerminalStatus::Working);
+			states
+				.iter()
+				.filter_map(|state| {
+					let source =
+						Source::Reports { root: Some(*state), children: Default::default() };
+					let cut = live.turn_cut(&source);
+					live.update(source, Evidence::NONE, None);
+					cut
+				})
+				.collect::<Vec<_>>()
+		};
+		assert_eq!(cuts(&[asks, Idle]), [], "the trust dialog is no turn");
+		assert_eq!(cuts(&[Idle, Working, Done, Working, asks, Working, Done]), []);
+		assert_eq!(cuts(&[Idle, Working, Idle, Idle]), [QueuePause::Interrupted]);
+		assert_eq!(cuts(&[Idle, Working, asks, Idle]), [QueuePause::Interrupted]);
+		assert_eq!(cuts(&[Idle, Working, Error, Error, Idle]), [QueuePause::Failed]);
 	}
 
 	/// Claude keeps its root `working` while a background child runs, so no

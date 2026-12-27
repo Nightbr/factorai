@@ -306,3 +306,47 @@ fn a_skill_matches_the_typescript_type() {
 		serde_json::json!(["user", "plugin", "synced", "bundled", "other"])
 	);
 }
+
+/// `ChatQueue`, with its two enums, as `chat:queue` carries it (ADR-0112).
+#[test]
+fn a_chat_queue_matches_the_typescript_type() {
+	use factorai_lib::services::chat_queue::{
+		CardState, ChatQueue, QueuePause, QueuedCard, QueuedMention,
+	};
+	let mention = QueuedMention {
+		path: "/tmp/a.png".into(),
+		line_start: None,
+		line_end: None,
+		external_image: true,
+	};
+	let queue = ChatQueue {
+		session_id: "s".into(),
+		terminal_id: Some("pty".into()),
+		paused: Some(QueuePause::Interrupted),
+		cards: vec![QueuedCard {
+			id: "c".into(),
+			text: "Look".into(),
+			mentions: vec![mention],
+			state: CardState::Sending,
+			error: None,
+		}],
+	};
+	assert_eq!(
+		serde_json::to_value(queue).unwrap(),
+		serde_json::json!({
+			"sessionId": "s",
+			"terminalId": "pty",
+			"paused": "interrupted",
+			"cards": [{
+				"id": "c",
+				"text": "Look",
+				"mentions": [{ "path": "/tmp/a.png", "externalImage": true }],
+				"state": "sending",
+				"error": null,
+			}],
+		})
+	);
+	assert_eq!(serde_json::to_value(QueuePause::Failed).unwrap(), "failed");
+	assert_eq!(serde_json::to_value(CardState::Waiting).unwrap(), "waiting");
+	assert_eq!(serde_json::to_value(CardState::Failed).unwrap(), "failed");
+}

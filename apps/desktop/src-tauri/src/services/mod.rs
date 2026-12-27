@@ -3,6 +3,7 @@ pub mod agent_cli;
 pub mod agent_tools;
 pub mod aws_config;
 pub mod chat;
+pub mod chat_queue;
 pub mod child_env;
 // The microphone is the desktop's, whichever host the sessions run on (F35).
 #[cfg(feature = "desktop")]

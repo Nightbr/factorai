@@ -423,6 +423,19 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 			terminal::send_chat(s, arg!("id"), arg!("sessionId"), arg!("text"), arg!("mentions"))
 				.await?,
 		)?,
+		"chat_queues" => to_value(chat_queue::chat_queues(s).await?)?,
+		"queue_chat" => {
+			to_value(chat_queue::queue_chat(s, arg!("id"), arg!("text"), arg!("mentions")).await?)?
+		}
+		"claim_queued_chat" => to_value(
+			chat_queue::claim_queued_chat(s, arg!("id"), arg!("cardId"), arg!("byHand")).await?,
+		)?,
+		"settle_queued_chat" => {
+			to_value(chat_queue::settle_queued_chat(s, arg!("cardId"), arg!("error")).await?)?
+		}
+		"resume_chat_queue" => to_value(chat_queue::resume_chat_queue(s, arg!("id")).await?)?,
+		"delete_queued_chat" => to_value(chat_queue::delete_queued_chat(s, arg!("cardId")).await?)?,
+		"clear_chat_queue" => to_value(chat_queue::clear_chat_queue(s, arg!("sessionId")).await?)?,
 		"list_skills" => to_value(terminal::list_skills(s, arg!("sessionId")).await?)?,
 		"terminal_write" => to_value(terminal::terminal_write(s, arg!("id"), arg!("data")).await?)?,
 		"terminal_resize" => {

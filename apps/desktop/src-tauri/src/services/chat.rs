@@ -1,5 +1,6 @@
 //! Conversation windows for F3. The index locates the file. A byte boundary
 //! stays put while the agent appends, unlike a count from the end.
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write as _};
@@ -149,13 +150,14 @@ pub fn save_pasted_image(dir: &Path, base64: &str) -> AppResult<String> {
 
 /// Remove pasted images over a day old. A draft lives in the window, which can
 /// outlast this process on a remote host, so a recent one may still be staged
-/// (ADR-0109).
-pub fn sweep_pasted_images(dir: &Path) {
+/// (ADR-0109). One a queued message refers to stays (ADR-0112).
+pub fn sweep_pasted_images(dir: &Path, queued: &HashSet<String>) {
 	const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 	for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
 		let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-		if age.is_some_and(|age| age > DAY) {
-			let _ = std::fs::remove_file(entry.path());
+		let path = entry.path();
+		if age.is_some_and(|age| age > DAY) && !path.to_str().is_some_and(|p| queued.contains(p)) {
+			let _ = std::fs::remove_file(path);
 		}
 	}
 }
@@ -1366,10 +1368,12 @@ mod tests {
 
 		let old = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 60 * 60);
 		File::options().write(true).open(&first)?.set_modified(old)?;
-		sweep_pasted_images(&dir);
+		sweep_pasted_images(&dir, &HashSet::from([first.clone()]));
+		assert!(Path::new(&first).exists(), "a queued message still needs it");
+		sweep_pasted_images(&dir, &HashSet::new());
 		assert!(!Path::new(&first).exists());
 		assert!(Path::new(&second).exists());
-		sweep_pasted_images(&data.path().join("missing"));
+		sweep_pasted_images(&data.path().join("missing"), &HashSet::new());
 		Ok(())
 	}
 
