@@ -295,11 +295,17 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 		if (questionTerminal && el.firstElementChild) observer.observe(el.firstElementChild);
 		return () => observer.disconnect();
 	}, [page, following, questionTerminal]);
+	/** Whether the reader is on the latest row. One who is not has left the
+	 *  turn that runs, whatever took them away (F3). */
+	const track = useCallback((el: HTMLElement) => {
+		const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
+		setFollowing(atEnd);
+		if (!atEnd) setWatch((now) => (now.row && !now.away ? { ...now, away: true } : now));
+	}, []);
 	// Opening or folding a turn moves the end of the page without a scroll.
 	useLayoutEffect(() => {
-		const el = pane.current;
-		if (el) setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
-	}, [openTurns]);
+		if (pane.current) track(pane.current);
+	}, [openTurns, track]);
 	useLayoutEffect(
 		() =>
 			useChatStore.subscribe((now, previous) => {
@@ -363,12 +369,7 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 					expanded ? 'px-6' : 'px-3',
 					(following || loadingEarlier) && '[overflow-anchor:none]',
 				)}
-				onScroll={(e) => {
-					const el = e.currentTarget;
-					const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 24;
-					setFollowing(atEnd);
-					if (!atEnd) setWatch((now) => (now.row && !now.away ? { ...now, away: true } : now));
-				}}
+				onScroll={(e) => track(e.currentTarget)}
 			>
 				<div
 					className={cn(

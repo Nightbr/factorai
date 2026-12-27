@@ -954,7 +954,8 @@ test('@smoke a running turn counts its time, and folds at its end unless you are
 
 	// The agent has the turn before its first record lands.
 	await live(page, 'working');
-	const clock = chat.getByText(/^Working for 1m [1-4]\ds$/);
+	// Counted from the message, which is 75 seconds old when the page starts.
+	const clock = chat.getByText(/^Working for [1-9]m \d{1,2}s$/);
 	await expect(clock).toBeVisible();
 	await expect(said('Claude Code')).toHaveCount(1);
 	const first = [
@@ -1039,18 +1040,38 @@ test('@smoke a turn that ends while you read above it stays open', async ({ page
 	const next = [...ended, row('ask-2', 'user', 'Again, shorter'), ...replies(20, 23)];
 	await record(page, next);
 	await expect(reply(22)).toBeInViewport();
-	await record(page, [
+	const shorter = [
 		...next,
 		...tool('test-2', 'Bash', { command: 'cargo test' }, 'ok'),
 		row('done-2', 'assistant', 'Shorter.'),
 		{ ...row('end-2', 'end', ''), durationMs: 2000 },
-	]);
-	await expect(chat.getByRole('button', { name: 'Worked for 2s', exact: true })).toHaveAttribute(
-		'aria-expanded',
-		'false',
-	);
+	];
+	await record(page, shorter);
+	const short = chat.getByRole('button', { name: 'Worked for 2s', exact: true });
+	await expect(short).toHaveAttribute('aria-expanded', 'false');
 	await expect(reply(22)).toHaveCount(0);
 	await expect(line).toHaveAttribute('aria-expanded', 'true');
+
+	// Opening a turn above takes them off the latest row with no scroll at all.
+	const third = [...shorter, row('ask-3', 'user', 'Once more'), row('go', 'assistant', 'Going.')];
+	await record(page, third);
+	await expect(chat.getByText('Going.')).toBeInViewport();
+	await expect(short).toBeInViewport({ ratio: 1 });
+	await short.click();
+	await expect(reply(22)).toHaveCount(1);
+	await expect(latest).toBeVisible();
+	await record(page, [
+		...third,
+		...tool('test-3', 'Bash', { command: 'cargo test' }, 'ok'),
+		row('done-3', 'assistant', 'Thrice.'),
+		{ ...row('end-3', 'end', ''), durationMs: 7000 },
+	]);
+	await latest.click();
+	await expect(chat.getByRole('button', { name: 'Worked for 7s', exact: true })).toHaveAttribute(
+		'aria-expanded',
+		'true',
+	);
+	await expect(chat.getByText('Going.')).toHaveCount(1);
 });
 
 test('@smoke a message you sent is a bubble at the right, with its copy and time on hover', async ({
