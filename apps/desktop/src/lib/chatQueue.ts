@@ -39,6 +39,19 @@ export function queueStuck(before: ChatQueue | undefined, now: ChatQueue) {
 	);
 }
 
+/** Whether the prompt is there and only input left in Terminal closes it. Rust
+ *  calls every one of these ready but for that (ADR-0112). */
+export function holdsInput(live: LiveTerminal) {
+	const atPrompt = live.status === 'waiting_input' || live.status === 'awaiting_process';
+	const { signal } = live;
+	return (
+		atPrompt &&
+		!live.promptReady &&
+		!live.attention &&
+		(signal === 'idle' || signal === 'done' || signal === 'error')
+	);
+}
+
 const WAITS: Record<TerminalAttention, string> = {
 	permission: 'Waits for your answer to the permission',
 	question: 'Waits for your answer to the question',
@@ -59,6 +72,8 @@ export function queueHeader(queue: ChatQueue, live: LiveTerminal | undefined) {
 	if (live?.attention) return { label, why: WAITS[live.attention], asks: true };
 	if (live?.signal === 'action_required') return { label, why: WAITS.input, asks: true };
 	if (queue.cards[0]?.state === 'failed') return { label, why: 'Waits for the first message' };
+	if (live && holdsInput(live))
+		return { label, why: 'Waits for the unsent input in Terminal', asks: true };
 	if (live && !live.promptReady && live.status !== 'working')
 		return { label, why: 'Waits for the prompt in Terminal' };
 	return { label, why: count > 1 ? 'One per turn, in order' : '' };

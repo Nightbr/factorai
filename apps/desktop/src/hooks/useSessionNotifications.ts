@@ -1,6 +1,7 @@
 import type { Project, SessionSummary } from '@factorai/types';
 import { notify } from '@hooks/useNotificationCenter';
 import { routineSessionLabel } from '@lib/cron';
+import { onQueueEnd } from '@lib/chatDelivery';
 import { nextCard, queueStuck } from '@lib/chatQueue';
 import { queryKeys } from '@lib/queryKeys';
 import {
@@ -78,8 +79,10 @@ export function useSessionNotifications(): void {
 				// Between two queued turns nothing is asked of you (ADR-0112).
 				const turnOver =
 					event.kind === 'session-needs-input' || event.kind === 'session-awaiting-process';
+				// A prompt the queue cannot use is the human's again.
+				const live = state.bySession[event.sessionId];
 				const queue = useChatQueueStore.getState().queues[event.sessionId];
-				if (turnOver && nextCard(queue, state.bySession[event.sessionId])) continue;
+				if (turnOver && live?.promptReady && nextCard(queue, live)) continue;
 				send(event);
 			}
 		});
@@ -89,9 +92,15 @@ export function useSessionNotifications(): void {
 			const { bySession } = useTerminalStore.getState();
 			for (const [sessionId, queue] of Object.entries(state.queues)) {
 				const live = bySession[sessionId];
-				if (!live?.promptReady || !queueStuck(prev.queues[sessionId], queue)) continue;
+				// One that works or asks has its own end, or its own notice.
+				if (!live || live.status === 'working' || live.status === 'stopped') continue;
+				if (live.attention || !queueStuck(prev.queues[sessionId], queue)) continue;
 				send({ kind: 'session-needs-input', sessionId, projectId: live.projectId });
 			}
+		});
+		const unsubscribeEnd = onQueueEnd((sessionId) => {
+			const live = useTerminalStore.getState().bySession[sessionId];
+			if (live) send({ kind: 'session-needs-input', sessionId, projectId: live.projectId });
 		});
 
 		// Its own listener beside the root's, in either order: the tracker
@@ -113,6 +122,7 @@ export function useSessionNotifications(): void {
 			cancelled = true;
 			unsubscribe();
 			unsubscribeQueues();
+			unsubscribeEnd();
 			off?.();
 		};
 	}, [router, queryClient]);

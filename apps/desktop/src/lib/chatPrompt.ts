@@ -33,6 +33,18 @@ export function promptHasText(term: Pick<Terminal, 'buffer'>) {
 	return false;
 }
 
+/**
+ * Whether the CLI's own prompt is on screen with nothing in it. The model picker
+ * and its like also mark a row, but not in the first column under a rule, with
+ * the cursor just past the mark (ADR-0112).
+ */
+export function promptIsEmpty(term: Pick<Terminal, 'buffer'>) {
+	const buf = term.buffer.active;
+	const row = buf.baseY + buf.cursorY;
+	const text = (y: number) => buf.getLine(y)?.translateToString(true) ?? '';
+	return buf.cursorX === 2 && /^[❯›](\s|$)/.test(text(row)) && RULE.test(text(row - 1));
+}
+
 /** Write one message at a ready prompt: a draft, or a queued card (F3). */
 export async function writeMessage(
 	sessionId: string,

@@ -10,7 +10,7 @@ import { useFileDrop } from './ChatFileDrag';
 import { AttachedFiles, pastedImages, stagePastedImages, stagePickedFiles } from './AttachedFiles';
 import { useImagePreviews } from './AttachedImage';
 import { chatTarget } from '@lib/chatDelivery';
-import { queueComesFirst } from '@lib/chatQueue';
+import { holdsInput, queueComesFirst } from '@lib/chatQueue';
 import { pickChatFiles } from '@lib/tauri';
 import { reasonOf } from '@lib/errors';
 import { agentName } from '@lib/agents';
@@ -28,7 +28,7 @@ function blockedReason(live?: LiveTerminal) {
 	if (live.signal === 'action_required') return 'Action required';
 	if (live.promptReady) return null;
 	if (live.status === 'working') return 'Working…';
-	if (live.status === 'awaiting_process') return 'Waiting on a background process';
+	if (holdsInput(live)) return 'Unsent input in Terminal. Send it there, or clear it with Ctrl+C.';
 	return 'Check the prompt in Terminal';
 }
 

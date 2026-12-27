@@ -2,7 +2,7 @@ import type { ChatQueue } from '@factorai/types';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useChatQueueStore } from '@store/chatQueueStore';
 import { useTerminalStore } from '@store/terminalStore';
-import { deliverCard, watchQueues } from './chatDelivery';
+import { deliverCard, onQueueEnd, watchQueues } from './chatDelivery';
 import { toastFailure } from './errorToast';
 import { mockChatQueue } from './mockChatQueue';
 import { cmd } from './tauri';
@@ -33,16 +33,16 @@ let queues: ChatQueue[];
 let stop: () => void;
 
 function addTerminal(session: string, terminal: string) {
-	const row = '❯ ';
+	const rows = ['─'.repeat(40), '❯ '];
 	const term = {
 		modes: { bracketedPasteMode: true },
 		onWriteParsed: () => ({ dispose() {} }),
 		buffer: {
 			active: {
 				baseY: 0,
-				cursorY: 0,
+				cursorY: 1,
 				cursorX: 2,
-				getLine: () => ({ translateToString: () => row }),
+				getLine: (y: number) => ({ translateToString: () => rows[y] }),
 			},
 		},
 	};
@@ -123,6 +123,53 @@ describe('delivering the Chat queue (F3, ADR-0112)', () => {
 		expect(sent()).toEqual(['/clear']);
 		await pass(4000);
 		expect(sent()).toEqual(['/clear', 'next']);
+	});
+
+	it('never types a card into what a command opened', async () => {
+		const entry = pool.get('s') as {
+			term: { buffer: { active: { getLine: (y: number) => object } } };
+		};
+		const { active } = entry.term.buffer;
+		const prompt = active.getLine;
+		enqueue('s', 'pty', ['/model', 'Fix the tests']);
+		status('pty', true);
+		await pass(700);
+		const picker = ['    1. Opus', '  ❯ 2. Sonnet'];
+		active.getLine = (y) => ({ translateToString: () => picker[y] });
+		await pass(10_000);
+		expect(sent()).toEqual(['/model']);
+		expect(queues[0].cards[0].error).toContain('Close what is open in Terminal');
+		active.getLine = prompt;
+		void deliverCard('s', 'Fix the tests', true);
+		await pass(0);
+		expect(sent()).toEqual(['/model', 'Fix the tests']);
+	});
+
+	it('says when a queue ends on a message that starts no turn', async () => {
+		const ended = vi.fn();
+		const off = onQueueEnd(ended);
+		enqueue('s', 'pty', ['one', '/clear']);
+		status('pty', true);
+		await pass(700);
+		status('pty', false);
+		await pass(1000);
+		status('pty', true);
+		await pass(1000);
+		expect(ended).not.toHaveBeenCalled();
+		await pass(4000);
+		expect(ended.mock.calls).toEqual([['s']]);
+		off();
+	});
+
+	it('leaves a card sent by hand in line when the turn before it has started', async () => {
+		enqueue('s', 'pty', ['one', 'two']);
+		status('pty', true);
+		await pass(700);
+		void deliverCard('s', 'two', true);
+		status('pty', false);
+		await pass(5000);
+		expect(sent()).toEqual(['one']);
+		expect(queues[0].cards).toMatchObject([{ id: 'two', state: 'waiting' }]);
 	});
 
 	it('lets a prompt that closes again pass', async () => {

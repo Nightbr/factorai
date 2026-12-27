@@ -1,6 +1,6 @@
 import type { Terminal } from '@xterm/xterm';
 import { describe, expect, it } from 'vitest';
-import { promptHasText } from './chatPrompt';
+import { promptHasText, promptIsEmpty } from './chatPrompt';
 
 const RULE = '─'.repeat(40);
 /** A screen with the cursor on one of its rows. */
@@ -28,5 +28,18 @@ describe('text already in the prompt (F3, ADR-0112)', () => {
 		expect(promptHasText(screen(['› Ask Codex to do anything'], 0, 2))).toBe(false);
 		expect(promptHasText(screen(['$ ls'], 0, 4))).toBe(false);
 		expect(promptHasText(screen([], 0, 0))).toBe(false);
+	});
+
+	it('knows an empty prompt from what a command opened over it', () => {
+		// Recorded from Claude Code 2.1.358 and Codex 0.180.0.
+		expect(promptIsEmpty(screen([RULE, '❯ ', RULE], 1, 2))).toBe(true);
+		expect(promptIsEmpty(screen([RULE, '› Ask Codex to do anything', RULE], 1, 2))).toBe(true);
+		const picker = ['    3. Fable   Fable 5.2', '  ❯ 4. Sonnet ✔', '    5. Haiku'];
+		expect(promptIsEmpty(screen(picker, 1, 2))).toBe(false);
+		const codex = ['  Select Model and Effort', '', '', '› 1. fixture (current)', '', '  enter'];
+		expect(promptIsEmpty(screen(codex, 5, 132))).toBe(false);
+		expect(promptIsEmpty(screen(codex, 3, 2))).toBe(false);
+		expect(promptIsEmpty(screen(['  Resume session', '', '  esc to close'], 2, 0))).toBe(false);
+		expect(promptIsEmpty(screen([RULE, '❯ Half a line', RULE], 1, 13))).toBe(false);
 	});
 });

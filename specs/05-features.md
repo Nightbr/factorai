@@ -913,7 +913,8 @@ opened.
 Enter sends a prompt, or queues it while the agent cannot take one (see "The
 queue"). Shift+Enter adds a line. Leave IME composition alone.
 A stopped agent keeps its draft, and Enter says "Session stopped". If the CLI
-needs a decision, show the reason above the composer. The header's Session view
+needs a decision, show the reason above the composer. When only input left in
+Terminal is in the way, say so and how to clear it. The header's Session view
 select is the one way to Terminal, so the composer repeats no button for it.
 Keep the draft on errors.
 A turn that ended with a script, an agent or a server still running takes a
@@ -1006,7 +1007,8 @@ ADR-0112): while it works or starts, asks for something, or holds unsent input
 in Terminal. The button reads **Queue** exactly when Enter would queue, and
 there is no setting. Each ready prompt takes the next message, in order, one a
 turn, with its files and images. This does not need Chat, or the session, on
-screen. A queue holds up to 50 messages, each with the limits of a draft.
+screen. A queue holds up to 50 messages. One that could not be sent as it is, too
+long or with a missing file, stays a draft with the reason.
 
 **The tray** sits between the reason and the composer, and only when something
 waits. Its header folds it and says `Queued · N` with what it waits for, such as
@@ -1030,6 +1032,10 @@ at a ready prompt goes at once. Neither resumes the rest.
 **Retry**, and nothing goes past it. One whose delivery was cut by a reload or a
 quit may be in the conversation already. It says so and is never sent again by
 itself.
+
+A CLI command can open a dialog instead of starting a turn, and no report says
+so. After such a message the next goes only to an empty prompt on the screen.
+Without one it stays, and says to close what is open in Terminal.
 
 Closing the tab keeps the queue, and the close question names how many messages
 wait. Deleting the session deletes them. They follow a Codex session to its
@@ -8366,8 +8372,9 @@ Four kinds today, all from sessions:
   plain prose is a finished turn: nothing reports it as a request.
 - **A finished turn with a message queued behind it sends nothing** (F3,
   ADR-0112), of either kind above that says a turn is over. The one that empties
-  the queue does, and so does the one that pauses it. A queue that stops because
-  a message could not be sent is announced as `session-needs-input`.
+  the queue does, and so does the one that pauses it, or that leaves a prompt the
+  queue cannot use. A queue that stops because a message could not be sent, or
+  ends on one that started no turn, is announced as `session-needs-input`.
 - **`session-awaiting-process` is off by default** because that state is the
   calm one on purpose (ADR-0077): nothing is asked of you and the agent wakes
   itself.

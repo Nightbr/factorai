@@ -27,6 +27,8 @@ Codex 0.180.0 (`scripts/qa/osc-status.md`):
   kept Chat shut there, which left no way to go on but Terminal.
 - Claude Code interrupted before it wrote anything puts the message back in its
   prompt. The next paste is added to it, and the two go as one.
+- A command such as `/model`, `/permissions` or `/resume` opens a dialog over the
+  prompt and reports nothing: the root stays as the last turn left it.
 
 ## Decision
 
@@ -62,6 +64,16 @@ Terminal. For what the CLI put back by itself, read the prompt on the parsed
 screen: a prompt mark on the cursor's line, or above it inside the prompt's box,
 with the cursor past it. A layout that is not recognised is taken as empty.
 
+**After a message that started no turn, the prompt must be seen.** A dialog may
+be open, and the next message would choose in it. So until a turn runs again,
+Chat's queue writes only at an empty prompt it recognises: the mark in the first
+column, under a rule, with the cursor just past it. Without one the message
+stays with the reason.
+
+**What could never be sent does not wait.** `queue_chat` runs the checks of a
+send, so a text over the limit or a missing file goes back to the draft, where
+it can be changed.
+
 ## Consequences
 
 Enter always does something while the session lives: it sends, or it queues.
@@ -70,14 +82,16 @@ There is no setting, and the button says which.
 A queue moves only while factorai is open, as its sessions do.
 
 A turn that ends between two cards is not news, so F31 says nothing until the
-queue is empty or stops.
+queue is empty, stops or cannot use the prompt.
 
-A slash command can start no turn. The queue goes on after 3 s without one. A
+A slash command can start no turn. The queue goes on after 3 s without one, or
+stops there when the prompt is not on screen. A
 card also waits until the prompt has been ready for 600 ms, because the CLI
 draws its prompt after it reports it. That delay is on every card.
 
 Reading the prompt is a heuristic over two CLIs' screens. If one changes its
-mark, the check passes and the behaviour is what it was before this ADR.
+mark, the check passes and the behaviour is what it was before this ADR. Only
+after a command would the queue stop, and say so.
 
 An xterm made for a PTY that already runs has missed the CLI's request for
 bracketed paste. It is given the mode when the terminal is adopted, since both

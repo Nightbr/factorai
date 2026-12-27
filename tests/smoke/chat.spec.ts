@@ -65,7 +65,8 @@ function longFixture() {
 const view = (page: Page) => page.getByRole('combobox', { name: 'Session view', exact: true });
 
 /** Why the composer cannot send, in the line above it. */
-const reason = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
+const reason = (page: Page, text: string | RegExp) =>
+	page.getByRole('status').filter({ hasText: text });
 
 async function showView(page: Page, name: 'Terminal' | 'Chat') {
 	await view(page).click();
@@ -320,6 +321,16 @@ test('@smoke Chat is boxed until Expanded is chosen, and stays at the latest rep
 	await expectBoxed();
 	await expect.poll(fromLatest).toBeLessThan(2);
 	await expect(chat.getByText('Reply 11.', { exact: false })).toBeInViewport();
+
+	// Queueing a message shows nothing here yet, so the reader stays where they
+	// are (F3). Sending one goes back to the latest row.
+	await report(page, { status: 'working' });
+	await chat.hover();
+	await page.mouse.wheel(0, -900);
+	await expect.poll(fromLatest).toBeGreaterThan(300);
+	await enqueue(page, ['For later']);
+	await expect(page.getByRole('textbox', { name: 'Message' })).toHaveValue('');
+	expect(await fromLatest()).toBeGreaterThan(300);
 
 	// The palette saves what it switches.
 	await switchWidth();
@@ -727,20 +738,20 @@ test('@smoke Chat sends while a background script runs, and never on a title alo
 	await start(page);
 	const field = page.getByRole('textbox', { name: 'Message' });
 	const send = page.getByRole('button', { name: 'Send', exact: true });
-	const report = (status: string, promptReady: boolean) =>
+	const report = (status: string, promptReady: boolean, signal: string | null = null) =>
 		page.evaluate(
-			({ id, status, promptReady }) => {
+			({ id, status, promptReady, signal }) => {
 				window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa('\x1b[?2004h') });
 				// Claude Code reports neither idle nor done while its script runs.
 				window.__FACTORAI_EMIT__?.('terminal:status', {
 					id,
 					status,
 					attention: null,
-					signal: null,
+					signal,
 					promptReady,
 				});
 			},
-			{ id: terminal, status, promptReady },
+			{ id: terminal, status, promptReady, signal },
 		);
 	await field.fill('I have installed it');
 	// A title says waiting, with no evidence of a prompt (ADR-0102).
@@ -748,6 +759,9 @@ test('@smoke Chat sends while a background script runs, and never on a title alo
 	await expect(page.getByText('Check the prompt in Terminal')).toBeVisible();
 	await expect(send).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Queue', exact: true })).toBeEnabled();
+	// The prompt is there, over a line somebody left in Terminal (ADR-0112).
+	await report('waiting_input', false, 'done');
+	await expect(reason(page, /^Unsent input in Terminal/)).toBeVisible();
 	// The turn is over and a dev server or a test run is still up (ADR-0110).
 	for (const status of ['waiting_input', 'awaiting_process']) {
 		await report(status, true);

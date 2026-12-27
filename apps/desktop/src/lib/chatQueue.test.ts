@@ -65,6 +65,9 @@ describe('the Chat queue (F3, ADR-0112)', () => {
 			'Waits for your answer to the permission',
 		);
 		expect(header(queue(two), live({ promptReady: false }))).toContain('the prompt in Terminal');
+		expect(header(queue(two), live({ promptReady: false, signal: 'done' }))).toContain(
+			'the unsent input in Terminal',
+		);
 		expect(header(queue(two, { paused: 'interrupted' }), live())).toBe(
 			'Paused · interrupted | 2 held',
 		);

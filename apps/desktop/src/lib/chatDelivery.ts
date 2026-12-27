@@ -3,8 +3,9 @@ import { pooledTerminal } from '@components/terminal/Terminal';
 import { useChatQueueStore } from '@store/chatQueueStore';
 import { useTerminalStore } from '@store/terminalStore';
 import type { ImageTarget } from './chatImages';
-import { writeMessage } from './chatPrompt';
+import { promptIsEmpty, writeMessage } from './chatPrompt';
 import { nextCard } from './chatQueue';
+import { afterRedraw } from './chatTerminal';
 import { toastFailure } from './errorToast';
 import { reasonOf } from './errors';
 import { cmd } from './tauri';
@@ -38,33 +39,47 @@ export function chatTarget(sessionId: string, signal: AbortSignal): ImageTarget 
 	};
 }
 
-/** Resolves once the terminal's prompt is no longer ready. */
+/** Whether the terminal's prompt stops being ready within `TURN_MS`. */
 function turnStart(terminal: TerminalId) {
 	let stop = () => {};
-	const started = new Promise<void>((resolve) => {
+	const started = new Promise<boolean>((resolve) => {
 		const off = useTerminalStore.subscribe(() => {
 			const id = sessionOf(terminal);
-			if (!id || !sessions()[id].promptReady) resolve();
+			if (!id || !sessions()[id].promptReady) resolve(true);
 		});
 		stop = () => {
 			off();
-			resolve();
+			resolve(false);
 		};
 	});
 	return {
 		stop,
 		async wait() {
 			const timer = setTimeout(stop, TURN_MS);
-			await started;
+			const turn = await started;
 			clearTimeout(timer);
 			stop();
+			return turn;
 		},
 	};
 }
 
 /** Terminals with a card on its way, or one whose turn has yet to start. */
 const busy = new Map<TerminalId, Promise<void>>();
+/** Terminals whose last card started no turn. A command such as `/model` opens
+ *  a dialog there, and neither CLI reports it (ADR-0112). */
+const quiet = new Set<TerminalId>();
 let check = () => {};
+let ended = (_sessionId: string) => {};
+
+/** Hear of a queue whose last message started no turn, so that no status will
+ *  say the session is waiting again (F31). */
+export function onQueueEnd(listener: (sessionId: string) => void) {
+	ended = listener;
+	return () => {
+		if (ended === listener) ended = () => {};
+	};
+}
 
 /**
  * Deliver one card (F3, ADR-0112). Rust gives it to the first that asks, so two
@@ -77,6 +92,9 @@ export async function deliverCard(sessionId: string, cardId: string, byHand: boo
 	while (busy.has(terminal)) {
 		if (!byHand) return;
 		await busy.get(terminal);
+		// The turn it waited for has started, so this card is still in line.
+		const id = sessionOf(terminal);
+		if (!id || !sessions()[id].promptReady) return;
 	}
 	const delivery = deliver(terminal, cardId, byHand).then((claimed) => {
 		busy.delete(terminal);
@@ -103,6 +121,10 @@ async function deliver(terminal: TerminalId, cardId: string, byHand: boolean) {
 		if (!card) throw new Error('The session changed. Check Terminal.');
 		const target = chatTarget(id, new AbortController().signal);
 		if (!target) throw new Error('Safe paste is unavailable. Check Terminal before sending.');
+		if (quiet.has(terminal))
+			await afterRedraw(target.term, target.signal, () => promptIsEmpty(target.term)).catch(() => {
+				throw new Error('The prompt is not on screen. Close what is open in Terminal, then retry.');
+			});
 		await writeMessage(id, terminal, card, target);
 	} catch (error) {
 		failure = reasonOf(error);
@@ -112,8 +134,12 @@ async function deliver(terminal: TerminalId, cardId: string, byHand: boolean) {
 	} catch (error) {
 		toastFailure('Could not update the queue', error);
 	}
-	if (failure === null) await turn.wait();
-	else turn.stop();
+	if (failure !== null) turn.stop();
+	else if (!(await turn.wait())) {
+		quiet.add(terminal);
+		const id = sessionOf(terminal);
+		if (id && !byHand && !queues()[id]?.cards.length) ended(id);
+	}
 	return true;
 }
 
@@ -128,6 +154,10 @@ export function watchQueues() {
 	};
 	check = () => {
 		const ready = new Set<TerminalId>();
+		for (const terminal of quiet) {
+			const id = sessionOf(terminal);
+			if (!id || sessions()[id].status === 'working') quiet.delete(terminal);
+		}
 		for (const sessionId of Object.keys(queues())) {
 			if (!due(sessionId)) continue;
 			const terminal = sessions()[sessionId].terminalId;
