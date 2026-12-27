@@ -1,6 +1,26 @@
+import { createHash } from 'node:crypto';
 import { defineConfig } from '@playwright/test';
 
-const PORT = process.env.PLAYWRIGHT_PORT ?? '1420';
+/**
+ * A port of this checkout's own, read off its path.
+ *
+ * The suite used to default to 1420, which is `pnpm dev`'s port and every other
+ * worktree's default too, and `reuseExistingServer` attaches to whatever is
+ * already listening. So a suite started beside a dev app timed out on every
+ * test, and one started beside another worktree's suite tested that worktree's
+ * renderer and said nothing. Sessions worked around it by picking a port by
+ * hand on every run. A port per checkout leaves reuse meaning what it should:
+ * this checkout's own server, when it is still up.
+ *
+ * 20000 to 29999 is below Linux's ephemeral range and clear of 1420 and of
+ * `docs:shots` on 1440. `PLAYWRIGHT_PORT` still overrides it.
+ */
+function checkoutPort(): string {
+	const hash = createHash('sha256').update(__dirname).digest().readUInt32BE(0);
+	return String(20_000 + (hash % 10_000));
+}
+
+const PORT = process.env.PLAYWRIGHT_PORT ?? checkoutPort();
 const BASE_URL = `http://localhost:${PORT}`;
 
 /**
