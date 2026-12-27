@@ -96,7 +96,9 @@ cargo build --locked --release --no-default-features --features server --bin fac
 Copy `target/release/factorai` to `apps/desktop/src-tauri/factorai-server`
 on Windows. From `apps/desktop` run
 `pnpm tauri build --bundles nsis --config src-tauri/tauri.wsl.conf.json --no-sign`.
-The Windows installer job in Quality builds and uploads the same test bundle.
+The Windows installer job in Quality builds and uploads the same test bundle,
+on a pull request that touches something the installer is built from and on
+every push to `main`.
 In the installed app, choose a distribution from the Windows menu and check
 the project list, agent login, terminal, git changes and file viewer in the
 new window. Confirm that quitting ends that window's sessions.

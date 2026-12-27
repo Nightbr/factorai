@@ -176,9 +176,47 @@ jobs:
     with:
       sha: ${{ github.sha }}
 
+  # The installer job below is nine minutes at the median, three times the next
+  # slowest. A pull request that touches nothing the installer is built from
+  # skips it (ADR-0117). This job only answers that question, and only for a
+  # pull request: a push to main always builds and tests the installer.
+  installer-inputs:
+    name: Windows x64 — does this change reach the installer
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pull-requests: read
+    outputs:
+      reached: ${{ steps.paths.outputs.reached }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts
+          persist-credentials: false
+      # A rename is listed under its new name, so the old one is read too:
+      # a file moved out of the app has still left the app.
+      - id: paths
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate \
+            --jq '.[] | .filename, (.previous_filename // empty)' > "$RUNNER_TEMP/paths.txt"
+          reached=$(node scripts/installer-inputs.mjs < "$RUNNER_TEMP/paths.txt")
+          echo "reached=$reached" >> "$GITHUB_OUTPUT"
+          echo "$(wc -l < "$RUNNER_TEMP/paths.txt") paths changed, reaches the installer: $reached"
+
   windows-installer:
     name: Windows x64 — test installer
-    needs: wsl-server
+    needs: [wsl-server, installer-inputs]
+    # `installer-inputs` is skipped on a push, and a job with a skipped need is
+    # skipped too unless its condition says otherwise, hence `!cancelled()`.
+    # Anything but a plain `false` runs the job, a failed or empty answer
+    # included.
+    if: >-
+      ${{ !cancelled() && needs.wsl-server.result == 'success' &&
+      (github.event_name != 'pull_request' || needs.installer-inputs.outputs.reached != 'false') }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
