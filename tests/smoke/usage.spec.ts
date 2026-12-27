@@ -214,6 +214,7 @@ test.describe('usage', () => {
 		await expect(page.getByTestId('usage-claude')).toHaveText('63%');
 		const times = async (id: string) => (await asked(page)).filter((a) => a === id).length;
 		await expect.poll(() => times('work')).toBe(1);
+		await expect.poll(async () => (await calls(page, 'terminal_spawn')).length).toBe(1);
 
 		const status = (value: string) =>
 			page.evaluate((status) => {
