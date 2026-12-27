@@ -1197,7 +1197,7 @@ pub enum PullRequestState {
 	Merged,
 }
 
-/// Pull requests that sit on each other, as the forge gives them (F33, ADR-0115).
+/// Pull requests that sit on each other, as the forge gives them (F33, ADR-0116).
 /// Mirrors `@factorai/types` `PullRequestStack`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]

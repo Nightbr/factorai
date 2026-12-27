@@ -1243,7 +1243,7 @@ export interface PullRequest {
 
 export type PullRequestState = 'open' | 'closed' | 'merged';
 
-/** Pull requests that sit on each other, as the forge gives them (F33, ADR-0115). */
+/** Pull requests that sit on each other, as the forge gives them (F33, ADR-0116). */
 export interface PullRequestStack {
 	/** The branch that the bottom one merges into. */
 	baseRef: string;

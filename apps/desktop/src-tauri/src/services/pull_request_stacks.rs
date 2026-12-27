@@ -1,4 +1,4 @@
-//! The stacks that pull requests are in, as GitHub gives them (F33, ADR-0115).
+//! The stacks that pull requests are in, as GitHub gives them (F33, ADR-0116).
 //!
 //! `gh pr list --json` has no field for it, so it is read through GraphQL: with the
 //! pull requests linked to a session, which are asked about there already, and in one

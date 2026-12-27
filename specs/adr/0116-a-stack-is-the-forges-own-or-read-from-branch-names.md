@@ -1,4 +1,4 @@
-# ADR-0115 — A stack is the forge's own, or read from branch names
+# ADR-0116 — A stack is the forge's own, or read from branch names
 
 **Accepted 2026-12-27.** Adds to
 [ADR-0082](0082-forges-are-read-through-their-own-cli.md) and

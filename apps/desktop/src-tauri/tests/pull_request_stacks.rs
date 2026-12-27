@@ -1,4 +1,4 @@
-//! The stacks that pull requests are in (F33, ADR-0115): beside the ones on a branch,
+//! The stacks that pull requests are in (F33, ADR-0116): beside the ones on a branch,
 //! on the ones linked to a session, and on a host too old to know them. Against a `gh`
 //! that answers from a script.
 
