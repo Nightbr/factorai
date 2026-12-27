@@ -23,12 +23,13 @@ import {
 	GitPullRequest,
 	GitPullRequestClosed,
 	GitPullRequestDraft,
+	Layers,
 	Link,
 	type LucideIcon,
 	ScrollText,
 	Unlink,
 } from 'lucide-react';
-import { useId, useRef, useState } from 'react';
+import { type ReactNode, useId, useRef, useState } from 'react';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
 import { resolveCheckout, useActiveCheckout } from '@hooks/useActiveCheckout';
 import { useActiveProject } from '@hooks/useActiveProject';
@@ -41,8 +42,13 @@ import { samePath } from '@lib/paths';
 import {
 	cardMark,
 	isForgeStatus,
+	linkedInStack,
 	type ListedPullRequest,
+	type ListedStack,
+	prMark,
 	type PullRequestMark,
+	type StackLine,
+	type StackRow,
 } from '@lib/pullRequests';
 import { queryKeys } from '@lib/queryKeys';
 import { openOutside } from '@lib/openOutside';
@@ -55,7 +61,8 @@ import { type Unlinked, useUnlinkedStore } from '@store/unlinkedStore';
  *
  * It writes nothing to a forge. Open first, newest first, and the first one
  * expanded — the PR you are working on is almost always the newest open one, and
- * the closed ones under it are history you can still open.
+ * the closed ones under it are history you can still open. The ones that sit on each
+ * other are one card, a stack (ADR-0115).
  */
 export function PullRequestsView() {
 	const { sessionId = null } = useParams({ strict: false }) as { sessionId?: string };
@@ -65,7 +72,7 @@ export function PullRequestsView() {
 
 function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 	const queryClient = useQueryClient();
-	const { onBranch, cards, unlinked, forge, settling, error } = usePullRequests();
+	const { onBranch, cards, entries, unlinked, forge, settling, error } = usePullRequests();
 	const { add, remove } = useUnlinkedStore();
 	const view = useRef<HTMLDivElement>(null);
 	const refetch = () =>
@@ -106,21 +113,19 @@ function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 		onSettled: refetch,
 	});
 
+	const onLinked = async () => {
+		await refetch();
+		// What was pressed or typed in gives way to the link.
+		keepFocus();
+	};
+
 	if (cards.length === 0 && settling) return <Empty>Looking for pull requests…</Empty>;
 	const terms = forgeTerms(forge);
 	const failure = unlink.error ?? undo.error ?? error;
 	return (
 		<div ref={view} tabIndex={-1} data-testid="pr-view" className="outline-none">
 			{sessionId && cards.length === 0 && (
-				<LinkField
-					sessionId={sessionId}
-					terms={terms}
-					onLinked={async () => {
-						await refetch();
-						// The field gives way to the card.
-						keepFocus();
-					}}
-				/>
+				<LinkField sessionId={sessionId} terms={terms} onLinked={onLinked} />
 			)}
 			{/* Always there, so that a screen reader is told when it changes. */}
 			<div role="status">
@@ -156,14 +161,25 @@ function SessionPullRequests({ sessionId }: { sessionId: string | null }) {
 			    8px. */}
 			{cards.length > 0 && (
 				<ul className="space-y-1 py-1 pl-2" data-testid="pr-list">
-					{cards.map((card, i) => (
-						<PullRequestCard
-							key={card.url.toLowerCase()}
-							card={card}
-							defaultOpen={i === 0}
-							onUnlink={(reference) => unlink.mutate({ reference, links: card.links })}
-						/>
-					))}
+					{entries.map((entry, i) =>
+						entry.kind === 'card' ? (
+							<PullRequestCard
+								key={entry.key}
+								card={entry.card}
+								defaultOpen={i === 0}
+								onUnlink={(one) => unlink.mutate(one)}
+							/>
+						) : (
+							<PullRequestStackCard
+								key={entry.key}
+								stack={entry.stack}
+								defaultOpen={i === 0}
+								sessionId={sessionId}
+								onLinked={onLinked}
+								onUnlink={(one) => unlink.mutate(one)}
+							/>
+						),
+					)}
 				</ul>
 			)}
 		</div>
@@ -287,7 +303,7 @@ function Notice({
 }: {
 	text: string;
 	testId: string;
-	children?: React.ReactNode;
+	children?: ReactNode;
 }) {
 	return (
 		<div data-testid={testId} className="space-y-2 px-3 py-2">
@@ -357,33 +373,33 @@ function unread(link: LinkedPullRequest, terms: ForgeTerms): string {
 	}
 }
 
+/** What a card is called: `#42`, or `octo/web#9` in another repository. */
+function referenceOf({ pr, link, forge, elsewhere }: ListedPullRequest): string {
+	return `${elsewhere ?? ''}${forgeTerms(forge).ref(pr?.number ?? link?.number ?? 0)}`;
+}
+
 function PullRequestCard({
-	card: { url, forge, pr, link, elsewhere },
+	card,
 	defaultOpen,
 	onUnlink,
 }: {
 	card: ListedPullRequest;
 	defaultOpen: boolean;
-	/** With the card's reference, which the tab says it unlinked. */
-	onUnlink: (reference: string) => void;
+	onUnlink: (one: Unlinked) => void;
 }) {
 	// Until it is folded or unfolded by hand, a card follows its place in the list,
 	// which the branch's and the linked ones reach one after the other.
 	const [chosen, setChosen] = useState<boolean | null>(null);
 	const open = chosen ?? defaultOpen;
-	const terms = forgeTerms(forge);
-	const state = pr ? STATE[stateOf(pr)] : null;
-	const StateIcon = state?.icon ?? GitPullRequest;
-	const mark = pr && cardMark(pr, open);
 	// Not its number: two repositories can both have a #42.
 	const bodyId = useId();
-	const number = pr?.number ?? link?.number ?? 0;
-	const reference = `${elsewhere ?? ''}${terms.ref(number)}`;
-	const title = pr ? pr.title : link ? unread(link, terms) : '';
-	const source = link && SOURCE[link.source];
+	const { pr, link } = card;
 
 	return (
-		<li data-testid={`pr-${number}`} className="rounded border border-border">
+		<li
+			data-testid={`pr-${pr?.number ?? link?.number ?? 0}`}
+			className="rounded border border-border"
+		>
 			<button
 				type="button"
 				aria-expanded={open}
@@ -391,59 +407,381 @@ function PullRequestCard({
 				onClick={() => setChosen(!open)}
 				className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left"
 			>
-				<ChevronRight
-					className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
-					aria-hidden
-				/>
-				<StateIcon
-					className={`size-4 shrink-0 ${state?.tone ?? 'text-muted-foreground'}`}
-					aria-label={state?.label ?? 'State unknown'}
-				/>
-				{/* A repository's name can be longer than the panel is wide, and the
-				    title says more. */}
-				<span
-					className="max-w-1/2 shrink-0 truncate font-mono text-muted-foreground text-xs"
-					title={elsewhere ? reference : undefined}
-				>
-					{reference}
-				</span>
-				<span
-					className={`min-w-0 flex-1 truncate text-sm ${pr ? '' : 'text-muted-foreground'}`}
-					title={title}
-				>
-					{title}
-				</span>
-				{mark && <PullRequestDot mark={mark} />}
+				<Chevron open={open} />
+				<RowLabel card={card} open={open} />
 			</button>
 			<div id={bodyId} hidden={!open} className="space-y-2 border-border border-t px-2 py-2">
-				{pr && <Details pr={pr} />}
-				{!pr && link?.message && (
-					<p className="break-words text-muted-foreground text-xs">{link.message}</p>
-				)}
-				<Sessions url={link?.url ?? url} linked={link !== null} shown={open} />
-				{link && source && (
-					<p className="flex items-center gap-1.5 text-muted-foreground text-xs">
-						<source.icon className="size-3.5 shrink-0" aria-hidden />
-						<span className="min-w-0 flex-1 truncate">{source.label}</span>
-						<IconButton
-							aria-label={`Unlink ${reference}`}
-							title="Unlink from this session"
-							onClick={() => onUnlink(reference)}
-						>
-							<Unlink />
-						</IconButton>
-					</p>
-				)}
-				<Button variant="outline" size="sm" className="gap-1.5" onClick={() => openWeb(url)}>
-					<ExternalLink aria-hidden /> Open in browser
-				</Button>
+				<CardBody
+					card={card}
+					shown={open}
+					branches={pr ? `${pr.baseRef} ← ${pr.headRef}` : ''}
+					hasCheckoutSessions
+					onUnlink={onUnlink}
+				/>
 			</div>
 		</li>
 	);
 }
 
+function Chevron({ open }: { open: boolean }) {
+	return (
+		<ChevronRight
+			className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
+			aria-hidden
+		/>
+	);
+}
+
+/** One pull request in one line: its state, its reference, its title, and the dot of
+ *  its checks while its list of them is hidden. */
+function RowLabel({
+	card,
+	open,
+	isDimmed = false,
+}: {
+	card: ListedPullRequest;
+	open: boolean;
+	isDimmed?: boolean;
+}) {
+	const { pr, link, forge, elsewhere } = card;
+	const state = pr ? STATE[stateOf(pr)] : null;
+	const StateIcon = state?.icon ?? GitPullRequest;
+	const mark = pr && cardMark(pr, open);
+	const reference = referenceOf(card);
+	const title = pr ? pr.title : link ? unread(link, forgeTerms(forge)) : '';
+	return (
+		<>
+			<StateIcon
+				className={`size-4 shrink-0 ${state?.tone ?? 'text-muted-foreground'}`}
+				aria-label={state?.label ?? 'State unknown'}
+			/>
+			{/* A repository's name can be longer than the panel is wide, and the
+			    title says more. */}
+			<span
+				className="max-w-1/2 shrink-0 truncate font-mono text-muted-foreground text-xs"
+				title={elsewhere ? reference : undefined}
+			>
+				{reference}
+			</span>
+			<span
+				className={`min-w-0 flex-1 truncate text-sm ${pr && !isDimmed ? '' : 'text-muted-foreground'}`}
+				title={title}
+			>
+				{title}
+			</span>
+			{mark && <PullRequestDot mark={mark} />}
+		</>
+	);
+}
+
+/** Everything under a pull request's line, once it is expanded. */
+function CardBody({
+	card,
+	shown,
+	branches,
+	hasCheckoutSessions,
+	onUnlink,
+	children,
+}: {
+	card: ListedPullRequest;
+	shown: boolean;
+	/** Its branches, as far as what is around it does not say them. */
+	branches: string;
+	/** It may come from this checkout, so with no linked session, the checkout's say
+	 *  where. */
+	hasCheckoutSessions: boolean;
+	onUnlink: (one: Unlinked) => void;
+	/** In place of how it was linked, for one that is not. */
+	children?: ReactNode;
+}) {
+	const { url, pr, link, links } = card;
+	const reference = referenceOf(card);
+	const source = link && SOURCE[link.source];
+	return (
+		<>
+			{pr && <Details pr={pr} branches={branches} />}
+			{!pr && link?.message && (
+				<p className="break-words text-muted-foreground text-xs">{link.message}</p>
+			)}
+			<Sessions
+				url={link?.url ?? url}
+				hasCheckoutSessions={hasCheckoutSessions && link === null}
+				shown={shown}
+			/>
+			{source && (
+				<p className="flex items-center gap-1.5 text-muted-foreground text-xs">
+					<source.icon className="size-3.5 shrink-0" aria-hidden />
+					<span className="min-w-0 flex-1 truncate">{source.label}</span>
+					<IconButton
+						aria-label={`Unlink ${reference}`}
+						title="Unlink from this session"
+						onClick={() => onUnlink({ reference, links })}
+					>
+						<Unlink />
+					</IconButton>
+				</p>
+			)}
+			{!source && children}
+			<Button variant="outline" size="sm" className="gap-1.5" onClick={() => openWeb(url)}>
+				<ExternalLink aria-hidden /> Open in browser
+			</Button>
+		</>
+	);
+}
+
+/**
+ * Pull requests that sit on each other, as one card (F33, DESIGN.md § Pull Request
+ * Stack): a header, and a tree with the top of the stack first.
+ */
+function PullRequestStackCard({
+	stack,
+	defaultOpen,
+	sessionId,
+	onLinked,
+	onUnlink,
+}: {
+	stack: ListedStack;
+	defaultOpen: boolean;
+	sessionId: string | null;
+	onLinked: () => Promise<void>;
+	onUnlink: (one: Unlinked) => void;
+}) {
+	const { rows, baseRef, forge, openUrl } = stack;
+	const [chosen, setChosen] = useState<boolean | null>(null);
+	const open = chosen ?? defaultOpen;
+	// Null until a row is folded or unfolded by hand, and all of them from then on: a
+	// link made in one row must not fold another.
+	const [chosenRows, setChosenRows] = useState<string[] | null>(null);
+	const openRows = chosenRows ?? (defaultOpen ? [openUrl] : []);
+	const toggle = (url: string) =>
+		setChosenRows(
+			openRows.includes(url) ? openRows.filter((other) => other !== url) : [...openRows, url],
+		);
+	const listId = useId();
+	const linked = linkedInStack(stack);
+
+	return (
+		<li data-testid="pr-stack" className="rounded border border-border">
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-controls={listId}
+				onClick={() => setChosen(!open)}
+				className="flex w-full items-center gap-1.5 px-2 py-1.5 text-left"
+			>
+				<Chevron open={open} />
+				<Layers className="size-4 shrink-0 text-muted-foreground" aria-hidden />
+				<span className="flex-auto shrink-0 text-sm">
+					Stack of {rows.length}
+					{linked !== null && (
+						<span className="pl-1.5 text-muted-foreground text-xs">{linked} linked</span>
+					)}
+				</span>
+				{open ? (
+					<span
+						className="min-w-0 truncate font-mono text-muted-foreground text-xs"
+						title={baseRef}
+					>
+						{baseRef}
+					</span>
+				) : (
+					<span className="flex min-w-0 items-center gap-1 overflow-hidden">
+						{rows.map(({ card }) => (
+							<PullRequestDot
+								key={card.url}
+								mark={prMark(card.pr)}
+								of={forgeTerms(forge).ref(card.pr.number)}
+							/>
+						))}
+					</span>
+				)}
+			</button>
+			<ul id={listId} hidden={!open} aria-label="Pull requests of the stack">
+				{rows.map((row, i) => (
+					<StackedPullRequest
+						key={row.card.url}
+						row={row}
+						isLast={i === rows.length - 1}
+						open={openRows.includes(row.card.url)}
+						shown={open}
+						hasLinkMarks={linked !== null}
+						onToggle={() => toggle(row.card.url)}
+						onUnlink={onUnlink}
+						linkField={
+							sessionId && (
+								<LinkToSession
+									sessionId={sessionId}
+									url={row.card.url}
+									reference={referenceOf(row.card)}
+									onLinked={onLinked}
+								/>
+							)
+						}
+					/>
+				))}
+			</ul>
+		</li>
+	);
+}
+
+/** Where a row of a stack starts, and how far a fork is indented from it. */
+const ROW_X = 28;
+const LANE = 16;
+
+function StackedPullRequest({
+	row: { card, isOwn, lane, lines, onto },
+	isLast,
+	open,
+	shown,
+	hasLinkMarks,
+	onToggle,
+	onUnlink,
+	linkField,
+}: {
+	row: StackRow;
+	isLast: boolean;
+	open: boolean;
+	/** The stack is unfolded. */
+	shown: boolean;
+	/** Some of the stack is linked to the session and some is not. */
+	hasLinkMarks: boolean;
+	onToggle: () => void;
+	onUnlink: (one: Unlinked) => void;
+	linkField: ReactNode;
+}) {
+	const { pr, link, forge } = card;
+	const bodyId = useId();
+	const paddingLeft = ROW_X + lane * LANE;
+	return (
+		<li data-testid={`pr-${pr.number}`} className="relative">
+			{/* The guide hangs from the centre of the header's chevron. */}
+			{!isLast && <span className="absolute inset-y-0 left-[14.5px] w-px bg-border" aria-hidden />}
+			{lane === 0 && (
+				<span
+					className="absolute top-0 left-[14.5px] h-[16.5px] w-[11px] rounded-bl-md border-border border-b border-l"
+					aria-hidden
+				/>
+			)}
+			{lines.map((line) => (
+				<ForkLine key={`${line.lane}:${line.from}`} line={line} />
+			))}
+			<button
+				type="button"
+				aria-expanded={open}
+				aria-controls={bodyId}
+				onClick={onToggle}
+				className="flex w-full items-center gap-1.5 py-1.5 pr-2 text-left"
+				style={{ paddingLeft }}
+			>
+				<RowLabel card={card} open={open} isDimmed={pr.state !== 'open'} />
+				{/* A slot on every row, so that the dots stay in one column. */}
+				{hasLinkMarks && (
+					<span className="flex size-3.5 shrink-0 text-secondary-foreground">
+						{link && (
+							<span role="img" aria-label={LINKED} title={LINKED}>
+								<Link className="size-3.5" aria-hidden />
+							</span>
+						)}
+					</span>
+				)}
+			</button>
+			<div
+				id={bodyId}
+				hidden={!open}
+				className="space-y-2 pt-0.5 pr-2 pb-2.5"
+				style={{ paddingLeft }}
+			>
+				<CardBody
+					card={card}
+					shown={open && shown}
+					branches={onto === null ? pr.headRef : `${forgeTerms(forge).ref(onto)} ← ${pr.headRef}`}
+					hasCheckoutSessions={isOwn}
+					onUnlink={onUnlink}
+				>
+					{linkField}
+				</CardBody>
+			</div>
+		</li>
+	);
+}
+
+const LINKED = 'Linked to this session';
+
+/** A fork's line, from its icon down to the icon of the PR it sits on. */
+function ForkLine({ line: { lane, from, to, into } }: { line: StackLine }) {
+	// The left leg of a row's icon.
+	const x = (of: number) => ROW_X + of * LANE + 3.5;
+	const top = from === 'mark' ? 23 : 0;
+	const end = to === 'mark' ? { height: 10 } : { bottom: into === null ? 0 : 9 };
+	const half = into === null ? 0 : ((lane - into) * LANE) / 2;
+	return (
+		<>
+			<span
+				className="absolute w-px bg-border"
+				style={{ left: x(lane), top, ...end }}
+				aria-hidden
+			/>
+			{into !== null && (
+				<>
+					<span
+						className="absolute bottom-0 h-[9px] rounded-br-md border-border border-r border-b"
+						style={{ left: x(into) + half, width: half + 1 }}
+						aria-hidden
+					/>
+					<span
+						className="absolute top-[calc(100%-1px)] h-[9px] rounded-tl-md border-border border-t border-l"
+						style={{ left: x(into), width: half }}
+						aria-hidden
+					/>
+				</>
+			)}
+		</>
+	);
+}
+
+/** One of a stack that is not linked to the session, and the one click that links it.
+ *  Its forge confirms it first, as it does a pasted URL. */
+function LinkToSession({
+	sessionId,
+	url,
+	reference,
+	onLinked,
+}: {
+	sessionId: string;
+	url: string;
+	reference: string;
+	onLinked: () => Promise<void>;
+}) {
+	const link = useMutation({
+		mutationFn: () => cmd.linkPullRequest(sessionId, url),
+		onSuccess: (refused) => (refused === null ? onLinked() : undefined),
+	});
+	const refused = link.error ? formatError(link.error) : link.data;
+	return (
+		<div className="flex items-start gap-1.5 text-muted-foreground text-xs">
+			<p
+				role="status"
+				className={`min-w-0 flex-1 break-words ${refused ? 'text-destructive' : ''}`}
+			>
+				{link.isPending ? 'Linking…' : (refused ?? 'Not linked to this session')}
+			</p>
+			<IconButton
+				aria-label={`Link ${reference} to this session`}
+				title="Link to this session"
+				// Not `disabled`, which would drop the focus.
+				aria-disabled={link.isPending || undefined}
+				onClick={() => {
+					if (!link.isPending) link.mutate();
+				}}
+			>
+				<Link />
+			</IconButton>
+		</div>
+	);
+}
+
 /** What the forge says of a pull request, under its title. */
-function Details({ pr }: { pr: PullRequest }) {
+function Details({ pr, branches }: { pr: PullRequest; branches: string }) {
 	const state = STATE[stateOf(pr)];
 	return (
 		<>
@@ -453,7 +791,7 @@ function Details({ pr }: { pr: PullRequest }) {
 				className="truncate font-mono text-muted-foreground text-xs"
 				title={`${pr.baseRef} ← ${pr.headRef}`}
 			>
-				{pr.baseRef} ← {pr.headRef}
+				{branches}
 			</p>
 			<p className="flex items-center gap-x-1.5 text-muted-foreground text-xs">
 				<span className={state.tone}>{state.label}</span>
@@ -551,8 +889,16 @@ function openWeb(url: string) {
 }
 
 /** The sessions a pull request is linked to, in any project. One that is linked to
- *  none has the sessions of this checkout instead (F33). */
-function Sessions({ url, linked, shown }: { url: string; linked: boolean; shown: boolean }) {
+ *  none can have the sessions of this checkout instead (F33). */
+function Sessions({
+	url,
+	hasCheckoutSessions,
+	shown,
+}: {
+	url: string;
+	hasCheckoutSessions: boolean;
+	shown: boolean;
+}) {
 	const { projectId } = useActiveProject();
 	const projectsQ = useQuery({ queryKey: queryKeys.projects(), queryFn: () => cmd.listProjects() });
 	const linkedQ = useQuery({
@@ -561,8 +907,7 @@ function Sessions({ url, linked, shown }: { url: string; linked: boolean; shown:
 		enabled: shown,
 	});
 	if (linkedQ.isPending) return null;
-	// Linked to this session at least, so an empty answer is one from before.
-	if (!linkedQ.data?.length) return linked ? null : <SessionsInCheckout />;
+	if (!linkedQ.data?.length) return hasCheckoutSessions ? <SessionsInCheckout /> : null;
 	const nameOf = (id: string) => projectsQ.data?.find((p) => p.id === id)?.displayName;
 	return (
 		<SessionList
@@ -667,9 +1012,11 @@ export const PR_MARK: Record<PullRequestMark, { tone: string; label: string }> =
 	closed: { tone: 'bg-status-stopped', label: 'Closed' },
 };
 
-/** A PR's state in one dot (F33): `tabMark` and `cardMark` say which. */
-export function PullRequestDot({ mark }: { mark: PullRequestMark }) {
-	const { tone, label } = PR_MARK[mark];
+/** A PR's state in one dot (F33): `tabMark`, `cardMark` and `prMark` say which. `of`
+ *  names the PR, where the dot is all there is of it. */
+export function PullRequestDot({ mark, of }: { mark: PullRequestMark; of?: string }) {
+	const { tone, label: state } = PR_MARK[mark];
+	const label = of ? `${of} · ${state}` : state;
 	return (
 		<span
 			data-testid="pr-dot"

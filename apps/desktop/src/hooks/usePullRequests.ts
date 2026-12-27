@@ -11,6 +11,8 @@ import {
 	listPullRequests,
 	pollInterval,
 	PR_POLL_MS,
+	type PullRequestEntry,
+	stackPullRequests,
 } from '@lib/pullRequests';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
@@ -40,6 +42,8 @@ export function usePullRequests(): {
 	onBranch: PullRequests | undefined;
 	/** Both, each once, in the order of the tab. */
 	cards: ListedPullRequest[];
+	/** The cards as the tab draws them, the ones of a stack as one entry. */
+	entries: PullRequestEntry[];
 	/** The ones just unlinked from this session, which **Undo** gives back. */
 	unlinked: Unlinked[];
 	/** Whose mark and words the tab has. Null until something names one. */
@@ -93,6 +97,10 @@ export function usePullRequests(): {
 	const onBranch = show ? branchQ.data : undefined;
 	const linked = show && sessionId !== null ? linkedQ.data : undefined;
 	const cards = useMemo(() => listPullRequests(onBranch, linked ?? []), [onBranch, linked]);
+	const entries = useMemo(
+		() => stackPullRequests(cards, onBranch, linked ?? []),
+		[cards, onBranch, linked],
+	);
 	// Not one that was linked again another way, by its URL in the field.
 	const unlinked = useMemo(() => {
 		if (!show || entered !== sessionId) return [];
@@ -104,6 +112,7 @@ export function usePullRequests(): {
 	return {
 		onBranch,
 		cards,
+		entries,
 		unlinked,
 		forge: onBranch?.forge ?? cards[0]?.forge ?? unlinked[0]?.links[0]?.forge ?? null,
 		hasTab:

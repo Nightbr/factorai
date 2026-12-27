@@ -1198,6 +1198,8 @@ export interface PullRequests {
 	repositories: string[];
 	/** Open first, then by last update, newest first. */
 	pullRequests: PullRequest[];
+	/** The stacks they are in, as GitHub gives them. Empty on GitLab. */
+	stacks: PullRequestStack[];
 	/** The CLI's own words, for `failed` only. */
 	message: string | null;
 }
@@ -1239,6 +1241,14 @@ export interface PullRequest {
 
 export type PullRequestState = 'open' | 'closed' | 'merged';
 
+/** Pull requests that sit on each other, as the forge gives them (F33, ADR-0115). */
+export interface PullRequestStack {
+	/** The branch that the bottom one merges into. */
+	baseRef: string;
+	/** Two at least, the top one first. */
+	pullRequests: PullRequest[];
+}
+
 export type ReviewDecision = 'approved' | 'changesRequested' | 'reviewRequired';
 
 /** How a pull request came to be linked to a session (F33, ADR-0101). */
@@ -1261,6 +1271,8 @@ export interface LinkedPullRequest {
 	message: string | null;
 	/** Set exactly when `state` is `ready`. */
 	pullRequest: PullRequest | null;
+	/** The stack it is in, itself included. Null on GitLab. */
+	stack: PullRequestStack | null;
 }
 
 export type PullRequestLinkState =

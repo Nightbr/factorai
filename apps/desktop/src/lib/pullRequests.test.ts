@@ -1,11 +1,19 @@
-import type { LinkedPullRequest, PullRequest, PullRequests } from '@factorai/types';
+import type {
+	LinkedPullRequest,
+	PullRequest,
+	PullRequests,
+	PullRequestStack,
+} from '@factorai/types';
 import { describe, expect, it } from 'vitest';
 import {
 	cardMark,
+	linkedInStack,
 	linkedPollInterval,
 	listPullRequests,
+	type ListedStack,
 	pollInterval,
 	PR_POLL_MS,
+	stackPullRequests,
 	tabMark,
 } from './pullRequests';
 
@@ -37,6 +45,7 @@ function answer(pullRequests: PullRequest[], status: PullRequests['status'] = 'r
 		repositories: ['github.com/acme/foo'],
 		message: null,
 		pullRequests,
+		stacks: [],
 	} as PullRequests;
 }
 
@@ -57,7 +66,44 @@ function link(
 		state: overrides ? 'ready' : 'missing',
 		message: overrides ? null : 'gh can see no such pull request.',
 		pullRequest: overrides && pr({ number, url, ...overrides }),
+		stack: null,
 	};
+}
+
+/** #1 on `main`, #2 on #1 and so on, each on the branch `b1`, `b2`. */
+const on = (below: number | string, number: number, overrides: Partial<PullRequest> = {}) =>
+	pr({
+		number,
+		url: `https://github.com/acme/foo/pull/${number}`,
+		headRef: `b${number}`,
+		baseRef: typeof below === 'number' ? `b${below}` : below,
+		...overrides,
+	});
+
+/** A forge's own stack, from the top down. */
+const forgeStack = (...pullRequests: PullRequest[]): PullRequestStack => ({
+	baseRef: 'main',
+	pullRequests,
+});
+
+function linkTo(it: PullRequest, stack: PullRequestStack | null = null): LinkedPullRequest {
+	return { ...link(it.number), url: it.url, pullRequest: it, stack };
+}
+
+/** The entries of the tab: a number for a card, and its rows for a stack. */
+function entries(onBranch: PullRequests | undefined, linked: LinkedPullRequest[]) {
+	return stackPullRequests(listPullRequests(onBranch, linked), onBranch, linked);
+}
+const drawn = (onBranch: PullRequests | undefined, linked: LinkedPullRequest[]) =>
+	entries(onBranch, linked).map((entry) =>
+		entry.kind === 'card'
+			? (entry.card.pr?.number ?? entry.card.link?.number)
+			: entry.stack.rows.map((row) => row.card.pr.number),
+	);
+function onlyStack(onBranch: PullRequests | undefined, linked: LinkedPullRequest[]): ListedStack {
+	const [first, ...rest] = entries(onBranch, linked);
+	if (first?.kind !== 'stack' || rest.length > 0) throw new Error('not one stack');
+	return first.stack;
 }
 
 describe('listPullRequests', () => {
@@ -113,24 +159,179 @@ describe('listPullRequests', () => {
 	});
 });
 
+describe('stackPullRequests', () => {
+	it("draws the forge's stack whole, once, whichever of it is the session's", () => {
+		const [one, two, three] = [on('main', 1), on(1, 2), on(2, 3)];
+		const stack = forgeStack(three, two, one);
+		expect(drawn(undefined, [linkTo(two, stack)])).toEqual([[3, 2, 1]]);
+		expect(drawn(undefined, [linkTo(two, stack), linkTo(one, stack)])).toEqual([[3, 2, 1]]);
+		expect(drawn({ ...answer([one]), stacks: [stack] }, [linkTo(three, stack)])).toEqual([
+			[3, 2, 1],
+		]);
+		const { baseRef, rows } = onlyStack(undefined, [linkTo(two, stack)]);
+		expect(baseRef).toBe('main');
+		expect(rows.map((row) => row.isOwn)).toEqual([false, true, false]);
+	});
+
+	it("names the repository of a whole stack that is not the checkout's", () => {
+		const it = linkTo(on(1, 2), forgeStack(on(1, 2), on('main', 1)));
+		const elsewhere = (onBranch: PullRequests) =>
+			onlyStack(onBranch, [it]).rows.map((row) => row.card.elsewhere);
+		expect(elsewhere(answer([]))).toEqual([null, null]);
+		const other = { ...answer([]), repositories: ['github.com/acme/web'] };
+		expect(elsewhere(other)).toEqual(['acme/foo', 'acme/foo']);
+	});
+
+	it('reads one from branch names when the forge gives none', () => {
+		const linked = [on('main', 1), on(1, 2), on(2, 3)].map((it) => linkTo(it));
+		expect(drawn(undefined, linked)).toEqual([[3, 2, 1]]);
+		expect(drawn(answer([on(1, 2)]), [linkTo(on('main', 1))])).toEqual([[2, 1]]);
+	});
+
+	it('shows the branch it sits on when the PR below is not known', () => {
+		expect(onlyStack(undefined, [linkTo(on(1, 2)), linkTo(on(2, 3))]).baseRef).toBe('b1');
+		expect(drawn(undefined, [linkTo(on(2, 3))])).toEqual([3]);
+	});
+
+	it('joins only open ones, of one repository', () => {
+		const one = linkTo(on('main', 1));
+		expect(
+			drawn(undefined, [linkTo(on('main', 1, { state: 'merged' })), linkTo(on(1, 2))]),
+		).toEqual([2, 1]);
+		expect(drawn(undefined, [one, linkTo(on(1, 2, { state: 'closed' }))])).toEqual([1, 2]);
+		const url = 'https://github.com/acme/web/pull/2';
+		expect(drawn(undefined, [one, linkTo(on(1, 2, { url }))])).toHaveLength(2);
+	});
+
+	it('does not put every PR on the one that releases main', () => {
+		const release = linkTo(on('production', 1, { headRef: 'main' }));
+		expect(drawn(undefined, [release, linkTo(on('main', 2)), linkTo(on('main', 3))])).toHaveLength(
+			3,
+		);
+	});
+
+	it('leaves two that are based on each other as they are', () => {
+		const linked = [on(2, 1), on(1, 2)].map((it) => linkTo(it));
+		expect(drawn(undefined, linked)).toEqual([1, 2]);
+	});
+
+	it('takes the place of its first card, beside the others', () => {
+		const at = (day: number) => ({ updatedAt: `2026-12-${day}T10:00:00Z` });
+		const linked = [on('main', 1, at(10)), on(1, 2, at(22)), on('main', 9, at(21))];
+		const unread = link(7, null);
+		expect(drawn(undefined, [...linked.map((it) => linkTo(it)), unread])).toEqual([[2, 1], 9, 7]);
+	});
+
+	it('draws a second PR on the same one as a fork, down to the one it sits on', () => {
+		const linked = [on('main', 1), on(1, 2), on(1, 3), on(3, 4)].map((it, i) =>
+			linkTo({ ...it, updatedAt: `2026-12-${20 - i}T10:00:00Z` }),
+		);
+		const { rows } = onlyStack(undefined, linked);
+		expect(rows.map((row) => [row.card.pr.number, row.lane, row.onto])).toEqual([
+			[2, 0, null],
+			[4, 1, null],
+			[3, 1, 1],
+			[1, 0, null],
+		]);
+		expect(rows.map((row) => row.lines)).toEqual([
+			[],
+			[{ lane: 1, from: 'mark', to: 'bottom', into: null }],
+			[
+				{ lane: 1, from: 'top', to: 'mark', into: null },
+				{ lane: 1, from: 'mark', to: 'bottom', into: 0 },
+			],
+			[],
+		]);
+	});
+
+	it("passes one fork's line by the next one", () => {
+		const linked = [on('main', 1), on(1, 2), on(1, 3), on(1, 4)].map((it) => linkTo(it));
+		const { rows } = onlyStack(undefined, linked);
+		expect(rows.map((row) => row.lane)).toEqual([0, 1, 2, 0]);
+		expect(rows[2]?.lines).toEqual([
+			{ lane: 1, from: 'top', to: 'bottom', into: 0 },
+			{ lane: 2, from: 'mark', to: 'bottom', into: 0 },
+		]);
+	});
+
+	it("opens the PR on the checkout's branch, or else the top one of the session's", () => {
+		const [one, two, three] = [on('main', 1), on(1, 2), on(2, 3)];
+		const stack = forgeStack(three, two, one);
+		const links = [linkTo(two, stack), linkTo(one, stack)];
+		expect(onlyStack({ ...answer([one]), stacks: [stack] }, links).openUrl).toBe(one.url);
+		expect(onlyStack(undefined, links).openUrl).toBe(two.url);
+	});
+});
+
+describe('linkedInStack', () => {
+	it('counts the linked ones only when some are and some are not', () => {
+		const [one, two] = [on('main', 1), on(1, 2)];
+		const stack = forgeStack(two, one);
+		expect(linkedInStack(onlyStack(undefined, [linkTo(one, stack)]))).toBe(1);
+		expect(
+			linkedInStack(
+				onlyStack(
+					undefined,
+					[one, two].map((it) => linkTo(it)),
+				),
+			),
+		).toBeNull();
+		expect(linkedInStack(onlyStack({ ...answer([one]), stacks: [stack] }, []))).toBeNull();
+	});
+});
+
 describe('tabMark', () => {
+	const mark = (first: Partial<PullRequest>) => tabMark(entries(answer([pr(first)]), [])[0]);
+
 	it('is the checks of a PR while it is open', () => {
-		expect(tabMark(pr({ rollup: 'failure' }))).toBe('failure');
-		expect(tabMark(pr({ rollup: 'pending', isDraft: true }))).toBe('pending');
+		expect(mark({ rollup: 'failure' })).toBe('failure');
+		expect(mark({ rollup: 'pending', isDraft: true })).toBe('pending');
 	});
 
 	it('marks an open PR that has no checks', () => {
-		expect(tabMark(pr({ rollup: 'none' }))).toBe('noChecks');
+		expect(mark({ rollup: 'none' })).toBe('noChecks');
 	});
 
 	it('is how the PR ended once it is no longer open, whatever its checks said', () => {
-		expect(tabMark(pr({ state: 'merged', rollup: 'failure' }))).toBe('merged');
-		expect(tabMark(pr({ state: 'closed' }))).toBe('closed');
+		expect(mark({ state: 'merged', rollup: 'failure' })).toBe('merged');
+		expect(mark({ state: 'closed' })).toBe('closed');
 	});
 
 	it('is nothing without a PR', () => {
-		expect(tabMark(null)).toBeNull();
 		expect(tabMark(undefined)).toBeNull();
+		expect(tabMark(entries(undefined, [link(1, null)])[0])).toBeNull();
+	});
+
+	it("is the worst of the session's own PRs in a stack", () => {
+		const one = on('main', 1, { rollup: 'failure' });
+		const two = on(1, 2, { rollup: 'pending' });
+		const three = on(2, 3, { rollup: 'success' });
+		const stack = forgeStack(three, two, one);
+		const of = (...own: PullRequest[]) =>
+			tabMark(
+				entries(
+					undefined,
+					own.map((it) => linkTo(it, stack)),
+				)[0],
+			);
+		expect(of(three, two, one)).toBe('failure');
+		expect(of(three, two)).toBe('pending');
+		expect(of(three)).toBe('success');
+	});
+
+	it('forgets the merged ones of a stack until all of its own are', () => {
+		const merged = on('main', 1, { state: 'merged' });
+		const open = on(1, 2);
+		const stack = forgeStack(open, merged);
+		const of = (...own: PullRequest[]) =>
+			tabMark(
+				entries(
+					undefined,
+					own.map((it) => linkTo(it, stack)),
+				)[0],
+			);
+		expect(of(open, merged)).toBe('success');
+		expect(of(merged)).toBe('merged');
 	});
 });
 
@@ -182,6 +383,13 @@ describe('linkedPollInterval', () => {
 	it('asks about one that could not be read only with the tab in front', () => {
 		expect(linkedPollInterval([link(1, null)], true)).toBe(PR_POLL_MS);
 		expect(linkedPollInterval([link(1, null)], false)).toBe(false);
+	});
+
+	it('asks about a settled one while the rest of its stack is open and in front', () => {
+		const merged = on('main', 1, { state: 'merged' });
+		const linked = [linkTo(merged, forgeStack(on(1, 2), merged))];
+		expect(linkedPollInterval(linked, true)).toBe(PR_POLL_MS);
+		expect(linkedPollInterval(linked, false)).toBe(false);
 	});
 
 	it('never asks about settled ones, or none', () => {
