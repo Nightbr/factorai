@@ -257,6 +257,7 @@ describe('prefsToSave', () => {
 		notifyKinds: {},
 		showPullRequests: true,
 		showUsage: true,
+		usageDisplay: 'percentage',
 		dictationEnabled: true,
 		dictationModel: 'parakeet',
 		dictationLanguage: null,
