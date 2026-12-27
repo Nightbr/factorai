@@ -61,6 +61,11 @@ jobs:
       # by drawing it as binary. See the `quality-gate` skill.
       - run: pnpm bytes:check
 
+      # Two branches that each take the next ADR number merge without a
+      # conflict, and main keeps both. This run is of the merged tree, so the
+      # second of them fails here before it lands.
+      - run: pnpm adr:check
+
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
