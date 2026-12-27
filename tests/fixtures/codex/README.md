@@ -15,3 +15,6 @@ literals. `specs/05-features.md` § F30 cites what each fact changed.
 [CLI 0.179.0](0.179.0/) adds five threads and the title sequences with
 and without the spinner. The nested directory keeps the original
 0.155.1 store independent of the new one.
+
+[CLI 0.180.0](0.180.0/) adds one thread whose first turn the human
+interrupted, with the records that end each turn.

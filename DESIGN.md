@@ -773,8 +773,17 @@ secondary fill, a hairline border, the card radius. It carries no name and no
 glyph. A 20px row under it holds its copy action and its date and time in 12px
 muted, shown on hover or keyboard focus. The row is always there, so nothing
 moves when it shows. Its images sit above the text in 176 by 112px frames, whole and
-uncropped, with a hairline border on the background. Agent prose sits directly on the ground, with the
-agent mark and a 12px name and time. The name appears once a turn.
+uncropped, with a hairline border on the background. Agent prose sits directly on the ground.
+A 20px header names the agent once a turn: its mark, a 12px medium name, the
+time it started in muted, then a middle dot and the turn's state in 12px, with
+figures of one width so a running clock does not move its own words. A state
+that is still true, working or waiting, takes the foreground. One that is over
+is muted. When the turn has something folded, that state is a quiet control
+with a 12px chevron after its words, pointing right when the turn is folded and
+down when it is open. The fold has no transition. A 16px row under a reply
+holds its copy action and its time in 12px muted, shown on hover or keyboard
+focus. Like the human's, the row is always there, so nothing moves when it
+shows and it covers none of the reply.
 
 A tool call is a 28px row with no frame, directly on the ground: chevron, 14px
 glyph, verb, target. The verb is muted and the target takes the secondary

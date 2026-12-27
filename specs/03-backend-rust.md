@@ -245,11 +245,19 @@ mark_session_viewed(activity: UnreadSession) -> bool
 get_session_tail(session_id: String, limit: usize) -> SessionPage
 // F3. before is an exclusive byte boundary, absent for the latest page.
 // ChatPage carries chronological rows and an optional earlier boundary.
-// Row kinds are user, assistant, call, result and notice (an interruption, or
-// the summary of a background task's notification). A result with no callId is
+// Row kinds are user, assistant, call, result, notice (an interruption, or
+// the summary of a background task's notification) and end. A result with no callId is
 // what the human's own command printed. task is on a background task's notice:
 // completed, failed, stopped, or update for one that has not ended.
 // Claude's queued_command attachments, from the human or a task, are rows too.
+// An end row is where a turn ended (ADR-0111), with no text. It comes from
+// Claude Code's turn_duration record or from Codex's task_complete for a root
+// turn, with durationMs as the CLI counted it. An interruption gives its notice
+// and an end with interrupted set and no duration: Claude Code's interruption
+// record gives both, Codex's <turn_aborted> message gives the notice, in the
+// user's role or the developer's, and its turn_aborted event for a root turn
+// the human interrupted gives the end. An end is not a message: it does not
+// count towards a page's 24.
 // Surface public text blocks only. On user rows and results, imageCount counts
 // the images the transcript holds, which leave no placeholder in the text. A
 // user row can be images alone, with no text. Never return the image contents
