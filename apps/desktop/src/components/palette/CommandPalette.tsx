@@ -25,6 +25,7 @@ import {
 	type LucideIcon,
 	MessageSquarePlus,
 	Mic,
+	MoveHorizontal,
 	PanelLeft,
 	PanelRight,
 	Power,
@@ -67,6 +68,7 @@ const ACTION_ICONS: Partial<Record<ShortcutAction, LucideIcon>> = {
 	goToRoutines: ClockFading,
 	dictate: Mic,
 	switchTheme: SunMoon,
+	switchChatWidth: MoveHorizontal,
 	openSettings: Settings,
 	quit: Power,
 };

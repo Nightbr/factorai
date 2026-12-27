@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
 	FOO_ID,
 	chatRow as row,
@@ -219,6 +219,78 @@ test('@smoke earlier messages join the conversation and keep the reader in place
 	await expect(chat.getByRole('alert')).toHaveCount(0);
 	await expect(chat.getByText('Loading earlier messages…')).toHaveCount(0);
 	await expect(chat.getByRole('article')).toHaveCount(70);
+});
+
+test('@smoke Chat is boxed until Expanded is chosen, and stays at the latest reply across the switch', async ({
+	page,
+}) => {
+	// Replies that wrap, so the conversation is a different height at each width.
+	const prose = 'The filter runs once for each keystroke and keeps its order. '.repeat(24);
+	await start(page, {
+		...fixture(),
+		chatPages: {
+			[session]: {
+				before: null,
+				skipped: false,
+				rows: Array.from({ length: 12 }, (_, i) =>
+					row(`${i}`, 'assistant', `Reply ${i}. ${prose}`),
+				),
+			},
+		},
+	});
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	const column = chat.locator(':scope > div');
+	const field = page.getByRole('textbox', { name: 'Message' }).locator('..');
+	const box = (target: Locator) =>
+		target.evaluate((el) => {
+			const { left, width } = el.getBoundingClientRect();
+			// `clientWidth` leaves out a scrollbar that takes room, where there is one.
+			return { left, width, inner: el.clientWidth };
+		});
+	const fromLatest = () => chat.evaluate((el) => el.scrollHeight - el.scrollTop - el.clientHeight);
+	const switchWidth = async () => {
+		await page.getByTestId('sidebar-search').click();
+		await page.getByTestId('palette-input').fill('chat width');
+		await page.getByTestId('palette-action-switchChatWidth').click();
+	};
+	const expectBoxed = async () => {
+		await expect.poll(async () => (await box(column)).width).toBeCloseTo(768, 0);
+		expect((await box(field)).width).toBeCloseTo(768, 0);
+	};
+	const expectExpanded = async () => {
+		const pane = await box(chat);
+		await expect.poll(async () => (await box(column)).width).toBeCloseTo(pane.inner - 48, 0);
+		expect((await box(column)).left).toBeCloseTo(pane.left + 24, 0);
+		// The composer keeps the conversation's margin on both sides.
+		const composer = await box(field);
+		expect(composer.left).toBeCloseTo(pane.left + 24, 0);
+		expect(composer.width).toBeCloseTo(pane.width - 48, 0);
+	};
+
+	// The pane is wide enough for the two widths to differ.
+	expect((await box(chat)).width).toBeGreaterThan(768 + 48 + 24);
+	await expectBoxed();
+	await expect.poll(fromLatest).toBeLessThan(2);
+
+	await switchWidth();
+	await expectExpanded();
+	await expect.poll(fromLatest).toBeLessThan(2);
+
+	// Back to the narrower column every line wraps again and the conversation
+	// grows, under a reader who was following it. The pane's own observer
+	// follows: the margin is part of the box it watches.
+	await switchWidth();
+	await expectBoxed();
+	await expect.poll(fromLatest).toBeLessThan(2);
+	await expect(chat.getByText('Reply 11.', { exact: false })).toBeInViewport();
+
+	// The palette saves what it switches.
+	await switchWidth();
+	await expectExpanded();
+	await page.reload();
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	await showView(page, 'Chat');
+	await expectExpanded();
 });
 
 test('@smoke Chat colours code like the viewer and copies it unchanged', async ({ page }) => {

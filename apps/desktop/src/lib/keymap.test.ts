@@ -369,6 +369,7 @@ describe('the palette reads the same registry (F32, ADR-0087)', () => {
 			'goToRoutines',
 			'dictate',
 			'switchTheme',
+			'switchChatWidth',
 			'openSettings',
 			'quit',
 		]);
@@ -398,6 +399,7 @@ describe('the palette reads the same registry (F32, ADR-0087)', () => {
 			'addProject',
 			'goToRoutines',
 			'switchTheme',
+			'switchChatWidth',
 		] as const) {
 			expect(keymap[action]).toBeNull();
 		}
