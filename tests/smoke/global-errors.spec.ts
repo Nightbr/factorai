@@ -91,6 +91,37 @@ test.describe('window-level errors', () => {
 		await expect(page.locator(REPORTS)).toHaveCount(0);
 	});
 
+	test('@smoke a resize the browser put off to the next frame is not reported', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/');
+		await expect(page.locator('aside').getByText('foo')).toBeVisible();
+
+		// The browser's own notice, not a copy of it: an observer that resizes what
+		// it observes is all it takes.
+		const messages = await page.evaluate(async () => {
+			const seen: string[] = [];
+			window.addEventListener('error', (e) => seen.push(e.message));
+			const box = document.createElement('div');
+			box.style.width = '100px';
+			document.body.append(box);
+			let grown = 0;
+			new ResizeObserver(() => {
+				if (grown < 3) box.style.width = `${100 + ++grown}px`;
+			}).observe(box);
+			while (box.offsetWidth < 103) await new Promise(requestAnimationFrame);
+			await new Promise(requestAnimationFrame);
+			return seen;
+		});
+		expect(messages).toContain('ResizeObserver loop completed with undelivered notifications.');
+
+		// An error raised after it is the only one on screen.
+		await rejectUncaught(page, 'something actually broke');
+		await expect(page.locator(REPORTS)).toHaveCount(1);
+		await expect(page.locator(REPORTS)).toContainText('something actually broke');
+	});
+
 	test('@smoke a real rejection is a toast, and the app is still there', async ({
 		page,
 		context,
