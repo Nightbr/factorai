@@ -1203,12 +1203,7 @@ impl TerminalManager {
 				let h = entry.value();
 				let (status, attention, signal, prompt_ready) = {
 					let live = h.status.lock();
-					(
-						live.status,
-						live.source.attention(),
-						live.source.signal(),
-						live.chat_ready(),
-					)
+					(live.status, live.source.attention(), live.source.signal(), live.chat_ready())
 				};
 				TerminalStatusDto {
 					id: entry.key().clone(),
@@ -2595,12 +2590,7 @@ fn transition_status(
 		if !current.update(source, evidence, sample) {
 			return;
 		}
-		(
-			current.status,
-			current.source.attention(),
-			current.source.signal(),
-			current.chat_ready(),
-		)
+		(current.status, current.source.attention(), current.source.signal(), current.chat_ready())
 	};
 	let last_activity = handle.last_activity.load(Ordering::Relaxed);
 	(on_status)(TerminalStatusEvent {
