@@ -17,10 +17,9 @@ paths:
   it there too. The smoke lane reaches them through a `page.route()` intercept
   rather than `apps/desktop/public/`, which Vite copies verbatim into the
   shipped `.app` and `.AppImage`.
-- **`pnpm e2e` and `pnpm dev` both want port 1420**, and
-  `webServer.reuseExistingServer` is on outside CI — running the suite while the
-  app is open attaches Playwright to the *app's* vite and every test times out at
-  30s. Set `PLAYWRIGHT_PORT=1421` to run alongside a dev app.
+- **`pnpm e2e` serves the renderer on a port of this checkout's own**, read off
+  its path in `playwright.config.ts`. It runs beside `pnpm dev` and beside
+  another worktree's suite as it is. `PLAYWRIGHT_PORT` overrides the port.
 - **A test that waits thirty seconds for a control that is always there is
   usually the network, not the selector.** Chromium aborts in-flight requests
   with `net::ERR_NETWORK_CHANGED` on any netlink event, and docker or tailscale
