@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { classify, describeError, isCancellation, isDisposedDiff, originOf } from './globalErrors';
+import {
+	classify,
+	describeError,
+	isCancellation,
+	isDisposedDiff,
+	isResizeNotice,
+	originOf,
+} from './globalErrors';
 
 /** Exactly what Monaco constructs: `new CancellationError()` sets both `name`
  *  and `message` to `Canceled`. Rebuilt here rather than imported, because
@@ -51,7 +58,30 @@ describe('isDisposedDiff', () => {
 	});
 });
 
+/** The whole of what the browser gives: a message, and no error with it. */
+const RESIZE_NOTICE = 'ResizeObserver loop completed with undelivered notifications.';
+
+describe('isResizeNotice', () => {
+	it('recognises the notice the browser raises by itself', () => {
+		expect(isResizeNotice(RESIZE_NOTICE)).toBe(true);
+	});
+
+	it('is that notice alone, so an error out of an observer still reaches the screen', () => {
+		expect(isResizeNotice(new Error(RESIZE_NOTICE))).toBe(false);
+		expect(isResizeNotice('ResizeObserver is not defined')).toBe(false);
+		expect(isResizeNotice(undefined)).toBe(false);
+	});
+});
+
 describe('classify', () => {
+	it('ignores a resize the browser put off to the next frame', () => {
+		for (const mounted of [true, false]) {
+			const d = classify(RESIZE_NOTICE, mounted);
+			expect(d.kind).toBe('ignore');
+			if (d.kind === 'ignore') expect(d.why).toMatch(/next frame/);
+		}
+	});
+
 	it('ignores a cancellation whether or not the app is mounted', () => {
 		for (const mounted of [true, false]) {
 			expect(classify(cancellationError(), mounted).kind).toBe('ignore');

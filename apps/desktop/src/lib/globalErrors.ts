@@ -62,6 +62,23 @@ export function isDisposedDiff(err: unknown): boolean {
 	return err instanceof Error && err.message === 'no diff result available';
 }
 
+/**
+ * **Not a failure of anything** (added 2026-12-27, reported from an alpha).
+ *
+ * When a `ResizeObserver` callback changes the size of something observed, the
+ * browser delivers what it can in that frame, puts the rest off to the next one,
+ * and says so with an `error` event on window. Nothing was thrown and no
+ * notification is lost. The terminals, the panel's tab strip, Monaco and Radix's
+ * poppers all measure themselves this way, so any of them can raise it.
+ *
+ * There is no `Error` in the event, only this message, so a string is what is
+ * matched: an error thrown *out of* an observer's callback still reaches the
+ * screen.
+ */
+export function isResizeNotice(err: unknown): boolean {
+	return err === 'ResizeObserver loop completed with undelivered notifications.';
+}
+
 /** How many `cause`s deep a description goes. A cause can be its own. */
 const MAX_CAUSES = 5;
 
@@ -112,6 +129,9 @@ export function classify(err: unknown, mounted: boolean): ErrorDisposition {
 	}
 	if (isDisposedDiff(err)) {
 		return { kind: 'ignore', why: 'a diff editor was disposed while its diff was computing' };
+	}
+	if (isResizeNotice(err)) {
+		return { kind: 'ignore', why: 'the browser put a resize off to the next frame' };
 	}
 	// A failed resource load (an `<img>`, a stylesheet) also fires `error` on
 	// window, as a plain Event carrying neither `error` nor `message`. Reporting

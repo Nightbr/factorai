@@ -3934,6 +3934,13 @@ the design:
   benign teardown put a card on screen. Matched on the **exact** message, for
   the reason the three-field match above exists: a worker failure that is not
   this one must still surface.
+- **A resize put off to the next frame → ignored** (added 2026-12-27, reported
+  from an alpha). A `ResizeObserver` callback that changes the size of something
+  observed makes the browser deliver the rest one frame later, and it says so with
+  an `error` event: "ResizeObserver loop completed with undelivered
+  notifications." Nothing was thrown and nothing is lost. The event carries that
+  message and no `Error`, so the exact **string** is what is matched, and an error
+  thrown out of an observer's callback still surfaces.
 - **Anything else, app already rendered → non-destructive.** A toast
   (`reportUnexpected` in `lib/errorToast`), plus `console.error`: "Unexpected
   error", one line of it, and **Copy details** for the stack and the build. It
