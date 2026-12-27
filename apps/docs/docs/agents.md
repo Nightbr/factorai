@@ -44,6 +44,7 @@ terminal under that profile with the login command typed: press Enter to run it.
 
 factorai asks the agent's own command-line tool. It sends no prompt and uses none of the plan. An
 API key has no plan limits, so it has no entry. To turn it off: **Settings → Agents → Show usage**.
+Under it, **Show usage as** swaps the figure for a circle that fills around each mark.
 
 ## Which agent a project runs
 

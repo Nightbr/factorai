@@ -42,6 +42,7 @@ const SAVED: SettingsValues = {
 	defaultTracker: null,
 	showPullRequests: true,
 	showUsage: true,
+	usageDisplay: 'percentage',
 	dictationEnabled: true,
 	dictationModel: 'parakeet',
 	dictationLanguage: null,
@@ -108,6 +109,7 @@ describe('dirtySections', () => {
 			else if (key === 'theme') draft.theme = 'light';
 			else if (key === 'chatWidth') draft.chatWidth = 'expanded';
 			else if (key === 'defaultSessionView') draft.defaultSessionView = 'chat';
+			else if (key === 'usageDisplay') draft.usageDisplay = 'circle';
 			else if (key === 'notifyKinds') draft.notifyKinds = { 'session-exited': false };
 			else if (key === 'dictationModel') draft.dictationModel = 'whisper';
 			else if (key === 'dictationLanguage') draft.dictationLanguage = 'ja';
@@ -255,6 +257,7 @@ describe('prefsToSave', () => {
 		notifyKinds: {},
 		showPullRequests: true,
 		showUsage: true,
+		usageDisplay: 'percentage',
 		dictationEnabled: true,
 		dictationModel: 'parakeet',
 		dictationLanguage: null,

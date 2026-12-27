@@ -1,5 +1,14 @@
 import type { AgentId, ClaudeCliStatus, SettingKey } from '@factorai/types';
-import { Input, SettingRow, Switch } from '@factorai/ui';
+import {
+	Input,
+	Select,
+	SelectContent,
+	SelectItem,
+	SelectTrigger,
+	SelectValue,
+	SettingRow,
+	Switch,
+} from '@factorai/ui';
 import { useQueries } from '@tanstack/react-query';
 import { Check, ChevronRight, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
@@ -9,6 +18,7 @@ import { queryKeys } from '@lib/queryKeys';
 import { binaryOverride } from '@lib/settingsDraft';
 import { cmd } from '@lib/tauri';
 import { binaryPathExample } from '@lib/wsl';
+import type { Prefs } from '@store/prefsStore';
 
 /** One probed path and what came back, so a stale answer can never be shown
  *  against a path you have since edited. */
@@ -40,6 +50,8 @@ interface AgentsSectionProps {
 	onProbed: (agent: AgentId, probe: BinaryProbe | null) => void;
 	showUsage: boolean;
 	onShowUsage: (show: boolean) => void;
+	usageDisplay: Prefs['usageDisplay'];
+	onUsageDisplay: (display: Prefs['usageDisplay']) => void;
 }
 
 /**
@@ -48,7 +60,7 @@ interface AgentsSectionProps {
  * One card per agent in the registry, each the Claude section as it was —
  * the read-only detected row reports the **effective** binary, override
  * included, so this page and the spawn path can never name different ones.
- * **Only the binaries, and whether to show their usage** (F36). Which agent a
+ * **Only the binaries, and how to show their usage** (F36). Which agent a
  * project runs is a property of its
  * profile (ADR-0061), so that choice lives in the Profiles section and the
  * project menu, not here.
@@ -60,6 +72,8 @@ export function AgentsSection({
 	onProbed,
 	showUsage,
 	onShowUsage,
+	usageDisplay,
+	onUsageDisplay,
 }: AgentsSectionProps) {
 	const detected = useQueries({
 		queries: AGENTS.map(({ id }) => ({
@@ -99,6 +113,25 @@ export function AgentsSection({
 					checked={showUsage}
 					onCheckedChange={onShowUsage}
 				/>
+			</SettingRow>
+			<SettingRow
+				label="Show usage as"
+				htmlFor="settings-usage-display"
+				description="A circle fills around each agent's mark. Its percentage is in the tooltip, and in the card a click opens."
+			>
+				<Select
+					value={usageDisplay}
+					disabled={!showUsage}
+					onValueChange={(v) => onUsageDisplay(v === 'circle' ? 'circle' : 'percentage')}
+				>
+					<SelectTrigger id="settings-usage-display" className="w-32">
+						<SelectValue />
+					</SelectTrigger>
+					<SelectContent>
+						<SelectItem value="percentage">Percentage</SelectItem>
+						<SelectItem value="circle">Circle</SelectItem>
+					</SelectContent>
+				</Select>
 			</SettingRow>
 		</div>
 	);

@@ -9200,6 +9200,12 @@ agent's default profile for the other agent, and when no project is open.
 While the first answer is on its way, the mark is there alone. With no entry to
 show, the sidebar has no footer.
 
+**As circles**, a ring around the mark takes the figure's place: it fills with the
+same percentage and turns red at the same 90%. The figure stays in the tooltip, in
+the button's label and in the popover. A profile that is signed out or could not be
+read looks the same in both. Before the first answer the ring's room is there,
+empty.
+
 **A click opens a popover** with every profile, by agent: each of its limits with
 the percentage, a bar and the time it starts over. A profile without plan limits
 says so. The header has **Refresh usage**.
@@ -9246,8 +9252,9 @@ Its tooltip has each agent's figure, and it is red when one of them is.
 - on **Refresh usage**.
 
 **Settings, Agents, Show usage** is on by default. Off, the footer is gone and no
-CLI is started to ask. What was saved for the charts stays. It is a renderer
-preference (ADR-0013).
+CLI is started to ask. What was saved for the charts stays. **Show usage as**,
+under it, is **Percentage** by default or **Circle**, and disabled while the usage
+is off. Both are renderer preferences (ADR-0013).
 
 **Out of scope:** tokens and cost, a split by project, session, model or skill,
 past percentages from Codex's transcripts, and a notification when a limit is
