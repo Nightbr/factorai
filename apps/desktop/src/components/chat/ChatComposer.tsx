@@ -14,6 +14,7 @@ import { reasonOf } from '@lib/errors';
 import { agentName } from '@lib/agents';
 import { requestText } from '@lib/sessionIndicator';
 import { emptyDraft, useChatStore } from '@store/chatStore';
+import { usePrefsStore } from '@store/prefsStore';
 import { type LiveTerminal, useTerminalStore } from '@store/terminalStore';
 
 function blockedReason(live?: LiveTerminal) {
@@ -42,6 +43,7 @@ export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Pr
 	const draft = useChatStore((s) => s.drafts[sessionId] ?? emptyDraft);
 	const edit = useChatStore((s) => s.edit);
 	const live = useTerminalStore((s) => s.bySession[sessionId]);
+	const expanded = usePrefsStore((s) => s.chatWidth === 'expanded');
 	const reason = blockedReason(live);
 	const files = useFileSuggestions(sessionId, root, field, draft.text);
 	const skills = useSkillSuggestions({
@@ -124,7 +126,13 @@ export function ChatComposer({ sessionId, session, agent, onTerminal, root }: Pr
 		field.current?.focus();
 	}
 	return (
-		<div className="@container mx-auto w-full max-w-[49.5rem] shrink-0 p-3 pt-1.5">
+		<div
+			className={cn(
+				'@container mx-auto w-full shrink-0 pb-3 pt-1.5',
+				// The conversation's measure in both widths: its column and its margin.
+				expanded ? 'px-6' : 'max-w-[49.5rem] px-3',
+			)}
+		>
 			{dictation.notice}
 			{(reason || draft.error) && (
 				<div className="mb-1.5 flex min-h-7 items-center gap-2 px-1 text-xs">

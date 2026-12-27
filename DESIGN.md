@@ -757,7 +757,10 @@ readable in history without leaving live controls on an old question.
 One 24px select in the session header switches between Terminal and Chat. It
 shows the current view's glyph and name, and only the glyph when the viewer
 narrows the session. Centre a reading column
-up to 48rem wide on the terminal ground. A human message takes a muted
+up to 48rem wide on the terminal ground. That is the Boxed width, and the
+default. Expanded drops the cap: the conversation takes the session pane inside
+a 24px margin on each side, and nothing in it keeps a measure of its own.
+A human message takes a muted
 secondary fill. Its images sit above the text in 176 by 112px frames, whole and
 uncropped, with a hairline border on the background. Agent prose sits directly on the ground, with the
 agent mark and a 12px name and time. The name appears once a turn.
@@ -789,7 +792,7 @@ Colour the sample with the file viewer's syntax theme, so code reads the same
 in both places. A diff takes the git hues on its text, with no tinted lines.
 Truncate branch, profile and checkout names before session controls.
 Keep the composer on the same measure below
-the scroll region, with a single focus ring around the field and its
+the scroll region, at either width, with a single focus ring around the field and its
 actions. The `@` and `/` lookups open one popover above it, with a 12px header
 that names the list and its key. A file is a one-line row. A skill has its name
 in medium weight with a muted argument hint and source, over one muted 12px line
