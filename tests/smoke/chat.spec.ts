@@ -64,6 +64,9 @@ function longFixture() {
 /** The header's view select. Its name is part of the one in Settings. */
 const view = (page: Page) => page.getByRole('combobox', { name: 'Session view', exact: true });
 
+/** Why the composer cannot send, in the line above it. */
+const reason = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
+
 async function showView(page: Page, name: 'Terminal' | 'Chat') {
 	await view(page).click();
 	await page.getByRole('option', { name, exact: true }).click();
@@ -426,7 +429,10 @@ test('@smoke Chat holds a draft during approval and sends once when the CLI is r
 	await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeDisabled();
 	await field.press('Enter');
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
-	await page.getByText('Open Terminal', { exact: true }).click();
+	// The reason shows above the composer. The header's select is the way to Terminal.
+	await expect(reason(page, 'Permission needed')).toBeVisible();
+	await expect(page.getByRole('button', { name: 'Open Terminal' })).toHaveCount(0);
+	await showView(page, 'Terminal');
 	await showView(page, 'Chat');
 	await expect(field).toHaveValue('Read this\nand explain');
 	await status(page);
@@ -1610,7 +1616,7 @@ test('@smoke Chat and Terminal remain reachable beside a long branch, checkout a
 	await expect(page.getByTestId('session-branch')).toContainText(branch);
 	await showView(page, 'Chat');
 	await status(page, 'permission');
-	await expect(page.getByRole('button', { name: 'Open Terminal' })).toBeVisible();
+	await expect(reason(page, 'Permission needed')).toBeVisible();
 	const header = page.locator('main > header');
 	expect(await header.evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1);
 	await expect(view(page)).toBeInViewport({ ratio: 1 });
