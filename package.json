@@ -22,6 +22,7 @@
 		"docs:shots": "playwright test --config playwright.shots.config.ts"
 	},
 	"devDependencies": {
+		"@factorai/types": "workspace:*",
 		"@playwright/test": "1.60.0",
 		"@types/node": "22.13.4",
 		"knip": "5.38.2",
