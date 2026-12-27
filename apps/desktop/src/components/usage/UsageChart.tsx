@@ -5,7 +5,14 @@ import { type PointerEvent, useCallback, useState } from 'react';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { isNearlyUsed, limitName } from '@lib/usage';
-import { momentText, paceText, percentAt, periodPath, progress } from '@lib/usageHistory';
+import {
+	momentText,
+	paceText,
+	percentAt,
+	periodEnds,
+	periodPath,
+	progress,
+} from '@lib/usageHistory';
 import { usePrefsStore } from '@store/prefsStore';
 
 /** The plot, in the pixels it has in the popover. */
@@ -43,7 +50,11 @@ export function UsageChart({
 	const current = periods.at(-1);
 	const span = { startsAt: limit.resetsAt - windowMinutes * 60_000, resetsAt: limit.resetsAt };
 	const now = new Date();
-	const pace = current && paceText(current, clock24, now);
+	const [start, reset] = periodEnds(span, clock24, now);
+	const sentence =
+		into === undefined
+			? current && paceText(current, clock24, now)
+			: momentText(span, into, clock24, now);
 
 	/** The answer nearest to the pointer, whichever period it is from. */
 	function follow(e: PointerEvent<SVGSVGElement>) {
@@ -56,7 +67,9 @@ export function UsageChart({
 
 	return (
 		<figure ref={reveal} data-testid="usage-chart" className="mt-2 mb-3 space-y-1 text-xs">
-			{pace && <figcaption>{pace}</figcaption>}
+			{/* There when it is empty too: nothing moves under the pointer, and the
+			    chart has its height before the history is read. */}
+			<figcaption className="min-h-4">{sentence}</figcaption>
 			<svg
 				role="img"
 				aria-label={summary(limit, current, past)}
@@ -89,14 +102,14 @@ export function UsageChart({
 				{current && <Current period={current} nearlyUsed={isNearlyUsed(limit)} />}
 			</svg>
 			<div className="flex justify-between text-muted-foreground">
-				<span>{momentText(span, 0, clock24, now)}</span>
-				<span>{momentText(span, 1, clock24, now)}</span>
+				<span>{start}</span>
+				<span>{reset}</span>
 			</div>
 			<div className="flex min-h-4 gap-3 text-muted-foreground" data-testid="usage-chart-legend">
 				{history.isError && 'Could not read what was used before.'}
 				{current && (
 					<Key className={isNearlyUsed(limit) ? 'bg-destructive' : 'bg-foreground'}>
-						{into === undefined ? 'This period' : reading(current, into, clock24, now)}
+						{into === undefined ? 'This period' : reading(current, into)}
 					</Key>
 				)}
 				{past.length > 0 && (
@@ -137,10 +150,9 @@ function Key({ className, children }: { className: string; children: string }) {
 	);
 }
 
-function reading(period: UsagePeriod, into: number, clock24: boolean, now: Date): string {
+function reading(period: UsagePeriod, into: number): string {
 	const percent = percentAt(period, into);
-	const when = momentText(period, into, clock24, now);
-	return percent === undefined ? when : `${when} ${percent}%`;
+	return percent === undefined ? 'None' : `${percent}%`;
 }
 
 /** The latest first. */

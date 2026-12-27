@@ -51,6 +51,7 @@ import type {
 	LinkedPullRequest,
 	PullRequest,
 	PullRequests,
+	UsagePeriod,
 } from '@factorai/types';
 import { readFile } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
@@ -96,6 +97,10 @@ export interface TestFixture {
 	 *  the reason it could not say. A profile not named here has no plan limits,
 	 *  so the sidebar has no footer. */
 	usage?: Record<string, AgentUsage | string>;
+	/** What was saved of a limit (F36), oldest period first: by
+	 *  `<profile>:<minutes>`, and `:<scope>` for a limit that has one. A limit not
+	 *  named here has nothing saved. */
+	usageHistory?: Record<string, UsagePeriod[]>;
 	/** Fires the runner has decided on and nothing has started yet (F22,
 	 *  ADR-0030) — what `routine_pending_fires` answers on mount. The launch-time
 	 *  catch-up fire arrives this way and no other: a `routine:fire` event emitted

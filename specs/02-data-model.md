@@ -848,7 +848,8 @@ each time. A row follows its session and goes with it, as an issue's link does.
 **A row is a percentage and the time it stood for** (ADR-0113), so an unchanged
 answer makes the last row longer. Two rows are in one period when their
 `resets_at` are less than half a window apart: a CLI moves it by seconds. Each
-write drops the rows that ended over five windows ago, which is what a chart draws.
+write keeps the rows of the limit's last five periods, which is what a chart draws,
+and drops a limit that no answer has had for 90 days.
 
 ### `project_trackers` — a project's own issue tracker (migration 0026, F34)
 

@@ -48,8 +48,21 @@ export function paceText(period: UsagePeriod, clock24: boolean, now: Date): stri
 
 const WEEK = 7 * 24 * 60 * 60_000;
 
-/** A moment of a period, on its own: `Today 14:40`, `Tue 20:00`, and a date in a
- *  period in which a weekday comes back. */
+/** When a period starts and when the limit starts over, for the two ends of the
+ *  chart: `Today 15:20`, and a date from a week up, whose ends are one weekday. */
+export function periodEnds(
+	{ startsAt, resetsAt }: PeriodSpan,
+	clock24: boolean,
+	now: Date,
+): [start: string, reset: string] {
+	const byDate = resetsAt - startsAt >= WEEK;
+	const text = (at: number) =>
+		byDate ? formatStamp(new Date(at), clock24) : formatFireTime(new Date(at), now, clock24);
+	return [text(startsAt), text(resetsAt)];
+}
+
+/** A moment of a period: `Today 14:40`, `Tue 20:00`, and a date in a period in
+ *  which a weekday comes back. */
 export function momentText(period: PeriodSpan, into: number, clock24: boolean, now: Date): string {
 	const length = period.resetsAt - period.startsAt;
 	const at = new Date(period.startsAt + into * length);

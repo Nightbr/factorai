@@ -38,8 +38,14 @@ least a whole window later, so half a window is a safe line between the two.
 time, and two limits that nothing tells apart. Mixing two limits in one line would
 be worse than having none.
 
-**Keep what is drawn**, the current period and four past ones. A write drops the
-rest, and a deleted profile takes its rows with it.
+**Keep what is drawn**, the current period and four past ones. They are counted and
+not dated: nobody uses a five-hour limit at night, and Monday's past periods are
+Friday's. A write drops the rest, a deleted profile takes its rows with it, and a
+limit that no answer has had for 90 days goes.
+
+**A period that never started is not a past one.** An unused Codex limit has a new
+reset time in every answer, a whole window later. Asked once a day, it would leave
+an empty period each day.
 
 **The pace is the average since the period started**, not the last hour's. It is
 the question a limit asks, and one busy hour does not make it jump.

@@ -9,8 +9,6 @@
 //! profile makes an empty directory; the CLI fills it and asks the user to log
 //! in on first run.
 
-use tracing::warn;
-
 use crate::runtime::State;
 
 use crate::commands::off_main;
@@ -135,13 +133,7 @@ pub async fn profile_usage(state: State<'_, AppState>, id: String) -> AppResult<
 		std::fs::create_dir_all(&cwd)
 			.map_err(|e| AppError::Process(format!("could not create {}: {e}", cwd.display())))?;
 		let usage = terminals.usage(&profile, &cwd)?;
-		if let AgentUsage::Limits { limits } = &usage {
-			let now = chrono::Utc::now().timestamp_millis();
-			// The answer is good without it. The profile may be gone by now.
-			if let Err(error) = db.with_mut(|c| usage_history::record(c, &id, limits, now)) {
-				warn!(%error, "could not save usage");
-			}
-		}
+		usage_history::save(&db, &id, &usage, chrono::Utc::now().timestamp_millis());
 		Ok(usage)
 	})
 	.await

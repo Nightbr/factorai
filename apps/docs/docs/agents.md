@@ -35,7 +35,11 @@ The foot of the sidebar shows each agent's mark and how much of its plan is used
 closest to its cap. It is the open project's [profile](advanced/profiles) for the agent the project
 runs, and the default profile for the other. It turns red from 90%.
 
-Click it for every profile and every limit, with the time each one starts over. **Sign in** opens a
+Click it for every profile and every limit, with the time each one starts over. Click a limit for its
+chart: this period against the last few, and where the pace leads. factorai saves the figures as it
+gets them, so the chart starts empty and fills in as you work.
+
+**Sign in** opens a
 terminal under that profile with the login command typed: press Enter to run it.
 
 factorai asks the agent's own command-line tool. It sends no prompt and uses none of the plan. An

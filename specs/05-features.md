@@ -9220,10 +9220,12 @@ says so. The header has **Refresh usage**.
 - One sentence says where the pace since the period started leads: "At this pace,
   full on Tue 14:00", or "At this pace, 71% at the reset". It is left out in the
   first tenth of a period, with nothing used and with nothing left.
-- Pointing at the chart reads each line at the nearest answer. Its label for a
-  screen reader has the current percentage and the last one seen in each past
-  period.
-- With no past period yet, it says that they show later.
+- Pointing at the chart reads each line at the nearest answer, and says when that
+  was in the sentence's place.
+- Its label for a screen reader has the current percentage and the last one seen in
+  each past period.
+- With no past period yet, it says that they show later. Past periods are the last
+  that started, however long ago: Codex starts one at its first use.
 - A limit without a length or a reset time has no period, so it has no chart. Nor
   do two limits that the CLI gives no way to tell apart.
 

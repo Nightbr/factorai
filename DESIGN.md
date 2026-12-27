@@ -993,8 +993,9 @@ it opens.
   or red from 90%, with an 8px dot at its last answer. Past ones are 1.5px in the
   muted grey at 60%, all alike: which week is which matters less than whether this
   one stands out. Its sentence is above, in full tone. The start, the reset and a
-  legend are under it, muted, and the legend's words become the figures while the
-  pointer is on the chart.
+  legend are under it, muted. While the pointer is on the chart, the sentence is the
+  moment and the legend's words are the figures. The sentence keeps its line when
+  there is none, so that nothing moves.
 - **The popover** is 320px wide, on the menus' surface and shadow. It is not a
   menu: it holds text, a meter and buttons, so it is announced as a dialog. Its
   footer is a 28px strip with a 12px link to Settings, no louder than the limits.

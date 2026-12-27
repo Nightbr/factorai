@@ -4,15 +4,19 @@
 //! No CLI keeps this for us, so factorai saves each answer it gets. It asks for
 //! none of its own: a period has nothing for the time the app was closed, and
 //! the renderer joins the points there are.
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection};
 use serde::Serialize;
+use tracing::warn;
 
+use crate::db::Db;
 use crate::error::AppResult;
-use crate::services::usage::UsageLimit;
+use crate::services::usage::{AgentUsage, UsageLimit};
 
 /// The current period and four past ones: what is drawn is what is kept.
 const PERIODS: usize = 5;
 const MINUTE: i64 = 60_000;
+/// How long a limit that no answer has any more is kept: 90 days.
+const FORGOTTEN: i64 = 90 * 24 * 60 * MINUTE;
 
 /// One run of a limit, from when it started over to when it does next. Mirrors
 /// `UsagePeriod` in `packages/types`.
@@ -40,32 +44,27 @@ struct Sample {
 	last_at: i64,
 }
 
-impl Sample {
-	const COLUMNS: &'static str = "id, percent, resets_at, first_at, last_at";
-
-	fn from_row(row: &Row) -> rusqlite::Result<Self> {
-		Ok(Self {
-			id: row.get(0)?,
-			percent: row.get(1)?,
-			resets_at: row.get(2)?,
-			first_at: row.get(3)?,
-			last_at: row.get(4)?,
-		})
-	}
-}
-
 /// Whether two answers are about the same period. A CLI moves the reset time by
-/// seconds from one answer to the next, and Codex by minutes while nothing is
-/// used. The next period's is at least a whole window later.
+/// seconds from one answer to the next, and Codex with the clock while nothing
+/// is used. The next period's is at least a whole window later.
 fn same_period(a: i64, b: i64, window: i64) -> bool {
 	(a - b).abs() < window / 2
 }
 
-/// Save an answer that came at `now`, and drop what is too old to be drawn.
+/// Save an answer that came at `now`, when it has limits. The answer is good
+/// without it, so what goes wrong is only logged: its profile may be gone.
+pub fn save(db: &Db, profile_id: &str, usage: &AgentUsage, now: i64) {
+	let AgentUsage::Limits { limits } = usage else { return };
+	if let Err(error) = db.with_mut(|c| record(c, profile_id, limits, now)) {
+		warn!(%error, "could not save usage");
+	}
+}
+
+/// Save each limit, and drop what will not be drawn.
 ///
 /// Left out: a limit without a length or a reset time, which has no period, and
 /// two that nothing tells apart, whose percentages would be mixed.
-pub fn record(
+fn record(
 	conn: &mut Connection,
 	profile_id: &str,
 	limits: &[UsageLimit],
@@ -81,19 +80,8 @@ pub fn record(
 			continue;
 		}
 		let window = i64::from(minutes) * MINUTE;
-		let last = tx
-			.query_row(
-				&format!(
-					"SELECT {} FROM usage_samples
-					 WHERE profile_id = ?1 AND window_minutes = ?2 AND scope IS ?3
-					 ORDER BY last_at DESC, id DESC LIMIT 1",
-					Sample::COLUMNS
-				),
-				params![profile_id, minutes, limit.scope],
-				Sample::from_row,
-			)
-			.optional()?;
-		match last {
+		let scope = limit.scope.as_deref();
+		match samples(&tx, profile_id, minutes, scope)?.last() {
 			Some(last)
 				if last.percent == limit.percent
 					&& same_period(last.resets_at, resets_at, window) =>
@@ -108,15 +96,24 @@ pub fn record(
 					"INSERT INTO usage_samples
 					 (profile_id, window_minutes, scope, percent, resets_at, first_at, last_at)
 					 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?6)",
-					params![profile_id, minutes, limit.scope, limit.percent, resets_at, now],
+					params![profile_id, minutes, scope, limit.percent, resets_at, now],
 				)?;
 			}
 		}
+		// By period and not by age: nobody uses a five-hour limit at night.
+		let all = samples(&tx, profile_id, minutes, scope)?;
+		let ids: Vec<i64> = all.iter().map(|s| s.id).collect();
+		let drawn: Vec<i64> = runs(all, window).iter().flatten().map(|s| s.id).collect();
+		for id in ids.iter().filter(|id| !drawn.contains(id)) {
+			tx.execute("DELETE FROM usage_samples WHERE id = ?1", [id])?;
+		}
 	}
-	// Every limit's, so that one a plan no longer has goes too.
+	// A limit the plan no longer has is in no answer, so only time can say.
 	tx.execute(
-		"DELETE FROM usage_samples WHERE last_at < ?1 - window_minutes * ?2",
-		params![now, PERIODS as i64 * MINUTE],
+		"DELETE FROM usage_samples WHERE (profile_id, window_minutes, ifnull(scope, '')) IN (
+			SELECT profile_id, window_minutes, ifnull(scope, '') FROM usage_samples
+			GROUP BY 1, 2, 3 HAVING MAX(last_at) < ?1)",
+		[now - FORGOTTEN],
 	)?;
 	tx.commit()?;
 	Ok(())
@@ -131,31 +128,58 @@ pub fn periods(
 	scope: Option<&str>,
 ) -> AppResult<Vec<UsagePeriod>> {
 	let window = i64::from(window_minutes) * MINUTE;
-	let mut stmt = conn.prepare(&format!(
-		"SELECT {} FROM usage_samples
+	let runs = runs(samples(conn, profile_id, window_minutes, scope)?, window);
+	Ok(runs.iter().filter_map(|run| period_of(run, window)).collect())
+}
+
+/// All that is saved of one limit, oldest first.
+fn samples(
+	conn: &Connection,
+	profile_id: &str,
+	window_minutes: u32,
+	scope: Option<&str>,
+) -> AppResult<Vec<Sample>> {
+	let mut stmt = conn.prepare(
+		"SELECT id, percent, resets_at, first_at, last_at FROM usage_samples
 		 WHERE profile_id = ?1 AND window_minutes = ?2 AND scope IS ?3
 		 ORDER BY last_at, id",
-		Sample::COLUMNS
-	))?;
-	let samples = stmt
-		.query_map(params![profile_id, window_minutes, scope], Sample::from_row)?
-		.collect::<Result<Vec<_>, _>>()?;
+	)?;
+	let rows = stmt.query_map(params![profile_id, window_minutes, scope], |row| {
+		Ok(Sample {
+			id: row.get(0)?,
+			percent: row.get(1)?,
+			resets_at: row.get(2)?,
+			first_at: row.get(3)?,
+			last_at: row.get(4)?,
+		})
+	})?;
+	Ok(rows.collect::<Result<_, _>>()?)
+}
 
+/// The samples of each period that is drawn.
+fn runs(samples: Vec<Sample>, window: i64) -> Vec<Vec<Sample>> {
 	let mut runs: Vec<Vec<Sample>> = Vec::new();
 	for sample in samples {
-		match runs.last_mut() {
-			Some(run)
-				if run
-					.last()
-					.is_some_and(|s| same_period(s.resets_at, sample.resets_at, window)) =>
-			{
-				run.push(sample)
-			}
-			_ => runs.push(vec![sample]),
+		let last = runs.last().and_then(|run| run.last());
+		if last.is_some_and(|last| !same_period(last.resets_at, sample.resets_at, window)) {
+			// The one before is a past period now, if it ever was one.
+			runs.pop_if(|run| never_started(run, window));
+			runs.push(Vec::new());
+		} else if last.is_none() {
+			runs.push(Vec::new());
+		}
+		if let Some(run) = runs.last_mut() {
+			run.push(sample);
 		}
 	}
-	let mut periods: Vec<_> = runs.iter().filter_map(|run| period_of(run, window)).collect();
-	Ok(periods.split_off(periods.len().saturating_sub(PERIODS)))
+	runs.split_off(runs.len().saturating_sub(PERIODS))
+}
+
+/// Whether nothing was used and the reset time was still moving with the clock:
+/// a whole window after the last answer. Codex starts a period at its first use.
+fn never_started(run: &[Sample], window: i64) -> bool {
+	run.iter().all(|s| s.percent == 0)
+		&& run.last().is_some_and(|s| (s.resets_at - window - s.last_at).abs() < MINUTE)
 }
 
 fn period_of(run: &[Sample], window: i64) -> Option<UsagePeriod> {
@@ -179,7 +203,6 @@ fn period_of(run: &[Sample], window: i64) -> Option<UsagePeriod> {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use crate::db::Db;
 	use tempfile::TempDir;
 
 	const HOUR: i64 = 60 * MINUTE;
@@ -290,7 +313,65 @@ mod tests {
 			read.iter().map(|p| p.points[0].percent).collect::<Vec<_>>(),
 			[17, 18, 19, 20, 21]
 		);
-		assert!(rows(&db) <= PERIODS as i64 + 1, "{} rows", rows(&db));
+		assert_eq!(rows(&db), 5);
+	}
+
+	/// Two sessions a day: the last four are from the day before and the one
+	/// before that, however long ago the weekend makes it.
+	#[test]
+	fn a_night_or_a_weekend_does_not_cost_a_past_period() {
+		let (_tmp, db) = db();
+		let mut starts = Vec::new();
+		for day in [0, 1, 2, 3, 4, 7] {
+			for hour in [9, 14] {
+				let start = T0 + (day * 24 + hour) * HOUR;
+				starts.push(start);
+				for step in 1..5 {
+					save(&db, &[limit(step * 10, start + WINDOW)], start + i64::from(step) * HOUR);
+				}
+			}
+		}
+		let read = read(&db, None);
+		assert_eq!(read.iter().map(|p| p.starts_at).collect::<Vec<_>>(), starts[7..]);
+		// Whole, not from the middle on.
+		assert!(read.iter().all(|p| p.points.len() == 4), "{read:?}");
+		assert_eq!(rows(&db), 20);
+	}
+
+	/// Asked once a day, an unused Codex limit has a new reset time each time.
+	#[test]
+	fn a_period_that_never_started_is_not_a_past_one() {
+		let (_tmp, db) = db();
+		save(&db, &[limit(30, T0 + WINDOW)], T0 + HOUR);
+		for day in 1..9 {
+			let now = T0 + day * 24 * HOUR;
+			save(&db, &[limit(0, now + WINDOW + 800)], now);
+		}
+		let read = read(&db, None);
+		assert_eq!(read.iter().map(|p| p.points[0].percent).collect::<Vec<_>>(), [30, 0]);
+		assert_eq!(rows(&db), 2);
+	}
+
+	/// Nothing used all week is a fact about that week, when the vendor's weeks
+	/// are fixed.
+	#[test]
+	fn a_past_period_with_nothing_used_is_kept() {
+		let (_tmp, db) = db();
+		save(&db, &[limit(0, T0 + WINDOW)], T0 + HOUR);
+		save(&db, &[limit(0, T0 + WINDOW)], T0 + 4 * HOUR);
+		save(&db, &[limit(5, T0 + 2 * WINDOW)], T0 + 6 * HOUR);
+		assert_eq!(read(&db, None).len(), 2);
+	}
+
+	#[test]
+	fn an_answer_is_saved_and_one_that_cannot_be_costs_nothing() {
+		let (_tmp, db) = db();
+		let usage = AgentUsage::Limits { limits: vec![limit(12, T0 + WINDOW)] };
+		super::save(&db, "work", &usage, T0 + HOUR);
+		assert_eq!(rows(&db), 1);
+		super::save(&db, "work", &AgentUsage::SignedOut, T0 + HOUR);
+		super::save(&db, "deleted", &usage, T0 + HOUR);
+		assert_eq!(rows(&db), 1);
 	}
 
 	#[test]
@@ -298,9 +379,11 @@ mod tests {
 		let (_tmp, db) = db();
 		let old = UsageLimit { scope: Some("Opus".into()), ..limit(50, T0 + WINDOW) };
 		save(&db, &[old], T0);
-		save(&db, &[limit(1, T0 + 7 * WINDOW)], T0 + 6 * WINDOW);
+		save(&db, &[limit(1, T0 + FORGOTTEN)], T0 + FORGOTTEN - HOUR);
+		assert_eq!(rows(&db), 2);
+		save(&db, &[limit(2, T0 + FORGOTTEN)], T0 + FORGOTTEN + 1);
 		assert_eq!(read(&db, Some("Opus")), []);
-		assert_eq!(rows(&db), 1);
+		assert_eq!(rows(&db), 2);
 	}
 
 	#[test]

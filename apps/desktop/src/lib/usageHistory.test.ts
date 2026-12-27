@@ -5,6 +5,7 @@ import {
 	momentText,
 	paceText,
 	percentAt,
+	periodEnds,
 	periodPath,
 	progress,
 } from '@lib/usageHistory';
@@ -94,6 +95,16 @@ describe('the line', () => {
 	it('stays in the plot', () => {
 		const p = period(10, 8, [5, 50]);
 		expect([p.startsAt - HOUR, p.resetsAt + HOUR].map((at) => progress(p, at))).toEqual([0, 1]);
+	});
+});
+
+describe('periodEnds', () => {
+	it('tells the two ends of a week apart', () => {
+		expect(periodEnds(period(168, 84), true, NOW)).toEqual(['24/12 0:00', '31/12 0:00']);
+	});
+
+	it('is a time of day in a shorter period', () => {
+		expect(periodEnds(period(5, 2), true, NOW)).toEqual(['Today 10:00', 'Today 15:00']);
 	});
 });
 
