@@ -1,7 +1,7 @@
 import type { AgentId, ChatPage, ChatRow, UnreadSession } from '@factorai/types';
 import { Button, IconButton, cn } from '@factorai/ui';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { ArrowDown, Copy, MessageSquare, User } from 'lucide-react';
+import { ArrowDown, Copy, MessageSquare } from 'lucide-react';
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ChatLinks, UserMessage } from './ChatLinks';
 import { ChatMarkdown } from './ChatMarkdown';
@@ -92,53 +92,72 @@ const Message = memo(function Message({
 				{row.text}
 			</p>
 		);
-	const user = row.kind === 'user';
-	const quiet = continued && !user;
-	const speaker = user ? 'You' : agentName(agent) || 'Agent';
+	const stamp = (date: boolean) =>
+		Number.isFinite(time) && (
+			<time
+				className="text-muted-foreground"
+				dateTime={row.timestamp ?? undefined}
+				title={formatAbsolute(time, clock)}
+			>
+				{new Date(time).toLocaleString(undefined, {
+					...(date && { month: 'short', day: 'numeric' }),
+					hour: '2-digit',
+					minute: '2-digit',
+					hour12: !clock,
+				})}
+			</time>
+		);
+	const truncated = row.truncated && (
+		<p className="text-muted-foreground text-xs">
+			Message truncated. Open Terminal for the full text.
+		</p>
+	);
+	// Its side says who wrote it, so a human message carries no name. What is
+	// known about it waits under it, in a row that is always there and takes
+	// the gap to the next row (DESIGN.md, Agent chat).
+	if (row.kind === 'user')
+		return (
+			<article
+				aria-label="You"
+				className="group/message mt-2 mr-3 -mb-2 flex min-w-0 max-w-[85%] flex-col items-end gap-1 self-end first:mt-0 last:mb-0"
+			>
+				<div className="min-w-0 max-w-full rounded-lg border border-border bg-secondary/70 px-3 py-2">
+					<UserMessage sessionId={sessionId} row={row} />
+					{truncated}
+				</div>
+				<div className="flex h-5 items-center gap-2 text-xs opacity-0 focus-within:opacity-100 group-hover/message:opacity-100">
+					<IconButton title="Copy message" aria-label="Copy message" onClick={() => copy(row.text)}>
+						<Copy />
+					</IconButton>
+					{stamp(true)}
+				</div>
+			</article>
+		);
+	const speaker = agentName(agent) || 'Agent';
 	return (
 		<article
 			aria-label={speaker}
-			className={cn(
-				'group/message relative min-w-0 rounded-lg px-3 py-2',
-				user && 'bg-secondary/70',
-				quiet && 'py-0',
-			)}
+			className={cn('group/message relative min-w-0 rounded-lg px-3 py-2', continued && 'py-0')}
 		>
 			<div
 				className={cn(
 					'flex h-5 items-center gap-2 text-xs',
-					quiet
+					continued
 						? 'absolute top-0 right-3 rounded bg-background pl-2 opacity-0 focus-within:opacity-100 group-hover/message:opacity-100'
 						: 'mb-1',
 				)}
 			>
-				{!quiet && (
+				{!continued && (
 					<>
-						{user ? (
-							<User className="size-3.5" />
-						) : (
-							agent && <AgentMark agent={agent} aria-hidden />
-						)}
+						{agent && <AgentMark agent={agent} aria-hidden />}
 						<span className="font-medium">{speaker}</span>
 					</>
 				)}
-				{Number.isFinite(time) && (
-					<time
-						className="text-muted-foreground"
-						dateTime={row.timestamp ?? undefined}
-						title={formatAbsolute(time, clock)}
-					>
-						{new Date(time).toLocaleTimeString(undefined, {
-							hour: '2-digit',
-							minute: '2-digit',
-							hour12: !clock,
-						})}
-					</time>
-				)}
+				{stamp(false)}
 				<IconButton
 					className={cn(
 						'ml-auto',
-						!quiet && 'opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100',
+						!continued && 'opacity-0 group-hover/message:opacity-100 focus-visible:opacity-100',
 					)}
 					title="Copy message"
 					aria-label="Copy message"
@@ -147,12 +166,8 @@ const Message = memo(function Message({
 					<Copy />
 				</IconButton>
 			</div>
-			{user ? <UserMessage sessionId={sessionId} row={row} /> : <ChatMarkdown text={row.text} />}
-			{row.truncated && (
-				<p className="text-muted-foreground text-xs">
-					Message truncated. Open Terminal for the full text.
-				</p>
-			)}
+			<ChatMarkdown text={row.text} />
+			{truncated}
 			{activity && !row.truncated && time === activity.activityAt && (
 				<Viewed activity={activity} text={row.text} />
 			)}
