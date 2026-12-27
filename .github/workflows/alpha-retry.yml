@@ -1,0 +1,89 @@
+name: Alpha retry
+
+# Runs an alpha again when it failed only because a hosted runner never picked
+# a job up (ADR-0113). GitHub cancels such a job after 15 minutes, with the
+# annotation "The job was not acquired by Runner of type hosted even after
+# multiple attempts". In the week before this existed that was 21 of 65 alpha
+# builds, every one of them the macOS job, and each left a tag, a draft release
+# holding two platforms' installers, and `main` with no alpha.
+#
+# **Only that failure.** A job that ran and failed is a person's to read, and so
+# is the third starved attempt. `alphaRetry` in `scripts/release/lib.mjs` is the
+# whole rule and prints its reason either way; this file only gathers what it
+# asks about and presses the button.
+#
+# **Only the newest alpha.** Re-running an older one would publish it after its
+# successor and point the alpha channel backwards, so a run is left alone once a
+# newer alpha is tagged or under way.
+#
+# The re-run is of the failed jobs alone: `release.yml` is written for that. Its
+# draft is found by tag, each platform uploads into it by id, and `publish`
+# re-counts the assets before anything goes live.
+
+on:
+  workflow_run:
+    workflows: [Alpha]
+    types: [completed]
+
+permissions:
+  actions: write
+  contents: read
+
+jobs:
+  retry:
+    name: Retry an alpha no runner picked up
+    if: github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          sparse-checkout: scripts/release
+          persist-credentials: false
+
+      - uses: actions/github-script@v9
+        with:
+          script: |
+            const { owner, repo } = context.repo;
+            const run = context.payload.workflow_run;
+            const { alphaRetry } = await import(
+              `${process.env.GITHUB_WORKSPACE}/scripts/release/lib.mjs`
+            );
+
+            // `latest`: a re-run keeps the earlier attempts' jobs, and only the
+            // attempt that just ended says why it ended.
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner, repo, run_id: run.id, filter: 'latest', per_page: 100,
+            });
+
+            // `create-release` tags the commit before anything builds, so the
+            // tags say both which alpha this run is and whether a newer one
+            // has started.
+            const refs = await github.paginate(github.rest.git.listMatchingRefs, {
+              owner, repo, ref: 'tags/v', per_page: 100,
+            });
+            const name = (ref) => ref.ref.slice('refs/tags/'.length);
+            const tags = refs.map(name);
+            const own = refs.find((ref) => ref.object.sha === run.head_sha && name(ref).includes('-alpha.'));
+
+            // A newer run that has not tagged yet. The alpha concurrency group
+            // starts it the moment this one ends, which is also when this runs.
+            const { data: recent } = await github.rest.actions.listWorkflowRuns({
+              owner, repo, workflow_id: run.workflow_id, per_page: 30,
+            });
+            const othersActive = recent.workflow_runs.some(
+              (other) => other.id !== run.id && other.status !== 'completed',
+            );
+
+            const verdict = alphaRetry({
+              attempt: run.run_attempt,
+              jobs,
+              tag: own ? name(own) : null,
+              tags,
+              othersActive,
+            });
+            if (!verdict.retry) {
+              core.notice(`Run ${run.id} is not retried: ${verdict.reason}.`);
+              return;
+            }
+            await github.rest.actions.reRunWorkflowFailedJobs({ owner, repo, run_id: run.id });
+            core.notice(`Run ${run.id} is retried: ${verdict.reason}.`);
