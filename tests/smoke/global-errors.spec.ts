@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { fixtureOneProjectOneSession, installMockBridge } from './fixtures';
+import { FOO_ID, fixtureOneProjectOneSession, installMockBridge } from './fixtures';
 
 /**
  * Window-level error handling (specs/05-features.md F17, "The window-level
@@ -148,6 +148,50 @@ test.describe('window-level errors', () => {
 
 		await toast.getByRole('button', { name: 'Close toast' }).click();
 		await expect(toast).toHaveCount(0);
+	});
+
+	test('@smoke Copy details says where the app was when the error came, and names nothing of yours', async ({
+		page,
+		context,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto(`/#/projects/${FOO_ID}`);
+		await expect(page.getByTestId('shell-footer')).toBeVisible();
+
+		await rejectUncaught(page, 'something actually broke', 2);
+		// Copied from another page, after the fact.
+		await page.goto('/#/routines');
+		await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Copy details' }).click();
+
+		const copied = () => page.evaluate(() => navigator.clipboard.readText());
+		await expect.poll(copied).toContain('- page: /projects/:id');
+		const report = await copied();
+		expect(report).toContain('- window: 1440x900 at 1x, zoom 100%');
+		expect(report).toMatch(/- at \d{4}-\d\d-\d\dT[\d:.]+Z, .+ after the window loaded/);
+		expect(report).toContain('- seen 2 times');
+		expect(report).not.toContain(FOO_ID);
+	});
+
+	test('@smoke an error the browser raised without a script does not put the page’s address in the report', async ({
+		page,
+		context,
+	}) => {
+		await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto(`/#/projects/${FOO_ID}`);
+		await expect(page.getByTestId('shell-footer')).toBeVisible();
+
+		await page.evaluate(() =>
+			window.dispatchEvent(
+				new ErrorEvent('error', { message: 'a notice', filename: location.href, lineno: 0 }),
+			),
+		);
+		await page.locator('[data-sonner-toast]').getByRole('button', { name: 'Copy details' }).click();
+
+		const copied = () => page.evaluate(() => navigator.clipboard.readText());
+		await expect.poll(copied).toContain('(no stack: the browser gave a message only)');
+		expect(await copied()).not.toContain(FOO_ID);
 	});
 
 	test('@smoke repeats count up on one toast rather than stacking', async ({ page }) => {

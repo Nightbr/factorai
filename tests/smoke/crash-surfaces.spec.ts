@@ -132,6 +132,8 @@ test('@smoke a crashed sidebar leaves the page beside it working', async ({ page
 	expect(report).toContain('Sidebar is broken');
 	// Which component, not only which message: the stack is what places it.
 	expect(report).toContain('AppShell');
+	// And the frame that threw, which the component stack does not have.
+	expect(report).toMatch(/\*\*Stack\*\*\n\n```\n +at /);
 
 	// Still broken, so it crashes again and the box is still the answer.
 	await crash.getByRole('button', { name: 'Try again' }).click();

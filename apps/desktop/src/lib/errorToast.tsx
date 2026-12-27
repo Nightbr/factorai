@@ -1,8 +1,8 @@
 import { Button, toast } from '@factorai/ui';
 import { Check } from 'lucide-react';
 import { type ReactNode, useState } from 'react';
-import { buildContext } from '@lib/crashContext';
-import { errorReport } from '@lib/crashReport';
+import { buildContext, currentSituation } from '@lib/crashContext';
+import { errorReport, type Situation } from '@lib/crashReport';
 import { showErrorNotice } from '@lib/errorNotice';
 import { formatError, reasonOf } from '@lib/errors';
 import { copyText } from '@lib/tauri';
@@ -53,8 +53,9 @@ export function toastFailure(title: string, err: unknown): void {
 	});
 }
 
-/** Text to the toast that is saying it, and how often it has been said. */
-const showing = new Map<string, { id: string; count: number }>();
+/** Text to the toast that is saying it, how often it has been said, and what the
+ *  app was doing the first time. */
+const showing = new Map<string, { id: string; count: number; situation: Situation }>();
 /** So that no two toasts share an id: sonner keeps a closed one for a moment, and
  *  the same error raised in it would go to the toast that is leaving. */
 let raised = 0;
@@ -71,11 +72,19 @@ export function reportUnexpected(err: unknown, text: string): void {
 		showErrorNotice(text);
 		return;
 	}
-	const { id, count } = showing.get(text) ?? { id: `unexpected:${++raised}`, count: 0 };
-	showing.set(text, { id, count: count + 1 });
-	toast.error(<UnexpectedTitle count={count + 1} />, {
+	const known = showing.get(text);
+	const id = known?.id ?? `unexpected:${++raised}`;
+	const count = (known?.count ?? 0) + 1;
+	const situation = known?.situation ?? currentSituation();
+	showing.set(text, { id, count, situation });
+	toast.error(<UnexpectedTitle count={count} />, {
 		id,
-		description: <UnexpectedDetail line={lineOf(err)} text={text} />,
+		description: (
+			<UnexpectedDetail
+				line={lineOf(err)}
+				report={() => errorReport(text, buildContext(situation), count)}
+			/>
+		),
 		closeButton: true,
 		duration: Number.POSITIVE_INFINITY,
 		onDismiss: () => showing.delete(text),
@@ -112,12 +121,12 @@ function UnexpectedTitle({ count }: { count: number }): ReactNode {
 	);
 }
 
-function UnexpectedDetail({ line, text }: { line: string; text: string }) {
+function UnexpectedDetail({ line, report }: { line: string; report: () => string }) {
 	const [copied, setCopied] = useState(false);
 
 	async function copyDetails() {
 		try {
-			await copyText(errorReport(text, buildContext()));
+			await copyText(report());
 			setCopied(true);
 			setTimeout(() => setCopied(false), 1400);
 		} catch (err) {
