@@ -979,8 +979,9 @@ it opens.
   6px apart, 12px between agents. No bar: the figure is the whole message, unless
   it is shown as a circle.
 - **As circles**, a 22px ring with a 2px line around a 12px mark, in one tone. It
-  fills clockwise from twelve o'clock over a track at 25%. The strip stays 36px,
-  and the ring's room is there before the first answer.
+  fills clockwise from twelve o'clock over a track at 25%, with flat ends: round
+  ones close it at 97%. The strip stays 36px, and the ring's room is there before
+  the first answer.
 - **Without a figure**, the mark at 50% and a warning triangle in the same grey. A
   profile that is signed out is not a fault, so it is not red.
 - **The footer's button has no focus ring.** Closing the popover gives it focus

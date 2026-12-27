@@ -7,6 +7,10 @@ import type { SVGProps } from 'react';
  *
  * `currentColor`, so it takes the tone of what it stands beside or around and
  * needs no palette entry of its own.
+ *
+ * Flat ends, so that it ends where `progress` says. Round ones reach further by
+ * the width of the line, which closes a small ring at 97%. Pass
+ * `strokeLinecap="round"` where the exact amount does not matter.
  */
 export function ProgressRing({
 	progress,
@@ -39,11 +43,10 @@ export function ProgressRing({
 			{...rest}
 		>
 			<circle {...circle} opacity={0.25} />
-			{/* Not at zero: a round cap draws a dot there. */}
+			{/* Not at zero: a round end draws a dot there. */}
 			{clamped > 0 && (
 				<circle
 					{...circle}
-					strokeLinecap="round"
 					strokeDasharray={circumference}
 					strokeDashoffset={circumference * (1 - clamped)}
 					transform={`rotate(-90 ${size / 2} ${size / 2})`}

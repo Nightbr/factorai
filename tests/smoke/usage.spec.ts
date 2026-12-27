@@ -87,6 +87,16 @@ function week(ago: number, ...percents: number[]): Period {
 	return { startsAt, resetsAt, points };
 }
 
+/** The circle display, chosen before the app starts. */
+function circles(page: Page) {
+	return page.addInitScript(() =>
+		localStorage.setItem(
+			'factorai.prefs',
+			JSON.stringify({ state: { usageDisplay: 'circle' }, version: 1 }),
+		),
+	);
+}
+
 test.describe('usage', () => {
 	test('@smoke the footer shows the open project’s profile, and the default for the other agent', async ({
 		page,
@@ -501,15 +511,44 @@ test.describe('usage', () => {
 		await expect(page.getByTestId('usage-profile-home')).toContainText('8%');
 	});
 
+	test('@smoke as circles, one percent left can be seen, and nothing moves when the answer comes', async ({
+		page,
+	}) => {
+		await circles(page);
+		await installMockBridge(
+			page,
+			fixture({ usage: { home: limits(1, 99), codex: limits(100, 0) } }),
+		);
+		// The first answer is held back: the mock waits for what it is given.
+		await page.addInitScript(() => {
+			const w = window as unknown as {
+				__FACTORAI_TEST__: { usage: Record<string, unknown> };
+				answer: () => void;
+			};
+			const { usage } = w.__FACTORAI_TEST__;
+			const { home } = usage;
+			usage.home = new Promise((resolve) => {
+				w.answer = () => resolve(home);
+			});
+		});
+		await page.goto('/');
+		const claude = page.getByTestId('usage-claude');
+		await expect(claude).toHaveAttribute('data-state', 'loading');
+		await expect(page.getByTestId('usage-codex')).toHaveAttribute('data-state', 'limits');
+		await expect(claude.getByTestId('usage-ring')).toHaveCount(0);
+		const before = await claude.locator('[data-agent]').boundingBox();
+		await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
+		await expect(claude.getByTestId('usage-ring')).toBeVisible();
+		expect(await claude.locator('[data-agent]').boundingBox()).toEqual(before);
+
+		// Round ends reach past the line's own, by more than the last percents.
+		await expect(claude.locator('circle').last()).toHaveCSS('stroke-linecap', 'butt');
+	});
+
 	test('@smoke as circles, a profile without a figure has its triangle and no ring', async ({
 		page,
 	}) => {
-		await page.addInitScript(() =>
-			localStorage.setItem(
-				'factorai.prefs',
-				JSON.stringify({ state: { usageDisplay: 'circle' }, version: 1 }),
-			),
-		);
+		await circles(page);
 		const zero = limits(0, 0);
 		await installMockBridge(
 			page,

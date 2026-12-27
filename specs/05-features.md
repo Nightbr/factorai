@@ -9202,8 +9202,9 @@ show, the sidebar has no footer.
 
 **As circles**, a ring around the mark takes the figure's place: it fills with the
 same percentage and turns red at the same 90%. The figure stays in the tooltip, in
-the button's label and in the popover. An entry without a figure is the same in
-both.
+the button's label and in the popover. A profile that is signed out or could not be
+read looks the same in both. Before the first answer the ring's room is there,
+empty.
 
 **A click opens a popover** with every profile, by agent: each of its limits with
 the percentage, a bar and the time it starts over. A profile without plan limits

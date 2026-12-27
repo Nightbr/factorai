@@ -25,6 +25,7 @@ export function DwellRing({ progress }: { progress: number }) {
 			progress={progress}
 			size={14}
 			stroke={1.5}
+			strokeLinecap="round"
 			className="text-muted-foreground"
 			data-testid="dwell-ring"
 		/>
