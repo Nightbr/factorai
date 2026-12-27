@@ -124,6 +124,9 @@ interface PrefsState {
 	/** Show how much of each agent's plan is used, at the foot of the sidebar
 	 *  (F36). **On by default.** Off, no CLI is started to ask. */
 	showUsage: boolean;
+	/** What the sidebar's footer shows for each agent (F36): the figure, or a
+	 *  ring that fills around its mark. */
+	usageDisplay: 'percentage' | 'circle';
 	/** Offer dictation in Chat (F35): the microphone button and its shortcut.
 	 *  **On by default**: nothing listens, and nothing is downloaded, before the
 	 *  human asks. Rust is handed the three below with each dictation. */
@@ -175,6 +178,7 @@ const DEFAULT_PREFS: Prefs = {
 	notifyKinds: {},
 	showPullRequests: true,
 	showUsage: true,
+	usageDisplay: 'percentage',
 	dictationEnabled: true,
 	dictationModel: 'parakeet',
 	dictationLanguage: null,
@@ -216,6 +220,7 @@ export const usePrefsStore = create<PrefsState>()(
 				notifyKinds: s.notifyKinds,
 				showPullRequests: s.showPullRequests,
 				showUsage: s.showUsage,
+				usageDisplay: s.usageDisplay,
 				dictationEnabled: s.dictationEnabled,
 				dictationModel: s.dictationModel,
 				dictationLanguage: s.dictationLanguage,
@@ -244,6 +249,7 @@ export function currentPrefs(): Prefs {
 		notifyKinds: s.notifyKinds,
 		showPullRequests: s.showPullRequests,
 		showUsage: s.showUsage,
+		usageDisplay: s.usageDisplay,
 		dictationEnabled: s.dictationEnabled,
 		dictationModel: s.dictationModel,
 		dictationLanguage: s.dictationLanguage,

@@ -2,6 +2,7 @@ import { Button, cn, IconButton, Popover, PopoverContent, PopoverTrigger } from 
 import { Gauge, TriangleAlert } from 'lucide-react';
 import { type ReactElement, useRef, useState } from 'react';
 import { AgentMark } from '@components/layout/AgentMark';
+import { ProgressRing } from '@components/layout/ProgressRing';
 import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { UsagePopover } from '@components/usage/UsagePopover';
 import {
@@ -129,7 +130,9 @@ function UsageCard({
 
 function Entry({ usage, title }: { usage: ProfileUsage; title: string }) {
 	const { agent } = usage.profile;
+	const circle = usePrefsStore((s) => s.usageDisplay === 'circle');
 	const unknown = usage.usage.state === 'signedOut' || usage.usage.state === 'failed';
+	const limit = usage.usage.state === 'limits' ? closestLimit(usage.usage.limits) : undefined;
 	return (
 		<span
 			title={title}
@@ -140,12 +143,29 @@ function Entry({ usage, title }: { usage: ProfileUsage; title: string }) {
 				nearlyUsed(usage) && 'text-destructive',
 			)}
 		>
-			<AgentMark
-				agent={agent}
-				aria-hidden
-				className={cn(usage.usage.state !== 'limits' && 'opacity-50')}
-			/>
-			{unknown ? <TriangleAlert aria-hidden /> : figure(usage)}
+			{/* The ring's room is there before the first answer: nothing moves when it
+			    comes. The figure is in the title and in the button's label. The sizes
+			    are `!` because a Button makes every icon in it 14px. */}
+			<span className={cn('relative grid place-items-center', circle && !unknown && 'size-5.5')}>
+				{circle && limit && (
+					<ProgressRing
+						progress={limit.percent / 100}
+						size={22}
+						stroke={2}
+						className="absolute inset-0 size-5.5!"
+						data-testid="usage-ring"
+					/>
+				)}
+				<AgentMark
+					agent={agent}
+					aria-hidden
+					className={cn(
+						usage.usage.state !== 'limits' && 'opacity-50',
+						circle && !unknown && 'size-3!',
+					)}
+				/>
+			</span>
+			{unknown ? <TriangleAlert aria-hidden /> : !circle && figure(usage)}
 		</span>
 	);
 }

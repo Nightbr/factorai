@@ -459,6 +459,8 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 								onProbed={(agent, probe) => setProbes((prev) => ({ ...prev, [agent]: probe }))}
 								showUsage={draft.showUsage}
 								onShowUsage={(v) => set('showUsage', v)}
+								usageDisplay={draft.usageDisplay}
+								onUsageDisplay={(v) => set('usageDisplay', v)}
 							/>
 						)}
 

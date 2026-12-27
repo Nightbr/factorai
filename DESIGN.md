@@ -976,7 +976,11 @@ it opens.
 - **Grey, then destructive red from 90%.** Never amber: a limit filling up is not
   your turn. The mark, the figure and the bar turn together.
 - **In the footer**, an agent's 14px mark and a 12px figure in tabular numerals,
-  6px apart, 12px between agents. No bar: the figure is the whole message.
+  6px apart, 12px between agents. No bar: the figure is the whole message, unless
+  it is shown as a circle.
+- **As circles**, a 22px ring with a 2px line around a 12px mark, in one tone. It
+  fills clockwise from twelve o'clock over a track at 25%. The strip stays 36px,
+  and the ring's room is there before the first answer.
 - **Without a figure**, the mark at 50% and a warning triangle in the same grey. A
   profile that is signed out is not a fault, so it is not red.
 - **The footer's button has no focus ring.** Closing the popover gives it focus

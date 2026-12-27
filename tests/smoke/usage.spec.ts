@@ -1,4 +1,4 @@
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 import {
 	FOO_ID,
 	fixtureOneProjectOneSession,
@@ -453,11 +453,83 @@ test.describe('usage', () => {
 		await expect.poll(times).toBe(2);
 	});
 
+	test('@smoke as circles, a ring fills around each mark and the figure is in the title', async ({
+		page,
+	}) => {
+		await page.clock.setFixedTime(NOW);
+		await installMockBridge(page, fixture());
+		await page.goto('/?settings=agents');
+		const claude = page.getByTestId('usage-claude');
+		const codex = page.getByTestId('usage-codex');
+		await expect(claude).toHaveText('8%');
+		await expect(page.getByTestId('usage-ring')).toHaveCount(0);
+		await page.getByLabel('Show usage as').click();
+		await page.getByRole('option', { name: 'Circle' }).click();
+		await page.getByTestId('settings-save').click();
+
+		// How much of each ring is drawn, from the dash that draws it.
+		const filled = (entry: Locator) =>
+			entry
+				.getByTestId('usage-ring')
+				.locator('circle')
+				.last()
+				.evaluate((c) => {
+					const whole = Number(c.getAttribute('stroke-dasharray'));
+					return Math.round(100 * (1 - Number(c.getAttribute('stroke-dashoffset')) / whole));
+				});
+		await expect(claude).toHaveText('');
+		// Around the mark: 22px, and one centre.
+		const ring = await claude.getByTestId('usage-ring').boundingBox();
+		const mark = await claude.locator('[data-agent]').boundingBox();
+		if (!ring || !mark) throw new Error('no ring');
+		expect([ring.width, mark.width]).toEqual([22, 12]);
+		expect(ring.x + ring.width / 2).toBeCloseTo(mark.x + mark.width / 2, 1);
+		expect(ring.y + ring.height / 2).toBeCloseTo(mark.y + mark.height / 2, 1);
+		expect(await filled(claude)).toBe(8);
+		expect(await filled(codex)).toBe(92);
+		await expect(codex).toHaveClass(/text-destructive/);
+		await expect(claude).not.toHaveClass(/text-destructive/);
+		await expect(claude).toHaveAttribute('title', /Weekly limit 8% used/);
+		await expect(page.getByTestId('sidebar-usage')).toHaveAccessibleName(/8% used.*92% used/);
+		// The strip is as tall as the ones beside it.
+		expect((await page.getByTestId('sidebar-footer').boundingBox())?.height).toBe(36);
+
+		// Kept, and the card is the same one.
+		await page.goto('/');
+		await expect(claude.getByTestId('usage-ring')).toBeVisible();
+		await page.getByTestId('sidebar-usage').click();
+		await expect(page.getByTestId('usage-profile-home')).toContainText('8%');
+	});
+
+	test('@smoke as circles, a profile without a figure has its triangle and no ring', async ({
+		page,
+	}) => {
+		await page.addInitScript(() =>
+			localStorage.setItem(
+				'factorai.prefs',
+				JSON.stringify({ state: { usageDisplay: 'circle' }, version: 1 }),
+			),
+		);
+		const zero = limits(0, 0);
+		await installMockBridge(
+			page,
+			fixture({ usage: { home: { state: 'signedOut' }, codex: zero } }),
+		);
+		await page.goto('/');
+		const claude = page.getByTestId('usage-claude');
+		await expect(claude).toHaveAttribute('data-state', 'signedOut');
+		await expect(claude.locator('.lucide-triangle-alert')).toBeVisible();
+		await expect(claude.getByTestId('usage-ring')).toHaveCount(0);
+		// Nothing used is the track alone, without the dot a round end would leave.
+		await expect(page.getByTestId('usage-codex').locator('circle')).toHaveCount(1);
+	});
+
 	test('@smoke switched off, no CLI is started to ask', async ({ page }) => {
 		await installMockBridge(page, fixture());
 		await page.goto('/?settings=agents');
 		await expect(page.getByTestId('sidebar-footer')).toBeVisible();
 		await page.getByTestId('settings-show-usage').click();
+		await expect(page.getByLabel('Show usage as')).toBeDisabled();
 		await page.getByTestId('settings-save').click();
 		await expect(page.getByTestId('sidebar-footer')).toHaveCount(0);
 
