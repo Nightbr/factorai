@@ -1,4 +1,3 @@
-import type { ChatQueue } from '@factorai/types';
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
 	FOO_ID,
@@ -94,7 +93,7 @@ async function enqueue(page: Page, texts: string[]) {
 }
 
 /** Change the session's queue as Rust does by itself. */
-async function change(page: Page, patch: Partial<ChatQueue>) {
+async function change(page: Page, patch: Partial<NonNullable<TestFixture['chatQueues']>[number]>) {
 	await page.evaluate((patch) => {
 		const queue = window.__FACTORAI_TEST__?.chatQueues?.[0];
 		if (!queue) throw new Error('Nothing is queued');
@@ -1002,6 +1001,32 @@ test('@smoke a pasted image is attached once and sent as a file', async ({ page 
 	expect(batch.images).toEqual([
 		{ path: expect.stringMatching(/\/pasted-images\/pasted-.+\.png$/), external: true },
 	]);
+});
+
+test('@smoke a queued image keeps its file and is pasted at the next prompt', async ({ page }) => {
+	await start(page);
+	await imagePrompt(page, '❯ ', 100);
+	await report(page, { status: 'working' });
+	await paste(page, [{ name: 'image.png', type: 'image/png' }]);
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await expect(files.getByRole('button', { name: /^Preview pasted-/ })).toBeEnabled();
+	await page.getByRole('textbox', { name: 'Message' }).fill('Match this');
+	await page.getByRole('button', { name: 'Queue', exact: true }).click();
+	await expect(files).toHaveCount(0);
+	await expect(tray(page).getByRole('listitem')).toHaveText(/Match this.*1 image/);
+	const steps = () => calls(page, 'chat_image_input');
+	expect(await steps()).toHaveLength(0);
+	await report(page, { status: 'waiting_input', promptReady: true });
+	await expect.poll(steps).toHaveLength(1);
+	await imagePrompt(page, '❯ [Image #1] ', 200);
+	await expect.poll(steps).toHaveLength(2);
+	const sent = (await steps()) as { batch: { images: unknown[]; text: string } }[];
+	expect(sent[1].batch).toMatchObject({
+		text: 'Match this',
+		images: [{ path: expect.stringMatching(/\/pasted-images\/pasted-.+\.png$/), external: true }],
+	});
+	await expect(tray(page)).toHaveCount(0);
+	expect(await calls(page, 'send_chat')).toHaveLength(0);
 });
 
 test('@smoke pasted text stays text and an unusable image keeps the draft', async ({ page }) => {

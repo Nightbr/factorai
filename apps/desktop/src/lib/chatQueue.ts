@@ -6,7 +6,7 @@ import { isBuiltIn } from './builtInCommands';
 
 /** `held`: its terminal is gone or was replaced, so only a human starts it
  *  again. `paused`: the last turn was cut (F3, ADR-0112). */
-export type QueueMode = 'running' | 'paused' | 'held';
+type QueueMode = 'running' | 'paused' | 'held';
 
 export function queueMode(queue: ChatQueue, live: LiveTerminal | undefined): QueueMode {
 	if (!live || live.status === 'stopped' || queue.terminalId !== live.terminalId) return 'held';
