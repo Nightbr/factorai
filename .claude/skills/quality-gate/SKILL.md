@@ -104,6 +104,14 @@ why beside every ignore, and colocated tests are **entry points rather than
 ignored**: with tests invisible, anything exported solely so a test can reach it
 reads as dead, and following that advice deletes the export and breaks the test.
 
+## Before a push
+
+**`git push` runs four of these by itself** (ADR-0114): `format:check`,
+`cargo fmt --check`, `lint` and `deps:unused`, from `.githooks/pre-push`, which
+`pnpm install` wires up. They take about twelve seconds together. A refused push
+names the command that failed and the fixer. The hook covers the first push of a
+branch, which goes out ahead of the gate; the gate stays the whole list above.
+
 ## CI
 
 **CI runs all of this except `e2e`** — `.github/workflows/quality.yml`, on every

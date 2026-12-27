@@ -4,6 +4,7 @@
 	"description": "Agentic Development Environment (ADE) for the AI era",
 	"license": "MIT",
 	"scripts": {
+		"prepare": "node scripts/install-git-hooks.mjs",
 		"dev": "turbo dev",
 		"build": "turbo build",
 		"lint": "turbo lint",
