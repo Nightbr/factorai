@@ -44,7 +44,7 @@ export function TopBar() {
 			</div>
 
 			{/* Settings is app-level chrome, so it lives here rather than in the
-			    sidebar footer — which is also already over-full (F14). Left of the
+			    file panel's footer, which closes with the panel. Left of the
 			    panel toggle, and item 6's window controls sit at the window's outer
 			    edge, so this moves once by a fixed offset when they land rather than
 			    competing for the same pixels. */}

@@ -266,6 +266,7 @@ test('@smoke a crashed panel tab keeps the other tabs, and clears on the next on
 	await panel.getByRole('tab', { name: 'Changes' }).click();
 
 	await expect(box(page, 'Changes')).toBeVisible();
+	await expect(panel.getByTestId('panel-footer').getByTestId('update-check')).toBeVisible();
 	await panel.getByRole('tab', { name: 'Files' }).click();
 	await expect(page.getByTestId('surface-crash')).toHaveCount(0);
 });
@@ -279,9 +280,36 @@ test('@smoke a crashed file panel leaves the session alone', async ({ page }) =>
 
 	await expect(box(page, 'The file panel')).toBeVisible();
 	await expect(page.locator('.xterm:visible')).toBeVisible();
+	// Its footer is a surface of its own, and an update may be the way out.
+	await expect(page.getByTestId('panel-footer').getByTestId('update-check')).toBeVisible();
 	// The top bar's own toggle still puts it away.
 	await page.getByRole('button', { name: 'Toggle file tree' }).click();
 	await expect(page.getByTestId('surface-crash')).toHaveCount(0);
+});
+
+test('@smoke a crashed panel footer costs that strip and nothing above it', async ({ page }) => {
+	await armCrash(page, 'components/layout/PanelFooter.tsx', 'FooterContents');
+	await installMockBridge(page, fixtureWithFileTree());
+	await page.goto('/');
+	await openProject(page);
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+
+	// 36px has no room for a box, so it is the rail's one button.
+	const footer = page.getByTestId('panel-footer');
+	const retry = footer.getByRole('button', { name: 'The panel footer crashed. Try again' });
+	await expect(retry).toBeVisible();
+	await expect(page.getByTestId('file-tree-panel').getByText('README.md')).toBeVisible();
+	await expect(page.getByTestId('crash-screen')).toHaveCount(0);
+	const strip = await footer.boundingBox();
+	const button = await retry.boundingBox();
+	if (!strip || !button) throw new Error('footer not laid out');
+	expect(strip.height).toBe(36);
+	expect(button.y).toBeGreaterThanOrEqual(strip.y);
+	expect(button.y + button.height).toBeLessThanOrEqual(strip.y + strip.height);
+
+	await setBroken(page, 'FooterContents', false);
+	await retry.click();
+	await expect(footer.getByTestId('update-check')).toBeVisible();
 });
 
 test('@smoke a crashed viewer keeps its file tabs, in the pane and expanded', async ({ page }) => {
