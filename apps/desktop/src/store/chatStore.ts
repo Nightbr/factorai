@@ -1,5 +1,6 @@
 import { create } from 'zustand';
-import { type ChatAttachment, type ImageTarget, isChatImage, sendImages } from '@lib/chatImages';
+import { type ChatAttachment, type ImageTarget, isChatImage } from '@lib/chatImages';
+import { writeMessage } from '@lib/chatPrompt';
 import { reasonOf } from '@lib/errors';
 import { samePath } from '@lib/paths';
 import { cmd } from '@lib/tauri';
@@ -8,6 +9,8 @@ export interface Draft {
 	text: string;
 	mentions: ChatAttachment[];
 	pending?: boolean;
+	/** While pending: on its way to the queue and not to the terminal. */
+	queueing?: boolean;
 	error?: string;
 }
 export const emptyDraft: Draft = { text: '', mentions: [] };
@@ -20,6 +23,8 @@ interface ChatState {
 	edit: (id: string, patch: Partial<Draft>) => void;
 	attach: (id: string, additions: ChatAttachment[]) => void;
 	send: (id: string, terminal: string, target?: ImageTarget) => Promise<void>;
+	/** Leave the message for the next ready prompt (ADR-0116). */
+	queue: (id: string, terminal: string) => Promise<void>;
 	rebind: (from: string, to: string) => void;
 }
 
@@ -53,28 +58,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
 			throw new Error('Attach at most four images per message.');
 		get().edit(id, { mentions });
 	},
-	send: async (id, terminal, target) => {
-		const draft = get().drafts[id];
-		if (!draft || draft.pending || (!draft.text.trim() && !draft.mentions.length)) return;
-		const sending = { ...draft, pending: true, error: undefined };
-		get().edit(id, sending);
-		const pending = get().drafts[id];
-		let next = emptyDraft;
-		try {
-			if (draft.mentions.some(isChatImage)) {
-				if (!target) throw new Error('Check the image prompt in Terminal.');
-				await sendImages(id, terminal, draft, target);
-			} else await cmd.sendChat(terminal, id, draft.text, draft.mentions);
-		} catch (error) {
-			next = { ...draft, error: reasonOf(error) };
-		}
-		// Codex can adopt a new id before the input command returns (ADR-0062).
-		set((s) => {
-			const key = Object.keys(s.drafts).find((k) => s.drafts[k] === pending);
-			if (!key) return s;
-			return { drafts: { ...s.drafts, [key]: next } };
-		});
-	},
+	send: (id, terminal, target) =>
+		hand(id, false, (draft) => writeMessage(id, terminal, draft, target)),
+	queue: (id, terminal) =>
+		hand(id, true, (draft) => cmd.queueChat(terminal, draft.text, draft.mentions)),
 	rebind: (from, to) =>
 		set((s) => {
 			if (from === to || !(from in s.open)) return s;
@@ -86,3 +73,24 @@ export const useChatStore = create<ChatState>((set, get) => ({
 			return { open, drafts };
 		}),
 }));
+
+/** Give the draft away once. It comes back with the reason when that fails. */
+async function hand(id: string, queueing: boolean, give: (draft: Draft) => Promise<void>) {
+	const { getState, setState } = useChatStore;
+	const draft = getState().drafts[id];
+	if (!draft || draft.pending || (!draft.text.trim() && !draft.mentions.length)) return;
+	getState().edit(id, { ...draft, pending: true, queueing, error: undefined });
+	const pending = getState().drafts[id];
+	let next = emptyDraft;
+	try {
+		await give(draft);
+	} catch (error) {
+		next = { ...draft, error: reasonOf(error) };
+	}
+	// Codex can adopt a new id before the input command returns (ADR-0062).
+	setState((s) => {
+		const key = Object.keys(s.drafts).find((k) => s.drafts[k] === pending);
+		if (!key) return s;
+		return { drafts: { ...s.drafts, [key]: next } };
+	});
+}

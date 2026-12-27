@@ -322,7 +322,9 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 	useLayoutEffect(
 		() =>
 			useChatStore.subscribe((now, previous) => {
-				if (previous.drafts[sessionId]?.pending && now.drafts[sessionId] === emptyDraft)
+				// A queued message changes nothing here yet, so the reader stays.
+				const was = previous.drafts[sessionId];
+				if (was?.pending && !was.queueing && now.drafts[sessionId] === emptyDraft)
 					setFollowing(true);
 			}),
 		[sessionId],

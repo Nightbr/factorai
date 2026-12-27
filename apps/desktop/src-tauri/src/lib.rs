@@ -78,7 +78,12 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 	services::shell_path::warm();
 
 	let pasted = data_dir.join(services::chat::PASTED_IMAGES);
-	std::thread::spawn(move || services::chat::sweep_pasted_images(&pasted));
+	let sweep_db = db.clone();
+	std::thread::spawn(move || match services::chat_queue::referenced_paths(&sweep_db) {
+		Ok(queued) => services::chat::sweep_pasted_images(&pasted, &queued),
+		// Not knowing what is queued, delete nothing.
+		Err(error) => tracing::warn!(%error, "pasted images were not swept"),
+	});
 
 	// Anything we left behind last time. A SIGKILL leaves an IDE lockfile
 	// pointing at a port nothing is listening on, which is ADR-0005's
@@ -117,142 +122,150 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 	let session_db = db.clone();
 	let secrets = Arc::new(services::secrets::SecretStore::for_system(identifier, &data_dir));
 	let linear = Arc::new(services::linear::Client::for_app());
-	let terminals = TerminalManager::for_app(app.clone(), cd.clone(), ui.clone(), db.clone())
-		.with_user_binary(Arc::new(move |agent| {
-			services::settings::binary_override(&settings_db, agent)
-		}))
-		// Which agent a project's next session runs (F30). Read per spawn
-		// for the same reason as the profile below.
-		.with_agent_of({
-			let db = db.clone();
-			Arc::new(move |project_id, session_id| {
-				services::profiles::agent_for_spawn(&db, project_id, session_id)
+	let queues = Arc::new(services::chat_queue::ChatQueues::new(db.clone(), {
+		let app = app.clone();
+		Arc::new(move |queue| {
+			// Named in full, as `lib.rs` has the trait in the desktop build only.
+			let _ = crate::runtime::Emitter::emit(&app, "chat:queue", queue);
+		})
+	}));
+	let terminals =
+		TerminalManager::for_app(app.clone(), cd.clone(), ui.clone(), db.clone(), queues.clone())
+			.with_user_binary(Arc::new(move |agent| {
+				services::settings::binary_override(&settings_db, agent)
+			}))
+			// Which agent a project's next session runs (F30). Read per spawn
+			// for the same reason as the profile below.
+			.with_agent_of({
+				let db = db.clone();
+				Arc::new(move |project_id, session_id| {
+					services::profiles::agent_for_spawn(&db, project_id, session_id)
+				})
 			})
-		})
-		.with_session_cwd(Arc::new(move |session_id| {
-			services::sessions::recorded_cwds(&session_db, session_id)
-		}))
-		.with_session_key({
-			let db = db.clone();
-			Arc::new(move |session_id| services::sessions::recorded_key(&db, session_id))
-		})
-		// Which identity a project's next session runs as (F25, ADR-0036).
-		// Read per spawn out of the same database and for the same reason as
-		// the two above: changing the default profile changes the next
-		// session without touching the ones already running.
-		.with_profile_dir({
-			let db = db.clone();
-			Arc::new(move |agent, project_id, session_id| {
-				services::profiles::config_dir_for_spawn(&db, agent, project_id, session_id)
+			.with_session_cwd(Arc::new(move |session_id| {
+				services::sessions::recorded_cwds(&session_db, session_id)
+			}))
+			.with_session_key({
+				let db = db.clone();
+				Arc::new(move |session_id| services::sessions::recorded_key(&db, session_id))
 			})
-		})
-		// Which checkout each session is working in (F21). Written by the
-		// bridge's signal path only — the agent calling `setWorktree`, or an
-		// `openFile` landing in another worktree — and read back so a resumed
-		// session comes up in the tree it was working in.
-		.with_worktree_store(services::terminal::WorktreeStore {
-			get: {
+			// Which identity a project's next session runs as (F25, ADR-0036).
+			// Read per spawn out of the same database and for the same reason as
+			// the two above: changing the default profile changes the next
+			// session without touching the ones already running.
+			.with_profile_dir({
 				let db = db.clone();
-				Arc::new(move |session_id| {
-					services::sessions::worktree(&db, session_id).map(PathBuf::from)
+				Arc::new(move |agent, project_id, session_id| {
+					services::profiles::config_dir_for_spawn(&db, agent, project_id, session_id)
 				})
-			},
-			set: {
-				let db = db.clone();
-				Arc::new(move |session_id, path| {
-					// Logged rather than propagated: the caller is a socket handler
-					// answering an agent, and a failed write must not become a
-					// failed tool call the agent then retries.
-					if let Err(e) = services::sessions::set_worktree(
-						&db,
-						session_id,
-						&path.to_string_lossy(),
-						epoch_ms(),
-					) {
-						warn!(error = %e, session_id, "could not record a session's worktree");
-					}
-				})
-			},
-		})
-		// A project's routines, for the bridge's tool group (F22 slice 3,
-		// ADR-0028). Both writes go through the announcing layer the editor's
-		// own commands use, so a schedule an agent changed reaches an open
-		// Routines tab — the one case the renderer cannot fix for itself,
-		// since it never hears about that write.
-		//
-		// **Which project and which session are not decided here.** They are
-		// bound per bridge in `start_bridge`, where they are known; this layer
-		// only knows how to reach the table.
-		.with_routine_store(services::terminal::RoutineStore {
-			list: {
-				let db = db.clone();
-				Arc::new(move |project_id| {
-					db.with(|conn| services::routines::list(conn, project_id, epoch_ms()))
-				})
-			},
-			create: {
-				let db = db.clone();
-				let app = app.clone();
-				Arc::new(move |input, author| {
-					services::routines::create_and_announce(
-						&db,
-						&app,
-						input,
-						Some(author),
-						epoch_ms(),
-					)
-				})
-			},
-			update: {
-				let db = db.clone();
-				let app = app.clone();
-				Arc::new(move |id, patch, author| {
-					services::routines::update_and_announce(
-						&db,
-						&app,
-						id,
-						patch,
-						Some(author),
-						epoch_ms(),
-					)
-				})
-			},
-		})
-		// Resolve the project tracker on the host for each linkIssue call (F34).
-		.with_issue_linker(services::terminal::IssueLinker {
-			offered: {
-				let db = db.clone();
-				Arc::new(move |project_id| {
-					// Called as a session starts, so it does not wait for a CLI.
-					let known = services::trackers::Hosts::Known;
-					services::trackers::source(&db, project_id, known).ok()?.tracker()
-				})
-			},
-			link: {
-				let app = app.clone();
-				let db = db.clone();
-				let secrets = secrets.clone();
-				let linear = linear.clone();
-				Arc::new(move |project_id, named, session| {
-					Box::pin(commands::issues::link_for_agent(
-						app.clone(),
-						db.clone(),
-						secrets.clone(),
-						linear.clone(),
-						project_id,
-						named,
-						session,
-					))
-				})
-			},
-		})
-		.with_pull_request_link({
-			let (app, db) = (app.clone(), db.clone());
-			Arc::new(move |project_id, url, session| {
+			})
+			// Which checkout each session is working in (F21). Written by the
+			// bridge's signal path only — the agent calling `setWorktree`, or an
+			// `openFile` landing in another worktree — and read back so a resumed
+			// session comes up in the tree it was working in.
+			.with_worktree_store(services::terminal::WorktreeStore {
+				get: {
+					let db = db.clone();
+					Arc::new(move |session_id| {
+						services::sessions::worktree(&db, session_id).map(PathBuf::from)
+					})
+				},
+				set: {
+					let db = db.clone();
+					Arc::new(move |session_id, path| {
+						// Logged rather than propagated: the caller is a socket handler
+						// answering an agent, and a failed write must not become a
+						// failed tool call the agent then retries.
+						if let Err(e) = services::sessions::set_worktree(
+							&db,
+							session_id,
+							&path.to_string_lossy(),
+							epoch_ms(),
+						) {
+							warn!(error = %e, session_id, "could not record a session's worktree");
+						}
+					})
+				},
+			})
+			// A project's routines, for the bridge's tool group (F22 slice 3,
+			// ADR-0028). Both writes go through the announcing layer the editor's
+			// own commands use, so a schedule an agent changed reaches an open
+			// Routines tab — the one case the renderer cannot fix for itself,
+			// since it never hears about that write.
+			//
+			// **Which project and which session are not decided here.** They are
+			// bound per bridge in `start_bridge`, where they are known; this layer
+			// only knows how to reach the table.
+			.with_routine_store(services::terminal::RoutineStore {
+				list: {
+					let db = db.clone();
+					Arc::new(move |project_id| {
+						db.with(|conn| services::routines::list(conn, project_id, epoch_ms()))
+					})
+				},
+				create: {
+					let db = db.clone();
+					let app = app.clone();
+					Arc::new(move |input, author| {
+						services::routines::create_and_announce(
+							&db,
+							&app,
+							input,
+							Some(author),
+							epoch_ms(),
+						)
+					})
+				},
+				update: {
+					let db = db.clone();
+					let app = app.clone();
+					Arc::new(move |id, patch, author| {
+						services::routines::update_and_announce(
+							&db,
+							&app,
+							id,
+							patch,
+							Some(author),
+							epoch_ms(),
+						)
+					})
+				},
+			})
+			// Resolve the project tracker on the host for each linkIssue call (F34).
+			.with_issue_linker(services::terminal::IssueLinker {
+				offered: {
+					let db = db.clone();
+					Arc::new(move |project_id| {
+						// Called as a session starts, so it does not wait for a CLI.
+						let known = services::trackers::Hosts::Known;
+						services::trackers::source(&db, project_id, known).ok()?.tracker()
+					})
+				},
+				link: {
+					let app = app.clone();
+					let db = db.clone();
+					let secrets = secrets.clone();
+					let linear = linear.clone();
+					Arc::new(move |project_id, named, session| {
+						Box::pin(commands::issues::link_for_agent(
+							app.clone(),
+							db.clone(),
+							secrets.clone(),
+							linear.clone(),
+							project_id,
+							named,
+							session,
+						))
+					})
+				},
+			})
+			.with_pull_request_link({
 				let (app, db) = (app.clone(), db.clone());
-				Box::pin(commands::forge::link_for_agent(app, db, project_id, url, session))
-			})
-		});
+				Arc::new(move |project_id, url, session| {
+					let (app, db) = (app.clone(), db.clone());
+					Box::pin(commands::forge::link_for_agent(app, db, project_id, url, session))
+				})
+			});
 	let live = terminals.clone();
 	let reap = terminals.clone();
 	let indexer = Arc::new(
@@ -291,6 +304,7 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 		db,
 		indexer: indexer.clone(),
 		terminals,
+		queues,
 		claude_dir: cd,
 		data_dir,
 		ui,
@@ -435,6 +449,13 @@ pub fn run() {
 		commands::terminal::terminal_output_focus,
 		commands::terminal::terminal_write,
 		commands::terminal::send_chat,
+		commands::chat_queue::chat_queues,
+		commands::chat_queue::queue_chat,
+		commands::chat_queue::claim_queued_chat,
+		commands::chat_queue::settle_queued_chat,
+		commands::chat_queue::resume_chat_queue,
+		commands::chat_queue::delete_queued_chat,
+		commands::chat_queue::clear_chat_queue,
 		commands::terminal::list_skills,
 		commands::terminal::chat_image_input,
 		commands::sessions::chat_question_input,

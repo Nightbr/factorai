@@ -75,6 +75,8 @@ interface CloseSessionConfirmProps {
 	 *  (it exited on its own, or another surface closed it). The confirm greys
 	 *  out rather than firing a kill at a terminal id that no longer exists. */
 	canConfirm?: boolean;
+	/** Messages waiting in its Chat queue, which outlive the process (F3). */
+	queued?: number;
 	onCancel: () => void;
 	onConfirm: () => void;
 }
@@ -99,6 +101,7 @@ interface CloseSessionConfirmProps {
 export function CloseSessionConfirm({
 	sessionName,
 	canConfirm = true,
+	queued = 0,
 	onCancel,
 	onConfirm,
 }: CloseSessionConfirmProps) {
@@ -113,6 +116,8 @@ export function CloseSessionConfirm({
 					<DialogDescription>
 						{sessionName ?? ''} is running. Closing it terminates its agent — the transcript is
 						kept, but any work in progress is lost. This cannot be undone.
+						{queued > 0 &&
+							` ${queued === 1 ? 'Its queued message is' : `Its ${queued} queued messages are`} kept until you resume the queue.`}
 					</DialogDescription>
 				</DialogHeader>
 				<DialogFooter>

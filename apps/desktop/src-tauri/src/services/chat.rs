@@ -1,5 +1,6 @@
 //! Conversation windows for F3. The index locates the file. A byte boundary
 //! stays put while the agent appends, unlike a count from the end.
+use std::collections::HashSet;
 use std::fmt::Write as _;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Seek, SeekFrom, Write as _};
@@ -10,6 +11,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::chat_queue::QueuedMention;
 use super::ide::{protocol::Mention, scope};
 use super::jsonl::{tag_inner, title_display};
 use crate::agents::codex;
@@ -123,6 +125,36 @@ impl ChatImageBatch {
 	}
 }
 
+/// What a send would refuse, asked before a message is left to wait for its turn
+/// (ADR-0116). Images are told from files as `lib/chatImages.ts` tells them.
+pub fn check(cwd: &Path, text: &str, items: &[QueuedMention]) -> AppResult<()> {
+	let is_image = |item: &&QueuedMention| {
+		let extension = Path::new(&item.path).extension().and_then(|e| e.to_str());
+		item.line_start.is_none()
+			&& item.line_end.is_none()
+			&& extension.is_some_and(|e| {
+				["png", "jpg", "jpeg", "webp"].iter().any(|known| e.eq_ignore_ascii_case(known))
+			})
+	};
+	let (images, files): (Vec<_>, Vec<_>) = items.iter().partition(is_image);
+	let mentions: Vec<_> = files
+		.into_iter()
+		.map(|item| Mention {
+			path: item.path.clone(),
+			line_start: item.line_start,
+			line_end: item.line_end,
+		})
+		.collect();
+	if images.is_empty() {
+		return prompt(cwd, text, &mentions).map(drop);
+	}
+	let images = images
+		.into_iter()
+		.map(|item| ChatImage { path: item.path.clone(), external: item.external_image })
+		.collect();
+	ChatImageBatch { images, text: text.to_owned(), mentions, staged: 0 }.step(cwd).map(drop)
+}
+
 /// Give an image from the clipboard the file both CLIs need (ADR-0109).
 /// Readable by this user alone, as a screenshot can show anything.
 pub fn save_pasted_image(dir: &Path, base64: &str) -> AppResult<String> {
@@ -149,13 +181,14 @@ pub fn save_pasted_image(dir: &Path, base64: &str) -> AppResult<String> {
 
 /// Remove pasted images over a day old. A draft lives in the window, which can
 /// outlast this process on a remote host, so a recent one may still be staged
-/// (ADR-0109).
-pub fn sweep_pasted_images(dir: &Path) {
+/// (ADR-0109). One a queued message refers to stays (ADR-0116).
+pub fn sweep_pasted_images(dir: &Path, queued: &HashSet<String>) {
 	const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 	for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
 		let age = entry.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok());
-		if age.is_some_and(|age| age > DAY) {
-			let _ = std::fs::remove_file(entry.path());
+		let path = entry.path();
+		if age.is_some_and(|age| age > DAY) && !path.to_str().is_some_and(|p| queued.contains(p)) {
+			let _ = std::fs::remove_file(path);
 		}
 	}
 }
@@ -939,6 +972,30 @@ mod tests {
 	}
 
 	#[test]
+	fn a_message_that_cannot_be_sent_is_refused_before_it_waits() -> AppResult<()> {
+		let dir = tempfile::tempdir()?;
+		let cwd = dunce::canonicalize(dir.path())?;
+		std::fs::write(cwd.join("notes.md"), "x")?;
+		std::fs::write(cwd.join("shot.PNG"), b"\x89PNG\r\n\x1a\n")?;
+		let item = |name: &str| QueuedMention {
+			path: cwd.join(name).display().to_string(),
+			line_start: None,
+			line_end: None,
+			external_image: false,
+		};
+		check(&cwd, "Read this", &[item("notes.md"), item("shot.PNG")])?;
+		check(&cwd, "", &[item("shot.PNG")])?;
+		for text in ["  ", "Red \x1b[31mlog", "x".repeat(64 * 1024 + 1).as_str()] {
+			assert!(check(&cwd, text, &[]).is_err());
+		}
+		assert!(check(&cwd, "Read", &[item("gone.md")]).is_err());
+		assert!(check(&cwd, "Look", &[item("gone.png")]).is_err());
+		assert!(check(&cwd, "Look", &vec![item("shot.PNG"); 5]).is_err());
+		assert!(check(&cwd, "Read", &vec![item("notes.md"); 33]).is_err());
+		Ok(())
+	}
+
+	#[test]
 	fn a_draft_and_its_references_are_one_paste() -> AppResult<()> {
 		let dir = tempfile::tempdir()?;
 		let cwd = dunce::canonicalize(dir.path())?;
@@ -1579,10 +1636,12 @@ mod tests {
 
 		let old = std::time::SystemTime::now() - std::time::Duration::from_secs(25 * 60 * 60);
 		File::options().write(true).open(&first)?.set_modified(old)?;
-		sweep_pasted_images(&dir);
+		sweep_pasted_images(&dir, &HashSet::from([first.clone()]));
+		assert!(Path::new(&first).exists(), "a queued message still needs it");
+		sweep_pasted_images(&dir, &HashSet::new());
 		assert!(!Path::new(&first).exists());
 		assert!(Path::new(&second).exists());
-		sweep_pasted_images(&data.path().join("missing"));
+		sweep_pasted_images(&data.path().join("missing"), &HashSet::new());
 		Ok(())
 	}
 

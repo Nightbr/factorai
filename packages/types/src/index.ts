@@ -827,6 +827,32 @@ export interface TerminalDataEvent extends TerminalOutputAck {
 	bytesB64: string;
 }
 
+/** What a queued message refers to (F3, ADR-0116). Mirrors
+ *  `services::chat_queue::QueuedMention`. */
+export interface QueuedMention extends Mention {
+	externalImage?: boolean;
+}
+
+/** A message waiting for the agent's next ready prompt. `sending` was taken
+ *  and may be in the terminal already. `failed` keeps the reason. */
+export interface QueuedCard {
+	id: string;
+	text: string;
+	mentions: QueuedMention[];
+	state: 'waiting' | 'sending' | 'failed';
+	error: string | null;
+}
+
+/** `chat:queue`: a session's whole queue, after each change to it. No cards
+ *  means it was just emptied. Mirrors `services::chat_queue::ChatQueue`. */
+export interface ChatQueue {
+	sessionId: string;
+	/** The PTY the cards go to. Any other holds the queue. */
+	terminalId: TerminalId | null;
+	paused: 'interrupted' | 'failed' | null;
+	cards: QueuedCard[];
+}
+
 export interface TerminalStatusEvent {
 	id: TerminalId;
 	status: TerminalStatus;

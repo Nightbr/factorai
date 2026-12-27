@@ -427,6 +427,23 @@ chat_question_input(session_id: String, observed: TerminalOutputAck, call_id: Op
 // step. Paste one quoted path without Enter. Submit only after the last
 // image, on a fresh output position with the same PTY and ready prompt.
 chat_image_input(session_id: String, observed: TerminalOutputAck, batch: ChatImageBatch) -> ()
+// F3, ADR-0116. `services::chat_queue`. ChatQueue = { sessionId, terminalId?,
+// paused?: interrupted | failed, cards: [{ id, text, mentions, state: waiting |
+// sending | failed, error? }] }. Every change is answered by one `chat:queue`
+// with the whole queue, never by the command.
+// chat_queues is read once, by a renderer that has just loaded: a card still
+// `sending` then belonged to the one before it and becomes `failed`.
+chat_queues() -> Vec<ChatQueue>
+// queue_chat rejects what send_chat or chat_image_input would refuse.
+queue_chat(id: TerminalId, text: String, mentions: Vec<QueuedMention>) -> ()
+// Before any byte. Rejects unless the card is there and none is being sent.
+// Without by_hand also unless it is first, `waiting`, and the queue is not
+// paused and belongs to this terminal.
+claim_queued_chat(id: TerminalId, card_id: String, by_hand: bool) -> ()
+settle_queued_chat(card_id: String, error: Option<String>) -> () // None: it was sent, and goes
+resume_chat_queue(id: TerminalId) -> ()        // gives the queue to this terminal
+delete_queued_chat(card_id: String) -> ()
+clear_chat_queue(session_id: String) -> ()     // all but one being sent
 
 // dictation (F35, ADR-0105). Desktop only: `services::dictation` is Tauri state
 // of its own, outside `AppState`, and a WSL window answers these itself.
@@ -480,8 +497,9 @@ app_quit_confirmed() -> ()
 // signal is idle | done | error | action_required | null (F28, ADR-0084).
 // action_required is a Codex title with no report, and F31's request (ADR-0097).
 // promptReady says Chat may send (F3, ADR-0110): the turn is over, as
-// waiting_input or awaiting_process, and the root reports idle or done, or
-// reports working over a child while the PTY is quiet. Never from a title.
+// waiting_input or awaiting_process, nothing unsent was typed in Terminal, and
+// the root reports idle, done or error (ADR-0116), or reports working over a
+// child while the PTY is quiet. Never from a title.
 // The four fields travel atomically in terminal:status on any change.
 // Work guards always read status. A request can coexist with awaiting_process.
 // status is `working | awaiting_process | waiting_input | stopped | unknown`
@@ -664,6 +682,7 @@ ensure_single_instance_for_update() -> ()
 | `dictation:level`      | `{ id, level }` | the microphone, every 80 ms while it is open; `level` is 0 to 1 (F35) |
 | `dictation:ended`      | `{ id }` | the microphone closed by itself. `dictation_stop` still answers (F35) |
 | `dictation:model`      | `DictationStatus` | every change to a speech model, and a download five times a second (F35) |
+| `chat:queue`           | `ChatQueue` | a session's whole queue, after each change. No cards: it was just emptied. A cut turn pauses it before its `terminal:status` leaves (F3, ADR-0116) |
 | `session:adopted`      | `{ id, provisional, adopted, projectId }` | TerminalManager — a Codex session took its agent's id (F30, ADR-0062) |
 | `session:worktree`     | `{ sessionId, path, branch }`        | IDE bridge (F21)    |
 | `routine:fire`         | `{ routineId, routineName, projectId, sessionId, prompt, cwd, openTab }` | RoutineRunner (F22). `openTab` is already resolved against the app-wide default (ADR-0076) |
