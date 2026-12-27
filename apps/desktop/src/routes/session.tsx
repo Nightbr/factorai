@@ -523,12 +523,7 @@ function SessionView() {
 									agent={agent}
 									indexed={Boolean(session)}
 								/>
-								<ChatComposer
-									root={root}
-									sessionId={sessionId}
-									session={session}
-									agent={agent}
-								/>
+								<ChatComposer root={root} sessionId={sessionId} session={session} agent={agent} />
 							</div>
 						</SurfaceBoundary>
 					)}

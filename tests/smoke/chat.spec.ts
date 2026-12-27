@@ -65,8 +65,7 @@ function longFixture() {
 const view = (page: Page) => page.getByRole('combobox', { name: 'Session view', exact: true });
 
 /** Why the composer cannot send, in the line above it. */
-const reason = (page: Page, text: string) =>
-	page.getByRole('status').filter({ hasText: text });
+const reason = (page: Page, text: string) => page.getByRole('status').filter({ hasText: text });
 
 async function showView(page: Page, name: 'Terminal' | 'Chat') {
 	await view(page).click();
