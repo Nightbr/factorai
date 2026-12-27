@@ -4657,6 +4657,19 @@ mod tests {
 		mgr.write(&id, b"1")?;
 		report(State::Done);
 		send(session)?;
+		// A turn beside a background shell: shut while it draws, open once it
+		// ends, though the root still says working (ADR-0110).
+		let beside = |busy| {
+			handle.status.lock().update(
+				Source::Reports { root: Some(State::Working), children: shell() },
+				Evidence { tree: Background::Server, busy },
+				None,
+			);
+		};
+		beside(true);
+		assert!(send(session).is_err());
+		beside(false);
+		send(session)?;
 		*handle.adopted.lock() = Some("adopted".into());
 		assert!(send(session).is_err());
 		mgr.kill_all();
