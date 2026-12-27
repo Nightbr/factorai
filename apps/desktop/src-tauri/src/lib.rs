@@ -125,7 +125,8 @@ fn start_host(app: runtime::AppHandle, data_dir: PathBuf, identifier: &str) -> A
 	let queues = Arc::new(services::chat_queue::ChatQueues::new(db.clone(), {
 		let app = app.clone();
 		Arc::new(move |queue| {
-			let _ = app.emit("chat:queue", queue);
+			// Named in full, as `lib.rs` has the trait in the desktop build only.
+			let _ = crate::runtime::Emitter::emit(&app, "chat:queue", queue);
 		})
 	}));
 	let terminals =
