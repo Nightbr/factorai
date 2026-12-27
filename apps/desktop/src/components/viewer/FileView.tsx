@@ -469,8 +469,7 @@ function TextFileView({ path, position, onOpenPath }: FileViewProps) {
 				   drags directly, and with every label spelled out it needs ~570px:
 				   at less than that the spans wrapped, and a two-line footer under a
 				   fixed-height strip is the Fixed-Chrome Rule broken by text. The
-				   labels drop in the order they cost width — see each one. Same
-				   `@container` idiom as the sidebar footer's `UpdateBadge`.
+				   labels drop in the order they cost width — see each one.
 
 				   `h-7` and no `py-`: an explicit height, since the footer is chrome
 				   (DESIGN.md § Layout). */

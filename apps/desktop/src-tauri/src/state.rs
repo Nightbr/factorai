@@ -19,7 +19,7 @@ pub struct AppState {
 	pub db: Db,
 	pub indexer: Arc<Indexer>,
 	pub terminals: TerminalManager,
-	/// Messages waiting in Chat (F3, ADR-0112). The terminal manager holds it
+	/// Messages waiting in Chat (F3, ADR-0116). The terminal manager holds it
 	/// too: it is what sees a turn end badly and a session change its id.
 	pub queues: Arc<ChatQueues>,
 	pub claude_dir: PathBuf,

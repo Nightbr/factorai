@@ -1,6 +1,6 @@
 ---
 name: smoke-tests
-description: Playwright smoke suite in tests/smoke — the mock bridge and fixtures, the @smoke tag, and the three failure modes that look like broken selectors (port 1420 collision with pnpm dev, ERR_NETWORK_CHANGED aborts, dnd-kit reporting `over` one frame late). Use when writing, running, or debugging pnpm e2e.
+description: Playwright smoke suite in tests/smoke — the mock bridge and fixtures, the @smoke tag, the port each checkout serves on, and the two failure modes that look like broken selectors (ERR_NETWORK_CHANGED aborts, dnd-kit reporting `over` one frame late). Use when writing, running, or debugging pnpm e2e.
 ---
 
 # The suite
@@ -14,20 +14,23 @@ Tests inject data by calling `installMockBridge(page, fixture)` before
 one fixture factory per "shape" of state (`fixtureOneProjectOneSession()` etc.
 in `tests/smoke/fixtures.ts`).
 
-Tag tests with `@smoke` in the title; the suite stays under a few seconds.
-Heavier tests go in a future `tests/regression/` lane.
+Tag tests with `@smoke` in the title. Heavier tests go in a future
+`tests/regression/` lane.
+
+**The whole suite is minutes, so run the spec you are changing while you
+iterate**: `pnpm exec playwright test <name>`. The full `pnpm e2e` is for the
+gate. It runs whole files side by side on a quarter of the cores (554 tests in
+about seven minutes on sixteen cores), and the tests of one file in order.
 
 `pnpm e2e:ui` opens the Playwright UI runner — useful for iterating on a flaky
 test.
 
-# Three failures that are not what they look like
+**The suite serves the renderer on a port of this checkout's own**, which
+`playwright.config.ts` reads off the checkout's path. It runs beside `pnpm dev`
+(port 1420) and beside another worktree's suite as it is. `PLAYWRIGHT_PORT`
+overrides the port.
 
-**`pnpm e2e` and `pnpm dev` both want port 1420**, and
-`webServer.reuseExistingServer` is on outside CI — so running the suite while
-the app is open makes Playwright attach to the *app's* vite, and every test
-times out at 30s. Twenty-four unrelated specs "failing" is the tell. Set
-`PLAYWRIGHT_PORT=1421` to run alongside a dev app; the config reads it and
-starts its own server.
+# Two failures that are not what they look like
 
 **A test that waits thirty seconds for a control that is always there is usually
 the network, not the selector.** Chromium aborts every in-flight request with

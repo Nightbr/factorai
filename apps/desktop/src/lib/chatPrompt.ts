@@ -8,7 +8,7 @@ const RULE = /^\s*─{3}/;
 /**
  * Whether the CLI's own prompt already holds text. Claude Code puts a message
  * back there when it is interrupted before any output, and one from Chat would
- * be added to it (ADR-0112). No key was typed, so Rust cannot tell.
+ * be added to it (ADR-0116). No key was typed, so Rust cannot tell.
  *
  * Only a prompt mark with the cursor past it counts. A screen this does not
  * recognise says nothing.
@@ -36,7 +36,7 @@ export function promptHasText(term: Pick<Terminal, 'buffer'>) {
 /**
  * Whether the CLI's own prompt is on screen with nothing in it. The model picker
  * and its like also mark a row, but not in the first column under a rule, with
- * the cursor just past the mark (ADR-0112).
+ * the cursor just past the mark (ADR-0116).
  */
 export function promptIsEmpty(term: Pick<Terminal, 'buffer'>) {
 	const buf = term.buffer.active;

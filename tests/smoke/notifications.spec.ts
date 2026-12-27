@@ -104,7 +104,7 @@ test.describe('F31 desktop notifications', () => {
 		});
 	});
 
-	test('@smoke a finished turn says nothing while a queued message follows it (ADR-0112)', async ({
+	test('@smoke a finished turn says nothing while a queued message follows it (ADR-0116)', async ({
 		page,
 	}) => {
 		await announceFinishedTurns(page);
@@ -136,7 +136,7 @@ test.describe('F31 desktop notifications', () => {
 		await expect.poll(() => banners(page)).toHaveLength(1);
 	});
 
-	test('@smoke a queue that cannot go on says so, however its prompt was lost (ADR-0112)', async ({
+	test('@smoke a queue that cannot go on says so, however its prompt was lost (ADR-0116)', async ({
 		page,
 	}) => {
 		await announceFinishedTurns(page);

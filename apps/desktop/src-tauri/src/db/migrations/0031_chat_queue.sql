@@ -1,4 +1,4 @@
--- Messages waiting for the agent's next ready prompt (F3, ADR-0112).
+-- Messages waiting for the agent's next ready prompt (F3, ADR-0116).
 CREATE TABLE chat_queue_cards (
 	id         TEXT PRIMARY KEY,
 	-- No foreign key to `sessions`, as for `session_issues` (0026): a message

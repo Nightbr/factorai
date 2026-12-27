@@ -62,7 +62,7 @@ SelectScrollDownButton.displayName = SelectPrimitive.ScrollDownButton.displayNam
 const SelectContent = React.forwardRef<
 	React.ElementRef<typeof SelectPrimitive.Content>,
 	React.ComponentPropsWithoutRef<typeof SelectPrimitive.Content>
->(({ className, children, position = 'popper', ...props }, ref) => (
+>(({ className, children, position = 'popper', onKeyDown, ...props }, ref) => (
 	<SelectPrimitive.Portal>
 		<SelectPrimitive.Content
 			ref={ref}
@@ -73,6 +73,13 @@ const SelectContent = React.forwardRef<
 				className,
 			)}
 			position={position}
+			// Radix cancels the Space that chooses an option, and not the Enter. A
+			// choice that moves the focus would then have the key typed where it
+			// lands. Here and not on the item, whose own handler skips a cancelled key.
+			onKeyDown={(e) => {
+				onKeyDown?.(e);
+				if (e.key === 'Enter') e.preventDefault();
+			}}
 			{...props}
 		>
 			<SelectScrollUpButton />

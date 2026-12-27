@@ -1,4 +1,4 @@
-//! Messages waiting for the agent's next ready prompt (F3, ADR-0112).
+//! Messages waiting for the agent's next ready prompt (F3, ADR-0116).
 //!
 //! The rows are the queue. The renderer delivers a card, because an image is
 //! confirmed on the terminal's screen, and it must claim the card here first.
@@ -400,7 +400,7 @@ pub fn forget_session(tx: &Transaction<'_>, session_id: &str) -> rusqlite::Resul
 }
 
 /// Every path a waiting card refers to, which the pasted-image sweep must keep
-/// however old it is (ADR-0109, ADR-0112).
+/// however old it is (ADR-0109, ADR-0116).
 pub fn referenced_paths(db: &Db) -> AppResult<HashSet<String>> {
 	db.with(|conn| {
 		let cards = conn

@@ -79,7 +79,7 @@ async function start(page: Page, data: TestFixture = fixture()) {
 	await expect(page.locator('.xterm:visible')).toBeVisible();
 	await showView(page, 'Chat');
 }
-/** The messages that wait, above the composer (ADR-0112). */
+/** The messages that wait, above the composer (ADR-0116). */
 const tray = (page: Page) => page.getByRole('region', { name: 'Queued messages' });
 
 /** Queue messages through the composer, which must not be ready to send. */
@@ -501,6 +501,8 @@ test('@smoke the view select hands focus to the view it opens and works from the
 	await expect(page.getByRole('option', { name: 'Chat', exact: true })).toBeFocused();
 	await page.keyboard.press('Enter');
 	await expect(field).toBeFocused();
+	// The Enter that chose the view is not also typed into it.
+	await expect(field).toHaveValue('');
 	// Closing it without a choice leaves the reader where they were.
 	await view(page).focus();
 	await page.keyboard.press('Enter');
@@ -759,7 +761,7 @@ test('@smoke Chat sends while a background script runs, and never on a title alo
 	await expect(page.getByText('Check the prompt in Terminal')).toBeVisible();
 	await expect(send).toHaveCount(0);
 	await expect(page.getByRole('button', { name: 'Queue', exact: true })).toBeEnabled();
-	// The prompt is there, over a line somebody left in Terminal (ADR-0112).
+	// The prompt is there, over a line somebody left in Terminal (ADR-0116).
 	await report('waiting_input', false, 'done');
 	await expect(reason(page, /^Unsent input in Terminal/)).toBeVisible();
 	// The turn is over and a dev server or a test run is still up (ADR-0110).

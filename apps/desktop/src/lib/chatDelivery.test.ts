@@ -73,7 +73,7 @@ function enqueue(sessionId: string, terminalId: string, texts: string[]) {
 const sent = () => vi.mocked(cmd.sendChat).mock.calls.map(([, , text]) => text);
 const pass = (ms: number) => vi.advanceTimersByTimeAsync(ms);
 
-describe('delivering the Chat queue (F3, ADR-0112)', () => {
+describe('delivering the Chat queue (F3, ADR-0116)', () => {
 	beforeEach(() => {
 		vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
 		vi.stubGlobal('window', globalThis);

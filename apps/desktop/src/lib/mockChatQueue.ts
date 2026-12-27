@@ -10,7 +10,7 @@ interface QueueFixture {
 let cards = 0;
 
 /** `services::chat_queue` for the browser lane: the same rules over a fixture,
- *  and the same whole-queue event after each change (ADR-0112). */
+ *  and the same whole-queue event after each change (ADR-0116). */
 export function mockChatQueue(
 	name: string,
 	args: Record<string, unknown>,

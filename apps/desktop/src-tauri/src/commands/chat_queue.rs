@@ -1,4 +1,4 @@
-//! Messages waiting in Chat (F3, ADR-0112). Each change goes back as a
+//! Messages waiting in Chat (F3, ADR-0116). Each change goes back as a
 //! `chat:queue` event with the session's whole queue, never as an answer, so
 //! the renderer sees them in the order they were made.
 

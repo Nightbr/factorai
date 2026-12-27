@@ -32,7 +32,7 @@ interface Props {
 }
 
 /** The messages that wait for the agent, between the reason and the composer
- *  (F3, ADR-0112). */
+ *  (F3, ADR-0116). */
 export function ChatQueueTray({ queue, live, agent, focusComposer }: Props) {
 	const { sessionId, cards } = queue;
 	const folded = useChatQueueStore((s) => s.folded[sessionId] ?? false);

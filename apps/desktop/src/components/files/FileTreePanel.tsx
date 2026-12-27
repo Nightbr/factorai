@@ -1,5 +1,4 @@
 import type { DirEntry } from '@factorai/types';
-import { useIsFetching, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
 import {
 	ChevronsDownUp,
@@ -10,7 +9,6 @@ import {
 	GitGraph,
 	GitPullRequest,
 	type LucideIcon,
-	RefreshCw,
 	X,
 } from 'lucide-react';
 import {
@@ -48,7 +46,9 @@ import { queryKeys } from '@lib/queryKeys';
 import { checkoutLabel } from '@hooks/useWorktrees';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { PanelEmpty as Empty } from '@components/layout/PanelEmpty';
+import { PanelFooter } from '@components/layout/PanelFooter';
 import { PanelResizer } from '@components/layout/PanelResizer';
+import { RefreshButton } from '@components/layout/RefreshButton';
 import { SurfaceBoundary } from '@components/layout/SurfaceBoundary';
 import { ViewerPane } from '@components/viewer/ViewerPane';
 import { useFileViewer } from '@hooks/useFileViewer';
@@ -124,33 +124,45 @@ export function FileTreePanel() {
 				// rows, and double-click-to-open would otherwise select the filename.
 				className="flex shrink-0 select-none flex-col overflow-hidden border-l border-border bg-card"
 			>
-				<SurfaceBoundary name="The file panel" resetKey={projectId}>
-					<PanelBody />
-				</SurfaceBoundary>
-				{/* **The narrow-window host** (ADR-0037): the same `ViewerPane` the
-				    shell renders in a column of its own, docked under the tree when
-				    four columns will not fit. The mechanism is the graph's detail
-				    pane — a `PanelResizer` on the top edge and a clamped height. */}
-				{split && (
-					<>
-						<PanelResizer
-							size={viewerHeight}
-							onSize={setViewerHeight}
-							edge="top"
-							label="Resize file viewer"
-							clamp={clampViewerHeight}
-						/>
-						<div
-							data-testid="viewer-split"
-							style={{ height: viewerHeight }}
-							className="flex shrink-0 flex-col overflow-hidden"
-						>
-							<SurfaceBoundary name="The viewer" resetKey={`${viewer.path}:${viewer.diff ?? ''}`}>
-								<ViewerPane />
-							</SurfaceBoundary>
-						</div>
-					</>
-				)}
+				{/* Everything above the footer, clipped as one: the viewer keeps the
+				    height it was dragged to in a taller window, and what does not fit
+				    must not push the footer out of this one (F12). */}
+				<div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+					{/* Takes the height that is left, whatever it holds: an empty Graph is
+					    three lines tall. Never less than its tab strip's 36px. */}
+					<div className="flex min-h-9 flex-1 flex-col">
+						<SurfaceBoundary name="The file panel" resetKey={projectId}>
+							<PanelBody />
+						</SurfaceBoundary>
+					</div>
+					{/* **The narrow-window host** (ADR-0037): the same `ViewerPane` the
+					    shell renders in a column of its own, docked under the tree when
+					    four columns will not fit. The mechanism is the graph's detail
+					    pane — a `PanelResizer` on the top edge and a clamped height. */}
+					{split && (
+						<>
+							<PanelResizer
+								size={viewerHeight}
+								onSize={setViewerHeight}
+								edge="top"
+								label="Resize file viewer"
+								clamp={clampViewerHeight}
+							/>
+							<div
+								data-testid="viewer-split"
+								style={{ height: viewerHeight }}
+								className="flex shrink-0 flex-col overflow-hidden"
+							>
+								<SurfaceBoundary name="The viewer" resetKey={`${viewer.path}:${viewer.diff ?? ''}`}>
+									<ViewerPane />
+								</SurfaceBoundary>
+							</div>
+						</>
+					)}
+				</div>
+				{/* Outside both boundaries: a tab that crashed is a reason to want the
+				    updater, not to lose it (F17). It has one of its own. */}
+				<PanelFooter />
 			</aside>
 		</>
 	);
@@ -403,66 +415,6 @@ function PanelBody() {
 				)}
 			</SurfaceBoundary>
 		</>
-	);
-}
-
-/**
- * A refresh affordance that spins while the data it refetches is in flight.
- *
- * The panel's two refresh buttons used to invalidate and look identical
- * afterwards, so on a repository large enough for the walk to take a moment the
- * only feedback was rows changing — or not, if nothing had. `useIsFetching` on
- * the same key the click invalidates is what makes the spin *report* rather than
- * merely reassure: it turns for exactly as long as there is work.
- *
- * **It stops on a rotation boundary**, via `animationiteration` rather than a
- * timer. A refetch that resolves in 20ms would otherwise flash a spinner for one
- * frame and stop the icon at whatever angle it reached, which reads as a glitch;
- * letting the current turn finish means the shortest possible refresh is one
- * clean rotation and a long one is a whole number of them. 600ms is that turn —
- * fast enough to look like a response to the click, slow enough to be a rotation
- * and not a blur.
- *
- * The spin is deliberately **not** behind `motion-safe:`, which would be the
- * house instinct: with the animation suppressed no `animationiteration` ever
- * fires, so the state that the event clears would latch on forever. A spinner is
- * also the essential-feedback case rather than decoration, and moves
- * only while the refresh is in progress.
- */
-function RefreshButton({
-	label,
-	queryKey,
-	onRefresh,
-}: {
-	label: string;
-	queryKey: readonly unknown[];
-	/** Asks in place of invalidating `queryKey`, which still says when to stop. */
-	onRefresh?: () => void;
-}) {
-	const queryClient = useQueryClient();
-	const fetching = useIsFetching({ queryKey }) > 0;
-	const [spinning, setSpinning] = useState(false);
-
-	return (
-		<IconButton
-			aria-label={label}
-			title={label}
-			aria-busy={spinning}
-			onClick={() => {
-				setSpinning(true);
-				if (onRefresh) onRefresh();
-				else void queryClient.invalidateQueries({ queryKey });
-			}}
-		>
-			{/* The handler is re-attached every render, so it closes over the current
-			    `fetching` — no ref needed to read it from inside the animation. */}
-			<RefreshCw
-				className={spinning ? 'animate-spin [animation-duration:600ms]' : undefined}
-				onAnimationIteration={() => {
-					if (!fetching) setSpinning(false);
-				}}
-			/>
-		</IconButton>
 	);
 }
 

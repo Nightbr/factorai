@@ -9,7 +9,7 @@ import { useChatQueueStore } from '@store/chatQueueStore';
 let loaded: Promise<void> | undefined;
 
 /** The Chat queues of every session, and the one place that sends from them
- *  (F3, ADR-0112). Once, at the root. */
+ *  (F3, ADR-0116). Once, at the root. */
 export function useChatQueues(): void {
 	useEffect(() => {
 		const { apply, load } = useChatQueueStore.getState();

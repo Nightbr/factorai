@@ -33,7 +33,7 @@ const live = (patch: Partial<LiveTerminal> = {}): LiveTerminal => ({
 	...patch,
 });
 
-describe('the Chat queue (F3, ADR-0112)', () => {
+describe('the Chat queue (F3, ADR-0116)', () => {
 	it('sends its first card, in its own terminal, unless something stopped it', () => {
 		const cards = [card('one'), card('two')];
 		expect(nextCard(queue(cards), live())?.id).toBe('one');

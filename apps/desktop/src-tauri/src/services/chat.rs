@@ -126,7 +126,7 @@ impl ChatImageBatch {
 }
 
 /// What a send would refuse, asked before a message is left to wait for its turn
-/// (ADR-0112). Images are told from files as `lib/chatImages.ts` tells them.
+/// (ADR-0116). Images are told from files as `lib/chatImages.ts` tells them.
 pub fn check(cwd: &Path, text: &str, items: &[QueuedMention]) -> AppResult<()> {
 	let is_image = |item: &&QueuedMention| {
 		let extension = Path::new(&item.path).extension().and_then(|e| e.to_str());
@@ -181,7 +181,7 @@ pub fn save_pasted_image(dir: &Path, base64: &str) -> AppResult<String> {
 
 /// Remove pasted images over a day old. A draft lives in the window, which can
 /// outlast this process on a remote host, so a recent one may still be staged
-/// (ADR-0109). One a queued message refers to stays (ADR-0112).
+/// (ADR-0109). One a queued message refers to stays (ADR-0116).
 pub fn sweep_pasted_images(dir: &Path, queued: &HashSet<String>) {
 	const DAY: std::time::Duration = std::time::Duration::from_secs(24 * 60 * 60);
 	for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {

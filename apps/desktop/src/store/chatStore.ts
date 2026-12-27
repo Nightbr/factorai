@@ -23,7 +23,7 @@ interface ChatState {
 	edit: (id: string, patch: Partial<Draft>) => void;
 	attach: (id: string, additions: ChatAttachment[]) => void;
 	send: (id: string, terminal: string, target?: ImageTarget) => Promise<void>;
-	/** Leave the message for the next ready prompt (ADR-0112). */
+	/** Leave the message for the next ready prompt (ADR-0116). */
 	queue: (id: string, terminal: string) => Promise<void>;
 	rebind: (from: string, to: string) => void;
 }

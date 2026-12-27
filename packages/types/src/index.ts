@@ -385,6 +385,8 @@ export interface ShellSpawnOpts {
 	cwd: string;
 	cols: number;
 	rows: number;
+	/** Run under this profile instead of the project's, to sign in to it (F36). */
+	profileId?: string;
 }
 
 export interface SpawnOpts {
@@ -825,7 +827,7 @@ export interface TerminalDataEvent extends TerminalOutputAck {
 	bytesB64: string;
 }
 
-/** What a queued message refers to (F3, ADR-0112). Mirrors
+/** What a queued message refers to (F3, ADR-0116). Mirrors
  *  `services::chat_queue::QueuedMention`. */
 export interface QueuedMention extends Mention {
 	externalImage?: boolean;
@@ -1554,6 +1556,35 @@ export interface Profile {
 	 *  the correct and visible outcome. */
 	missing: boolean;
 	createdAt: number;
+}
+
+/** How much of its plan a profile has used (F36, ADR-0112), as the agent's own
+ *  CLI says it. A CLI that does not answer rejects instead: there is no state for
+ *  "unknown", so that it can never be drawn as 0%. */
+export type AgentUsage =
+	/** Never empty. */
+	| { state: 'limits'; limits: UsageLimit[] }
+	| { state: 'signedOut' }
+	/** Signed in with something that has no plan limits, such as an API key. */
+	| { state: 'noLimits' };
+
+export interface UsageLimit {
+	/** How long the limit counts for: 300 is five hours, 10080 a week. */
+	windowMinutes: number | null;
+	/** The one model or feature it is for. Null when it is for all of them. */
+	scope: string | null;
+	percent: number;
+	/** Epoch milliseconds. */
+	resetsAt: number | null;
+}
+
+/** One run of a limit, from when it started over to when it does next, as
+ *  factorai saw it (F36, ADR-0115). Times are epoch milliseconds. */
+export interface UsagePeriod {
+	startsAt: number;
+	resetsAt: number;
+	/** Oldest first, never empty. There is none for a time nobody asked. */
+	points: { at: number; percent: number }[];
 }
 
 /** What `createProfile` accepts. `isDefault` is not part of it: promotion goes

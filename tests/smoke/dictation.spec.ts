@@ -12,7 +12,7 @@ const other = 'session-uuid-002';
 
 const message = (page: Page) => page.getByRole('textbox', { name: 'Message' });
 const dictate = (page: Page) => page.getByRole('button', { name: 'Dictate', exact: true });
-/** It reads Queue while the agent has no ready prompt (ADR-0112). */
+/** It reads Queue while the agent has no ready prompt (ADR-0116). */
 const submit = (page: Page) => page.getByRole('button', { name: /^(Send|Queue)$/ });
 const listening = (page: Page) => page.getByRole('status').filter({ hasText: 'Listening' });
 

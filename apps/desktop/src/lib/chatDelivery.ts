@@ -67,7 +67,7 @@ function turnStart(terminal: TerminalId) {
 /** Terminals with a card on its way, or one whose turn has yet to start. */
 const busy = new Map<TerminalId, Promise<void>>();
 /** Terminals whose last card started no turn. A command such as `/model` opens
- *  a dialog there, and neither CLI reports it (ADR-0112). */
+ *  a dialog there, and neither CLI reports it (ADR-0116). */
 const quiet = new Set<TerminalId>();
 let check = () => {};
 let ended = (_sessionId: string) => {};
@@ -82,7 +82,7 @@ export function onQueueEnd(listener: (sessionId: string) => void) {
 }
 
 /**
- * Deliver one card (F3, ADR-0112). Rust gives it to the first that asks, so two
+ * Deliver one card (F3, ADR-0116). Rust gives it to the first that asks, so two
  * triggers for one prompt send one. Whatever stops the delivery stays on the
  * card with its reason, and only a human sends it again.
  */

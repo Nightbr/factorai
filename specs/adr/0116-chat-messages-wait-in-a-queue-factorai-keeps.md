@@ -1,4 +1,4 @@
-# ADR-0112 — Chat messages wait in a queue that factorai keeps
+# ADR-0116 — Chat messages wait in a queue that factorai keeps
 
 Amends the readiness rule of
 [ADR-0110](0110-chat-sends-while-a-background-child-runs.md) for a failed turn,

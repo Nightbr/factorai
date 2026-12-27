@@ -174,6 +174,7 @@ mark it, because which side of the line a command is on is a property of what
 it does rather than of its contract; the ones that are, as of 2026-09-20:
 
 - **Spawns a process, or waits on one**: `terminal_spawn`, `shell_spawn`,
+  `profile_usage`,
   `sops_decrypt`, `sops_encrypt`, `sops_aws_context`, `check_claude_cli`, `validate_claude_binary`,
   `reveal_in_file_manager`.
 - **Walks the filesystem, or reads something large**: `list_import_candidates`,
@@ -402,6 +403,16 @@ send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mentio
 // in the session's folder and profile. Rejects unless the agent is live and has
 // been past its startup dialogs.
 list_skills(session_id: String) -> Vec<Skill>
+// F36, ADR-0112. How much of its plan a profile has used, from the agent's CLI
+// run once in an empty folder: { state: 'limits', limits: [{ window_minutes?,
+// scope?, percent, resets_at? }] }, { state: 'signedOut' } or { state:
+// 'noLimits' }. Rejects when the CLI does not answer or cannot be read. Saves the
+// limits for usage_history.
+profile_usage(id: String) -> AgentUsage
+// F36, ADR-0115. One limit's current period and up to four past ones, oldest
+// first: [{ starts_at, resets_at, points: [{ at, percent }] }]. Empty when none
+// was saved. Starts no CLI.
+usage_history(id: String, window_minutes: u32, scope: Option<String>) -> Vec<UsagePeriod>
 // F3, ADR-0103. A single step of an explicit answer. observed carries the
 // terminal id, epoch and cumulative position last parsed by xterm. Require
 // the same output position, live agent, blocking question and last call.
@@ -415,7 +426,7 @@ chat_question_input(session_id: String, observed: TerminalOutputAck, call_id: Op
 // step. Paste one quoted path without Enter. Submit only after the last
 // image, on a fresh output position with the same PTY and ready prompt.
 chat_image_input(session_id: String, observed: TerminalOutputAck, batch: ChatImageBatch) -> ()
-// F3, ADR-0112. `services::chat_queue`. ChatQueue = { sessionId, terminalId?,
+// F3, ADR-0116. `services::chat_queue`. ChatQueue = { sessionId, terminalId?,
 // paused?: interrupted | failed, cards: [{ id, text, mentions, state: waiting |
 // sending | failed, error? }] }. Every change is answered by one `chat:queue`
 // with the whole queue, never by the command.
@@ -457,7 +468,9 @@ terminal_list() -> Vec<TerminalStatusDto>       // both kinds; `kind` says which
 // to fall back to. No session id: a shell belongs to the project (ADR-0032).
 // `client_key` is the renderer's pane key, round-tripped so a reloaded renderer
 // can re-find the pane a live shell belongs to; Rust never reads it.
-shell_spawn(opts: ShellSpawnOpts) -> TerminalId  // terminal_id, client_key, project_id, cwd, cols, rows
+// `profile_id` runs the shell under that profile, over the project's, to sign in
+// to it (F36). Without one it is the project's, as for every other shell.
+shell_spawn(opts: ShellSpawnOpts) -> TerminalId  // terminal_id, client_key, project_id, cwd, cols, rows, profile_id?
 // A shell's whole lifetime is the project it was opened in. Called by
 // `Remove project` and by nothing about a session. The agent is killed by the
 // caller's own `terminal_kill`, on the id it already holds.
@@ -484,7 +497,7 @@ app_quit_confirmed() -> ()
 // action_required is a Codex title with no report, and F31's request (ADR-0097).
 // promptReady says Chat may send (F3, ADR-0110): the turn is over, as
 // waiting_input or awaiting_process, nothing unsent was typed in Terminal, and
-// the root reports idle, done or error (ADR-0112), or reports working over a
+// the root reports idle, done or error (ADR-0116), or reports working over a
 // child while the PTY is quiet. Never from a title.
 // The four fields travel atomically in terminal:status on any change.
 // Work guards always read status. A request can coexist with awaiting_process.
@@ -668,7 +681,7 @@ ensure_single_instance_for_update() -> ()
 | `dictation:level`      | `{ id, level }` | the microphone, every 80 ms while it is open; `level` is 0 to 1 (F35) |
 | `dictation:ended`      | `{ id }` | the microphone closed by itself. `dictation_stop` still answers (F35) |
 | `dictation:model`      | `DictationStatus` | every change to a speech model, and a download five times a second (F35) |
-| `chat:queue`           | `ChatQueue` | a session's whole queue, after each change. No cards: it was just emptied. A cut turn pauses it before its `terminal:status` leaves (F3, ADR-0112) |
+| `chat:queue`           | `ChatQueue` | a session's whole queue, after each change. No cards: it was just emptied. A cut turn pauses it before its `terminal:status` leaves (F3, ADR-0116) |
 | `session:adopted`      | `{ id, provisional, adopted, projectId }` | TerminalManager — a Codex session took its agent's id (F30, ADR-0062) |
 | `session:worktree`     | `{ sessionId, path, branch }`        | IDE bridge (F21)    |
 | `routine:fire`         | `{ routineId, routineName, projectId, sessionId, prompt, cwd, openTab }` | RoutineRunner (F22). `openTab` is already resolved against the app-wide default (ADR-0076) |
@@ -1037,12 +1050,14 @@ different jobs (ADR-0020): `working_count()` decides whether to ask,
 2. If confirmed (`app_quit_confirmed` command), call `kill_all()` on the
    manager (SIGTERM, then SIGKILL after 500ms grace), then `app.exit(0)`.
 3. If cancelled, dismiss.
-4. If **nothing is working but PTYs are live**, no event and no dialog —
+4. If **nothing is working**, no event and no dialog —
    call `kill_all()` here, synchronously, and let the close proceed. The
    confirm was the only caller of `kill_all` on a close, so skipping the
    dialog without this would leave those children to `Drop`, which the
    exit path does not promise to run. Synchronous because the 500ms
-   SIGTERM grace has to elapse before the process goes.
+   SIGTERM grace has to elapse before the process goes. With no PTY live it
+   still ends a usage question that is running (ADR-0112), and returns at once
+   when there is none.
 
 `kill_all()` is also wired to `Drop` on `TerminalManager` as a last-ditch
 backstop so we never leak children on crashes. **No orphan zombies, ever.**

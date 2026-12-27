@@ -5,7 +5,7 @@ import { basename } from './paths';
 import { isBuiltIn } from './builtInCommands';
 
 /** `held`: its terminal is gone or was replaced, so only a human starts it
- *  again. `paused`: the last turn was cut (F3, ADR-0112). */
+ *  again. `paused`: the last turn was cut (F3, ADR-0116). */
 type QueueMode = 'running' | 'paused' | 'held';
 
 export function queueMode(queue: ChatQueue, live: LiveTerminal | undefined): QueueMode {
@@ -40,7 +40,7 @@ export function queueStuck(before: ChatQueue | undefined, now: ChatQueue) {
 }
 
 /** Whether the prompt is there and only input left in Terminal closes it. Rust
- *  calls every one of these ready but for that (ADR-0112). */
+ *  calls every one of these ready but for that (ADR-0116). */
 export function holdsInput(live: LiveTerminal) {
 	const atPrompt = live.status === 'waiting_input' || live.status === 'awaiting_process';
 	const { signal } = live;

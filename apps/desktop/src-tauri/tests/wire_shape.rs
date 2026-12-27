@@ -307,7 +307,7 @@ fn a_skill_matches_the_typescript_type() {
 	);
 }
 
-/// `ChatQueue`, with its two enums, as `chat:queue` carries it (ADR-0112).
+/// `ChatQueue`, with its two enums, as `chat:queue` carries it (ADR-0116).
 #[test]
 fn a_chat_queue_matches_the_typescript_type() {
 	use factorai_lib::services::chat_queue::{

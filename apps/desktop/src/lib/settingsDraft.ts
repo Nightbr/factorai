@@ -137,6 +137,8 @@ export function channelSetting(channel: UpdateChannel): string | null {
 export const SECTION_FOR: Record<keyof SettingsValues, SettingsSection> = {
 	claudeBinary: 'agents',
 	codexBinary: 'agents',
+	showUsage: 'agents',
+	usageDisplay: 'agents',
 	diffInline: 'editor',
 	frontmatterOpen: 'editor',
 	confirmCloseSession: 'confirmations',

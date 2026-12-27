@@ -385,7 +385,7 @@ pub fn delete(
 /// `session_routines` (F22), `session_issues` (F34), `session_pull_requests` (F33)
 /// and the Chat queue (F3) are here rather than cascading because none has a
 /// foreign key: each is written before the indexer has seen a transcript, so their
-/// lifetime cannot hang off `sessions` (migrations 0007, 0013, 0026, 0029, 0030).
+/// lifetime cannot hang off `sessions` (migrations 0007, 0013, 0026, 0029, 0031).
 fn drop_rows(db: &Db, session_id: &str) -> AppResult<()> {
 	db.with_mut(|conn| {
 		let tx = conn.transaction()?;

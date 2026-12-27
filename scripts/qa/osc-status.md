@@ -102,7 +102,7 @@ Those IDs are not stored in the fixtures.
 
 ## How a turn ends (#249)
 
-Added 2026-12-27 for [ADR-0112](../../specs/adr/0112-chat-messages-wait-in-a-queue-factorai-keeps.md).
+Added 2026-12-27 for [ADR-0116](../../specs/adr/0116-chat-messages-wait-in-a-queue-factorai-keeps.md).
 Claude Code 2.1.358 and codex-cli 0.180.0 on Linux x86_64, loopback server, no
 account.
 

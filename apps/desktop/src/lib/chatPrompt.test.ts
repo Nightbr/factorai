@@ -10,7 +10,7 @@ function screen(rows: string[], cursorY: number, cursorX: number) {
 	return { buffer: { active: { baseY: 0, cursorY, cursorX, getLine } } } as unknown as Terminal;
 }
 
-describe('text already in the prompt (F3, ADR-0112)', () => {
+describe('text already in the prompt (F3, ADR-0116)', () => {
 	it('finds the message Claude Code puts back after an early interruption', () => {
 		// Recorded from 2.1.358: Escape before any output, then after some.
 		expect(promptHasText(screen([RULE, '❯ Run FIXTURE. ', RULE], 1, 14))).toBe(true);

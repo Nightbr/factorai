@@ -50,7 +50,7 @@ export function ChatComposer({ sessionId, session, agent, root }: Props) {
 	const queue = useChatQueueStore((s) => s.queues[sessionId]);
 	const reason = blockedReason(live);
 	const running = Boolean(live && live.status !== 'stopped');
-	// What Enter does, and what the button says (ADR-0112).
+	// What Enter does, and what the button says (ADR-0116).
 	const queues = running && (reason !== null || queueComesFirst(queue, live));
 	const files = useFileSuggestions(sessionId, root, field, draft.text);
 	const skills = useSkillSuggestions({

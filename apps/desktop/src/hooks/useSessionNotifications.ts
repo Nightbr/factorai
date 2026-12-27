@@ -76,7 +76,7 @@ export function useSessionNotifications(): void {
 		const unsubscribe = useTerminalStore.subscribe((state, prev) => {
 			if (state.bySession === prev.bySession) return;
 			for (const event of tracker.observe(state.bySession, Date.now())) {
-				// Between two queued turns nothing is asked of you (ADR-0112).
+				// Between two queued turns nothing is asked of you (ADR-0116).
 				const turnOver =
 					event.kind === 'session-needs-input' || event.kind === 'session-awaiting-process';
 				// A prompt the queue cannot use is the human's again.

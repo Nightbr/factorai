@@ -99,8 +99,8 @@ route content, and the right-hand panel.
 │ ├ factorai  • │  or search results               │   ▸ specs         │
 │ ├ heypearl    │                                  │     Cargo.toml    │
 │ └ ...         │                                  │     README.md     │
-│               │                                  │                   │
-│ Indexing…     │                                  │                   │
+│               │                                  ├───────────────────┤
+│               │                                  │ Indexing… − 100% +│
 └───────────────┴──────────────────────────────────┴───────────────────┘
    w-64                                              200–600px, draggable
 ```
@@ -227,7 +227,7 @@ Keep drafts out of localStorage and PTY output out of React.
 `chatQueueStore` copies the queues that Rust owns, from `chat:queue`.
 `chatDelivery.ts` sends from them for the whole window, mounted once at the root
 by `useChatQueues`. The composer and the queue write through `chatPrompt.ts`, so
-one check of the prompt covers both (ADR-0112).
+one check of the prompt covers both (ADR-0116).
 `tools.ts` turns a call into words, a file, a diff or a plan, with no React in
 it. `ToolActivity.tsx` draws the rows and the folded runs. A closed row renders
 no body, so `OutputImage.tsx` asks for a tool's image only once its row is
@@ -306,7 +306,7 @@ Each live entry holds execution (`status`) and a nullable request
 (`attention`) together. Both come from `terminal_list` on adoption and
 `terminal:status` thereafter, keyed by PTY ID. `promptReady` travels with
 them and is what the Chat composer and the queue read to decide that a message
-may be sent (ADR-0110, ADR-0112). A spawn's seed has none. Requests never transfer
+may be sent (ADR-0110, ADR-0116). A spawn's seed has none. Requests never transfer
 to a restarted session. Close, restart and quit consult execution alone.
 An `awaiting_process` with a permission request still protects its shell.
 

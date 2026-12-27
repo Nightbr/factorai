@@ -5,6 +5,7 @@ pub mod aws_config;
 pub mod chat;
 pub mod chat_queue;
 pub mod child_env;
+pub mod cli_question;
 // The microphone is the desktop's, whichever host the sessions run on (F35).
 #[cfg(feature = "desktop")]
 pub mod dictation;
@@ -46,6 +47,8 @@ pub mod terminal;
 pub mod terminal_output;
 pub mod trackers;
 pub mod updates;
+pub mod usage;
+pub mod usage_history;
 pub mod watcher;
 pub mod webview_health;
 

@@ -618,7 +618,7 @@ export function attachStream(
 	const id = existing ?? newTerminalId(kind);
 	// Both CLIs ask for bracketed paste once, as they start. An xterm made for one
 	// that already runs missed it, and Chat and a paste in Terminal need it
-	// (ADR-0112). Rust alone decides when the prompt is ready.
+	// (ADR-0116). Rust alone decides when the prompt is ready.
 	if (existing && kind === 'agent') term.write('\x1b[?2004h');
 	const focus = () => {
 		void cmd.terminalOutputFocus(id);

@@ -572,7 +572,13 @@ test.describe('hold a project over another to group them', () => {
 		// Real time against the exported constant, not a mocked clock: the dwell
 		// couples to dnd-kit's pointer handling and rAF, and a fake clock there
 		// passes while the gesture is broken.
-		await holdOver(page, zulu, alpha, GROUP_DWELL_MS + 250);
+		await holdOver(page, zulu, alpha, 0);
+		// The hold is shown while it is timed. For half a second, so this looks at
+		// every frame: a locator's own waiting backs off and can miss it.
+		await page.waitForFunction(
+			() => document.querySelectorAll('[data-testid="dwell-ring"] circle').length === 2,
+		);
+		await page.waitForTimeout(GROUP_DWELL_MS + 250);
 
 		// The drop's meaning has visibly changed before it commits — which is what
 		// actually prevents accidents, rather than the wait being long.

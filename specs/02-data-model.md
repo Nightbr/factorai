@@ -832,7 +832,26 @@ again does not ask again. It follows its session and goes with it, as a link doe
 **Only the link** (ADR-0101): what the pull request says is read from its forge
 each time. A row follows its session and goes with it, as an issue's link does.
 
-### `chat_queue_cards` — messages waiting for a session's next prompt (migration 0030, F3)
+### `usage_samples` — how much of a plan was used (migration 0030, F36)
+
+| col            | type       | notes                                                  |
+| -------------- | ---------- | ------------------------------------------------------ |
+| id             | INTEGER PK |                                                        |
+| profile_id     | TEXT       | cascades from `profiles`                               |
+| window_minutes | INTEGER    | the limit's length: 300 is five hours, 10080 a week    |
+| scope          | TEXT?      | the one model or feature it is for, null for all       |
+| percent        | INTEGER    |                                                        |
+| resets_at      | INTEGER    | epoch ms, as the last answer had it                    |
+| first_at       | INTEGER    | epoch ms, the first answer with this percentage        |
+| last_at        | INTEGER    | epoch ms, the last one in a row                        |
+
+**A row is a percentage and the time it stood for** (ADR-0115), so an unchanged
+answer makes the last row longer. Two rows are in one period when their
+`resets_at` are less than half a window apart: a CLI moves it by seconds. Each
+write keeps the rows of the limit's last five periods, which is what a chart draws,
+and drops a limit that no answer has had for 90 days.
+
+### `chat_queue_cards` — messages waiting for a session's next prompt (migration 0031, F3)
 
 | col        | type    | notes                                                        |
 | ---------- | ------- | ------------------------------------------------------------ |
@@ -844,7 +863,7 @@ each time. A row follows its session and goes with it, as an issue's link does.
 | state      | TEXT    | `waiting`, `sending` (claimed, so its bytes may be in the terminal) or `failed` |
 | error      | TEXT?   | why it failed                                                |
 
-### `chat_queues` — whose prompt they wait for (migration 0030, F3)
+### `chat_queues` — whose prompt they wait for (migration 0031, F3)
 
 | col         | type    | notes                                                       |
 | ----------- | ------- | ----------------------------------------------------------- |
@@ -853,7 +872,7 @@ each time. A row follows its session and goes with it, as an issue's link does.
 | paused      | TEXT?   | `interrupted` or `failed`: the last turn did not finish     |
 
 Both follow a session to its adopted id and go with it. A card still `sending`
-when a renderer loads becomes `failed` (ADR-0112).
+when a renderer loads becomes `failed` (ADR-0116).
 
 ### `project_trackers` — a project's own issue tracker (migration 0026, F34)
 

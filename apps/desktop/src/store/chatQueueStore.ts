@@ -2,7 +2,7 @@ import type { ChatQueue } from '@factorai/types';
 import { create } from 'zustand';
 
 interface ChatQueueState {
-	/** What Rust last said of each session's queue (F3, ADR-0112). One with no
+	/** What Rust last said of each session's queue (F3, ADR-0116). One with no
 	 *  cards stays, so that a slower first read cannot bring it back. */
 	queues: Record<string, ChatQueue>;
 	folded: Record<string, boolean>;
