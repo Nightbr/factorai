@@ -85,6 +85,7 @@ import type {
 	UsagePeriod,
 } from '@factorai/types';
 import { createTerminalDelivery } from './terminalDelivery';
+import { noteCommandFailure } from '@lib/commandFailures';
 import { basename, isWindowsPath } from '@lib/paths';
 import { desktopPath, distro, windowsHost, wslFolder } from '@lib/wsl';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
@@ -102,8 +103,12 @@ export function isTauri(): boolean {
 }
 
 async function invoke<T>(name: string, args?: Record<string, unknown>): Promise<T> {
-	if (isTauri()) return tauriInvoke<T>(name, args);
-	return mockInvoke<T>(name, args);
+	try {
+		return await (isTauri() ? tauriInvoke<T>(name, args) : mockInvoke<T>(name, args));
+	} catch (err) {
+		noteCommandFailure(name, err);
+		throw err;
+	}
 }
 
 async function listen<T>(name: string, handler: (payload: T) => void): Promise<UnlistenFn> {

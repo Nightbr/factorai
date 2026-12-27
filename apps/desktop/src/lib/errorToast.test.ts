@@ -4,6 +4,8 @@ const toast = vi.hoisted(() => ({ error: vi.fn(), warning: vi.fn() }));
 const showErrorNotice = vi.hoisted(() => vi.fn());
 vi.mock('@factorai/ui', () => ({ toast, Button: () => null }));
 vi.mock('@lib/errorNotice', () => ({ showErrorNotice }));
+const currentSituation = vi.hoisted(() => vi.fn(() => ({})));
+vi.mock('@lib/crashContext', () => ({ currentSituation, buildContext: vi.fn() }));
 
 import { reportUnexpected, toastFailure, toastNotice } from './errorToast';
 
@@ -24,6 +26,7 @@ function raised(): Raised[] {
 
 beforeEach(() => {
 	withToaster(true);
+	currentSituation.mockClear();
 	vi.spyOn(console, 'error').mockImplementation(() => {});
 });
 afterEach(() => {
@@ -62,6 +65,12 @@ describe('reportUnexpected', () => {
 		expect(raised().map((t) => t.title.props.count)).toEqual([1, 2]);
 		expect(raised().map((t) => t.options.duration)).toEqual([Infinity, Infinity]);
 		expect(new Set(raised().map((t) => t.options.id)).size).toBe(1);
+	});
+
+	it('reads what the app was doing once, when the error first came', () => {
+		reportUnexpected(new Error('x'), 'moment');
+		reportUnexpected(new Error('x'), 'moment');
+		expect(currentSituation).toHaveBeenCalledTimes(1);
 	});
 
 	it('starts again from one after it was closed', () => {

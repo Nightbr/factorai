@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { classify, describeError, isCancellation, isDisposedDiff } from './globalErrors';
+import { classify, describeError, isCancellation, isDisposedDiff, originOf } from './globalErrors';
 
 /** Exactly what Monaco constructs: `new CancellationError()` sets both `name`
  *  and `message` to `Canceled`. Rebuilt here rather than imported, because
@@ -104,6 +104,25 @@ describe('describeError', () => {
 		expect(text).toContain('globalErrors.test');
 	});
 
+	it('says the error once, though V8 repeats it at the top of the stack', () => {
+		expect(describeError(new RangeError('out of range')).match(/out of range/g)).toHaveLength(1);
+	});
+
+	it('goes on to what caused it, and stops at one that is its own cause', () => {
+		const cause = new Error('no such file');
+		const text = describeError(new TypeError('could not open', { cause }));
+		expect(text).toMatch(/TypeError: could not open[\s\S]*Caused by: Error: no such file/);
+
+		cause.cause = cause;
+		expect(() => describeError(cause)).not.toThrow();
+	});
+
+	it('says so when an error has no stack', () => {
+		const bare = new Error('bare');
+		bare.stack = undefined;
+		expect(describeError(bare)).toBe('Error: bare\n(no stack)');
+	});
+
 	it('handles the non-Error things a rejection can carry', () => {
 		// Our own AppError tagged union arrives as a plain object.
 		expect(describeError({ kind: 'Io', message: 'no such file' })).toContain('no such file');
@@ -116,5 +135,26 @@ describe('describeError', () => {
 		circular.self = circular;
 		expect(() => describeError(circular)).not.toThrow();
 		expect(describeError(circular)).toBe('[object Object]');
+	});
+});
+
+describe('originOf', () => {
+	const at = { filename: 'tauri://localhost/assets/index.js', lineno: 12, colno: 340 };
+
+	it('adds nothing to an error, which has its stack', () => {
+		expect(originOf({ ...at, error: new Error('boom') })).toBe('');
+	});
+
+	it('gives the position the event has when there is no stack, and why there is none', () => {
+		expect(originOf({ ...at, error: null })).toBe(
+			'\n(no stack: the browser gave a message only, at tauri://localhost/assets/index.js:12:340)',
+		);
+		expect(originOf({ ...at, error: 'thrown' })).toContain('what was thrown is not an Error');
+	});
+
+	it('claims no position the event does not have', () => {
+		expect(originOf({ error: null, filename: '', lineno: 0, colno: 0 })).toBe(
+			'\n(no stack: the browser gave a message only)',
+		);
 	});
 });

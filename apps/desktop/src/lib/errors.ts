@@ -1,7 +1,7 @@
 import type { AppError } from '@factorai/types';
 
 /** The tagged union Tauri commands reject with (see `error.rs`). */
-function isAppError(e: unknown): e is AppError {
+export function isAppError(e: unknown): e is AppError {
 	if (typeof e !== 'object' || e === null) return false;
 	const { kind, message } = e as { kind?: unknown; message?: unknown };
 	return typeof kind === 'string' && typeof message === 'string';
@@ -39,4 +39,17 @@ export function formatError(e: unknown): string {
  */
 export function reasonOf(e: unknown): string {
 	return isAppError(e) ? e.message : formatError(e);
+}
+
+/**
+ * An error's frames, without the line that repeats the error.
+ *
+ * V8 opens `stack` with `TypeError: boom` and WebKit goes straight to the frames,
+ * so a report that prints the error and then `stack` says it twice on Windows
+ * only. Null when there are no frames, which a caller has to say.
+ */
+export function stackOf(err: Error): string | null {
+	const stack = err.stack ?? '';
+	const first = stack.search(/^ +at /m);
+	return (first > 0 ? stack.slice(first) : stack).trimEnd() || null;
 }

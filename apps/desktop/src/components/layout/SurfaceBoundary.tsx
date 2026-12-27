@@ -1,7 +1,7 @@
 import { Button, cn, IconButton } from '@factorai/ui';
 import { Copy, ExternalLink, RotateCw, TriangleAlert } from 'lucide-react';
-import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { crashContext } from '@lib/crashContext';
+import { Component, type ErrorInfo, type ReactNode, useState } from 'react';
+import { crashContext, currentSituation } from '@lib/crashContext';
 import { crashReport, issueUrl } from '@lib/crashReport';
 import { toastFailure } from '@lib/errorToast';
 import { openOutside } from '@lib/openOutside';
@@ -117,7 +117,8 @@ function SurfaceCrash({
 	className,
 	onRetry,
 }: SurfaceCrashProps) {
-	const ctx = crashContext(error, componentStack);
+	const [situation] = useState(currentSituation);
+	const ctx = crashContext(error, componentStack, situation);
 	// React indents every frame, which in a column this narrow is width lost.
 	const stack = componentStack?.trim().replace(/^\s+/gm, '');
 

@@ -12,6 +12,8 @@
  * DOM; `installGlobalErrorHandlers` is the thin wiring around it.
  */
 
+import { stackOf } from '@lib/errors';
+
 /**
  * Monaco cancels in-flight worker requests when an editor or model is
  * disposed, and rejects them with a `CancellationError`. **This is not an
@@ -60,10 +62,18 @@ export function isDisposedDiff(err: unknown): boolean {
 	return err instanceof Error && err.message === 'no diff result available';
 }
 
-/** Human-readable text for anything that can be thrown or rejected. */
-export function describeError(err: unknown): string {
+/** How many `cause`s deep a description goes. A cause can be its own. */
+const MAX_CAUSES = 5;
+
+/** Human-readable text for anything that can be thrown or rejected: an error with
+ *  its stack, and then what caused it with its own. */
+export function describeError(err: unknown, depth = 0): string {
 	if (err instanceof Error) {
-		return `${err.name}: ${err.message}${err.stack ? `\n${err.stack}` : ''}`;
+		const lines = [`${err.name}: ${err.message}`, stackOf(err) ?? '(no stack)'];
+		if (err.cause !== undefined && depth < MAX_CAUSES) {
+			lines.push(`Caused by: ${describeError(err.cause, depth + 1)}`);
+		}
+		return lines.join('\n');
 	}
 	// A rejection can carry anything, including our own `AppError` tagged union.
 	if (err && typeof err === 'object') {
@@ -114,6 +124,18 @@ export function classify(err: unknown, mounted: boolean): ErrorDisposition {
 	return mounted ? { kind: 'runtime', text } : { kind: 'boot-failure', text };
 }
 
+/**
+ * What stands in for the stack of an `error` event that has none: why there is
+ * none, and the one position the event itself carries. Empty when there is a stack.
+ */
+export function originOf(e: Pick<ErrorEvent, 'error' | 'filename' | 'lineno' | 'colno'>): string {
+	if (e.error instanceof Error) return '';
+	const why =
+		e.error == null ? 'the browser gave a message only' : 'what was thrown is not an Error';
+	const where = e.filename ? `, at ${e.filename}:${e.lineno}:${e.colno}` : '';
+	return `\n(no stack: ${why}${where})`;
+}
+
 interface GlobalErrorHooks {
 	/** Has React rendered anything yet? */
 	isMounted: () => boolean;
@@ -135,7 +157,7 @@ export function installGlobalErrorHandlers(hooks: GlobalErrorHooks): () => void 
 	// not to happen.
 	let reporting = false;
 
-	const handle = (label: string, err: unknown) => {
+	const handle = (label: string, err: unknown, origin = '') => {
 		const d = classify(err, hooks.isMounted());
 		if (d.kind === 'ignore') {
 			// Not silent — findable in DevTools — but never on screen.
@@ -148,8 +170,9 @@ export function installGlobalErrorHandlers(hooks: GlobalErrorHooks): () => void 
 		if (reporting) return;
 		reporting = true;
 		try {
-			if (d.kind === 'boot-failure') hooks.onBootFailure(`[${label}] ${d.text}`);
-			else hooks.onRuntimeError(err, `[${label}] ${d.text}`);
+			const text = `[${label}] ${d.text}${origin}`;
+			if (d.kind === 'boot-failure') hooks.onBootFailure(text);
+			else hooks.onRuntimeError(err, text);
 		} catch (reportErr) {
 			console.error('[factorai] error handler itself failed', reportErr);
 		} finally {
@@ -157,8 +180,13 @@ export function installGlobalErrorHandlers(hooks: GlobalErrorHooks): () => void 
 		}
 	};
 
-	const onError = (e: ErrorEvent) => handle('error', e.error ?? e.message);
-	const onRejection = (e: PromiseRejectionEvent) => handle('unhandledrejection', e.reason);
+	const onError = (e: ErrorEvent) => handle('error', e.error ?? e.message, originOf(e));
+	const onRejection = (e: PromiseRejectionEvent) =>
+		handle(
+			'unhandledrejection',
+			e.reason,
+			e.reason instanceof Error ? '' : '\n(no stack: what was rejected is not an Error)',
+		);
 
 	window.addEventListener('error', onError);
 	window.addEventListener('unhandledrejection', onRejection);

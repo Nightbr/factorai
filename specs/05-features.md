@@ -3953,13 +3953,36 @@ information exists. Three actions:
   (`template=bug.yml`) and fills its fields by id: the title, `version`, and
   `what-happened` with the report. A test reads the form so a renamed field
   fails the build rather than silently emptying the report. The report carries the
-  message, the component stack, the app version (a Vite `define` from
+  message, the error's stack, the component stack, the app version (a Vite `define` from
   `package.json`, so the crash path does not depend on the Tauri bridge still
   working), the **update channel** (read from `updaterStore`, where the last
   check left it — `unknown` when none ran, as in every dev build; ADR-0064) and
   the user agent — enough to tell a WebKitGTK bug from a macOS one, and an alpha
   from a stable.
 - **Copy details** — the same report to the clipboard.
+
+**What a report says beyond the error** (2026-12-27). An uncaught
+`ResizeObserver` notice came in as one line and a user agent, with nothing to
+say which page or which surface it was. The crash screen, the box and the toast's
+**Copy details** now all carry:
+
+- **A stack, or why there is none.** The error's own frames, then each `cause`
+  with its own. A browser that reports only a message, and a rejection that is not
+  an `Error`, say so, with the position the event carries when it has one.
+- **The page, the surfaces on it, the window, the app's zoom, the time, and how
+  long the window had been up.** Read when the error arrives, not when it is
+  copied: the toast stays until it is closed, and by then the user is elsewhere.
+- **The last five commands that failed**, by name and kind. An `AppError` is a
+  plain object and has no stack, so nothing else says which command it came from.
+- **How often it came**, when it is more than once.
+
+**Nothing added names anything of the user's**, because the report ends up in a
+public issue. The page is its shape (`/projects/:id`), from an allowlist of words;
+a command has no arguments and no message, which is where paths are. The error's
+own message is as it was thrown, and the user reads it before sending.
+
+**The issue URL is cut to 8,000 characters** by dropping the last frames of each
+stack: GitHub refuses a longer one. Copy details is never cut.
 
 **The URL must be percent-encoded, and that is load-bearing rather than
 tidiness.** The shell open scope in `tauri.conf.json` is `https?://\w[^\s]*`,

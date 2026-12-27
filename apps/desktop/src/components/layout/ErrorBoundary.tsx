@@ -1,7 +1,7 @@
 import { Button } from '@factorai/ui';
 import { Copy, ExternalLink, RefreshCw } from 'lucide-react';
-import { Component, type ErrorInfo, type ReactNode } from 'react';
-import { crashContext } from '@lib/crashContext';
+import { Component, type ErrorInfo, type ReactNode, useState } from 'react';
+import { crashContext, currentSituation } from '@lib/crashContext';
 import { crashReport, issueUrl } from '@lib/crashReport';
 import { toastFailure } from '@lib/errorToast';
 import { openOutside } from '@lib/openOutside';
@@ -69,7 +69,8 @@ interface CrashScreenProps {
  * information exists.
  */
 function CrashScreen({ error, componentStack }: CrashScreenProps) {
-	const ctx = crashContext(error, componentStack);
+	const [situation] = useState(currentSituation);
+	const ctx = crashContext(error, componentStack, situation);
 
 	async function copyDetails() {
 		try {

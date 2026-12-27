@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { formatError, reasonOf } from './errors';
+import { formatError, reasonOf, stackOf } from './errors';
 
 describe('formatError', () => {
 	it('names the kind and the message of a tagged AppError', () => {
@@ -46,5 +46,30 @@ describe('reasonOf', () => {
 	it('reads anything else the way formatError does', () => {
 		expect(reasonOf(new Error('boom'))).toBe('boom');
 		expect(reasonOf('plain failure')).toBe('plain failure');
+	});
+});
+
+describe('stackOf', () => {
+	/** An error with the stack one engine gives it. */
+	function withStack(stack: string | undefined): Error {
+		const err = new TypeError('boom');
+		err.stack = stack;
+		return err;
+	}
+
+	it('drops the line V8 opens with, and keeps every frame', () => {
+		expect(
+			stackOf(withStack('TypeError: boom\n    at tick (poll.ts:4)\n    at run (a.ts:1)')),
+		).toBe('    at tick (poll.ts:4)\n    at run (a.ts:1)');
+	});
+
+	it('leaves a WebKit stack alone, which has frames only', () => {
+		const frames = 'tick@tauri://localhost/index.js:1:4\nrun@tauri://localhost/index.js:1:9';
+		expect(stackOf(withStack(frames))).toBe(frames);
+	});
+
+	it('is null when there is nothing to show', () => {
+		expect(stackOf(withStack(undefined))).toBeNull();
+		expect(stackOf(withStack(''))).toBeNull();
 	});
 });
