@@ -758,8 +758,9 @@ in place and offer a way back to the latest.
 default, centres the conversation in a reading column and keeps the composer on
 the same measure. **Expanded** gives both the whole width of the session pane,
 inside a 24px margin on each side, and everything in the conversation fills it:
-prose, code, tables, tool rows and their cards, question cards. A reader at the
-latest reply stays there when the width changes. The sub-agent transcript and
+prose, code, tables, tool rows and their cards, question cards. Your own message
+stays a bubble at the right, as wide as its text and at most 85% of that width.
+A reader at the latest reply stays there when the width changes. The sub-agent transcript and
 the Markdown preview (F7) keep their own column.
 
 The conversation is one timeline, read backwards in bounded pages. An earlier
