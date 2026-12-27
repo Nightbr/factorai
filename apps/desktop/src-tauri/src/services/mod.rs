@@ -47,6 +47,7 @@ pub mod terminal_output;
 pub mod trackers;
 pub mod updates;
 pub mod usage;
+pub mod usage_history;
 pub mod watcher;
 pub mod webview_health;
 

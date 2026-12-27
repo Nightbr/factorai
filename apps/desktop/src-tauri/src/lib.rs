@@ -335,6 +335,7 @@ pub fn run() {
 		terminal_bench::bench_subscribe,
 		commands::profiles::list_profiles,
 		commands::profiles::profile_usage,
+		commands::profiles::usage_history,
 		commands::profiles::create_profile,
 		commands::profiles::rename_profile,
 		commands::profiles::set_default_profile,
