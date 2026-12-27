@@ -639,6 +639,12 @@ too loud for a mark repeated once per expanded project.
   class names, which are not API and change under an upgrade. So this widget
   reads as ours in colour and as Monaco in density, deliberately, and it is the
   only control in the app that does.
+- **A select's option** starts with its own glyph when it has one, then its
+  name, and the chosen option carries a check at the end of its row. The check
+  has no gutter at the start: that is where the glyph goes, and a gutter held
+  open there indents every option by 24px for a mark only one of them has.
+  Menus keep theirs, where a checked row's mark shares a column with the glyphs
+  of the action rows around it.
 
 - **A choice whose options carry their own actions** is a list of bordered rows,
   6px apart, not a select: a radio glyph, the name at 14px, what it is for at
