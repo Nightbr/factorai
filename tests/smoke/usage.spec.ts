@@ -229,7 +229,7 @@ test.describe('usage', () => {
 		await page.mouse.move(box.x + (box.width * 3.1) / 7, box.y + 20);
 		await expect(legend).toHaveText('Fri 14:00 36%Past 9%, 20%');
 		await page.mouse.move(box.x + (box.width * 5.9) / 7, box.y + 20);
-		await expect(legend).toHaveText('Mon 14:00Past 26%, 44%');
+		await expect(legend).toHaveText('Tomorrow 14:00Past 26%, 44%');
 		await page.mouse.move(box.x + 20, box.y - 200);
 		await expect(legend).toHaveText('This periodPast 2');
 
