@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 import {
+	alphaRetry,
 	alphasToPrune,
 	assertWindowsUpdate,
 	baseOf,
@@ -183,5 +184,58 @@ describe('the Windows updater release gate', () => {
 		const release = draft();
 		release.manifest.platforms['windows-x86_64-nsis'].signature = 'previous signature';
 		assert.throws(() => assertWindowsUpdate(release));
+	});
+});
+
+describe('retrying an alpha', () => {
+	const ran = (name, conclusion) => ({ name, conclusion, runner_id: 1000003518, steps: [{}] });
+	// What the API returns for a job no runner picked up, read from run 52134697198.
+	const starved = (name) => ({ name, conclusion: 'cancelled', runner_id: 0, steps: [] });
+	const tags = ['v0.58.0', 'v0.59.0-alpha.14', 'v0.59.0-alpha.15', 'alpha-channel'];
+	const run = (over = {}) => ({
+		attempt: 1,
+		tag: 'v0.59.0-alpha.15',
+		tags,
+		othersActive: false,
+		jobs: [
+			ran('Release / Linux (x86_64)', 'success'),
+			ran('Release / Windows (x86_64)', 'success'),
+			starved('Release / macOS (universal)'),
+			{ name: 'Release / Publish the release', conclusion: 'skipped', runner_id: null, steps: [] },
+		],
+		...over,
+	});
+
+	it('retries the newest alpha when a job got no runner', () => {
+		assert.deepEqual(alphaRetry(run()), {
+			retry: true,
+			reason: 'Release / macOS (universal) got no runner on attempt 1',
+		});
+		assert.equal(alphaRetry(run({ attempt: 2 })).retry, true);
+	});
+
+	it('gives up after the third attempt', () => {
+		assert.equal(alphaRetry(run({ attempt: 3 })).retry, false);
+	});
+
+	it('leaves a build that ran and failed for a person', () => {
+		const jobs = [
+			ran('Release / macOS (universal)', 'failure'),
+			starved('Release / Windows (x86_64)'),
+		];
+		const verdict = alphaRetry(run({ jobs }));
+		assert.equal(verdict.retry, false);
+		assert.match(verdict.reason, /macOS \(universal\) failed/);
+	});
+
+	it('leaves a job a person or a newer run cancelled part-way', () => {
+		const jobs = [ran('Release / macOS (universal)', 'cancelled')];
+		assert.equal(alphaRetry(run({ jobs })).retry, false);
+	});
+
+	it('never publishes an alpha behind a newer one', () => {
+		assert.equal(alphaRetry(run({ tag: 'v0.59.0-alpha.14' })).retry, false);
+		assert.equal(alphaRetry(run({ othersActive: true })).retry, false);
+		assert.equal(alphaRetry(run({ tag: null })).retry, false);
 	});
 });

@@ -161,6 +161,39 @@ export function alphasToPrune(tags, promoted) {
 	return candidates.filter((tag) => !kept.has(baseOf(tag)));
 }
 
+/** The first run and two more. v0.58.0-alpha.41, the one alpha re-run by hand
+ * before this existed, got no macOS runner twice and built on the third. */
+const ALPHA_ATTEMPTS = 3;
+
+/**
+ * Whether a failed alpha run is run again without a person (ADR-0113), and why
+ * or why not. `alpha-retry.yml` prints the reason either way.
+ *
+ * Only a run that failed because a hosted runner never picked a job up: GitHub
+ * cancels such a job after 15 minutes with no runner and no steps, and the
+ * build it never started cannot have been wrong. Anything a job actually ran
+ * and failed is left for a person to read.
+ *
+ * `tags` are the repository's tags and `tag` is this run's. A newer alpha tag
+ * means a newer build has started, and publishing this one after it would point
+ * the alpha channel backwards.
+ */
+export function alphaRetry({ attempt, jobs, tag, tags, othersActive }) {
+	const no = (reason) => ({ retry: false, reason });
+	const failed = jobs.filter((job) => job.conclusion === 'failure').map((job) => job.name);
+	if (failed.length) return no(`${failed.join(', ')} failed, which a person has to read`);
+	const starved = jobs
+		.filter((job) => job.conclusion === 'cancelled' && !job.runner_id && !job.steps?.length)
+		.map((job) => job.name);
+	if (!starved.length) return no('no job was left without a runner');
+	if (attempt >= ALPHA_ATTEMPTS) return no(`${starved.join(', ')} got no runner ${attempt} times`);
+	if (!tag) return no('the run tagged no alpha');
+	const latest = newest(tags, 'alpha');
+	if (latest !== tag) return no(`${latest} is newer than ${tag}`);
+	if (othersActive) return no('another alpha run is under way');
+	return { retry: true, reason: `${starved.join(', ')} got no runner on attempt ${attempt}` };
+}
+
 /** ADR-0098. The updater can choose either key, so a valid generic key
  * cannot compensate for a broken installer-specific one. */
 export function assertWindowsUpdate({ manifest, names, version, signature }) {
