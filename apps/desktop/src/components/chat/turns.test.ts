@@ -63,6 +63,31 @@ describe('toTurns', () => {
 		expect([open.state, open.first, open.since]).toEqual(['open', -1, Date.parse(at(60))]);
 	});
 
+	it('times each part of a turn the human spoke into from its own records', () => {
+		// The CLI counts from the first prompt, so its count belongs to neither.
+		const turns = toTurns([
+			row('user', { timestamp: at(0) }),
+			said('On it', 2),
+			call('a'),
+			row('user', { timestamp: at(100) }),
+			result('a'),
+			said('Changed course', 120),
+			row('end', { durationMs: 130_000, timestamp: at(130) }),
+		]);
+		expect(turns.map((t) => [t.state, t.ms])).toEqual([
+			['worked', 2000],
+			['worked', 30_000],
+		]);
+		// A message sent before the agent had done anything splits nothing.
+		const queued = toTurns([
+			row('user', { timestamp: at(0) }),
+			row('user', { timestamp: at(5) }),
+			said('Both read', 20),
+			row('end', { durationMs: 21_000, timestamp: at(21) }),
+		]);
+		expect(queued.map((t) => t.ms)).toEqual([0, 21_000]);
+	});
+
 	it('times an interruption from its records and keeps the notice', () => {
 		const rows = [
 			row('user', { timestamp: at(0) }),

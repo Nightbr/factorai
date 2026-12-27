@@ -35,12 +35,26 @@ export interface Turn {
 interface Draft {
 	rows: ChatRow[];
 	blocks: Block[];
+	/** Its first row is on the page. */
 	whole: boolean;
+	/** The human spoke into a turn the agent was working on, and this is the
+	 *  rest of it. The CLI counts from the first prompt, so its count is the
+	 *  time of neither part (ADR-0111). */
+	steered: boolean;
 }
 
 function time(row: ChatRow | undefined): number | null {
 	const ms = Date.parse(row?.timestamp ?? '');
 	return Number.isFinite(ms) ? ms : null;
+}
+
+/** When the last of these rows that says when was written. */
+function lastTime(rows: ChatRow[]): number | null {
+	for (let i = rows.length - 1; i >= 0; i--) {
+		const ms = time(rows[i]);
+		if (ms !== null) return ms;
+	}
+	return null;
 }
 
 const spoke = (block: Block | undefined) =>
@@ -78,9 +92,10 @@ function keptOf(blocks: Block[], first: number): Set<Block> {
 
 function finish(draft: Draft, state: Turn['state'], end?: ChatRow): Turn {
 	const { rows, blocks } = draft;
-	const start = draft.whole ? time(rows[0]) : null;
-	const stop = time(end ?? rows.at(-1));
 	if (end) rows.push(end);
+	const start = draft.whole ? time(rows[0]) : null;
+	const stop = lastTime(rows);
+	const span = start !== null && stop !== null ? Math.max(0, stop - start) : null;
 	const first = blocks.findIndex(byAgent);
 	const kept = keptOf(blocks, first);
 	const opener = blocks[first];
@@ -93,10 +108,7 @@ function finish(draft: Draft, state: Turn['state'], end?: ChatRow): Turn {
 		kept,
 		foldable: first >= 0 && blocks.some((block, i) => i >= first && !kept.has(block)),
 		state,
-		ms:
-			state === 'open'
-				? null
-				: (end?.durationMs ?? (start !== null && stop !== null ? Math.max(0, stop - start) : null)),
+		ms: state === 'open' ? null : draft.steered ? span : (end?.durationMs ?? span),
 		startedAt:
 			(opener && ('message' in opener ? opener.message : opener.entries[0].row).timestamp) ?? null,
 		since: start,
@@ -113,6 +125,7 @@ export function toTurns(rows: ChatRow[]): Turn[] {
 	const calls = new Map<string, ToolEntry>();
 	let open: Draft | null = null;
 	let afterEnd = false;
+	let steered = false;
 	for (const row of rows) {
 		if (row.kind === 'end') {
 			// An end with no turn before it on the page closes nothing.
@@ -122,10 +135,13 @@ export function toTurns(rows: ChatRow[]): Turn[] {
 			continue;
 		}
 		if (row.kind === 'user' && open) {
-			turns.push(finish(open, 'worked'));
+			const before = finish(open, 'worked');
+			turns.push(before);
+			steered = before.first >= 0;
 			open = null;
 		}
-		open ??= { rows: [], blocks: [], whole: row.kind === 'user' || afterEnd };
+		open ??= { rows: [], blocks: [], whole: row.kind === 'user' || afterEnd, steered };
+		steered = false;
 		afterEnd = false;
 		open.rows.push(row);
 		if (row.kind !== 'call' && row.kind !== 'result') {
