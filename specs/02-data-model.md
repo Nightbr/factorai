@@ -851,6 +851,29 @@ answer makes the last row longer. Two rows are in one period when their
 write keeps the rows of the limit's last five periods, which is what a chart draws,
 and drops a limit that no answer has had for 90 days.
 
+### `chat_queue_cards` — messages waiting for a session's next prompt (migration 0031, F3)
+
+| col        | type    | notes                                                        |
+| ---------- | ------- | ------------------------------------------------------------ |
+| id         | TEXT PK | a uuid                                                       |
+| session_id | TEXT    | no foreign key, as for `session_issues`: a message can wait before the transcript is indexed |
+| position   | INTEGER | the order they go in                                         |
+| text       | TEXT    | the message                                                  |
+| mentions   | TEXT    | JSON of its files, line ranges and images                    |
+| state      | TEXT    | `waiting`, `sending` (claimed, so its bytes may be in the terminal) or `failed` |
+| error      | TEXT?   | why it failed                                                |
+
+### `chat_queues` — whose prompt they wait for (migration 0031, F3)
+
+| col         | type    | notes                                                       |
+| ----------- | ------- | ----------------------------------------------------------- |
+| session_id  | TEXT PK | one row for each session that has cards                     |
+| terminal_id | TEXT    | the PTY they go to. No later one has this id, so a restart holds the queue |
+| paused      | TEXT?   | `interrupted` or `failed`: the last turn did not finish     |
+
+Both follow a session to its adopted id and go with it. A card still `sending`
+when a renderer loads becomes `failed` (ADR-0116).
+
 ### `project_trackers` — a project's own issue tracker (migration 0026, F34)
 
 | col        | type    | notes                                       |

@@ -805,6 +805,17 @@ news of one still going. The words are the CLI's own. The task's name takes the
 secondary foreground and truncates before the outcome does. Other notices, such
 as an interruption, stay centred.
 
+Messages that wait for the agent sit in one tray between the reason and the
+composer, with the composer's measure, fill, hairline and radius. Its 30px
+header holds a fold chevron, the state in medium weight and what it waits for in
+muted, all at 12px. The state takes the primary amber when the queue has stopped,
+and so does a wait that needs an answer from the human. Rows are 32px, split by
+hairlines: one truncated line, muted chips for what the message carries, then
+its actions, which are quiet and always shown. A failure is its reason in
+destructive 12px before **Retry**. Six rows show before the tray scrolls. The
+send button keeps its place and size and reads **Queue** with the list glyph
+when that is what it does.
+
 Fenced code uses one quiet surface with its
 language and copy action above a horizontally scrollable code sample.
 Colour the sample with the file viewer's syntax theme, so code reads the same

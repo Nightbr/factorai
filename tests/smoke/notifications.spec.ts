@@ -61,6 +61,7 @@ async function emitStatus(
 				id,
 				status,
 				attention,
+				promptReady: status === 'waiting_input' && !attention,
 				lastActivity: Date.now(),
 			});
 		},
@@ -101,6 +102,75 @@ test.describe('F31 desktop notifications', () => {
 			body: 'Question to answer · foo',
 			target: { type: 'session', sessionId: SESSION_ID, projectId: expect.any(String) },
 		});
+	});
+
+	test('@smoke a finished turn says nothing while a queued message follows it (ADR-0116)', async ({
+		page,
+	}) => {
+		await announceFinishedTurns(page);
+		const card = { mentions: [], state: 'waiting' as const, error: null };
+		const queue = {
+			sessionId: SESSION_ID,
+			terminalId: TERMINAL_ID,
+			paused: null,
+			cards: [{ ...card, id: 'one', text: 'Next' }],
+		};
+		await openWorkingSession(page, { ...fixtureOneProjectOneSession(), chatQueues: [queue] });
+		await lookAway(page);
+
+		await page.evaluate(
+			(id) => window.__FACTORAI_EMIT__?.('terminal:data', { id, bytesB64: btoa('\x1b[?2004h') }),
+			TERMINAL_ID,
+		);
+		await emitStatus(page, 'waiting_input');
+		await page.waitForTimeout(AFTER_WINDOW_MS);
+		expect(await banners(page)).toHaveLength(0);
+
+		// Interrupted: Rust pauses the queue before it reports the end of the turn.
+		await emitStatus(page, 'working');
+		await page.evaluate(
+			(queue) => window.__FACTORAI_EMIT__?.('chat:queue', { ...queue, paused: 'interrupted' }),
+			queue,
+		);
+		await emitStatus(page, 'waiting_input');
+		await expect.poll(() => banners(page)).toHaveLength(1);
+	});
+
+	test('@smoke a queue that cannot go on says so, however its prompt was lost (ADR-0116)', async ({
+		page,
+	}) => {
+		await announceFinishedTurns(page);
+		const card = { mentions: [], state: 'waiting' as const, error: null };
+		const queue = {
+			sessionId: SESSION_ID,
+			terminalId: TERMINAL_ID,
+			paused: null,
+			cards: [{ ...card, id: 'one', text: 'Next' }],
+		};
+		await openWorkingSession(page, { ...fixtureOneProjectOneSession(), chatQueues: [queue] });
+		await lookAway(page);
+
+		// The turn ends over input that someone left in Terminal.
+		await page.evaluate(
+			(id) =>
+				window.__FACTORAI_EMIT__?.('terminal:status', {
+					id,
+					status: 'waiting_input',
+					signal: 'done',
+					promptReady: false,
+				}),
+			TERMINAL_ID,
+		);
+		await expect.poll(() => banners(page)).toHaveLength(1);
+
+		// The prompt comes back, and the message cannot be delivered to it.
+		await emitStatus(page, 'working');
+		await page.evaluate(() => {
+			const fixture = window.__FACTORAI_TEST__;
+			if (fixture) fixture.chatFailure = { kind: 'Io', message: 'Check Terminal.' };
+		});
+		await emitStatus(page, 'waiting_input');
+		await expect.poll(() => banners(page)).toHaveLength(2);
 	});
 
 	test('@smoke a Codex that reports nothing still asks through its title, with no reason to give', async ({

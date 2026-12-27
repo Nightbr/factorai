@@ -382,10 +382,10 @@ pub fn delete(
 /// **The same tables, in the same order, as `Indexer::reap_deleted`** — this is
 /// that removal arriving by a different route, and two lists of tables that must
 /// agree is one list waiting to drift. `session_worktrees` (F21),
-/// `session_routines` (F22), `session_issues` (F34) and `session_pull_requests` (F33)
-/// are here rather than cascading because none has a foreign key: each is written
-/// before the indexer has seen a transcript, so their lifetime cannot hang off
-/// `sessions` (migrations 0007, 0013, 0026, 0029).
+/// `session_routines` (F22), `session_issues` (F34), `session_pull_requests` (F33)
+/// and the Chat queue (F3) are here rather than cascading because none has a
+/// foreign key: each is written before the indexer has seen a transcript, so their
+/// lifetime cannot hang off `sessions` (migrations 0007, 0013, 0026, 0029, 0031).
 fn drop_rows(db: &Db, session_id: &str) -> AppResult<()> {
 	db.with_mut(|conn| {
 		let tx = conn.transaction()?;
@@ -394,6 +394,7 @@ fn drop_rows(db: &Db, session_id: &str) -> AppResult<()> {
 		tx.execute("DELETE FROM session_routines WHERE session_id = ?1", [session_id])?;
 		crate::services::issues::forget_session(&tx, session_id)?;
 		crate::services::pull_request_links::forget_session(&tx, session_id)?;
+		crate::services::chat_queue::forget_session(&tx, session_id)?;
 		tx.execute("DELETE FROM sessions WHERE id = ?1", [session_id])?;
 		tx.commit()?;
 		Ok(())
@@ -510,6 +511,11 @@ mod tests {
 				 VALUES ('s1', 'https://github.com/octo/billing/pull/42', 'hand', 1)",
 				[],
 			)?;
+			conn.execute(
+				"INSERT INTO chat_queue_cards(id, session_id, position, text, mentions, state)
+				 VALUES ('c', 's1', 1, 'Next', '[]', 'waiting')",
+				[],
+			)?;
 			Ok(())
 		})
 		.unwrap();
@@ -534,6 +540,9 @@ mod tests {
 		let count = "SELECT count(*) FROM session_pull_requests";
 		let links: i64 = db.with(|conn| Ok(conn.query_row(count, [], |r| r.get(0))?)).unwrap();
 		assert_eq!(links, 0, "nor a pull request list it (F33)");
+		let count = "SELECT count(*) FROM chat_queue_cards";
+		let cards: i64 = db.with(|conn| Ok(conn.query_row(count, [], |r| r.get(0))?)).unwrap();
+		assert_eq!(cards, 0, "nor a message wait for it (F3)");
 	}
 
 	#[test]

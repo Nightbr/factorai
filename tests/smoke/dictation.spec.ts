@@ -12,6 +12,8 @@ const other = 'session-uuid-002';
 
 const message = (page: Page) => page.getByRole('textbox', { name: 'Message' });
 const dictate = (page: Page) => page.getByRole('button', { name: 'Dictate', exact: true });
+/** It reads Queue while the agent has no ready prompt (ADR-0116). */
+const submit = (page: Page) => page.getByRole('button', { name: /^(Send|Queue)$/ });
 const listening = (page: Page) => page.getByRole('status').filter({ hasText: 'Listening' });
 
 async function openChat(page: Page, dictation: TestFixture['dictation'], id = session) {
@@ -59,7 +61,7 @@ test('@smoke dictated words land at the caret and are not sent', async ({ page }
 	for (let i = 0; i < ' Then stop.'.length; i++) await page.keyboard.press('ArrowLeft');
 	await dictate(page).click();
 	await expect(listening(page)).toBeVisible();
-	await expect(page.getByRole('button', { name: 'Send' })).toBeHidden();
+	await expect(submit(page)).toBeHidden();
 	await emit(page, 'dictation:level', { level: 0.5 });
 	await expect(page.getByTestId('dictation-level')).toHaveAttribute('style', /scaleX\(0\.5\)/);
 
@@ -77,7 +79,7 @@ test('Enter ends a dictation, and the next one sends', async ({ page }) => {
 	await expect(listening(page)).toBeVisible();
 	await page.keyboard.press('Enter');
 	await expect(message(page)).toHaveValue('Run the billing tests.');
-	await expect(page.getByRole('button', { name: 'Send' })).toBeVisible();
+	await expect(submit(page)).toBeVisible();
 	expect(await calls(page, 'send_chat')).toEqual([]);
 });
 

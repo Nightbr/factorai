@@ -24,6 +24,7 @@ import { queryKeys } from '@lib/queryKeys';
 import { tabsInKnownProjects } from '@lib/sessionGroups';
 import { cmd } from '@lib/tauri';
 import { usePrefsStore } from '@store/prefsStore';
+import { useQueuedCount } from '@store/chatQueueStore';
 import { useTerminalStore } from '@store/terminalStore';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
@@ -82,6 +83,7 @@ export function SessionTabs() {
 	const navigate = useNavigate();
 
 	const [closing, setClosing] = useState<string | null>(null);
+	const queued = useQueuedCount(closing);
 	const stripRef = useRef<HTMLDivElement>(null);
 
 	// The avatar answers "which project is this one?", and it carries the
@@ -345,6 +347,7 @@ export function SessionTabs() {
 			<CloseSessionConfirm
 				sessionName={closing ? (titles.get(closing) ?? shortId(closing)) : null}
 				canConfirm={Boolean(closing && bySession[closing])}
+				queued={queued}
 				onCancel={() => setClosing(null)}
 				onConfirm={() => closingTab && closeSession(closingTab.id, closingTab.projectId)}
 			/>

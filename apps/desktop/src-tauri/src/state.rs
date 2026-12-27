@@ -2,6 +2,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, OnceLock};
 
 use crate::db::Db;
+use crate::services::chat_queue::ChatQueues;
 use crate::services::file_watch::FileWatch;
 use crate::services::ide::ui_state::UiState;
 use crate::services::indexer::Indexer;
@@ -18,6 +19,9 @@ pub struct AppState {
 	pub db: Db,
 	pub indexer: Arc<Indexer>,
 	pub terminals: TerminalManager,
+	/// Messages waiting in Chat (F3, ADR-0116). The terminal manager holds it
+	/// too: it is what sees a turn end badly and a session change its id.
+	pub queues: Arc<ChatQueues>,
 	pub claude_dir: PathBuf,
 	pub data_dir: PathBuf,
 	/// What the renderer has on screen, reported by it so each session's IDE
