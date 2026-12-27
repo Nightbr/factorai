@@ -884,7 +884,7 @@ shows its time, a one-line answer included. Durations read `42s`, `2m 17s`,
 The clock and the CLI's count are two measures. The clock counts every second
 since the turn's first record, a wait for the human included. The count is the
 CLI's own and can be shorter, so `Worked for` may read less than the clock did.
-After a turn that a record Chat does not show started, it reads more.
+It reads more when the turn began at a record Chat does not show.
 
 The header is there as soon as the CLI works on a turn that has a row, before
 the agent's first record. A turn that ended before the agent said or did
