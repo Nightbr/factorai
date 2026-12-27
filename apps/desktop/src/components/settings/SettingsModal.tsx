@@ -565,7 +565,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 									description="Boxed centres the conversation in a reading column. Expanded uses the whole width of the session."
 								>
 									<Select
-										value={draft.chatWidth}
+										value={chatWidthOf(draft.chatWidth)}
 										onValueChange={(v) => set('chatWidth', chatWidthOf(v))}
 									>
 										<SelectTrigger

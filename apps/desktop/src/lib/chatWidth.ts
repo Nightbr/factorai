@@ -12,9 +12,11 @@ export const CHAT_WIDTHS: readonly { id: ChatWidth; label: string }[] = [
 	{ id: 'expanded', label: 'Expanded' },
 ];
 
-/** A stored or selected value narrowed to a width. Anything unknown is `boxed`,
- *  which is also the default: preferences saved before this one existed have no
- *  key for it, and their Chat must not change under them. */
+/** A stored or selected value narrowed to a width, where Settings shows it.
+ *  Anything unknown is `boxed`, which is also the default. Preferences saved
+ *  before this one existed have no key for it and take the store's default, and
+ *  Chat itself asks only whether the value is `expanded`, so their Chat does not
+ *  change under them. */
 export function chatWidthOf(value: unknown): ChatWidth {
 	return value === 'expanded' ? 'expanded' : 'boxed';
 }

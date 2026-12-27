@@ -211,6 +211,26 @@ test.describe('settings', () => {
 		await expect(page.getByTestId('settings-clock24')).toHaveAttribute('aria-checked', 'false');
 	});
 
+	test('@smoke preferences stored without a chat width, or with one this build does not know, read as Boxed', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.emulateMedia({ colorScheme: 'light' });
+		// What an install from before the preference existed has stored, then a
+		// value a later build might have written.
+		for (const state of [{ theme: 'dark' }, { theme: 'dark', chatWidth: 'wide' }]) {
+			await page.goto('/');
+			await page.evaluate(
+				(stored) => localStorage.setItem('factorai.prefs', JSON.stringify(stored)),
+				{ state, version: 1 },
+			);
+			await page.goto('/?settings=appearance');
+			// The stored preferences were read: the theme is theirs, not the system's.
+			await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+			await expect(page.getByTestId('settings-chat-width')).toHaveText('Boxed');
+		}
+	});
+
 	test('@smoke the tab digits are one row that refuses to be split', async ({ page }) => {
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/?settings=keyboard');
