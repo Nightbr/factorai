@@ -754,6 +754,15 @@ including across Codex id adoption. Opening Chat reads the latest conversation o
 indexed. Follow new records at the bottom, leave a reader of earlier messages
 in place and offer a way back to the latest.
 
+**Chat has two widths**, chosen in Settings → Appearance (F11). **Boxed**, the
+default, centres the conversation in a reading column and keeps the composer on
+the same measure. **Expanded** gives both the whole width of the session pane,
+inside a 24px margin on each side, and everything in the conversation fills it:
+prose, code, tables, tool rows and their cards, question cards. Your own message
+stays a bubble at the right, as wide as its text and at most 85% of that width.
+A reader at the latest reply stays there when the width changes. The sub-agent transcript and
+the Markdown preview (F7) keep their own column.
+
 The conversation is one timeline, read backwards in bounded pages. An earlier
 page joins above the rows on screen and never replaces them. It is read before
 the reader reaches the top, or at once when the rows do not fill the pane, and
@@ -2761,6 +2770,13 @@ without a reload; a choice holds against the OS. Like every row it applies on
 Save. `prefsStore`, because only the renderer reads it; see
 [`04-frontend.md`](./04-frontend.md) § Theming for how it is applied.
 
+Between the two, since #241: **Chat width**, a `Select` of Boxed and Expanded
+(F3). `boxed` by default, which is what Chat did before the choice existed, so
+nobody's conversation moves until they ask. `prefsStore` again, and preferences
+saved without the key read as Boxed. **Switch chat width** in the command
+palette (F32) moves to the other value and saves it at once, as Switch theme
+does.
+
 **Keyboard.** One row per bindable action, added by F28 and sitting directly
 after Appearance because both are app-wide chrome you set once, before the
 sections that are about the agent. It is the only section whose rows are
@@ -4397,7 +4413,7 @@ section that edits them.
 | `Mod + Shift + D`    | Dictate a message, in Chat (F35)          |
 | `Mod + ,`            | Open settings                             |
 | `Mod + Q`            | Quit — the menu's on macOS, a binding on Linux and Windows |
-| unbound              | New session in…, Toggle the sidebar, Open a terminal, Add a project, Go to Routines, Switch theme |
+| unbound              | New session in…, Toggle the sidebar, Open a terminal, Add a project, Go to Routines, Switch theme, Switch chat width |
 
 `Mod` is Meta on macOS and Control on Linux and Windows, including WSL windows.
 
@@ -8430,7 +8446,8 @@ and the collapsed rail's search icon. None of them expands the rail.
   it. One registry (`SHORTCUT_SPECS`, F28) declares them: New session in the
   active project, New session in…, Next session needing attention, Toggle the
   file panel, Toggle the sidebar, Next / Previous tab, Open a terminal, Add a
-  project, Go to Routines, Switch theme, Open settings, Quit factorai. Search,
+  project, Go to Routines, Switch theme, Switch chat width, Open settings, Quit
+  factorai. Search,
   Find in the viewer, Close the focused tab and Switch to tab 1–9 act on what
   has focus, and stay chord-only. **An action is listed only while it can
   run**: New session and Open a terminal need a project in front (the second,

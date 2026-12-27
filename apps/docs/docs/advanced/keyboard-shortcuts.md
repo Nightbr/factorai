@@ -29,7 +29,7 @@ import Shot from '@site/src/components/Shot';
 On macOS, Quit is the app menu's `Cmd+Q` and is not listed in Settings.
 
 Some actions ship with no shortcut: **New session in…**, **Toggle the sidebar**, **Open a
-terminal**, **Add a project**, **Go to Routines** and **Switch theme**. Run them from the
+terminal**, **Add a project**, **Go to Routines**, **Switch theme** and **Switch chat width**. Run them from the
 command palette (`Mod + K`, then type their name), or give them one in **Settings → Keyboard**,
 where they read *Unbound*.
 

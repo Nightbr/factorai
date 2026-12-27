@@ -26,6 +26,7 @@ export type ShortcutAction =
 	| 'goToRoutines'
 	| 'dictate'
 	| 'switchTheme'
+	| 'switchChatWidth'
 	| 'openSettings'
 	| 'quit';
 
@@ -236,6 +237,15 @@ export const SHORTCUT_SPECS: readonly ShortcutSpec[] = [
 		// System, then Light, then Dark, round again (F11's three choices).
 		action: 'switchTheme',
 		label: 'Switch theme',
+		defaultHotkey: null,
+		overTerminal: true,
+		palette: true,
+	},
+	{
+		// Boxed to Expanded and back (F11's two choices), wherever you are: the
+		// width is one preference for every Chat, not a fact about the one open.
+		action: 'switchChatWidth',
+		label: 'Switch chat width',
 		defaultHotkey: null,
 		overTerminal: true,
 		palette: true,

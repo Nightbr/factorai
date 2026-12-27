@@ -204,6 +204,9 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 		return live?.attention === 'question' && live.status !== 'working' ? live.terminalId : null;
 	});
 	const unread = useUnreadSession(sessionId);
+	// Boxed keeps the reading column. Expanded takes the pane, inside one margin
+	// that the composer shares (F3, F11).
+	const expanded = usePrefsStore((s) => s.chatWidth === 'expanded');
 	const pane = useRef<HTMLDivElement>(null);
 	/** The scroll height before earlier messages joined. */
 	const height = useRef<number | null>(null);
@@ -311,7 +314,8 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 				// scroll before ResizeObserver pins the latest reply (F3). It would
 				// also move the reader twice when earlier messages join.
 				className={cn(
-					'h-full overflow-y-auto overscroll-contain px-3 focus-visible:outline-none',
+					'h-full overflow-y-auto overscroll-contain focus-visible:outline-none',
+					expanded ? 'px-6' : 'px-3',
 					(following || loadingEarlier) && '[overflow-anchor:none]',
 				)}
 				onScroll={(e) => {
@@ -319,7 +323,12 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 					setFollowing(el.scrollHeight - el.scrollTop - el.clientHeight < 24);
 				}}
 			>
-				<div className="mx-auto flex min-h-full max-w-3xl select-text flex-col gap-2 py-3">
+				<div
+					className={cn(
+						'mx-auto flex min-h-full select-text flex-col gap-2 py-3',
+						!expanded && 'max-w-3xl',
+					)}
+				>
 					{before !== null && (
 						<div ref={top} className="text-center text-xs text-muted-foreground">
 							{earlierError ? (

@@ -24,6 +24,14 @@ A session is one agent process (`claude` or `codex`) and its transcript; see [Ag
 - **Restart**: when the process exits on its own, its output stays and **Restart** replaces `×`.
   Clicking a stopped tab also restarts it.
 
+## Chat width
+
+**Chat** centres the conversation in a reading column. To give it the whole width of the session,
+choose **Settings → Appearance → Chat width → Expanded**. The message field widens with it.
+
+**Switch chat width** in the command palette (`Mod+K`) moves between the two without opening
+Settings. It has no shortcut until you give it one in **Settings → Keyboard**.
+
 ## Calling a skill in Chat
 
 In a session's **Chat** view, type `/` to see the skills the session can run, with what each one

@@ -417,10 +417,16 @@ Keys, as shipped with F11:
   (F22).
 - `theme: 'system' | 'light' | 'dark'` — default `system` (roadmap item 32,
   #28). Applied by `lib/theme.ts`; see § Theming.
+- `chatWidth: 'boxed' | 'expanded'` — default `boxed` (F3, F11, #241). A missing
+  key takes the default, and a value this build does not know reads as `boxed`.
 
 The store exposes `applyPrefs(next)` — one write for a whole Save, so a
 half-applied save cannot exist — plus `setDiffInline`, because the diff footer's
-own toggle sets the same value.
+own toggle sets the same value. **Save writes the rows its draft changed, over
+what is stored at that moment** (`prefsToSave` in `lib/settingsDraft.ts`), not
+the whole draft: **Switch theme** and **Switch chat width** run from the palette
+or a shortcut with the modal open, and a Save about another row must not put
+them back.
 
 **The `diffInline` read-across is its own module** (`store/diffInlineHandover.ts`),
 imported by *both* stores. Both hydrate at import time and `panelStore`'s v3

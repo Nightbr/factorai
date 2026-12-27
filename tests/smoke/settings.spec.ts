@@ -160,6 +160,77 @@ test.describe('settings', () => {
 		await expect(html).toHaveAttribute('data-theme', 'light');
 	});
 
+	test('@smoke Chat width starts boxed and saves under Appearance', async ({ page }) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/?settings=appearance');
+		const width = page.getByTestId('settings-chat-width');
+		const chooseExpanded = async () => {
+			await expect(width).toHaveText('Boxed');
+			await width.click();
+			await page.getByTestId('settings-chat-width-expanded').click();
+			await expect(page.getByTestId('settings-dirty-appearance')).toBeVisible();
+		};
+
+		// Boxed is what Chat did before the choice existed, so it is the default.
+		await chooseExpanded();
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await page.goto('/?settings=appearance');
+		await chooseExpanded();
+		await page.getByTestId('settings-save').click();
+		await expect(page.getByTestId('settings-modal')).toHaveCount(0);
+
+		await page.reload();
+		await page.goto('/?settings=appearance');
+		await expect(width).toHaveText('Expanded');
+	});
+
+	test('@smoke Save keeps a chat width switched from the palette while Settings is open', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/?settings=appearance');
+		const width = page.getByTestId('settings-chat-width');
+		await expect(width).toHaveText('Boxed');
+
+		// The palette opens over the modal, and its action writes the preference at
+		// once. The draft was taken before that and still says Boxed.
+		await page.keyboard.press('ControlOrMeta+k');
+		await page.getByTestId('palette-input').fill('chat width');
+		await page.getByTestId('palette-action-switchChatWidth').click();
+		await expect(page.getByTestId('palette-input')).toHaveCount(0);
+		await expect(page.getByTestId('settings-dirty-appearance')).toHaveCount(0);
+
+		// A Save about another row is not about the width, so it leaves it alone.
+		await page.getByTestId('settings-clock24').click();
+		await page.getByTestId('settings-save').click();
+		await expect(page.getByTestId('settings-modal')).toHaveCount(0);
+
+		await page.reload();
+		await page.goto('/?settings=appearance');
+		await expect(width).toHaveText('Expanded');
+		await expect(page.getByTestId('settings-clock24')).toHaveAttribute('aria-checked', 'false');
+	});
+
+	test('@smoke preferences stored without a chat width, or with one this build does not know, read as Boxed', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.emulateMedia({ colorScheme: 'light' });
+		// What an install from before the preference existed has stored, then a
+		// value a later build might have written.
+		for (const state of [{ theme: 'dark' }, { theme: 'dark', chatWidth: 'wide' }]) {
+			await page.goto('/');
+			await page.evaluate(
+				(stored) => localStorage.setItem('factorai.prefs', JSON.stringify(stored)),
+				{ state, version: 1 },
+			);
+			await page.goto('/?settings=appearance');
+			// The stored preferences were read: the theme is theirs, not the system's.
+			await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
+			await expect(page.getByTestId('settings-chat-width')).toHaveText('Boxed');
+		}
+	});
+
 	test('@smoke the tab digits are one row that refuses to be split', async ({ page }) => {
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/?settings=keyboard');

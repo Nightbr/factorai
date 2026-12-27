@@ -7,6 +7,7 @@ import { useAttentionNavigation } from '@hooks/useAttentionNavigation';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { useShortcuts } from '@hooks/useShortcuts';
 import { useStartSession } from '@hooks/useStartSession';
+import { otherChatWidth } from '@lib/chatWidth';
 import { THEME_PREFS } from '@lib/theme';
 import { usePaletteStore } from '@store/paletteStore';
 import { usePanelStore } from '@store/panelStore';
@@ -58,6 +59,10 @@ export function useGlobalShortcuts(): void {
 				const next = THEME_PREFS[(at + 1) % THEME_PREFS.length];
 				if (next) usePrefsStore.setState({ theme: next.id });
 			},
+			// F11's other Appearance choice, saved the same way: Chat reads the
+			// store, so every conversation on screen takes the new width at once.
+			switchChatWidth: () =>
+				usePrefsStore.setState((s) => ({ chatWidth: otherChatWidth(s.chatWidth) })),
 			// Q24: opens and focuses, and does nothing when settings is already
 			// open. `open()` on an open section is exactly that — it writes the
 			// same `?settings=` it already has.
