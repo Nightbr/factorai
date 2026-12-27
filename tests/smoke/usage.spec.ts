@@ -73,6 +73,20 @@ async function asked(page: Page): Promise<unknown[]> {
 	return (await calls(page, 'profile_usage')).map((args) => args.id);
 }
 
+type Period = NonNullable<TestFixture['usageHistory']>[string][number];
+
+/** A period of the weekly limit, `ago` weeks before the current one, with an
+ *  answer each day: `percents[0]` a day after it started, and so on. */
+function week(ago: number, ...percents: number[]): Period {
+	const resetsAt = NOW.getTime() + 50 * HOUR - ago * 168 * HOUR;
+	const startsAt = resetsAt - 168 * HOUR;
+	const points = percents.map((percent, day) => ({
+		at: startsAt + (day + 1) * 24 * HOUR,
+		percent,
+	}));
+	return { startsAt, resetsAt, points };
+}
+
 test.describe('usage', () => {
 	test('@smoke the footer shows the open project’s profile, and the default for the other agent', async ({
 		page,
@@ -171,6 +185,127 @@ test.describe('usage', () => {
 			.toContain('claude auth login');
 		// Enter runs it, so the caret is there and not back on the usage button.
 		await expect(page.getByTestId('shell-pane').locator('textarea')).toBeFocused();
+	});
+
+	test('@smoke a limit opens a chart of this period on top of the past ones', async ({ page }) => {
+		await page.clock.setFixedTime(NOW);
+		await installMockBridge(
+			page,
+			fixture({
+				usageHistory: {
+					'work:10080': [
+						week(4, 100, 100, 100, 100, 100, 100, 100),
+						week(3, 100, 100, 100, 100, 100, 100, 100),
+						week(2, 5, 9, 20, 28, 40, 44, 52),
+						week(1, 3, 6, 9, 14, 20, 26, 31),
+						week(0, 12, 25, 36, 60),
+					],
+				},
+			}),
+		);
+		await page.goto(`/#/projects/${FOO_ID}`);
+		await page.getByTestId('sidebar-usage').click();
+		const work = page.getByTestId('usage-profile-work');
+		const weekly = work.getByRole('button', { name: /^Weekly limit resets/ });
+		const chart = page.getByTestId('usage-chart');
+		await expect(weekly).toHaveAttribute('aria-expanded', 'false');
+		await expect(chart).toHaveCount(0);
+
+		await weekly.focus();
+		await page.keyboard.press('Enter');
+		await expect(weekly).toHaveAttribute('aria-expanded', 'true');
+		// 60% after four days of seven, so a hundred two days and sixteen hours on.
+		await expect(chart).toContainText('At this pace, full on Tue 6:00');
+		await expect(chart.getByTestId('usage-chart-current')).toBeVisible();
+		await expect(chart.getByTestId('usage-chart-past')).toHaveCount(4);
+		await expect(chart.getByRole('img')).toHaveAttribute(
+			'aria-label',
+			'Weekly limit, 60% used in this period. Last seen in the past ones, latest first: 31%, 52%, 100%, 100%',
+		);
+		// A week starts and ends on one weekday.
+		await expect(chart).toContainText('22/12 14:0029/12 14:00');
+		const legend = chart.getByTestId('usage-chart-legend');
+		await expect(legend).toHaveText('This periodPast 4');
+		const height = (await chart.boundingBox())?.height;
+
+		// The pointer reads every line at the answer nearest to it.
+		const box = await chart.getByRole('img').boundingBox();
+		if (!box) throw new Error('the chart has no box');
+		await page.mouse.move(box.x + (box.width * 3.1) / 7, box.y + 20);
+		await expect(chart).toContainText('Fri 14:00');
+		await expect(legend).toHaveText('36%Past 9%, 20%, 100%, 100%');
+		// All of it can be read, and nothing moved.
+		for (const text of await legend.locator('.truncate').all())
+			expect(await text.evaluate((e) => e.scrollWidth <= e.clientWidth)).toBe(true);
+		expect((await chart.boundingBox())?.height).toBe(height);
+		await page.mouse.move(box.x + (box.width * 5.9) / 7, box.y + 20);
+		await expect(chart).toContainText('Tomorrow 14:00');
+		await expect(legend).toHaveText('NonePast 26%, 44%, 100%, 100%');
+		await page.mouse.move(box.x + 20, box.y - 200);
+		await expect(legend).toHaveText('This periodPast 4');
+		await expect(chart.getByTestId('usage-chart-current')).toHaveClass(/text-foreground/);
+
+		// One at a time, whichever profile it is from.
+		await page
+			.getByTestId('usage-profile-codex')
+			.getByRole('button', { name: /^Weekly/ })
+			.click();
+		await expect(chart).toHaveCount(1);
+		await expect(weekly).toHaveAttribute('aria-expanded', 'false');
+		await expect(chart).toContainText('Past ones show here later.');
+		await page.keyboard.press('Enter');
+		await expect(chart).toHaveCount(0);
+		// Reading what was saved starts no CLI.
+		expect((await asked(page)).toSorted()).toEqual(['codex', 'home', 'work']);
+	});
+
+	test('@smoke a limit nearly used is red in its chart, which is all in view in a low window', async ({
+		page,
+	}) => {
+		await page.clock.setFixedTime(NOW);
+		await page.setViewportSize({ width: 1100, height: 430 });
+		const startsAt = NOW.getTime() - 3 * HOUR;
+		const points = [30, 92].map((percent, i) => ({ at: startsAt + (i + 1) * HOUR, percent }));
+		const usageHistory = { 'codex:300': [{ startsAt, resetsAt: startsAt + 5 * HOUR, points }] };
+		await installMockBridge(page, fixture({ usageHistory }));
+		await page.goto('/');
+		await page.getByTestId('sidebar-usage').click();
+		await page
+			.getByTestId('usage-profile-codex')
+			.getByRole('button', { name: /^5-hour/ })
+			.click();
+		const chart = page.getByTestId('usage-chart');
+		await expect(chart).toContainText('At this pace, full today 11:10');
+		await expect(chart.getByTestId('usage-chart-current')).toHaveClass(/text-destructive/);
+		await expect(chart.getByTestId('usage-chart-legend')).toBeInViewport({ ratio: 1 });
+	});
+
+	test('@smoke a new answer moves the chart and does not close it', async ({ page }) => {
+		await page.clock.setFixedTime(NOW);
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await page.getByTestId('sidebar-usage').click();
+		const weekly = page
+			.getByTestId('usage-profile-codex')
+			.getByRole('button', { name: /^Weekly limit/ });
+		await weekly.click();
+		await expect.poll(async () => (await calls(page, 'usage_history')).length).toBe(1);
+		await page.getByRole('button', { name: 'Refresh usage' }).click();
+		await expect.poll(async () => (await calls(page, 'usage_history')).length).toBe(2);
+		await expect(weekly).toHaveAttribute('aria-expanded', 'true');
+	});
+
+	test('@smoke a limit that starts over at no known time has no chart', async ({ page }) => {
+		const usage: AgentUsage = {
+			state: 'limits',
+			limits: [{ windowMinutes: 300, scope: null, percent: 0, resetsAt: null }],
+		};
+		await installMockBridge(page, fixture({ usage: { home: usage } }));
+		await page.goto('/');
+		await page.getByTestId('sidebar-usage').click();
+		const home = page.getByTestId('usage-profile-home');
+		await expect(home).toContainText('5-hour limit');
+		await expect(home.getByRole('button')).toHaveCount(0);
 	});
 
 	test('@smoke a crash costs the footer and not the project list', async ({ page }) => {

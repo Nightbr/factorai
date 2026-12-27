@@ -1,17 +1,19 @@
 import type { AgentId, Profile, UsageLimit } from '@factorai/types';
 import { Button, cn } from '@factorai/ui';
 import { useQueryClient } from '@tanstack/react-query';
-import { TriangleAlert } from 'lucide-react';
-import { useId } from 'react';
+import { ChevronRight, TriangleAlert } from 'lucide-react';
+import { useId, useState } from 'react';
 import { AgentMark } from '@components/layout/AgentMark';
 import { RefreshButton } from '@components/layout/RefreshButton';
 import { openShellWithInput } from '@components/terminal/shells';
+import { UsageChart } from '@components/usage/UsageChart';
 import { useActiveProject } from '@hooks/useActiveProject';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { type ProfileUsage, useProfileUsage, useUsageProfiles } from '@hooks/useUsage';
 import { agentName, signInCommand } from '@lib/agents';
 import { queryKeys } from '@lib/queryKeys';
 import { isNearlyUsed, limitName, resetTime, USAGE_FRESH } from '@lib/usage';
+import { hasHistory } from '@lib/usageHistory';
 import { usePrefsStore } from '@store/prefsStore';
 
 /**
@@ -27,6 +29,8 @@ export function UsagePopover({ onLeave }: { onLeave: () => void }) {
 	const agents = [...new Set(profiles.map((p) => p.agent))];
 	const canSignIn = Boolean(projectId && root);
 	const signedOut = usages.some((u) => u.usage.state === 'signedOut');
+	// One chart at a time, among every profile's.
+	const [openLimit, setOpenLimit] = useState<string>();
 
 	function signIn({ id, agent }: Profile) {
 		if (!projectId || !root) return;
@@ -58,6 +62,8 @@ export function UsagePopover({ onLeave }: { onLeave: () => void }) {
 						agent={agent}
 						usages={usages.filter((u) => u.profile.agent === agent)}
 						onSignIn={canSignIn ? signIn : undefined}
+						openLimit={openLimit}
+						onOpenLimit={setOpenLimit}
 					/>
 				))}
 				{signedOut && !canSignIn && (
@@ -82,15 +88,18 @@ export function UsagePopover({ onLeave }: { onLeave: () => void }) {
 	);
 }
 
+interface RowActions {
+	onSignIn?: (profile: Profile) => void;
+	/** The limit whose chart is open, as `ProfileRow` names it. */
+	openLimit: string | undefined;
+	onOpenLimit: (limit: string | undefined) => void;
+}
+
 function AgentGroup({
 	agent,
 	usages,
-	onSignIn,
-}: {
-	agent: AgentId;
-	usages: ProfileUsage[];
-	onSignIn?: (profile: Profile) => void;
-}) {
+	...actions
+}: RowActions & { agent: AgentId; usages: ProfileUsage[] }) {
 	const heading = useId();
 	return (
 		<section aria-labelledby={heading} className="space-y-2.5">
@@ -99,7 +108,7 @@ function AgentGroup({
 				{agentName(agent)}
 			</h3>
 			{usages.map((usage) => (
-				<ProfileRow key={usage.profile.id} {...usage} onSignIn={onSignIn} />
+				<ProfileRow key={usage.profile.id} {...usage} {...actions} />
 			))}
 		</section>
 	);
@@ -109,7 +118,9 @@ function ProfileRow({
 	profile,
 	usage,
 	onSignIn,
-}: ProfileUsage & { onSignIn?: (profile: Profile) => void }) {
+	openLimit,
+	onOpenLimit,
+}: ProfileUsage & RowActions) {
 	const quiet = 'shrink-0 text-muted-foreground text-xs';
 	return (
 		<div data-testid={`usage-profile-${profile.id}`} className="space-y-1.5">
@@ -136,23 +147,50 @@ function ProfileRow({
 				</p>
 			)}
 			{usage.state === 'limits' &&
-				usage.limits.map((limit) => (
-					// Two limits can have one name: not every CLI says what each is for.
-					<LimitRow key={`${limitName(limit)}:${limit.resetsAt}:${limit.percent}`} limit={limit} />
-				))}
+				usage.limits.map((limit) => {
+					if (!hasHistory(limit, usage.limits)) {
+						// Two limits can have one name: not every CLI says what each is for.
+						const key = `${limitName(limit)}:${limit.resetsAt}:${limit.percent}`;
+						return <LimitRow key={key} limit={limit} />;
+					}
+					// Not by its figures: an answer must not close the chart.
+					const key = `${profile.id}:${limit.windowMinutes}:${limit.scope}`;
+					const open = openLimit === key;
+					return (
+						<div key={key}>
+							<Button
+								variant="quiet"
+								aria-expanded={open}
+								className="block h-auto w-full whitespace-normal p-0 text-left font-normal"
+								onClick={() => onOpenLimit(open ? undefined : key)}
+							>
+								<LimitRow limit={limit} open={open} />
+							</Button>
+							{open && <UsageChart profileId={profile.id} limit={limit} />}
+						</div>
+					);
+				})}
 		</div>
 	);
 }
 
 /** A limit's name, how much is used, a bar of the same, and when it starts over
- *  (DESIGN.md § Usage). */
-function LimitRow({ limit }: { limit: UsageLimit }) {
+ *  (DESIGN.md § Usage). `open` is there when it has a chart to open. */
+function LimitRow({ limit, open }: { limit: UsageLimit; open?: boolean }) {
 	const clock24 = usePrefsStore((s) => s.clock24);
 	const full = isNearlyUsed(limit);
 	return (
-		<div className="space-y-1 text-muted-foreground text-xs">
-			<div className="flex items-baseline gap-2">
-				<span className="min-w-0 truncate">{limitName(limit)}</span>
+		<div className={cn('space-y-1 text-xs', open === undefined && 'text-muted-foreground')}>
+			<div className="flex items-center gap-2">
+				<span className="flex min-w-0 items-center gap-1">
+					<span className="truncate">{limitName(limit)}</span>
+					{open !== undefined && (
+						<ChevronRight
+							aria-hidden
+							className={cn('size-3 transition-transform', open && 'rotate-90')}
+						/>
+					)}
+				</span>
 				{limit.resetsAt !== null && (
 					<span className="shrink-0 opacity-70">resets {resetTime(limit.resetsAt, clock24)}</span>
 				)}

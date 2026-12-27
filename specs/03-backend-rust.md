@@ -406,8 +406,13 @@ list_skills(session_id: String) -> Vec<Skill>
 // F36, ADR-0112. How much of its plan a profile has used, from the agent's CLI
 // run once in an empty folder: { state: 'limits', limits: [{ window_minutes?,
 // scope?, percent, resets_at? }] }, { state: 'signedOut' } or { state:
-// 'noLimits' }. Rejects when the CLI does not answer or cannot be read.
+// 'noLimits' }. Rejects when the CLI does not answer or cannot be read. Saves the
+// limits for usage_history.
 profile_usage(id: String) -> AgentUsage
+// F36, ADR-0115. One limit's current period and up to four past ones, oldest
+// first: [{ starts_at, resets_at, points: [{ at, percent }] }]. Empty when none
+// was saved. Starts no CLI.
+usage_history(id: String, window_minutes: u32, scope: Option<String>) -> Vec<UsagePeriod>
 // F3, ADR-0103. A single step of an explicit answer. observed carries the
 // terminal id, epoch and cumulative position last parsed by xterm. Require
 // the same output position, live agent, blocking question and last call.

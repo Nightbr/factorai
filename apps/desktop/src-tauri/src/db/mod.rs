@@ -106,6 +106,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	("0028_issue_labels", include_str!("migrations/0028_issue_labels.sql")),
 	// The pull requests linked to a session (F33, ADR-0101).
 	("0029_session_pull_requests", include_str!("migrations/0029_session_pull_requests.sql")),
+	// What a plan's percentage was, each time a CLI was asked (F36, ADR-0115).
+	("0030_usage_samples", include_str!("migrations/0030_usage_samples.sql")),
 ];
 
 /// Migrations that need the connection to themselves, with foreign keys off.

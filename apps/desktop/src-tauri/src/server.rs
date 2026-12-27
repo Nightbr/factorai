@@ -214,6 +214,9 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		}
 		"list_profiles" => to_value(profiles::list_profiles(s)?)?,
 		"profile_usage" => to_value(profiles::profile_usage(s, arg!("id")).await?)?,
+		"usage_history" => to_value(
+			profiles::usage_history(s, arg!("id"), arg!("windowMinutes"), arg!("scope")).await?,
+		)?,
 		"create_profile" => to_value(profiles::create_profile(s, app, arg!("input"))?)?,
 		"rename_profile" => to_value(profiles::rename_profile(s, app, arg!("id"), arg!("name"))?)?,
 		"set_default_profile" => to_value(profiles::set_default_profile(s, app, arg!("id"))?)?,
