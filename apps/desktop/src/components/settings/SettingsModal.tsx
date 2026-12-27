@@ -29,6 +29,7 @@ import { KeyboardSection } from '@components/settings/KeyboardSection';
 import { NotificationsSection } from '@components/settings/NotificationsSection';
 import { type ForgeCliId, IntegrationsSection } from '@components/settings/IntegrationsSection';
 import { ProfilesSection } from '@components/settings/ProfilesSection';
+import { CHAT_WIDTHS, chatWidthOf } from '@lib/chatWidth';
 import { formatError } from '@lib/errors';
 import type { ShortcutAction } from '@lib/keymap';
 import { queryKeys } from '@lib/queryKeys';
@@ -550,6 +551,31 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 										<SelectContent>
 											{THEME_PREFS.map(({ id, label }) => (
 												<SelectItem key={id} value={id} data-testid={`settings-theme-${id}`}>
+													{label}
+												</SelectItem>
+											))}
+										</SelectContent>
+									</Select>
+								</SettingRow>
+								<SettingRow
+									label="Chat width"
+									htmlFor="settings-chat-width"
+									description="Boxed centres the conversation in a reading column. Expanded uses the whole width of the session."
+								>
+									<Select
+										value={draft.chatWidth}
+										onValueChange={(v) => set('chatWidth', chatWidthOf(v))}
+									>
+										<SelectTrigger
+											id="settings-chat-width"
+											data-testid="settings-chat-width"
+											className="w-32"
+										>
+											<SelectValue />
+										</SelectTrigger>
+										<SelectContent>
+											{CHAT_WIDTHS.map(({ id, label }) => (
+												<SelectItem key={id} value={id} data-testid={`settings-chat-width-${id}`}>
 													{label}
 												</SelectItem>
 											))}

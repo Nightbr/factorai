@@ -1,4 +1,5 @@
 import type { Microphone, SpeechModelId } from '@factorai/types';
+import type { ChatWidth } from '@lib/chatWidth';
 import type { KeymapOverrides } from '@lib/keymap';
 import type { NotificationKindOverrides } from '@lib/notifications';
 import type { ThemePref } from '@lib/theme';
@@ -83,6 +84,14 @@ interface PrefsState {
 	 *  one rather than a lesser copy of it. `lib/theme.ts` resolves and applies
 	 *  it. */
 	theme: ThemePref;
+	/** Whether Chat keeps a centred reading column or takes the session pane's
+	 *  whole width (F3, F11).
+	 *
+	 *  **`boxed` by default**, which is what Chat did before the choice existed:
+	 *  the setting arrives after the behaviour, so it must not move anybody's
+	 *  conversation until they ask. App-wide rather than per session — it is a
+	 *  taste about reading, not a fact about one conversation. */
+	chatWidth: ChatWidth;
 	/** The keyboard bindings the user has changed, and **only** those (F28).
 	 *
 	 *  The whole table is not stored: what is saved is the difference from the
@@ -153,6 +162,7 @@ const DEFAULT_PREFS: Prefs = {
 	// already prints beside a clock — a commit, a log line — is unambiguous.
 	clock24: true,
 	theme: 'system',
+	chatWidth: 'boxed',
 	// Nothing overridden: the shipped map is `SHORTCUT_SPECS`, and an empty
 	// object here is what makes "reset all" a deletion rather than a copy of a
 	// table that would go stale.
@@ -196,6 +206,7 @@ export const usePrefsStore = create<PrefsState>()(
 				restoreTabs: s.restoreTabs,
 				clock24: s.clock24,
 				theme: s.theme,
+				chatWidth: s.chatWidth,
 				keymapOverrides: s.keymapOverrides,
 				notifyEnabled: s.notifyEnabled,
 				notifyKinds: s.notifyKinds,
@@ -222,6 +233,7 @@ export function currentPrefs(): Prefs {
 		restoreTabs: s.restoreTabs,
 		clock24: s.clock24,
 		theme: s.theme,
+		chatWidth: s.chatWidth,
 		keymapOverrides: s.keymapOverrides,
 		notifyEnabled: s.notifyEnabled,
 		notifyKinds: s.notifyKinds,

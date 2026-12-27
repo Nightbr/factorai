@@ -25,6 +25,7 @@ const SAVED: SettingsValues = {
 	updateChannel: 'stable',
 	clock24: true,
 	theme: 'system',
+	chatWidth: 'boxed',
 	diffInline: false,
 	confirmCloseSession: true,
 	confirmCloseMiddleClick: true,
@@ -102,6 +103,7 @@ describe('dirtySections', () => {
 			else if (key === 'defaultTracker') draft.defaultTracker = 'none';
 			else if (key === 'updateChannel') draft.updateChannel = 'alpha';
 			else if (key === 'theme') draft.theme = 'light';
+			else if (key === 'chatWidth') draft.chatWidth = 'expanded';
 			else if (key === 'defaultSessionView') draft.defaultSessionView = 'chat';
 			else if (key === 'notifyKinds') draft.notifyKinds = { 'session-exited': false };
 			else if (key === 'dictationModel') draft.dictationModel = 'whisper';

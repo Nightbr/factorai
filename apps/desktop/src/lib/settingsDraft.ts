@@ -151,6 +151,7 @@ export const SECTION_FOR: Record<keyof SettingsValues, SettingsSection> = {
 	updateChannel: 'advanced',
 	clock24: 'appearance',
 	theme: 'appearance',
+	chatWidth: 'appearance',
 	keymapOverrides: 'keyboard',
 	ghBinary: 'integrations',
 	glabBinary: 'integrations',

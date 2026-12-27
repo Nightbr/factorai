@@ -160,6 +160,30 @@ test.describe('settings', () => {
 		await expect(html).toHaveAttribute('data-theme', 'light');
 	});
 
+	test('@smoke Chat width starts boxed and saves under Appearance', async ({ page }) => {
+		await installMockBridge(page, fixtureOneProjectOneSession());
+		await page.goto('/?settings=appearance');
+		const width = page.getByTestId('settings-chat-width');
+		const chooseExpanded = async () => {
+			await expect(width).toHaveText('Boxed');
+			await width.click();
+			await page.getByTestId('settings-chat-width-expanded').click();
+			await expect(page.getByTestId('settings-dirty-appearance')).toBeVisible();
+		};
+
+		// Boxed is what Chat did before the choice existed, so it is the default.
+		await chooseExpanded();
+		await page.getByRole('button', { name: 'Cancel' }).click();
+		await page.goto('/?settings=appearance');
+		await chooseExpanded();
+		await page.getByTestId('settings-save').click();
+		await expect(page.getByTestId('settings-modal')).toHaveCount(0);
+
+		await page.reload();
+		await page.goto('/?settings=appearance');
+		await expect(width).toHaveText('Expanded');
+	});
+
 	test('@smoke the tab digits are one row that refuses to be split', async ({ page }) => {
 		await installMockBridge(page, fixtureOneProjectOneSession());
 		await page.goto('/?settings=keyboard');
