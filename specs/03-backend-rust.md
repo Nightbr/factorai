@@ -250,7 +250,7 @@ get_session_tail(session_id: String, limit: usize) -> SessionPage
 // what the human's own command printed. task is on a background task's notice:
 // completed, failed, stopped, or update for one that has not ended.
 // Claude's queued_command attachments, from the human or a task, are rows too.
-// An end row is where a turn ended (ADR-0110), with no text. It comes from
+// An end row is where a turn ended (ADR-0111), with no text. It comes from
 // Claude Code's turn_duration record or from Codex's task_complete for a root
 // turn, with durationMs as the CLI counted it. An interruption gives its notice
 // and then an end with interrupted set and no duration. An end is not a

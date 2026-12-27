@@ -234,7 +234,7 @@ enum Kind {
 	Result,
 	Notice,
 	/// Where a turn ended. Nothing to read: it says when the rows before it
-	/// stopped being work in progress (F3, ADR-0110).
+	/// stopped being work in progress (F3, ADR-0111).
 	End,
 }
 

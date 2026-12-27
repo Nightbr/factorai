@@ -197,7 +197,7 @@ export interface ChatPage {
 export interface ChatRow {
 	key: string;
 	/** `end` is where a turn ended: the CLI's own record of it, or the human's
-	 *  interruption. It has nothing to read (ADR-0110). */
+	 *  interruption. It has nothing to read (ADR-0111). */
 	kind: 'user' | 'assistant' | 'call' | 'result' | 'notice' | 'end';
 	/** Images attached to a prompt, or the ones a tool returned. The transcript
 	 *  holds each of them, and `read_chat_image` reads one. */

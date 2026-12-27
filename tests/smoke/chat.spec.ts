@@ -877,6 +877,7 @@ async function live(
 				status,
 				attention,
 				signal: null,
+				promptReady: status === 'waiting_input' && !attention,
 				lastActivity: Date.now(),
 			}),
 		{ id: terminal, status, attention },

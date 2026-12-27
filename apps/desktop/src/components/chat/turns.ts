@@ -9,7 +9,7 @@ export type Block =
 	| { key: string; entries: ToolEntry[]; question: boolean; alone: boolean }
 	| { key: string; message: ChatRow };
 
-/** What the agent did between two moments it stopped (F3, ADR-0110). */
+/** What the agent did between two moments it stopped (F3, ADR-0111). */
 export interface Turn {
 	/** Its first row on the page. */
 	key: string;
@@ -106,7 +106,7 @@ function finish(draft: Draft, state: Turn['state'], end?: ChatRow): Turn {
 /** Group a page's rows into turns. A turn opens at a message of the human, or
  *  after the turn before it ended, which is how a background task wakes the
  *  agent. It closes at the record of its end, or at the human's next message
- *  when the CLI wrote none (ADR-0110). Each result joins its call, and the
+ *  when the CLI wrote none (ADR-0111). Each result joins its call, and the
  *  calls between two messages join each other. */
 export function toTurns(rows: ChatRow[]): Turn[] {
 	const turns: Turn[] = [];

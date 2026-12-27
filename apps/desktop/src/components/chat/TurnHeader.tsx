@@ -24,7 +24,7 @@ function Elapsed({ since }: { since: number }) {
 }
 
 /** Names the agent once a turn, and says how long the turn took. Once it has
- *  ended, that line opens and folds its work (F3, ADR-0110). */
+ *  ended, that line opens and folds its work (F3, ADR-0111). */
 export const TurnHeader = memo(function TurnHeader({
 	id,
 	agent,

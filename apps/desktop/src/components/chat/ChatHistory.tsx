@@ -179,7 +179,7 @@ export function ChatHistory({ sessionId, projectId, agent, indexed, root }: Prop
 	});
 	const page = history.data;
 	const turns = useMemo(() => toTurns(page?.rows ?? []), [page]);
-	// Ended turns the reader has open. Every other one is folded (ADR-0110).
+	// Ended turns the reader has open. Every other one is folded (ADR-0111).
 	const [openTurns, setOpenTurns] = useState<ReadonlySet<string>>(new Set());
 	const onTurn = useCallback((id: string) => {
 		setOpenTurns((now) => {
