@@ -41,6 +41,7 @@ const SAVED: SettingsValues = {
 	glabBinary: '',
 	defaultTracker: null,
 	showPullRequests: true,
+	showUsage: true,
 	dictationEnabled: true,
 	dictationModel: 'parakeet',
 	dictationLanguage: null,

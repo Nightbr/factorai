@@ -29,6 +29,18 @@ Expand it for:
 
 Nothing found? See [Troubleshooting](troubleshooting#claude-not-found).
 
+## How much of the plan is used
+
+The foot of the sidebar shows each agent's mark and how much of its plan is used, for the limit
+closest to its cap. It is the open project's [profile](advanced/profiles) for the agent the project
+runs, and the default profile for the other. It turns red from 90%.
+
+Click it for every profile and every limit, with the time each one starts over. **Sign in** opens a
+terminal under that profile with the login command typed: press Enter to run it.
+
+factorai asks the agent's own command-line tool. It sends no prompt and uses none of the plan. An
+API key has no plan limits, so it has no entry. To turn it off: **Settings → Agents → Show usage**.
+
 ## Which agent a project runs
 
 <Shot

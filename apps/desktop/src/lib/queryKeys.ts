@@ -106,6 +106,9 @@ export const queryKeys = {
 	 *  profile: there are a handful of rows, every reader wants all of them, and
 	 *  the default is a property *of the set* — promoting one changes two rows. */
 	profiles: () => ['profiles'] as const,
+	/** One profile's plan limits (F36). Without an id it is the prefix. */
+	usage: (profileId?: string) =>
+		profileId ? (['usage', profileId] as const) : (['usage'] as const),
 	/** The release metadata shipped in the bundle (F29). No parameters: there is
 	 *  one build, and it cannot change while the app is running — so this is
 	 *  fetched once, cached forever, and read only while About is open. */

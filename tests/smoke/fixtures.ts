@@ -8,6 +8,7 @@
  */
 
 import type {
+	AgentUsage,
 	ChatPage,
 	ChatRow,
 	ClaudeCliStatus,
@@ -91,6 +92,10 @@ export interface TestFixture {
 	 *  mocks, so a spec can drive the Profiles section and read back what it did.
 	 *  Absent means the one seeded default a fresh install has. */
 	profiles?: Profile[];
+	/** What each profile's CLI says of its plan, by profile id (F36). A string is
+	 *  the reason it could not say. A profile not named here has no plan limits,
+	 *  so the sidebar has no footer. */
+	usage?: Record<string, AgentUsage | string>;
 	/** Fires the runner has decided on and nothing has started yet (F22,
 	 *  ADR-0030) — what `routine_pending_fires` answers on mount. The launch-time
 	 *  catch-up fire arrives this way and no other: a `routine:fire` event emitted

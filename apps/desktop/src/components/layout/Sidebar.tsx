@@ -68,6 +68,7 @@ import {
 } from '@lib/sidebarTree';
 import { cmd } from '@lib/tauri';
 import { useAddProjectStore } from '@store/addProjectStore';
+import { UsageButton } from '@components/usage/UsageButton';
 import { usePaletteStore } from '@store/paletteStore';
 import { type ProjectSort, useSidebarStore } from '@store/sidebarStore';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -802,6 +803,7 @@ export const Sidebar = memo(function Sidebar() {
 					</DragOverlay>
 				</DndContext>
 			</nav>
+			<UsageButton />
 
 			{/* Only reached with projects inside. An empty group goes on the click:
 			    it is a container you can remake in two clicks, and a dialog there is
@@ -1092,6 +1094,7 @@ function Rail({
 					))
 				)}
 			</nav>
+			<UsageButton rail />
 		</>
 	);
 }

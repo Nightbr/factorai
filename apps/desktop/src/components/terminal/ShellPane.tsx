@@ -265,13 +265,21 @@ function PaneHost({
 
 		if (!entry.ptyAttached) {
 			const input = entry.terminalId() ? undefined : takeShellInput(key);
-			const prompt = input ? typeOnceSettled(input) : undefined;
+			const prompt = input ? typeOnceSettled(input.text) : undefined;
 			attachStream(
 				entry,
 				'shell',
 				'Failed to open a shell',
 				async (terminalId, cols, rows) => {
-					await cmd.shellSpawn({ terminalId, clientKey: key, projectId, cwd, cols, rows });
+					await cmd.shellSpawn({
+						terminalId,
+						clientKey: key,
+						projectId,
+						cwd,
+						cols,
+						rows,
+						profileId: input?.profileId,
+					});
 					return () => {
 						useShellStore.getState().attach(key, terminalId);
 					};
