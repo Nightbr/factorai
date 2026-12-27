@@ -857,6 +857,10 @@ A stopped or busy agent can still have a draft. If the CLI needs a decision,
 show the reason above the composer. The header's Session view select is the
 one way to Terminal, so the composer repeats no button for it. Keep the draft
 on errors.
+A turn that ended with a script, an agent or a server still running takes a
+prompt like any other (ADR-0110). Claude Code reports `working` for as long as
+one runs, so the quiet terminal is the evidence there (F10). A title alone
+never is.
 Terminal typing, a paste or history recall can leave unsent input. Refuse to
 append a Chat prompt to it until submission or cancellation in Terminal.
 A number typed at a question or an approval is an answer, not unsent input.
@@ -993,7 +997,7 @@ v1 event viewer:
 
 **Backend.** Chat uses `read_chat`, `read_chat_image`, `save_pasted_image`,
 `send_chat`, `chat_question_input`, `chat_image_input` and `list_skills`
-(ADR-0102, ADR-0103, ADR-0104, ADR-0106, ADR-0107, ADR-0109).
+(ADR-0102, ADR-0103, ADR-0104, ADR-0106, ADR-0107, ADR-0109, ADR-0110).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed

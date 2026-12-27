@@ -20,6 +20,9 @@ export interface LiveTerminal {
 	status: TerminalStatus;
 	attention?: TerminalAttention | null;
 	signal?: TerminalSignal | null;
+	/** The CLI is at its prompt and asks nothing, as Rust decided it (F3,
+	 *  ADR-0110). Absent until the first status: a spawn's seed is no evidence. */
+	promptReady?: boolean;
 	lastActivity?: number;
 	/** Which agent runs it (F30), as Rust resolved it at spawn or reported it
 	 *  on reload. Undefined only for an entry attached before the answer. */
@@ -214,6 +217,7 @@ interface TerminalState {
 		attention?: TerminalAttention | null,
 		signal?: TerminalSignal | null,
 		lastActivity?: number,
+		promptReady?: boolean,
 	) => void;
 	/** Drop the *terminal* with this id (`terminal:exit`) — and **keep the
 	 *  tab**, which is now stopped. You did not ask for it to close. */
@@ -403,6 +407,7 @@ export const useTerminalStore = create<TerminalState>()(
 							status: t.status,
 							attention: t.attention,
 							signal: t.signal,
+							promptReady: t.promptReady,
 							lastActivity: t.lastActivity,
 							agent: t.agent,
 							adopted: true,
@@ -427,7 +432,14 @@ export const useTerminalStore = create<TerminalState>()(
 					next.splice(Math.max(0, Math.min(next.length, toIndex)), 0, moved);
 					return { tabs: next };
 				}),
-			setStatus: (terminalId, status, attention = null, signal = null, lastActivity = 0) =>
+			setStatus: (
+				terminalId,
+				status,
+				attention = null,
+				signal = null,
+				lastActivity = 0,
+				promptReady = false,
+			) =>
 				set((s) => {
 					const sessionId = findSessionByTerminal(s.bySession, terminalId);
 					if (!sessionId || s.bySession[sessionId].status === 'stopped') return s;
@@ -439,6 +451,7 @@ export const useTerminalStore = create<TerminalState>()(
 								status,
 								attention: status === 'stopped' ? null : attention,
 								signal: status === 'stopped' ? null : signal,
+								promptReady: status !== 'stopped' && promptReady,
 								lastActivity,
 							},
 						},
