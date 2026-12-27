@@ -712,6 +712,29 @@ too loud for a mark repeated once per expanded project.
 - **Internal padding:** 24px — the one place in the app that uses a spacing step
   this large, and it is a modal-scale container rather than a row.
 
+### Pull Request Stack
+
+Pull requests that sit on each other, in the PR tab (F33). One card with a tree in
+it, in the frame a single pull request has there: hairline border, 4px radius.
+
+- **Header:** a card's row. Chevron, a 16px muted `layers` mark, *Stack of 3* in
+  14px. At its end, the base branch in 12px muted mono. Folded, one 6px dot per pull
+  request takes the branch's place, 4px apart, the top of the stack first.
+- **The guide** hangs from the header chevron's centre, 15px in, as the Subtree Guide
+  does. It turns into each row with a 6px corner and ends at the last one, because
+  here the line is the claim: each row sits on the one below. It is in full `border`,
+  the tone of the frame that it hangs inside.
+- **Rows** start at 28px and have no chevron of their own. The guide already says
+  what is under what, and a second column of chevrons would cost the titles 20px. An
+  expanded body lines up with its row's icon and has no rule over it.
+- **A fork** is 16px further in. Its line runs from its icon's left leg to the icon of
+  the pull request that it sits on, and the guide has no corner for it.
+- **Merged or closed:** the title is muted and the row keeps its place.
+- **Linked or not** is a 14px `link` mark at the row's end, never a dimmed title: the
+  rest of the stack is what the session's work lands with. The mark has a slot on
+  every row while there is one, so the check dots stay in one column. No row has one
+  when all are linked.
+
 ### Metadata Panel
 
 The block above a rendered markdown document holding its frontmatter — the one

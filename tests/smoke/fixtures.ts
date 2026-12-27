@@ -182,7 +182,7 @@ export interface TestFixture {
 	 *  none. */
 	pullRequests?: Record<
 		string,
-		Omit<PullRequests, 'forge' | 'repositories' | 'pullRequests'> & {
+		Omit<PullRequests, 'forge' | 'repositories' | 'pullRequests' | 'stacks'> & {
 			forge?: PullRequests['forge'];
 			repositories?: string[];
 			pullRequests: FixturePullRequest[];
@@ -191,6 +191,8 @@ export interface TestFixture {
 	/** Every PR a forge can describe by its URL (F33): what a link shows, and what
 	 *  one by hand must find. A link to any other is `missing`. */
 	forgePullRequests?: FixturePullRequest[];
+	/** The stacks a forge knows: the URLs of `forgePullRequests`, top first. */
+	forgeStacks?: string[][];
 	/** How long the forges take to answer about the linked ones. */
 	forgeDelayMs?: number;
 	/** The PRs linked to each session. The link and unlink mocks write back into

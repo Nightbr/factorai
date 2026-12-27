@@ -166,6 +166,50 @@ function linkedFixture(): TestFixture {
 	};
 }
 
+/** The branch's pull request is the middle one of three, and the session is linked to
+ *  that one only. */
+function stackFixture(): TestFixture {
+	const base = fixture();
+	const passed = ['lint', 'typecheck', 'unit'].map((name) => run(name, 'success'));
+	const ledger = pr({
+		number: 212,
+		title: 'feat: one ledger entry per delivery',
+		headRef: 'feat/delivery-ledger',
+		additions: 140,
+		deletions: 22,
+		rollup: 'success',
+		checks: passed,
+	});
+	const middle = pr({
+		number: 214,
+		title: 'fix: key invoices on the webhook event id',
+		baseRef: ledger.headRef,
+		reviewDecision: 'reviewRequired',
+		rollup: 'pending',
+		checks: [run('integration (postgres)', 'pending'), ...passed],
+	});
+	const top = pr({
+		number: 217,
+		title: 'feat: show retried deliveries on the invoice',
+		headRef: 'feat/retried-deliveries',
+		baseRef: BRANCH,
+		isDraft: true,
+		rollup: 'failure',
+		checks: [run('unit', 'failure')],
+	});
+	return {
+		...base,
+		pullRequests: {
+			[ROOT]: { status: 'ready', branch: BRANCH, message: null, pullRequests: [middle] },
+		},
+		forgePullRequests: [ledger, middle, top],
+		forgeStacks: [[top.url, middle.url, ledger.url]],
+		pullRequestLinks: {
+			[SESSION]: [{ url: middle.url, source: 'transcript', linkedAt: Date.now() - 0.4 * HOUR }],
+		},
+	};
+}
+
 /** A branch nobody has opened one from, and a URL to paste. */
 function unlinkedFixture(): TestFixture {
 	const base = fixture();
@@ -263,6 +307,16 @@ test('pull requests: one the session opened in another repository', async ({ pag
 	await page.getByRole('tab', { name: 'Pull requests' }).click();
 	await expect(page.getByTestId('pr-31')).toContainText('docs-site');
 	await shot(page, 'pull-requests-linked', await panelDownTo(page, page.getByTestId('pr-list')));
+});
+
+test('pull requests: a stack, one of it linked', async ({ page }) => {
+	await installMockBridge(page, stackFixture());
+	await page.goto(`/#/projects/${IDS.billing}/sessions/${SESSION}`);
+	await expect(page.locator('.xterm').first()).toBeVisible();
+	await page.getByRole('button', { name: 'Toggle file tree' }).click();
+	await page.getByRole('tab', { name: 'Pull requests' }).click();
+	await expect(page.getByTestId('pr-214')).toContainText('Linked from the transcript');
+	await shot(page, 'pull-requests-stack', await panelDownTo(page, page.getByTestId('pr-list')));
 });
 
 test('pull requests: the field that links one', async ({ page }) => {

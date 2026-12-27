@@ -31,6 +31,8 @@ without merging, and no dot means there is no pull request to describe. Hover th
 
 A collapsed pull request that is still open has a dot for its own checks beside its title.
 
+Pull requests that sit on each other are drawn as [one stack](#stacks).
+
 factorai only reads. Your agent opens a pull request with `gh` or `glab`, and you merge it on the
 forge.
 
@@ -44,6 +46,30 @@ Only those pushed from the same repository as your branch count. In a fork, you 
 opened and not somebody else's from a branch with the same name. Which repository is asked is on the
 page of each forge: [GitHub](./github.md#which-repository-is-asked),
 [GitLab](./gitlab.md#which-project-is-asked).
+
+## Stacks
+
+When the base of one pull request is the branch of another, the two are a **stack**, and the tab draws
+them as one card. The top of the stack comes first, so each pull request sits on the one below it, and
+the branch they all merge into is at the end of the header.
+
+<Shot
+  src={require('../../../../assets/images/guide/pull-requests-stack@2x.png').default}
+  alt="The PR tab with a stack of three pull requests on main: #217, a draft with a failed check, #214, expanded and marked as linked, and #212 at the bottom"
+/>
+
+The pull request of the checkout's branch is expanded. Click any other to expand it too. Fold the stack
+and its header has one dot per pull request, in the same order.
+
+**On GitHub the whole stack is shown**, when GitHub itself has the pull requests as a stack, even if your
+session opened only one of them. The ones linked to the session then have a link mark, and the header
+counts them. To link another, expand it and click the link icon beside **Not linked to this session**.
+
+On GitLab, and for pull requests that GitHub does not have as a stack, factorai compares the branches of
+the open ones already in the tab. If one is missing, the header shows the branch that the stack sits on.
+
+The dot on the tab is the worst of your session's own pull requests in the stack: red if a check failed
+on one of them, whatever the others say.
 
 ## Linked to a session
 
@@ -60,6 +86,7 @@ gone. It is linked to the session, and stays in its tab wherever the session wor
   linked too. One that a session only read or mentioned is not.
 - **By hand.** While the tab has no pull request to show, a field at its top takes a URL. Press Enter
   to link it.
+- **In a stack.** Click the link icon on a pull request of the [stack](#stacks) that is not linked yet.
 - **By the agent.** Ask it to link a pull request, a second one for example. It can link one to its own
   session over MCP, and cannot unlink one.
 

@@ -175,14 +175,14 @@ function PanelBody() {
 	// project id, which no longer identifies one tree.
 	const { projectId, root, worktree, isLinked, isLoading } = useActiveCheckout();
 	const storedTab = usePanelStore((s) => s.tab);
-	const { cards, forge, hasTab, settling } = usePullRequests();
+	const { entries, forge, hasTab, settling } = usePullRequests();
 	// A stored `pr` with no PR tab draws Files rather than an empty panel, and
 	// comes back by itself on the next checkout or session that has one (F33).
 	// While the answer is still on its way it holds, so a checkout switch does
 	// not flash Files for a `gh` or `glab` round trip.
 	const holdPr = storedTab === 'pr' && settling;
 	const showPrTab = hasTab || holdPr;
-	const prMark = tabMark(cards[0]?.pr);
+	const prMark = tabMark(entries[0]);
 	const terms = forgeTerms(forge);
 	// The same for a stored `issues` in a project with no tracker (F34).
 	const tracker = useIssueTracker();

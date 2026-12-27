@@ -438,3 +438,156 @@ test.describe('pull requests linked to a session', () => {
 		await expect(page.getByTestId('pr-42')).toContainText('Linked from the transcript');
 	});
 });
+
+/** #256 on #248 on #238 on `trunk`, as the forge has them. */
+const BOTTOM = pr({ number: 238, title: 'Move the footer', headRef: 'feat/footer' });
+const MIDDLE = pr({
+	number: 248,
+	title: 'Show usage per agent',
+	headRef: 'feat/usage',
+	baseRef: 'feat/footer',
+	rollup: 'success',
+});
+const TOP = pr({
+	number: 256,
+	title: 'Keep the history of usage',
+	headRef: 'feat/history',
+	baseRef: 'feat/usage',
+	rollup: 'failure',
+});
+const STACK = {
+	forgePullRequests: [BOTTOM, MIDDLE, TOP],
+	forgeStacks: [[TOP.url, MIDDLE.url, BOTTOM.url]],
+};
+const linkedByAgent = (...prs: PullRequest[]) => ({
+	[SESSION_ID]: prs.map(({ url }, i) => ({ url, source: 'agent' as const, linkedAt: i })),
+});
+
+test.describe('stacks of pull requests', () => {
+	test('@smoke a stack is one tree, and one click links the rest of it', async ({ page }) => {
+		await installMockBridge(page, {
+			...withPullRequests(NONE_ON_BRANCH),
+			...STACK,
+			pullRequestLinks: linkedByAgent(MIDDLE),
+		});
+		await openPanel(page, SESSION);
+		const tab = page.getByRole('tab', { name: 'Pull requests' });
+		// #256 failed, and it is not this session's.
+		await expect(tab.getByTestId('pr-dot')).toHaveAttribute('data-mark', 'success');
+		await tab.click();
+
+		await expect(page.getByTestId('pr-list').locator('> li')).toHaveCount(1);
+		const stack = page.getByTestId('pr-stack');
+		const header = stack.getByRole('button', { name: /Stack of 3/ });
+		await expect(header).toContainText('1 linked');
+		await expect(header).toContainText('trunk');
+		const rows = stack.getByRole('list', { name: 'Pull requests of the stack' }).locator('> li');
+		await expect(rows).toHaveCount(3);
+		await expect(rows.nth(0)).toContainText('#256');
+		await expect(rows.nth(1)).toContainText('#248');
+		await expect(rows.nth(2)).toContainText('#238');
+
+		// The linked one is marked and expanded, and names its own branch only.
+		const [top, middle, bottom] = [256, 248, 238].map((n) => page.getByTestId(`pr-${n}`));
+		if (!top || !middle || !bottom) throw new Error('three rows');
+		const marks = stack.getByRole('img', { name: 'Linked to this session' });
+		await expect(marks).toHaveCount(1);
+		await expect(middle.getByRole('img', { name: 'Linked to this session' })).toBeVisible();
+		await expect(middle.getByText('feat/usage', { exact: true })).toBeVisible();
+		await expect(top.getByTestId('pr-dot')).toHaveAttribute('data-mark', 'failure');
+
+		await top.getByRole('button', { name: /#256/ }).click();
+		await expect(top).toContainText('Not linked to this session');
+		await top.getByRole('button', { name: 'Link #256 to this session' }).click();
+		await expect(top).toContainText('Linked by hand');
+		await expect(header).toContainText('2 linked');
+		await expect(tab.getByTestId('pr-dot')).toHaveAttribute('data-mark', 'failure');
+		// What was open stays open, and the focus is not lost with the button.
+		await expect(middle.getByText('Linked by the agent')).toBeVisible();
+		await expect(page.getByTestId('pr-view')).toBeFocused();
+
+		// With all of them linked there is nothing to tell apart.
+		await bottom.getByRole('button', { name: /#238/ }).click();
+		await bottom.getByRole('button', { name: 'Link #238 to this session' }).click();
+		await expect(bottom).toContainText('Linked by hand');
+		await expect(header).not.toContainText('linked');
+		await expect(marks).toHaveCount(0);
+	});
+
+	test('@smoke a folded stack has one dot per PR', async ({ page }) => {
+		await installMockBridge(page, {
+			...withPullRequests({ ...NONE_ON_BRANCH, pullRequests: [TOP] }),
+			...STACK,
+			forgePullRequests: [{ ...BOTTOM, state: 'merged' }, MIDDLE, TOP],
+		});
+		// A project page has no session, so there is nothing to link to.
+		await openPanel(page);
+		await page.getByRole('tab', { name: 'Pull requests' }).click();
+		const stack = page.getByTestId('pr-stack');
+		await expect(page.getByTestId('pr-256')).toContainText('feat/history');
+		const bottom = page.getByTestId('pr-238');
+		await bottom.getByRole('button', { name: /#238/ }).click();
+		await expect(bottom.getByRole('button', { name: 'Open in browser' })).toBeVisible();
+		await expect(stack).not.toContainText('linked to this session');
+
+		const header = stack.getByRole('button', { name: /Stack of 3/ });
+		await header.click();
+		await expect(header).toHaveAttribute('aria-expanded', 'false');
+		await expect(page.getByTestId('pr-256')).toBeHidden();
+		const dots = header.getByTestId('pr-dot');
+		await expect(dots).toHaveCount(3);
+		await expect(dots.nth(0)).toHaveAccessibleName('#256 · A check failed');
+		await expect(dots.nth(1)).toHaveAccessibleName('#248 · Checks passed');
+		await expect(dots.nth(2)).toHaveAccessibleName('#238 · Merged');
+	});
+
+	test('linked PRs that sit on each other are a stack without the forge', async ({ page }) => {
+		const earlier = new Date(Date.now() - 9 * 3_600_000).toISOString();
+		const fork = pr({
+			number: 257,
+			title: 'Export usage',
+			headRef: 'feat/export',
+			baseRef: 'feat/usage',
+			updatedAt: earlier,
+		});
+		const alone = { ...RETRY, updatedAt: new Date().toISOString() };
+		await installMockBridge(page, {
+			...withPullRequests(NONE_ON_BRANCH),
+			forgePullRequests: [MIDDLE, TOP, fork, alone],
+			pullRequestLinks: linkedByAgent(MIDDLE, TOP, fork, alone),
+		});
+		await openPanel(page, SESSION);
+		await page.getByRole('tab', { name: 'Pull requests' }).click();
+		// The first in the list is a PR of its own, so the stack is folded.
+		const list = page.getByTestId('pr-list').locator('> li');
+		await expect(list).toHaveCount(2);
+		await expect(list.nth(0)).toContainText(RETRY.title);
+		const header = page.getByRole('button', { name: /Stack of 3/ });
+		await expect(header).toHaveAttribute('aria-expanded', 'false');
+		await header.click();
+		// #238 is not known here, so the stack says which branch it sits on.
+		await expect(header).toContainText('feat/footer');
+		const row = page.getByTestId('pr-257');
+		await row.getByRole('button', { name: /#257/ }).click();
+		await expect(row).toContainText('#248 ← feat/export');
+	});
+
+	test('a link the forge refuses says why on the row', async ({ page }) => {
+		await installMockBridge(page, {
+			...withPullRequests(NONE_ON_BRANCH),
+			...STACK,
+			pullRequestLinks: linkedByAgent(MIDDLE),
+		});
+		await openPanel(page, SESSION);
+		await page.getByRole('tab', { name: 'Pull requests' }).click();
+		const top = page.getByTestId('pr-256');
+		await top.getByRole('button', { name: /#256/ }).click();
+		// It is gone by the time the human clicks.
+		await page.evaluate(() => {
+			const fixture = window.__FACTORAI_TEST__;
+			if (fixture) fixture.forgePullRequests = [];
+		});
+		await top.getByRole('button', { name: 'Link #256 to this session' }).click();
+		await expect(top.getByRole('status')).toHaveText(/can see no pull request/);
+	});
+});

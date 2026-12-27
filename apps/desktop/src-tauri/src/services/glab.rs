@@ -385,6 +385,7 @@ pub(crate) fn merge_requests(
 			branch,
 			repositories: vec![],
 			pull_requests: vec![],
+			stacks: vec![],
 			message: message.flatten(),
 		};
 	}
@@ -395,6 +396,7 @@ pub(crate) fn merge_requests(
 			branch,
 			repositories: vec![],
 			pull_requests,
+			stacks: vec![],
 			message: None,
 		},
 		// No project at that path that this login can see. A private project
@@ -420,6 +422,7 @@ fn failed(branch: Option<String>, message: String) -> PullRequests {
 		branch,
 		repositories: vec![],
 		pull_requests: vec![],
+		stacks: vec![],
 		message: Some(message),
 	}
 }

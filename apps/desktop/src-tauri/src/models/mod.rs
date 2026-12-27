@@ -1139,6 +1139,8 @@ pub struct PullRequests {
 	pub repositories: Vec<String>,
 	/// Open first, then by last update, newest first.
 	pub pull_requests: Vec<PullRequest>,
+	/// The stacks they are in, as GitHub gives them. Empty on GitLab.
+	pub stacks: Vec<PullRequestStack>,
 	/// `gh`'s own words, for `failed` only.
 	pub message: Option<String>,
 }
@@ -1195,6 +1197,17 @@ pub enum PullRequestState {
 	Merged,
 }
 
+/// Pull requests that sit on each other, as the forge gives them (F33, ADR-0118).
+/// Mirrors `@factorai/types` `PullRequestStack`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PullRequestStack {
+	/// The branch that the bottom one merges into.
+	pub base_ref: String,
+	/// Two at least, the top one first.
+	pub pull_requests: Vec<PullRequest>,
+}
+
 /// How a pull request came to be linked to a session (F33, ADR-0101). Mirrors
 /// `@factorai/types` `PullRequestSource`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -1245,6 +1258,8 @@ pub struct LinkedPullRequest {
 	pub message: Option<String>,
 	/// `Some` exactly when `state` is `ready`.
 	pub pull_request: Option<PullRequest>,
+	/// The stack it is in, itself included. `None` on GitLab.
+	pub stack: Option<PullRequestStack>,
 }
 
 /// Whether a linked pull request's forge described it.

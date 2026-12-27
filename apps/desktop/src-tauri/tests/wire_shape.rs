@@ -236,6 +236,7 @@ fn a_linked_pull_request_matches_the_typescript_type() {
 		state: PullRequestLinkState::CliMissing,
 		message: Some("glab is not installed.".into()),
 		pull_request: None,
+		stack: None,
 	};
 	assert_eq!(
 		serde_json::to_value(link).expect("serialize"),
@@ -249,6 +250,7 @@ fn a_linked_pull_request_matches_the_typescript_type() {
 			"state": "cliMissing",
 			"message": "glab is not installed.",
 			"pullRequest": null,
+			"stack": null,
 		})
 	);
 	let session = PullRequestSession {

@@ -4,8 +4,11 @@ import { type Unlinked, useUnlinkedStore } from './unlinkedStore';
 const unlinked = (number: number): Unlinked => {
 	const url = `https://github.com/acme/foo/pull/${number}`;
 	const link = { url, forge: 'gitHub', repository: 'acme/foo', number, linkedAt: 1 } as const;
-	const unread = { source: 'hand', state: 'missing', message: null, pullRequest: null } as const;
-	return { reference: `#${number}`, links: [{ ...link, ...unread }] };
+	const unread = { source: 'hand', state: 'missing', message: null } as const;
+	return {
+		reference: `#${number}`,
+		links: [{ ...link, ...unread, pullRequest: null, stack: null }],
+	};
 };
 const one = unlinked(42);
 const other = unlinked(9);

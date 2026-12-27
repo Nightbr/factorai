@@ -78,6 +78,7 @@ services/
   issue_keys.rs       # the keys a branch or a prompt names, for linear.rs to
                       #   ask about (F34). No network
   pull_request_links/ # the pull requests linked to a session (F33, ADR-0101)
+  pull_request_stacks.rs # the stacks they are in, as GitHub has them (ADR-0118)
   git.rs              # repository status, blobs, graph (ADR-0009)
   routines.rs         # the store, the scheduler, and RoutineRunner — the
                       #   wall-clock tick, the cap, catch-up (F22, ADR-0026)
@@ -617,9 +618,9 @@ check_gh_cli() -> ForgeCliStatus                              // honours github.
 validate_gh_binary(path: String) -> ClaudeCliStatus           // the override field's blur check
 check_glab_cli() -> ForgeCliStatus                            // honours gitlab.binary
 validate_glab_binary(path: String) -> ClaudeCliStatus         // the same, for glab
-forge_pull_requests(checkout_path: String) -> PullRequests    // every PR (or MR) whose head is that branch
+forge_pull_requests(checkout_path: String) -> PullRequests    // every PR (or MR) whose head is that branch, and their stacks
 // the ones linked to a session (ADR-0101). A link is named by its URL.
-linked_pull_requests(session_id: String) -> Vec<LinkedPullRequest> // asks each forge; latest link first
+linked_pull_requests(session_id: String) -> Vec<LinkedPullRequest> // asks each forge; latest link first, each with its stack
 link_pull_request(session_id: String, url: String) -> Option<String> // by hand, so it undoes an unlink; why not, or null
 unlink_pull_request(session_id: String, url: String)
 undo_unlink_pull_request(session_id: String, url: String)    // the link as it was; asks no forge
@@ -1835,6 +1836,24 @@ The `session_pull_requests` table.
   with. `adopt` and `forget_session` are called where the issues' are.
 - **Tests**: `tests/pull_request_links.rs` scans real stores, and
   `tests/linked_pull_requests.rs` runs a stub `gh` and `glab`.
+
+### `pull_request_stacks`
+
+`services/pull_request_stacks.rs`, F33 and
+[ADR-0118](adr/0118-a-stack-is-the-forges-own-or-read-from-branch-names.md). GitHub
+only: on GitLab, and where GitHub has no stack, the renderer reads one from the branch
+names (`lib/pullRequests.ts`).
+
+- **`describe`** is the query of `pull_request_links`, with `PullRequest.stack` in it:
+  its base branch and at most 20 entries, each a whole pull request with its position,
+  counted from the bottom. One `gh api graphql`, as before.
+- **`of_listed`** asks for the stacks of a branch's first 20 pull requests, after
+  `gh pr list`, which has no field for it. A branch with none is not asked about. When
+  it fails, the pull requests are shown without a stack.
+- **A host that refuses the field** (`Field 'stack' doesn't exist on type`) is asked again
+  without it, and is kept in a process-wide set, so that later polls ask once.
+- A stack of which only one pull request can be seen is none.
+- **Tests**: `tests/pull_request_stacks.rs` runs a stub `gh`.
 
 ### `secrets`
 

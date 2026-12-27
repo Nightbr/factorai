@@ -20,11 +20,12 @@ use super::Reference;
 use crate::db::Db;
 use crate::error::AppResult;
 use crate::models::{
-	Forge, LinkedPullRequest, PullRequest, PullRequestLinkState, PullRequestSource, TrackerState,
+	Forge, LinkedPullRequest, PullRequest, PullRequestLinkState, PullRequestSource,
+	PullRequestStack, TrackerState,
 };
-use crate::services::forge_issues::{ask_github, ask_gitlab, Trouble};
+use crate::services::forge_issues::{ask_gitlab, Trouble};
 use crate::services::issues::{AgentLink, SessionNow};
-use crate::services::{agent_cli, forge, glab, settings};
+use crate::services::{agent_cli, forge, glab, pull_request_stacks, settings};
 
 /// How many of a session's links are asked about, the latest ones.
 const MOST: usize = 20;
@@ -60,7 +61,14 @@ impl From<Trouble> for Why {
 	}
 }
 
-type Answer = Result<PullRequest, Why>;
+/// A pull request as its forge describes it.
+#[derive(Clone)]
+struct Described {
+	pull_request: PullRequest,
+	stack: Option<PullRequestStack>,
+}
+
+type Answer = Result<Described, Why>;
 
 /// The pull requests linked to a session, the latest link first, each as its forge
 /// describes it now.
@@ -69,9 +77,9 @@ pub fn linked(db: &Db, session_id: &str) -> AppResult<Vec<LinkedPullRequest>> {
 	let references: Vec<Reference> = links.iter().map(|link| link.reference.clone()).collect();
 	let described =
 		links.into_iter().zip(describe(db, &references, HOSTS_KEPT)).map(|(link, answer)| {
-			let (state, message, pull_request) = match answer {
-				Ok(pr) => (PullRequestLinkState::Ready, None, Some(pr)),
-				Err(why) => (why.state, Some(why.message), None),
+			let (state, message, pull_request, stack) = match answer {
+				Ok(it) => (PullRequestLinkState::Ready, None, Some(it.pull_request), it.stack),
+				Err(why) => (why.state, Some(why.message), None, None),
 			};
 			LinkedPullRequest {
 				url: link.reference.url,
@@ -83,6 +91,7 @@ pub fn linked(db: &Db, session_id: &str) -> AppResult<Vec<LinkedPullRequest>> {
 				state,
 				message,
 				pull_request,
+				stack,
 			}
 		});
 	Ok(described.collect())
@@ -149,7 +158,7 @@ fn confirm(db: &Db, url: &str) -> Result<Confirmed, String> {
 	let named = Reference::parse(url).ok_or(NOT_ONE)?;
 	// The refusal says how to sign in, so the next try has to see that it was done.
 	let answer = describe(db, std::slice::from_ref(&named), Duration::ZERO).pop();
-	let pr = answer.ok_or(NOT_ONE)?.map_err(|why| why.message)?;
+	let pr = answer.ok_or(NOT_ONE)?.map_err(|why| why.message)?.pull_request;
 	let now = Reference::parse(&pr.url).unwrap_or_else(|| named.clone());
 	Ok(Confirmed { named, now })
 }
@@ -239,30 +248,24 @@ fn at_host(
 }
 
 fn at_github(bin: &Path, host: &str, of: &[&Reference]) -> Vec<Answer> {
-	let mut query = "query {".to_owned();
-	for (at, reference) in of.iter().enumerate() {
-		let (owner, name) = reference.path.split_once('/').unwrap_or((&reference.path, ""));
-		let _ = write!(
-			query,
-			" p{at}: repository(owner: {}, name: {}) {{ pullRequest(number: {}) {{ ...Fields }} }}",
-			json!(owner),
-			json!(name),
-			reference.number
-		);
-	}
-	let _ = write!(query, " }} fragment Fields on PullRequest {{ {} }}", forge::API_FIELDS);
-	let (mut data, withheld) = match ask_github(bin, host, &query) {
+	let (mut data, withheld) = match pull_request_stacks::describe(bin, host, of) {
 		Ok(answer) => answer,
 		Err(trouble) => return vec![Err(trouble.into()); of.len()],
 	};
 	let answer = |(at, reference): (usize, &&Reference)| {
 		let name = format!("p{at}");
-		let node = data[&name]["pullRequest"].take();
+		let mut node = data[&name]["pullRequest"].take();
+		let stack = pull_request_stacks::from_api(&mut node);
 		let its = |of: &Option<String>| of.as_ref().is_none_or(|of| *of == name);
-		forge::from_api(node).ok_or_else(|| match withheld.iter().find(|w| its(&w.of)) {
-			Some(withheld) => withheld.trouble.clone().into(),
-			None => missing(format!("gh can see no pull request {} on {host}.", reference.name())),
-		})
+		let described = forge::from_api(node);
+		described.map(|pull_request| Described { pull_request, stack }).ok_or_else(
+			|| match withheld.iter().find(|w| its(&w.of)) {
+				Some(withheld) => withheld.trouble.clone().into(),
+				None => {
+					missing(format!("gh can see no pull request {} on {host}.", reference.name()))
+				}
+			},
+		)
 	};
 	of.iter().enumerate().map(answer).collect()
 }
@@ -286,7 +289,8 @@ fn at_gitlab(bin: &Path, host: &str, of: &[&Reference]) -> Vec<Answer> {
 	let signed_out = data["currentUser"].is_null();
 	let answer = |(at, reference): (usize, &&Reference)| {
 		let node = data[format!("p{at}")]["mergeRequest"].take();
-		glab::from_api(node).ok_or_else(|| {
+		let described = glab::from_api(node);
+		described.map(|pull_request| Described { pull_request, stack: None }).ok_or_else(|| {
 			if signed_out {
 				let message = format!("glab is not signed in to {host}.");
 				return Why { state: PullRequestLinkState::SignedOut, message };

@@ -26,6 +26,7 @@ import type {
 	PullRequest,
 	PullRequests,
 	PullRequestSession,
+	PullRequestStack,
 	ImageContents,
 	ImportCandidate,
 	IdeOpenFileEvent,
@@ -1043,7 +1044,10 @@ type FixturePullRequest = Omit<PullRequest, 'mergeStatus'> & { mergeStatus?: Mer
 
 /** A `PullRequests` as a test writes it: `forge`, `repositories` and each PR's
  *  `mergeStatus` may be left out, and are filled in as GitHub's. */
-type FixturePullRequests = Omit<PullRequests, 'forge' | 'repositories' | 'pullRequests'> & {
+type FixturePullRequests = Omit<
+	PullRequests,
+	'forge' | 'repositories' | 'pullRequests' | 'stacks'
+> & {
 	forge?: Forge | null;
 	repositories?: string[];
 	pullRequests: FixturePullRequest[];
@@ -1168,6 +1172,8 @@ interface TestFixture {
 	/** Every PR a forge can describe by its URL (F33): what a link shows, and what
 	 *  one by hand must find. A link to any other is `missing`. */
 	forgePullRequests?: FixturePullRequest[];
+	/** The stacks a forge knows (F33): the URLs of `forgePullRequests`, top first. */
+	forgeStacks?: string[][];
 	/** How long the forges take to answer about the linked ones. */
 	forgeDelayMs?: number;
 	/** The PRs linked to each session. The link and unlink mocks write back into
@@ -1284,6 +1290,22 @@ function mockReference(url: string) {
 const mockForge = (fx: { forgeDelayMs?: number } | undefined) =>
 	new Promise((resolve) => setTimeout(resolve, fx?.forgeDelayMs ?? 0));
 
+const mockPullRequest = (pr: FixturePullRequest): PullRequest => ({
+	...pr,
+	mergeStatus: pr.mergeStatus ?? null,
+});
+
+/** The stack that the fixture's forge has a PR in, as the forge describes it. */
+function mockStack(fx: TestFixture | undefined, url: string): PullRequestStack | null {
+	const urls = fx?.forgeStacks?.find((stack) => stack.includes(url)) ?? [];
+	const pullRequests = urls.flatMap((of) => {
+		const pr = fx?.forgePullRequests?.find((p) => p.url === of);
+		return pr ? [mockPullRequest(pr)] : [];
+	});
+	const bottom = pullRequests.at(-1);
+	return bottom ? { baseRef: bottom.baseRef, pullRequests } : null;
+}
+
 /** `linked_pull_requests` over the fixture, the latest link first. */
 function mockLinkedPullRequests(
 	fx: TestFixture | undefined,
@@ -1301,7 +1323,8 @@ function mockLinkedPullRequests(
 			linkedAt: link.linkedAt,
 			state: pr ? 'ready' : (link.state ?? 'missing'),
 			message: pr ? null : (link.message ?? 'gh can see no such pull request.'),
-			pullRequest: pr ? { ...pr, mergeStatus: pr.mergeStatus ?? null } : null,
+			pullRequest: pr ? mockPullRequest(pr) : null,
+			stack: pr ? mockStack(fx, pr.url) : null,
 		};
 	});
 }
@@ -2366,6 +2389,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 					branch: null,
 					repositories: [],
 					pullRequests: [],
+					stacks: [],
 					message: null,
 				} as unknown as T;
 			}
@@ -2374,10 +2398,8 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				...answer,
 				forge: answer.forge !== undefined ? answer.forge : onForge ? 'gitHub' : null,
 				repositories: answer.repositories ?? [],
-				pullRequests: answer.pullRequests.map((pr) => ({
-					...pr,
-					mergeStatus: pr.mergeStatus ?? null,
-				})),
+				pullRequests: answer.pullRequests.map(mockPullRequest),
+				stacks: answer.pullRequests.flatMap((pr) => mockStack(fx, pr.url) ?? []),
 			} as unknown as T;
 		}
 		case 'linked_pull_requests': {
