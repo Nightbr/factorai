@@ -8668,6 +8668,23 @@ a worktree that is gone. Those are **linked** to it, whatever its checkout is no
   By hand and from the agent, the forge must confirm the PR before it is linked,
   and the link takes the URL the forge gives.
 
+### Which PRs make a stack
+
+**Decided in [ADR-0115](adr/0115-a-stack-is-the-forges-own-or-read-from-branch-names.md).**
+PRs that sit on each other are one **stack**, and the tab draws them as one.
+
+- **GitHub's own stack**, when it has one, with every PR of it, 20 at most. Some may
+  not be the session's: not linked to it, and not on the checkout's branch.
+- **Otherwise by branch name**, on GitHub and GitLab, among the PRs the tab already
+  has. One sits on another when its base is the other's head, both are open, and both
+  are in the same repository. `main`, `master`, `trunk` and `develop` never join two:
+  a PR from `main` to `production` is not what every other PR sits on.
+- **A PR of no stack** is a card of its own, as is one that its forge did not describe.
+- **The session's own PRs** are the ones linked to it and the ones on the checkout's
+  branch. A stack is in the tab because it has at least one.
+- **A host that does not know GitHub's stacks** is asked without them, and its PRs
+  still show.
+
 ### What counts as GitHub
 
 A remote counts as GitHub when its host is `github.com` (or a subdomain of it),
@@ -8716,6 +8733,10 @@ status (`pending`, `success`, `failure`, `neutral` for skipped, cancelled or
 neutral), a link, and start and end times. A check run that has not completed
 is `pending`, whatever its conclusion says. GitHub sends the zero time for
 "not yet", and it is passed on as none.
+
+**A stack** is its base branch and its PRs, the top one first, each with all of the
+above. The branch's answer carries the stacks its PRs are in, and a linked PR carries
+its own.
 
 **The roll-up** gives all the checks one word: any failure wins, then anything
 still pending, then success. A PR with no checks rolls up to `none`.
@@ -8782,7 +8803,11 @@ Files until the next checkout or session that has the tab. The switch in Setting
 Integrations removes it everywhere and stops every call.
 
 Beside the mark, **one dot for the first PR of the list** (owner decision,
-2026-12-22): its checks while it is open, and how it ended after that.
+2026-12-22): its checks while it is open, and how it ended after that. **When a stack
+is first, the dot is the worst of the session's own PRs in it** (owner decision,
+2026-12-27): a failure, then running, then passed, among the ones that are open. With
+none open it is purple when one merged, and grey otherwise. A check that fails on
+somebody else's PR in the stack is on its row, not on the tab.
 
 | First PR | Dot |
 |---|---|
@@ -8813,11 +8838,36 @@ merge status (GitLab) when there is one; **the checks, failures first, then runn
 each opening its page in the browser when it has an `http(s)` link; its sessions;
 for a linked one, how it was linked and **Unlink**; and **Open in browser**.
 
+**A stack is one card, a tree** (owner decision, 2026-12-27). Its place in the list is
+that of the first of the session's own PRs in it.
+
+- **The header** says *Stack of 3* and, at its end, the branch the stack merges into,
+  or the branch it sits on when the PR of that branch is not known. Folded, the end of
+  the header has **one dot per PR** in place of the branch, top of the stack first:
+  the PR's checks while it is open, and how it ended after that.
+- **The rows** under it are the PRs, the top of the stack first, so each sits on the
+  one below. A row is a card's row, and it expands to a card's body. The body names
+  only the PR's own branch, because the base is the row below.
+- **A second PR on the same one**, which only branch names can give, is indented, with
+  a line down to the PR it sits on. Its body names both: `#248 ← feat/x`.
+- **A merged or closed PR** keeps its place and its count, with its title dimmed.
+- **Which one is open**: when the stack is first in the list it is unfolded, and the
+  PR on the checkout's branch is expanded, or else the top one of the session's own.
+  Any other stack is folded.
+
+**The stack says which PRs are linked** when only some are (owner decision,
+2026-12-27): the header adds *1 linked*, and each linked row ends in a link mark. When
+all are linked, or none, neither is drawn. A row that is not linked says *Not linked to
+this session* where a linked one says how it was linked, with **Link** in place of
+**Unlink**: one click, and the forge confirms it as it does a pasted URL. It is a link
+by hand. A PR that is in no stack has no such button.
+
 **A card's sessions are the ones the PR is linked to**, in any project, under
 *Linked sessions*: each a link to it, latest first, with the project's name when it
 is another one. A PR linked to none lists the **sessions of this project in the same
 checkout** instead (headed so: a session records its checkout, not its branch), the
-first five in the sidebar's order with a count of the rest.
+first five in the sidebar's order with a count of the rest. One that is in the tab only
+because of its stack lists none: this checkout is not where it comes from.
 
 **A linked PR that could not be read** keeps its card: its reference, and expanded,
 the reason, its sessions, **Unlink** and **Open in browser**. The reason is that its
@@ -8834,7 +8884,8 @@ without this a slip had no way back).
 front: paste a URL, then Enter. The forge is asked, and the field says so. A URL that
 cannot be linked stays in it, with the reason under it. Any PR in the tab hides the
 field, the branch's or a linked one (owner decision, 2026-12-24): a second one is
-linked by asking the agent. There is no field on a project page.
+linked by asking the agent, or with **Link** on its row when it is in the same stack
+(owner decision, 2026-12-27). There is no field on a project page.
 
 | Answer | The tab says |
 |---|---|
@@ -8859,7 +8910,8 @@ front again (owner decision, 2026-12-22).
 **The linked ones are asked about apart**: when the panel opens or another session
 comes to the front, when a link is added or removed, and on the refresh button. A
 session with none asks nobody. Then every 60s while one of them is open or its forge
-did not answer, and with the tab in front, while one could not be read. So a session
+did not answer, and with the tab in front, while one could not be read or another PR
+of its stack is open. So a session
 whose linked PRs are all merged or closed costs nothing more.
 
 **While an answer is on its way** — the first one, or a new checkout's,
