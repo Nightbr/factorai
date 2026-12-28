@@ -63,6 +63,11 @@ the bump to `0.50.0`. Nobody bumps by hand and nobody tags by hand: alphas
 build themselves from green `main`, stable goes through `promote.yml`, and a
 hand-pushed `v*` tag is refused. The released versions are on the tags.
 
+**A stable release opens with its What's new page** (ADR-0123).
+`apps/docs/docs/releases/vX-Y.mdx` is on `main` and live before the promote,
+which puts the page's `description` and its link above the generated notes, on
+the GitHub release and in `CHANGELOG.md`, and deploys the site when it is done.
+
 ## MVP scope (in)
 
 | Capability              | What it means                                                   |

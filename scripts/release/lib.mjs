@@ -109,6 +109,40 @@ function classify(subject) {
 	return { section: m[1], text: m[2].trim() };
 }
 
+/** The site the What's new pages are on. */
+const SITE = 'https://factorai.build';
+
+/**
+ * Where the What's new page of `version` lives, in the repo and on the site
+ * (ADR-0123). One page per minor, so a patch would share its minor's.
+ */
+export function whatsNew(version) {
+	const v = parseVersion(version);
+	if (!v) throw new Error(`not a version: ${version}`);
+	const id = `v${v.major}-${v.minor}`;
+	return {
+		name: `${v.major}.${v.minor}`,
+		file: `apps/docs/docs/releases/${id}.mdx`,
+		url: `${SITE}/docs/releases/${id}`,
+	};
+}
+
+/**
+ * The paragraph above a stable's notes: the page's own `description`, or
+ * `override`, then the link to the page. Written once, on the page, so the
+ * GitHub release, `CHANGELOG.md` and the site open with the same sentence
+ * (ADR-0123).
+ */
+export function releaseHeadline({ version, page, override }) {
+	const { name, file, url } = whatsNew(version);
+	const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---/.exec(page)?.[1] ?? '';
+	const raw = /^description:[ \t]*(.+)$/m.exec(frontmatter)?.[1].trim() ?? '';
+	const description = raw.replace(/^(['"])(.*)\1$/, '$2');
+	const lead = override?.trim() || description;
+	if (!lead) throw new Error(`${file} has no description to use as the headline`);
+	return `${lead}\n\nThe highlights, with pictures: [What's new in ${name}](${url}).`;
+}
+
 /**
  * The release notes: an optional headline, then Features and Fixes from the
  * commit subjects since the previous release on the same channel. Written once

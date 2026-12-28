@@ -11,6 +11,8 @@
  *   node scripts/release/cli.mjs newest <alpha|stable>
  *   node scripts/release/cli.mjs touches-app <from> <to>
  *   node scripts/release/cli.mjs notes <from|-> <to> [headline]
+ *   node scripts/release/cli.mjs whats-new-url <version>
+ *   node scripts/release/cli.mjs headline <version> [override]
  *   node scripts/release/cli.mjs bump-after <version> <notes-file>
  *   node scripts/release/cli.mjs prune <promoted>
  */
@@ -28,8 +30,10 @@ import {
 	nextMinor,
 	parseVersion,
 	prependChangelog,
+	releaseHeadline,
 	releaseNotes,
 	touchesTheApp,
+	whatsNew,
 } from './lib.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
@@ -139,6 +143,23 @@ switch (command) {
 	case 'notes': {
 		const [from, to, headline] = args;
 		process.stdout.write(releaseNotes({ subjects: subjects(from, to), headline }));
+		break;
+	}
+
+	case 'whats-new-url':
+		console.log(whatsNew(args[0]).url);
+		break;
+
+	case 'headline': {
+		// Read from the working tree, which on a promote is main: the page is
+		// written after the alpha it describes, so the alpha's commit lacks it.
+		const [version, override] = args;
+		const { file } = whatsNew(version);
+		if (!existsSync(resolve(ROOT, file))) {
+			console.error(`${file} does not exist. Write the What's new page first (ADR-0123).`);
+			process.exit(1);
+		}
+		console.log(releaseHeadline({ version, page: read(file), override }));
 		break;
 	}
 
