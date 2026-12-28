@@ -111,20 +111,12 @@ new window. Confirm that quitting ends that window's sessions.
 pnpm format && pnpm lint && pnpm typecheck && pnpm test
 ```
 
-**Before you call it done**, the whole gate, in this order:
+**Before you call it done**, the whole gate:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm format:check
-pnpm bytes:check
-pnpm adr:check
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm e2e
-pnpm deps:check
-pnpm deps:unused
-cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+pnpm gate                 # every check in order, stopping at the first red one
+pnpm gate --from lint     # the same from one check on, once it is fixed
+pnpm gate --list          # what it runs
 ```
 
 CI runs all of it on every PR except `pnpm e2e`, so the PR template asks whether

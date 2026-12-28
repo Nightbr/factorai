@@ -6,6 +6,7 @@
 	"scripts": {
 		"prepare": "node scripts/install-git-hooks.mjs",
 		"dev": "turbo dev",
+		"gate": "node scripts/gate.mjs",
 		"build": "turbo build",
 		"lint": "turbo lint",
 		"format": "oxfmt .",

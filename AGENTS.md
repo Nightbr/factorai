@@ -83,24 +83,17 @@ uses them — binary media, sample documents, anything that is content rather th
 code. A new kind of binary asset there also needs its extension named in
 `scripts/check-text-bytes.mjs`, which fails closed.
 
-Run all of these green before calling a task done, in this order:
+Run the gate green before calling a task done:
 
 ```bash
-pnpm install --frozen-lockfile
-pnpm format:check
-pnpm bytes:check
-pnpm adr:check
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm e2e
-pnpm deps:check
-pnpm deps:unused
-cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+pnpm gate                 # every check in order, stopping at the first red one
+pnpm gate --from lint     # the same from one check on, once it is fixed
 ```
 
-Every one of them was added after the thing it catches had already broken
-`main`; `.claude/skills/quality-gate/SKILL.md` records which and why.
+It takes longer than ten minutes, so start it in the background.
+`scripts/gate.mjs` is the list, and `pnpm gate --list` prints it. Every check
+on it was added after the thing it catches had already broken `main`;
+`.claude/skills/quality-gate/SKILL.md` records which and why.
 `.github/workflows/quality.yml` runs all of it except `pnpm e2e` on every PR and
 push to `main`.
 

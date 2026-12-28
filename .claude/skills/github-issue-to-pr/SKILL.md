@@ -230,9 +230,10 @@ conflict accruing interest.
 
 ## 8. Verify, then open or complete the PR
 
-**The gate, exactly as written**, every command of the `quality-gate` skill,
-`pnpm e2e` and the cargo trio included. No scoped stand-in: a filtered run
-reads green over the coverage it skips. A red check is fixed, not explained.
+**The gate, whole**: `pnpm gate` as a background command, which runs every
+check of the `quality-gate` skill, `pnpm e2e` and the cargo trio included. No
+scoped stand-in: a filtered run reads green over the coverage it skips. A red
+check is fixed, not explained, and `pnpm gate --from <check>` goes on from it.
 
 **The real window, when the app changes.** Launch it and use the feature,
 with the `manual-qa` skill's loop and safety rules. Type checking does not
