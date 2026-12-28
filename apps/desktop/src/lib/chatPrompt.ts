@@ -1,5 +1,6 @@
+import type { ChatMention } from '@factorai/types';
 import type { Terminal } from '@xterm/xterm';
-import { type ChatAttachment, type ImageTarget, isChatImage, sendImages } from './chatImages';
+import { type ImageTarget, isChatImage, sendImages } from './chatImages';
 import { afterRedraw } from './chatTerminal';
 import { cmd } from './tauri';
 
@@ -49,7 +50,7 @@ export function promptIsEmpty(term: Pick<Terminal, 'buffer'>) {
 export async function writeMessage(
 	sessionId: string,
 	terminalId: string,
-	message: { text: string; mentions: ChatAttachment[] },
+	message: { text: string; mentions: ChatMention[] },
 	target?: ImageTarget,
 ) {
 	if (target)

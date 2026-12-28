@@ -11,8 +11,7 @@ use base64::Engine;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::chat_queue::QueuedMention;
-use super::ide::{protocol::Mention, scope};
+use super::ide::scope;
 use super::jsonl::{tag_inner, title_display};
 use crate::agents::codex;
 use crate::error::{AppError, AppResult};
@@ -34,6 +33,21 @@ const MAX_IMAGE: u64 = 8 * 1024 * 1024;
 /// Where pasted images wait to be sent, in the app's data directory.
 pub const PASTED_IMAGES: &str = "pasted-images";
 
+/// A reference as the composer holds it. Unlike `ide::protocol::Mention` it
+/// keeps whether a human picked it from outside the checkout (ADR-0120).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChatMention {
+	pub path: String,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub line_start: Option<u32>,
+	#[serde(default, skip_serializing_if = "Option::is_none")]
+	pub line_end: Option<u32>,
+	/// The alias reads a message queued before ADR-0120.
+	#[serde(default, alias = "externalImage", skip_serializing_if = "std::ops::Not::not")]
+	pub external: bool,
+}
+
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatImage {
@@ -46,7 +60,7 @@ pub struct ChatImage {
 pub struct ChatImageBatch {
 	images: Vec<ChatImage>,
 	text: String,
-	mentions: Vec<Mention>,
+	mentions: Vec<ChatMention>,
 	pub staged: usize,
 }
 
@@ -81,10 +95,7 @@ impl ChatImageBatch {
 				AppError::InvalidInput("Choose a local PNG, JPEG or WebP image up to 8 MiB.".into())
 			};
 			let original = Path::new(&image.path);
-			if !original.is_absolute()
-				|| original.components().any(|c| c == Component::ParentDir)
-				|| original.is_symlink()
-			{
+			if !names_itself(original) {
 				return Err(invalid());
 			}
 			let path = if image.external {
@@ -127,8 +138,8 @@ impl ChatImageBatch {
 
 /// What a send would refuse, asked before a message is left to wait for its turn
 /// (ADR-0116). Images are told from files as `lib/chatImages.ts` tells them.
-pub fn check(cwd: &Path, text: &str, items: &[QueuedMention]) -> AppResult<()> {
-	let is_image = |item: &&QueuedMention| {
+pub fn check(cwd: &Path, text: &str, items: &[ChatMention]) -> AppResult<()> {
+	let is_image = |item: &&ChatMention| {
 		let extension = Path::new(&item.path).extension().and_then(|e| e.to_str());
 		item.line_start.is_none()
 			&& item.line_end.is_none()
@@ -137,20 +148,13 @@ pub fn check(cwd: &Path, text: &str, items: &[QueuedMention]) -> AppResult<()> {
 			})
 	};
 	let (images, files): (Vec<_>, Vec<_>) = items.iter().partition(is_image);
-	let mentions: Vec<_> = files
-		.into_iter()
-		.map(|item| Mention {
-			path: item.path.clone(),
-			line_start: item.line_start,
-			line_end: item.line_end,
-		})
-		.collect();
+	let mentions: Vec<_> = files.into_iter().cloned().collect();
 	if images.is_empty() {
 		return prompt(cwd, text, &mentions).map(drop);
 	}
 	let images = images
 		.into_iter()
-		.map(|item| ChatImage { path: item.path.clone(), external: item.external_image })
+		.map(|item| ChatImage { path: item.path.clone(), external: item.external })
 		.collect();
 	ChatImageBatch { images, text: text.to_owned(), mentions, staged: 0 }.step(cwd).map(drop)
 }
@@ -766,9 +770,17 @@ pub fn read_image(path: &Path, rollout: bool, key: &str, index: usize) -> AppRes
 	Ok(format!("data:{mime};base64,{data}"))
 }
 
+/// Whether a path chosen outside the checkout says plainly what it is: no step
+/// up, and no link that could lead elsewhere (ADR-0104).
+fn names_itself(path: &Path) -> bool {
+	path.is_absolute()
+		&& !path.components().any(|c| c == Component::ParentDir)
+		&& !path.is_symlink()
+}
+
 /// Build one F3 paste. Never allow a filename or pasted text to terminate
 /// the bracket, emit a key sequence or introduce a second submit.
-pub fn prompt(cwd: &Path, text: &str, mentions: &[Mention]) -> AppResult<String> {
+pub fn prompt(cwd: &Path, text: &str, mentions: &[ChatMention]) -> AppResult<String> {
 	if mentions.len() > 32 {
 		return Err(AppError::InvalidInput("Attach at most 32 items.".into()));
 	}
@@ -781,9 +793,21 @@ pub fn prompt(cwd: &Path, text: &str, mentions: &[Mention]) -> AppResult<String>
 	}
 	if !mentions.is_empty() {
 		let mut roots = vec![cwd.to_path_buf()];
-		roots.extend(super::git::worktree_paths(&cwd.to_string_lossy()));
+		if mentions.iter().any(|item| !item.external) {
+			roots.extend(super::git::worktree_paths(&cwd.to_string_lossy()));
+		}
 		for mention in mentions {
-			let path = scope::resolve_within_any(&roots, &mention.path)?;
+			// Only the native picker and a native drop set `external` (ADR-0120).
+			let path = if mention.external {
+				let refused = || AppError::InvalidInput(format!("Cannot attach {}", mention.path));
+				let original = Path::new(&mention.path);
+				if !names_itself(original) {
+					return Err(refused());
+				}
+				dunce::canonicalize(original).map_err(|_| refused())?
+			} else {
+				scope::resolve_within_any(&roots, &mention.path)?
+			};
 			let range = match (mention.line_start, mention.line_end) {
 				(None, None) => String::new(),
 				(Some(a), Some(b)) if a > 0 && b >= a && path.is_file() => {
@@ -949,10 +973,11 @@ mod tests {
 		batch.text = "Review\x1b[201~".into();
 		assert!(batch.step(&cwd).is_err());
 		batch.text.clear();
-		batch.mentions.push(Mention {
+		batch.mentions.push(ChatMention {
 			path: outside.display().to_string(),
 			line_start: None,
 			line_end: None,
+			external: false,
 		});
 		assert!(batch.step(&cwd).is_err());
 		batch.mentions.clear();
@@ -977,11 +1002,11 @@ mod tests {
 		let cwd = dunce::canonicalize(dir.path())?;
 		std::fs::write(cwd.join("notes.md"), "x")?;
 		std::fs::write(cwd.join("shot.PNG"), b"\x89PNG\r\n\x1a\n")?;
-		let item = |name: &str| QueuedMention {
+		let item = |name: &str| ChatMention {
 			path: cwd.join(name).display().to_string(),
 			line_start: None,
 			line_end: None,
-			external_image: false,
+			external: false,
 		};
 		check(&cwd, "Read this", &[item("notes.md"), item("shot.PNG")])?;
 		check(&cwd, "", &[item("shot.PNG")])?;
@@ -1001,8 +1026,12 @@ mod tests {
 		let cwd = dunce::canonicalize(dir.path())?;
 		let path = cwd.join("menu item.ts");
 		std::fs::write(&path, "x")?;
-		let mention =
-			Mention { path: path.display().to_string(), line_start: Some(1), line_end: Some(3) };
+		let mention = ChatMention {
+			path: path.display().to_string(),
+			line_start: Some(1),
+			line_end: Some(3),
+			external: false,
+		};
 		assert_eq!(
 			prompt(&cwd, "Read\r\nthis", &[mention])?,
 			"\x1b[200~Read\nthis\n@\"menu item.ts\"#L1-3\x1b[201~\r"
@@ -1020,10 +1049,11 @@ mod tests {
 		std::fs::create_dir(&cwd)?;
 		let outside = dir.path().join("outside");
 		std::fs::write(&outside, "x")?;
-		let mention = |path: &Path| Mention {
+		let mention = |path: &Path| ChatMention {
 			path: path.display().to_string(),
 			line_start: None,
 			line_end: None,
+			external: false,
 		};
 		assert!(prompt(&cwd, "Review", &[mention(&cwd), mention(&outside)]).is_err());
 		assert!(prompt(&cwd, "Review", &[mention(&cwd.join("gone"))]).is_err());
@@ -1032,6 +1062,41 @@ mod tests {
 			let link = cwd.join("link");
 			std::os::unix::fs::symlink(&outside, &link)?;
 			assert!(prompt(&cwd, "Review", &[mention(&link)]).is_err());
+		}
+		Ok(())
+	}
+
+	#[test]
+	fn a_file_the_human_chose_outside_the_checkout_is_sent_by_its_full_path() -> AppResult<()> {
+		let dir = tempfile::tempdir()?;
+		let dir = dunce::canonicalize(dir.path())?;
+		let cwd = dir.join("repo");
+		std::fs::create_dir(&cwd)?;
+		std::fs::write(cwd.join("README.md"), "x")?;
+		let file = dir.join("statement.csv");
+		std::fs::write(&file, "x")?;
+		let item = |path: &Path, external| ChatMention {
+			path: path.display().to_string(),
+			line_start: None,
+			line_end: None,
+			external,
+		};
+		let mixed = [item(&file, true), item(&cwd.join("README.md"), false)];
+		assert_eq!(
+			prompt(&cwd, "Compare", &mixed)?,
+			format!("\x1b[200~Compare\n@{}\n@README.md\x1b[201~\r", file.display())
+		);
+		check(&cwd, "Compare", &mixed)?;
+		prompt(&cwd, "List it", &[item(&dir, true)])?;
+		let up = cwd.join("..").join("statement.csv");
+		for path in [Path::new("statement.csv"), &up, &dir.join("gone.csv")] {
+			assert!(prompt(&cwd, "Read", &[item(path, true)]).is_err(), "{}", path.display());
+		}
+		#[cfg(unix)]
+		{
+			let link = dir.join("link.csv");
+			std::os::unix::fs::symlink(&file, &link)?;
+			assert!(prompt(&cwd, "Read", &[item(&link, true)]).is_err());
 		}
 		Ok(())
 	}

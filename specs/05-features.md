@@ -784,7 +784,8 @@ the right of the column, and shows its copy action, date and time under it on
 hover or keyboard focus. File
 links in replies and standalone `@path` lines in a message can open the
 viewer at a line on click. Resolve them inside the active checkout through
-the file tree. Never fetch images or inspect linked files on render. Allow
+the file tree. An `@path` line outside it shows as a reference that does not
+open. Never fetch images or inspect linked files on render. Allow
 copying a message or code block. Skip internal instructions, reasoning and
 metadata. Mark transcript interruptions as notices. Claude Code records some
 turns the human did not type as shown, in marker tags. A background task's
@@ -951,10 +952,15 @@ On interruption or a changed prompt offer Terminal with no automatic retry.
 Stage file and folder references from the tree and line ranges from the
 viewer while in Chat. Drag one or more tree rows onto the composer (ADR-0016),
 or use Alt+Enter on the focused row. Both gestures use the same selection as
-the context menu. Native file drops on the composer and the picker accept
-references inside the active checkout and local images (ADR-0104). A drop
+the context menu. Native file drops on the composer and the picker accept any
+file or folder on this computer (ADR-0120), such as a PDF in Downloads. A drop
 elsewhere does nothing. Keep the whole batch out if a path is unsupported
 or exceeds the 32 item limit.
+A reference from outside the checkout is labelled "Outside project" and is sent
+by its full path. A click previews a file, and shows a folder in the file
+manager. The CLI reads it as it would the same path typed in Terminal, which
+Claude Code does without asking. The tree, the `@` lookup and the viewer cannot stage one, except for lines
+of a file that is already attached that way.
 Type `@` at a word boundary to look up files. Use the same bounded directory
 listings as the tree. Arrows select, Tab enters a directory, Enter attaches
 the highlighted item, and Escape leaves a literal mention. Choosing an item
@@ -979,8 +985,9 @@ agent, profile and folder and refresh it when it is over a minute old. When it
 cannot answer, say why.
 
 Offer removable references and a way to inspect a file before sending. Send paths with optional inclusive line numbers
-alongside the text, once, on explicit submission. Recheck existence and F20
-scope, including linked worktrees and symlinks, in the backend. No file
+alongside the text, once, on explicit submission. Recheck existence in the
+backend, and F20 scope, including linked worktrees and symlinks, for all but the
+references chosen outside the checkout. Refuse one of those that is a symlink. No file
 contents are copied into a prompt by the renderer.
 
 Attach up to four PNG, JPEG or WebP images, up to 8 MiB each, as part of

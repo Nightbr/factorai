@@ -1,5 +1,5 @@
 import type { ChatRow } from '@factorai/types';
-import { Button } from '@factorai/ui';
+import { Button, cn } from '@factorai/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { createContext, useContext, type ReactNode } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
@@ -51,7 +51,7 @@ export function ChatLinks({ root, children }: { root: string | null; children: R
 
 // Both quoted paths emitted by send_chat and Markdown links can carry a
 // 1-based position. Only user gestures consult the filesystem (F3).
-function targetOf(raw: string, root: string, markdown: boolean): Target | null {
+function locate(raw: string, root: string, markdown: boolean): Target | null {
 	const suffix = /(?:#L|:)(\d+)(?:-L?\d+)?$/.exec(raw);
 	let name = suffix ? raw.slice(0, suffix.index) : raw;
 	try {
@@ -73,8 +73,12 @@ function targetOf(raw: string, root: string, markdown: boolean): Target | null {
 		(!isWindowsPath(name) && /^[a-z][a-z0-9+.-]*:/i.test(name))
 	)
 		return null;
-	const path = resolvePath(root, name);
-	return isWithin(path, root) ? { path, line: parsePosition(suffix?.[1]) } : null;
+	return { path: resolvePath(root, name), line: parsePosition(suffix?.[1]) };
+}
+
+function targetOf(raw: string, root: string): Target | null {
+	const target = locate(raw, root, true);
+	return target && isWithin(target.path, root) ? target : null;
 }
 
 /** A file a tool call names, when it is inside the checkout. Naming it reads
@@ -92,7 +96,7 @@ export function ChatLink({ href, children }: { href?: string; children?: ReactNo
 	const links = useContext(Links);
 	if (!links || !href || /^(https?|mailto):/i.test(href))
 		return <ReplyLink href={href}>{children}</ReplyLink>;
-	const target = targetOf(href, links.root, true);
+	const target = targetOf(href, links.root);
 	if (!target) return <span>{children}</span>;
 	return (
 		<Button
@@ -126,7 +130,7 @@ export function UserMessage({ sessionId, row }: { sessionId: string; row: ChatRo
 	while (links && lines.length && files.length < 32) {
 		const label = lines[lines.length - 1];
 		if (!/^@(?:"[^\n]+"(?:#L[\d-]+)?|\S+)$/.test(label)) break;
-		const target = targetOf(label.slice(1), links.root, false);
+		const target = locate(label.slice(1), links.root, false);
 		if (!target || files.some((file) => file.label === label)) break;
 		files.unshift({ target, label });
 		lines.pop();
@@ -151,19 +155,37 @@ export function UserMessage({ sessionId, row }: { sessionId: string; row: ChatRo
 			)}
 			{links && files.length > 0 && (
 				<div className="mt-1 flex flex-wrap gap-1">
-					{files.map(({ target, label }) => (
-						<Button
-							key={label}
-							variant="ghost"
-							size="sm"
-							className="h-6 max-w-full gap-1.5 border border-border bg-card px-1.5 font-mono text-xs font-normal"
-							title={target.path}
-							onClick={() => links.open(target)}
-						>
-							<FileIcon fileName={basename(target.path)} />
-							<span className="truncate">{label}</span>
-						</Button>
-					))}
+					{files.map(({ target, label }) => {
+						const chip =
+							'h-6 max-w-full gap-1.5 border border-border bg-card px-1.5 font-mono text-xs font-normal';
+						const name = (
+							<>
+								<FileIcon fileName={basename(target.path)} />
+								<span className="truncate">{label}</span>
+							</>
+						);
+						// A transcript opens nothing outside the checkout (F3).
+						return isWithin(target.path, links.root) ? (
+							<Button
+								key={label}
+								variant="ghost"
+								size="sm"
+								className={chip}
+								title={target.path}
+								onClick={() => links.open(target)}
+							>
+								{name}
+							</Button>
+						) : (
+							<span
+								key={label}
+								className={cn('inline-flex items-center rounded-md', chip)}
+								title={target.path}
+							>
+								{name}
+							</span>
+						);
+					})}
 				</div>
 			)}
 		</>

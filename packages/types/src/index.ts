@@ -795,7 +795,7 @@ export interface TerminalOutputAck {
 export interface ChatImageBatch {
 	images: { path: string; external: boolean }[];
 	text: string;
-	mentions: Mention[];
+	mentions: ChatMention[];
 	staged: number;
 }
 
@@ -827,10 +827,11 @@ export interface TerminalDataEvent extends TerminalOutputAck {
 	bytesB64: string;
 }
 
-/** What a queued message refers to (F3, ADR-0116). Mirrors
- *  `services::chat_queue::QueuedMention`. */
-export interface QueuedMention extends Mention {
-	externalImage?: boolean;
+/** What a chat message refers to (F3). Mirrors `services::chat::ChatMention`. */
+export interface ChatMention extends Mention {
+	/** From outside the checkout. Only the native picker, a native drop and a
+	 *  pasted image can set it (ADR-0104, ADR-0109, ADR-0120). */
+	external?: boolean;
 }
 
 /** A message waiting for the agent's next ready prompt. `sending` was taken
@@ -838,7 +839,7 @@ export interface QueuedMention extends Mention {
 export interface QueuedCard {
 	id: string;
 	text: string;
-	mentions: QueuedMention[];
+	mentions: ChatMention[];
 	state: 'waiting' | 'sending' | 'failed';
 	error: string | null;
 }

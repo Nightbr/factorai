@@ -1,7 +1,8 @@
+import type { ChatMention } from '@factorai/types';
 import { Button } from '@factorai/ui';
 import { useQueries } from '@tanstack/react-query';
 import { Image as ImageIcon } from 'lucide-react';
-import { type ChatAttachment, isChatImage } from '@lib/chatImages';
+import { isChatImage } from '@lib/chatImages';
 import { formatBytes } from '@lib/format';
 import { basename } from '@lib/paths';
 import { cmd } from '@lib/tauri';
@@ -9,7 +10,7 @@ import { ImageDialog } from './ImageDialog';
 
 type Preview = { url: string; size: number } | 'loading' | 'invalid';
 
-export function useImagePreviews(attachments: ChatAttachment[]) {
+export function useImagePreviews(attachments: ChatMention[]) {
 	const paths = attachments.filter(isChatImage).map((item) => item.path);
 	const queries = useQueries({
 		queries: paths.map((path) => ({
@@ -34,11 +35,11 @@ export function useImagePreviews(attachments: ChatAttachment[]) {
 	);
 }
 
-export function AttachedImage({ item, preview }: { item: ChatAttachment; preview: Preview }) {
-	const { path, externalImage } = item;
+export function AttachedImage({ item, preview }: { item: ChatMention; preview: Preview }) {
+	const { path, external } = item;
 	const name = basename(path);
 	const url = typeof preview === 'object' ? preview.url : undefined;
-	const description = externalImage ? 'Outside project' : 'Image';
+	const description = external ? 'Outside project' : 'Image';
 	const detail =
 		preview === 'invalid'
 			? 'Cannot load image'

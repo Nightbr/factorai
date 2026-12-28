@@ -84,7 +84,7 @@ import type {
 	Tracker,
 	TrackerChoice,
 	ChatQueue,
-	QueuedMention,
+	ChatMention,
 	UsagePeriod,
 } from '@factorai/types';
 import { createTerminalDelivery } from './terminalDelivery';
@@ -546,12 +546,12 @@ export const cmd = {
 		invoke<string>('start_session', { projectId, agent }),
 	terminalSpawn: (opts: SpawnOpts) => invoke<Spawned>('terminal_spawn', { opts }),
 	terminalWrite,
-	sendChat: (id: TerminalId, sessionId: string, text: string, mentions: Mention[]) =>
+	sendChat: (id: TerminalId, sessionId: string, text: string, mentions: ChatMention[]) =>
 		orderedInput(id, () => invoke<void>('send_chat', { id, sessionId, text, mentions })),
 	/** Every queue, for a window that has just loaded (F3, ADR-0116). A card that
 	 *  was being sent comes back as failed. Changes arrive as `chat:queue`. */
 	chatQueues: () => invoke<ChatQueue[]>('chat_queues'),
-	queueChat: (id: TerminalId, text: string, mentions: QueuedMention[]) =>
+	queueChat: (id: TerminalId, text: string, mentions: ChatMention[]) =>
 		invoke<void>('queue_chat', { id, text, mentions }),
 	/** Take a card before delivering it. Rejects when something else has it, or
 	 *  when the queue may not go on by itself and no human asked. */
@@ -762,7 +762,7 @@ export async function pickChatFiles(root: string): Promise<string[]> {
 	const paths = await open({
 		multiple: true,
 		defaultPath: desktopPath(root),
-		title: 'Attach project files or images',
+		title: 'Attach files',
 	});
 	return paths ?? [];
 }

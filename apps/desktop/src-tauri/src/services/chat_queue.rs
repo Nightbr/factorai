@@ -10,26 +10,13 @@ use std::sync::Arc;
 
 use parking_lot::Mutex;
 use rusqlite::{params, Connection, OptionalExtension as _, Transaction};
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use crate::db::Db;
 use crate::error::{AppError, AppResult};
+use crate::services::chat::ChatMention;
 
 const MAX_CARDS: usize = 50;
-
-/// A reference as the composer holds it. Unlike `ide::protocol::Mention` it
-/// keeps whether a human picked it from outside the checkout (ADR-0104).
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct QueuedMention {
-	pub path: String,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub line_start: Option<u32>,
-	#[serde(default, skip_serializing_if = "Option::is_none")]
-	pub line_end: Option<u32>,
-	#[serde(default, skip_serializing_if = "std::ops::Not::not")]
-	pub external_image: bool,
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -62,7 +49,7 @@ impl QueuePause {
 pub struct QueuedCard {
 	pub id: String,
 	pub text: String,
-	pub mentions: Vec<QueuedMention>,
+	pub mentions: Vec<ChatMention>,
 	pub state: CardState,
 	pub error: Option<String>,
 }
@@ -125,7 +112,7 @@ impl ChatQueues {
 		session: impl FnOnce() -> AppResult<String>,
 		terminal_id: &str,
 		text: &str,
-		mentions: &[QueuedMention],
+		mentions: &[ChatMention],
 	) -> AppResult<()> {
 		let mentions =
 			serde_json::to_string(mentions).map_err(|e| AppError::Process(e.to_string()))?;
@@ -388,7 +375,7 @@ fn read(conn: &Connection, session_id: &str) -> AppResult<ChatQueue> {
 	})
 }
 
-fn mentions_of(json: &str) -> Vec<QueuedMention> {
+fn mentions_of(json: &str) -> Vec<ChatMention> {
 	serde_json::from_str(json).unwrap_or_default()
 }
 
@@ -439,8 +426,14 @@ mod tests {
 		queue.cards.iter().map(|c| c.text.as_str()).collect()
 	}
 
-	fn image(path: &str) -> QueuedMention {
-		QueuedMention { path: path.into(), line_start: None, line_end: None, external_image: true }
+	#[test]
+	fn a_card_from_before_adr_0120_keeps_its_outside_image() {
+		let old = r#"[{"path":"/tmp/a.png","externalImage":true}]"#;
+		assert_eq!(mentions_of(old), [image("/tmp/a.png")]);
+	}
+
+	fn image(path: &str) -> ChatMention {
+		ChatMention { path: path.into(), line_start: None, line_end: None, external: true }
 	}
 
 	#[test]

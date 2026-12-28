@@ -5,7 +5,8 @@
 use crate::commands::off_main;
 use crate::error::AppResult;
 use crate::runtime::State;
-use crate::services::chat_queue::{ChatQueue, QueuedMention};
+use crate::services::chat::ChatMention;
+use crate::services::chat_queue::ChatQueue;
 use crate::state::AppState;
 
 /// Every queue, for a renderer that has just loaded. A card that was being sent
@@ -22,7 +23,7 @@ pub async fn queue_chat(
 	state: State<'_, AppState>,
 	id: String,
 	text: String,
-	mentions: Vec<QueuedMention>,
+	mentions: Vec<ChatMention>,
 ) -> AppResult<()> {
 	let (queues, terminals) = (state.queues.clone(), state.terminals.clone());
 	off_main(move || {
