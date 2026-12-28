@@ -38,6 +38,14 @@ blocked on your decision while you are elsewhere.
 
 ![Three sessions open as tabs, one agent mid-task in its terminal, and the sidebar's dots saying which is working, waiting or stopped](assets/images/factorai-sessions.png)
 
+### Terminal or Chat, one session
+
+Read the same live session as a conversation: each command and edit is a line
+you can open, and a finished turn folds to its answer. Queue messages while the
+agent works, or dictate them.
+
+![The session as a chat: a finished turn folded to its answer, and one that is still running, with an edit and a test run](assets/images/factorai-chat.png)
+
 ### Agents on a schedule
 
 A routine is a saved prompt on a cron, per project. It runs in the background
@@ -87,7 +95,7 @@ factorai downloads and verifies updates in the background. You choose when to re
 ### Windows x64
 
 Choose `factorai_<version>_x64-setup.exe` for Windows 10 21H2 or Windows 11
-with WebView2. Native Windows debuted in `0.58.0-alpha.39`. SmartScreen may
+with WebView2. SmartScreen may
 warn because the installer lacks a Windows publisher signature.
 
 Use a native agent executable for Windows projects. WSL is optional.
@@ -98,8 +106,7 @@ the distribution. Use the agent login inside that distribution.
 
 Manage [updates](https://factorai.build/docs/installation#updates) in the
 Windows workspace. Close the other factorai windows, including WSL windows,
-before clicking **Update ready**. If you used the `0.58.0` test build, run
-the official installer once to switch to a `0.58.0-alpha.N` release.
+before clicking **Update ready**.
 
 **Switching from the old WSLg installer?** Quit factorai, uninstall
 **factorai (WSL 2)** and choose **No** when asked to delete your data.

@@ -24,56 +24,11 @@ A session is one agent process (`claude` or `codex`) and its transcript; see [Ag
 - **Restart**: when the process exits on its own, its output stays and **Restart** replaces `×`.
   Clicking a stopped tab also restarts it.
 
-## Chat width
+## Terminal or Chat
 
-**Chat** centres the conversation in a reading column. To give it the whole width of the session,
-choose **Settings → Appearance → Chat width → Expanded**. The message field widens with it.
-
-**Switch chat width** in the command palette (`Mod+K`) moves between the two without opening
-Settings. It has no shortcut until you give it one in **Settings → Keyboard**.
-
-## Queueing messages in Chat
-
-You can write to an agent that is busy. While it works or waits for an answer, the button in **Chat**
-reads **Queue** and `Enter` adds your message to a list above the field. Each time the agent finishes
-a turn, factorai sends the next one, also while you look at another session.
-
-- **Delete** removes one message and **Clear** removes them all.
-- If you interrupt the agent or a turn fails, the queue pauses. Press **Resume** to go on, or **Send**
-  on one message to send only that one.
-- Messages stay when you close the session or quit factorai. They wait for **Resume** when you open
-  the session again.
-
-## Calling a skill in Chat
-
-In a session's **Chat** view, type `/` to see the skills the session can run, with what each one
-does: the project's, your own, and those from plugins, claude.ai and the agent itself. Keep typing to
-filter, then press `Enter` or `Tab` to put the skill in your message. Nothing is sent until you send
-it.
-
-- It works anywhere in the message, and `Esc` closes the list.
-- In a Codex session `$` opens it too, and the message gets the `$name` that Codex expects.
-- Built-in commands such as `/compact` are not in the list. Type them in full and send.
-
-## Dictating a message
-
-In a session's **Chat** view, press the microphone beside **Attach** or `Mod+Shift+D`, speak, then
-press **Done** or `Enter`. The words go into your draft at the caret, and nothing is sent until you
-send it. Hold the shortcut instead of tapping it to talk only while it is down.
-
-- The first time, factorai offers to download the speech model (463 MB) from Hugging Face. After
-  that, dictation works offline.
-- Your voice is turned into text on your computer. It is not saved or sent anywhere.
-- English, French, German, Spanish, Italian, Portuguese, Dutch, Polish and 17 more European
-  languages are recognised without choosing one. Keep to one language per dictation.
-- For any other language, choose **Whisper** in **Settings → Dictation**. It knows about 100, is a
-  larger download (845 MB) and is slower, by several seconds per message on Linux and Windows. If it
-  mistakes your language for another, choose yours there too.
-- **Settings → Dictation** also chooses the microphone, deletes a model you no longer need, and
-  switches dictation off.
-- macOS asks for the microphone the first time. If you refused, allow factorai in **System Settings
-  → Privacy & Security → Microphone**.
-- On Linux and Windows, dictation needs a processor with AVX2, which most have had since 2013.
+A session has two views of the same agent: **Terminal**, its own command line, and
+[**Chat**](chat.md), the conversation as messages. Switch with the select at the right of the session
+header, whenever you like.
 
 ## Status
 

@@ -12,6 +12,9 @@ is live. `promote.yml` refuses to run without that page (ADR-0123).
 `CHANGELOG.md` and the version fields are written by the promote. Never edit
 them for a release.
 
+Merge what changes `.github/workflows` first, since it decides which alpha can be
+promoted (step 5).
+
 ## 1. What is in it
 
 ```bash
@@ -47,6 +50,11 @@ One branch, `docs/release-X-Y`, holds steps 2 to 4.
   Compare each changed image with the old one, by eye. Keep the ones where the
   app changed, and `git checkout` the ones where only a time moved. Update the
   alt text of the ones you keep.
+- **Never keep a re-shot `release-*` picture of an older release.** Its page is
+  about the app as it was: `git checkout` those.
+- To shoot one page, name the file in full, `pnpm docs:shots chat.shots`. The
+  filter matches the whole path, so `chat` or `release` also matches the
+  worktree's folder and shoots everything.
 
 ## 3. The What's new page
 
@@ -61,8 +69,9 @@ newest first. Follow the last one.
 - Link the download as `/?modal=download`.
 - Pictures come from `tests/docs-shots/release-X-Y.shots.ts`, or are the
   guide's own. Nothing is taken from a real workspace.
-- Use a film (the `Film` component) for a flow over several steps, and a GIF
-  for one gesture. Watch each one before committing it.
+- Use a film (the `Film` component, ADR-0124) for a flow over several steps, and
+  a GIF for one gesture. Look at the frames before committing it:
+  `ffmpeg -i <film>.mp4 -vf "fps=1/2,scale=900:-1,tile=2x5" -frames:v 1 sheet.png`.
 
 Build the site and look at the pages: `pnpm --filter @factorai/docs build`.
 

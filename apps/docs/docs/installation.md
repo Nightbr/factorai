@@ -23,9 +23,7 @@ Install and sign in to [Claude Code](https://claude.com/claude-code) (`claude au
 | Linux | x86-64 `.AppImage`. Make it executable and run it. Needs glibc 2.39+: Ubuntu 24.04+, Debian 13+, Fedora 40+. |
 | Windows x64 | Run `factorai_<version>_x64-setup.exe` on Windows 10 21H2 or Windows 11 with WebView2. It installs for your user. WSL 2 is optional. |
 
-The first native **Windows** release was `0.58.0-alpha.39`. If GitHub's **Latest**
-release only offers the old `factorai-setup-<version>.exe`, choose the Windows
-Alpha in [Download](/?modal=download). Already using the old installer?
+Already using the old Windows installer, `factorai-setup-<version>.exe`?
 [Keep your WSLg workspace when you switch](#migrate-from-the-wslg-installer).
 
 ## First launch, and what looks broken
@@ -63,11 +61,6 @@ If an agent is working, factorai asks for confirmation.
 close all other factorai windows, including WSL windows, before restarting to
 install. Quitting without clicking **Update ready** discards the download.
 If a check fails or the app won't restart, see [Windows updates](troubleshooting#windows-updates).
-
-**Used the `0.58.0` Windows test installer?** The updater treats that build as
-newer than any `0.58.0-alpha.N` and equal to Stable `0.58.0`. To switch to one
-of those releases, [run the official installer](/?modal=download) once.
-You can also keep the test build and wait for a version newer than `0.58.0`.
 
 ## Choose where your Windows projects run
 

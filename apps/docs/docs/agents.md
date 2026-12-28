@@ -16,7 +16,7 @@ yourself.
 
 <Shot
   src={require('../../../assets/images/guide/agents-settings@2x.png').default}
-  alt="Settings → Agents with the Claude Code card open: its detected binary and the Override path field"
+  alt="Settings → Agents with the Claude Code card open: its detected binary and the Override path field. Under the cards, Show usage and Show usage as"
 />
 
 
@@ -31,6 +31,11 @@ Nothing found? See [Troubleshooting](troubleshooting#claude-not-found).
 
 ## How much of the plan is used
 
+<Shot
+  src={require('../../../assets/images/guide/agents-usage@2x.png').default}
+  alt="The Usage card above the foot of the sidebar: Claude Code at 34% of its 5-hour limit and 58% of its weekly one, whose chart is open and says at this pace, it is full before the reset, and Codex at 12% and 21%"
+/>
+
 The foot of the sidebar shows each agent's mark and how much of its plan is used, for the limit
 closest to its cap. It is the open project's [profile](advanced/profiles) for the agent the project
 runs, and the default profile for the other. It turns red from 90%.
@@ -39,8 +44,7 @@ Click it for every profile and every limit, with the time each one starts over. 
 chart: this period against the last few, and where the pace leads. factorai saves the figures as it
 gets them, so the chart starts empty and fills in as you work.
 
-**Sign in** opens a
-terminal under that profile with the login command typed: press Enter to run it.
+**Sign in** opens a terminal under that profile with the login command typed: press Enter to run it.
 
 factorai asks the agent's own command-line tool. It sends no prompt and uses none of the plan. An
 API key has no plan limits, so it has no entry. To turn it off: **Settings → Agents → Show usage**.
