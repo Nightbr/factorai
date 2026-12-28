@@ -49,7 +49,8 @@ starting on anything large. In short:
 You need:
 
 - [mise](https://mise.jdx.dev/) for the toolchain (Node 24, pnpm 10, Rust
-  stable, and CMake for the speech engine). `mise install` reads `.mise.toml`.
+  stable, CMake for the speech engine, and actionlint with shellcheck for the
+  workflows). `mise install` reads `.mise.toml`.
 - The system libraries Tauri builds against:
   - **Ubuntu / Debian:**
     ```bash

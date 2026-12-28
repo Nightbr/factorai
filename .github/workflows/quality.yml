@@ -67,6 +67,31 @@ jobs:
       # second of them fails here before it lands.
       - run: pnpm adr:check
 
+      # Seven of the nine workflows never run on a pull request: they start on
+      # `workflow_run`, `issues`, `workflow_dispatch`, a push to `main` or a
+      # tag. This is the one check they get before they merge. actionlint, and
+      # the shellcheck it runs over every `run:` block, are the versions
+      # `.mise.toml` pins, with the checksums their releases publish, so that a
+      # finding here is a finding on a laptop (ADR-0119).
+      - name: Install actionlint and shellcheck
+        env:
+          ACTIONLINT: 1.7.12
+          ACTIONLINT_SHA256: 8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8
+          SHELLCHECK: 0.12.0
+          SHELLCHECK_SHA256: 28827970d4166f58329182a0593f506ea54b40e34f18414ff43392baff9dc754
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/workflow-linters"
+          mkdir -p "$bin"
+          cd "$RUNNER_TEMP"
+          curl -fsSL -o actionlint.tar.gz "https://github.com/rhysd/actionlint/releases/download/v$ACTIONLINT/actionlint_${ACTIONLINT}_linux_amd64.tar.gz"
+          curl -fsSL -o shellcheck.tar.xz "https://github.com/koalaman/shellcheck/releases/download/v$SHELLCHECK/shellcheck-v$SHELLCHECK.linux.x86_64.tar.xz"
+          printf '%s  %s\n' "$ACTIONLINT_SHA256" actionlint.tar.gz "$SHELLCHECK_SHA256" shellcheck.tar.xz | sha256sum --check --strict
+          tar -xzf actionlint.tar.gz -C "$bin" actionlint
+          tar -xJf shellcheck.tar.xz -C "$bin" --strip-components=1 "shellcheck-v$SHELLCHECK/shellcheck"
+          echo "$bin" >> "$GITHUB_PATH"
+      - run: pnpm actions:check
+
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test

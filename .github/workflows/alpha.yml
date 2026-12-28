@@ -68,8 +68,12 @@ jobs:
             exit 0
           }
 
-          if git tag --points-at "$SHA" | grep -q -- '-alpha\.'; then
-            skip "$SHA is already $(git tag --points-at "$SHA" | grep -- '-alpha\.' | head -1)."
+          # Asked of git and not of a pipe into `grep -q`: under pipefail a
+          # grep that leaves at its first match can fail the pipe, and the
+          # commit would then be built a second time.
+          ALREADY="$(git tag --points-at "$SHA" --list '*-alpha.*')"
+          if [ -n "$ALREADY" ]; then
+            skip "$SHA is already ${ALREADY%%$'\n'*}."
           fi
 
           BASE="$(cli repo-version)"

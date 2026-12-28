@@ -32,6 +32,7 @@ export const STEPS = [
 	{ name: 'format', run: 'pnpm format:check' },
 	{ name: 'bytes', run: 'pnpm bytes:check' },
 	{ name: 'adr', run: 'pnpm adr:check' },
+	{ name: 'actions', run: 'pnpm actions:check' },
 	{ name: 'lint', run: 'pnpm lint' },
 	{ name: 'typecheck', run: 'pnpm typecheck' },
 	{ name: 'test', run: 'pnpm test' },

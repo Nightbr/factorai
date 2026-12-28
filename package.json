@@ -21,6 +21,7 @@
 		"deps:unused": "knip",
 		"bytes:check": "node scripts/check-text-bytes.mjs",
 		"adr:check": "node scripts/check-adr-numbers.mjs",
+		"actions:check": "actionlint",
 		"capture:hero": "node scripts/capture-hero-video.mjs",
 		"docs:shots": "playwright test --config playwright.shots.config.ts"
 	},

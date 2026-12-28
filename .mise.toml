@@ -3,6 +3,8 @@ node = "24"
 pnpm = "10"
 rust = "1.100.1" # same as rust-toolchain.toml, which it overrides (ADR-0078)
 cmake = "4.5.2" # builds the speech engine (ADR-0105)
+actionlint = "1.7.12" # `pnpm actions:check`; Quality installs the same one (ADR-0119)
+shellcheck = "0.12.0" # what actionlint runs over every `run:` block
 
 [env]
 NODE_ENV = "development"
