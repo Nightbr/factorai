@@ -94,7 +94,32 @@ jobs:
               }
             } catch (e) {
               if (e.status !== 404) throw e;
-              await github.rest.git.createRef({ owner, repo, ref: `refs/tags/${tag}`, sha: SHA });
+              try {
+                await github.rest.git.createRef({ owner, repo, ref: `refs/tags/${tag}`, sha: SHA });
+              } catch (refused) {
+                if (refused.status !== 403) throw refused;
+                // GitHub asks for `workflows: write` to tag a commit whose
+                // workflows are not the default branch's, and a job token
+                // cannot have it (ADR-0122). Say so, where the 403 does not.
+                const workflows = async (ref) => {
+                  const { data } = await github.rest.repos.getContent({
+                    owner, repo, path: '.github/workflows', ref,
+                  });
+                  return new Map(data.map((file) => [file.name, file.sha]));
+                };
+                const main = context.payload.repository.default_branch;
+                const [theirs, ours] = await Promise.all([workflows(main), workflows(SHA)]);
+                const moved = [...new Set([...theirs.keys(), ...ours.keys()])]
+                  .filter((name) => theirs.get(name) !== ours.get(name))
+                  .sort();
+                if (moved.length === 0) throw refused;
+                core.setFailed(
+                  `GitHub refused ${tag} on ${SHA}: ${moved.join(', ')} changed on ${main} since ` +
+                    `that commit, and a job may not tag a commit whose workflows are not ${main}'s. ` +
+                    `Release a commit that has the change.`,
+                );
+                return '';
+              }
               core.info(`tagged ${tag} at ${SHA}`);
             }
 
