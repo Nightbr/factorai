@@ -427,7 +427,7 @@ mod tests {
 	}
 
 	#[test]
-	fn a_card_from_before_adr_0120_keeps_its_outside_image() {
+	fn a_card_from_before_adr_0121_keeps_its_outside_image() {
 		let old = r#"[{"path":"/tmp/a.png","externalImage":true}]"#;
 		assert_eq!(mentions_of(old), [image("/tmp/a.png")]);
 	}

@@ -1,4 +1,4 @@
-# ADR-0120 — A file the human chose may be outside the checkout
+# ADR-0121 — A file the human chose may be outside the checkout
 
 Extends ADR-0104, which allowed this for images only.
 
@@ -13,7 +13,8 @@ image. A message typed with the same path was never refused.
 
 ## Decision
 
-Any file or folder from the native picker or a native drop can be attached.
+Any file from the native picker, and any file or folder from a native drop, can
+be attached.
 The composer marks it `external` when it is outside the checkout, labels it
 "Outside project", and sends its full path. The mark replaces `externalImage`
 and stays with a queued message.

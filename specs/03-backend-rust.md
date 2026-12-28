@@ -399,7 +399,7 @@ terminal_write(id: TerminalId, data: String) -> ()
 // Ready is promptReady below: one rule for the composer and the writer.
 // No automatic retry. ChatMention is { path, line_start?, line_end?, external? }.
 // external skips the checkout scope for what the human chose in the native
-// picker or dropped, and is sent by its full path (ADR-0120).
+// picker or dropped, and is sent by its full path (ADR-0121).
 send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<ChatMention>) -> ()
 // F3, ADR-0107. What the session's own CLI says it can run: { name,
 // description, argument_hint?, aliases, source }. Starts a short-lived process

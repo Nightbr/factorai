@@ -34,7 +34,7 @@ const MAX_IMAGE: u64 = 8 * 1024 * 1024;
 pub const PASTED_IMAGES: &str = "pasted-images";
 
 /// A reference as the composer holds it. Unlike `ide::protocol::Mention` it
-/// keeps whether a human picked it from outside the checkout (ADR-0120).
+/// keeps whether a human picked it from outside the checkout (ADR-0121).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatMention {
@@ -43,7 +43,7 @@ pub struct ChatMention {
 	pub line_start: Option<u32>,
 	#[serde(default, skip_serializing_if = "Option::is_none")]
 	pub line_end: Option<u32>,
-	/// The alias reads a message queued before ADR-0120.
+	/// The alias reads a message queued before ADR-0121.
 	#[serde(default, alias = "externalImage", skip_serializing_if = "std::ops::Not::not")]
 	pub external: bool,
 }
@@ -797,7 +797,7 @@ pub fn prompt(cwd: &Path, text: &str, mentions: &[ChatMention]) -> AppResult<Str
 			roots.extend(super::git::worktree_paths(&cwd.to_string_lossy()));
 		}
 		for mention in mentions {
-			// Only the native picker and a native drop set `external` (ADR-0120).
+			// Only the native picker and a native drop set `external` (ADR-0121).
 			let path = if mention.external {
 				let refused = || AppError::InvalidInput(format!("Cannot attach {}", mention.path));
 				let original = Path::new(&mention.path);

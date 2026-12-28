@@ -14,7 +14,7 @@ import { hostFolder } from '@lib/wsl';
 import { type Draft, useChatStore } from '@store/chatStore';
 
 // The human named these in the OS's own picker or by a drop, so they may be
-// outside the checkout (ADR-0120). The picker is native even for WSL
+// outside the checkout (ADR-0121). The picker is native even for WSL
 // (ADR-0098). Rust checks the actual target again on send.
 export function stagePickedFiles(id: string, root: string, paths: string[]) {
 	const mentions = paths.map((picked) => {

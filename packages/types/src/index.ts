@@ -830,7 +830,7 @@ export interface TerminalDataEvent extends TerminalOutputAck {
 /** What a chat message refers to (F3). Mirrors `services::chat::ChatMention`. */
 export interface ChatMention extends Mention {
 	/** From outside the checkout. Only the native picker, a native drop and a
-	 *  pasted image can set it (ADR-0104, ADR-0109, ADR-0120). */
+	 *  pasted image can set it (ADR-0104, ADR-0109, ADR-0121). */
 	external?: boolean;
 }
 

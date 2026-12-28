@@ -952,8 +952,8 @@ On interruption or a changed prompt offer Terminal with no automatic retry.
 Stage file and folder references from the tree and line ranges from the
 viewer while in Chat. Drag one or more tree rows onto the composer (ADR-0016),
 or use Alt+Enter on the focused row. Both gestures use the same selection as
-the context menu. Native file drops on the composer and the picker accept any
-file or folder on this computer (ADR-0120), such as a PDF in Downloads. A drop
+the context menu. The picker accepts any file on this computer (ADR-0121), such
+as a PDF in Downloads, and a native drop on the composer any file or folder. A drop
 elsewhere does nothing. Keep the whole batch out if a path is unsupported
 or exceeds the 32 item limit.
 A reference from outside the checkout is labelled "Outside project" and is sent
