@@ -6,6 +6,8 @@
 
 mod forge_world;
 mod issue_rows;
+#[path = "../src/test_support.rs"]
+mod test_support;
 
 use std::path::Path;
 

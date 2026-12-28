@@ -1,6 +1,5 @@
 //! A `gh` or `glab` that answers from a script, and a project with real remotes.
 
-use std::os::unix::fs::PermissionsExt as _;
 use std::path::PathBuf;
 use std::sync::Arc;
 
@@ -34,8 +33,7 @@ impl World {
 			 esac\n",
 			tmp.path().display()
 		);
-		std::fs::write(&cli, script).expect("script");
-		std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+		crate::test_support::write_script(&cli, &script);
 		let world = Self { tmp, db, repository };
 		for key in [SettingKey::GhBinaryPath, SettingKey::GlabBinaryPath] {
 			world.set(key, Some(&cli.to_string_lossy()));

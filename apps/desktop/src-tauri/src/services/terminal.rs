@@ -4934,7 +4934,6 @@ mod tests {
 	#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 	#[cfg(unix)]
 	async fn skills_are_listed_only_for_an_agent_past_its_startup() -> AppResult<()> {
-		use std::os::unix::fs::PermissionsExt;
 		let dir = tempfile::tempdir()?;
 		let cli = dir.path().join("claude");
 		let answer = |id: &str, list: &str| {
@@ -4947,8 +4946,7 @@ mod tests {
 			answer("commands", "commands"),
 			answer("skills", "skills"),
 		);
-		std::fs::write(&cli, script)?;
-		std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755))?;
+		crate::test_support::write_script(&cli, &script);
 
 		let (mut mgr, _data, _exit) = make_manager();
 		mgr.binary_override = Some(cli);
@@ -4990,10 +4988,8 @@ mod tests {
 	/// A manager whose `claude` is `script`, and a profile with its own store.
 	#[cfg(unix)]
 	fn usage_of(dir: &Path, script: &str) -> anyhow::Result<(TerminalManager, Profile)> {
-		use std::os::unix::fs::PermissionsExt;
 		let cli = dir.join("claude");
-		std::fs::write(&cli, format!("#!/bin/sh\n{script}\n"))?;
-		std::fs::set_permissions(&cli, std::fs::Permissions::from_mode(0o755))?;
+		crate::test_support::write_script(&cli, &format!("#!/bin/sh\n{script}\n"));
 		let (mut mgr, _data, _exit) = make_manager();
 		mgr.binary_override = Some(cli);
 		let profile = Profile {
