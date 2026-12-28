@@ -4,18 +4,19 @@ name: Promote
 #
 #   gh workflow run promote                              # the newest alpha
 #   gh workflow run promote -f alpha=v0.49.0-alpha.3     # a specific one
-#   gh workflow run promote -f headline="Two channels."  # a line above the notes
+#   gh workflow run promote -f headline="Two channels."  # instead of the page's
 #
 # Dispatching it is the human decision; everything after is checked, not
-# remembered. The alpha's commit must have passed Quality and its stable
-# version must not exist yet. Then `release.yml` tags `v0.49.0` on **that same
-# commit** and rebuilds it — the version is compiled into the binary, so the
-# alpha's bytes cannot be reused — and publishes it as Latest after the
-# ADR-0014 asset check.
+# remembered. The alpha's commit must have passed Quality, its stable version
+# must not exist yet, and its What's new page must be on main and live on the
+# site, because the notes open with that page's description and link to it
+# (ADR-0123). Then `release.yml` tags `v0.49.0` on **that same commit** and
+# rebuilds it — the version is compiled into the binary, so the alpha's bytes
+# cannot be reused — and publishes it as Latest after the ADR-0014 asset check.
 #
 # After the release: `CHANGELOG.md` gains the notes, main moves to the next
-# minor in one `chore: bump` commit, and alphas older than the previous cycle
-# are deleted with their tags. **That deletion is permanent and public**
+# minor in one `chore: bump` commit, the site is deployed, and alphas older than
+# the previous cycle are deleted with their tags. **That deletion is permanent and public**
 # (ADR-0064 consequence 3). No soak time is enforced; the summary reports the
 # alpha's age and how many commits it adds, and the person dispatching reads it.
 
@@ -27,7 +28,7 @@ on:
         required: false
         type: string
       headline:
-        description: 'Optional paragraph placed above the generated notes.'
+        description: "Placed above the notes instead of the What's new page's description."
         required: false
         type: string
 
@@ -85,12 +86,18 @@ jobs:
           GREEN="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/quality.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count')"
           [ "$GREEN" -gt 0 ] || fail "$ALPHA ($SHA) has no successful Quality run."
 
+          # Checked before anything is tagged: the notes link to this page, and
+          # the page being on main does not prove its deployment went through.
+          NOTES_HEADLINE="$(cli headline "$VERSION" "$HEADLINE")" || fail "v$VERSION has no What's new page to open its notes with."
+          PAGE="$(cli whats-new-url "$VERSION")"
+          curl -fsSL --retry 3 -o /dev/null "$PAGE" || fail "$PAGE is not live. Check the Pages workflow."
+
           PREVIOUS="$(cli newest stable)"
           {
             echo "version=$VERSION"
             echo "sha=$SHA"
             echo "notes<<FACTORAI_NOTES_EOF"
-            cli notes "${PREVIOUS:--}" "$SHA" "$HEADLINE"
+            cli notes "${PREVIOUS:--}" "$SHA" "$NOTES_HEADLINE"
             echo "FACTORAI_NOTES_EOF"
           } >> "$GITHUB_OUTPUT"
 
@@ -105,6 +112,7 @@ jobs:
             echo "### Promoting $ALPHA to v$VERSION"
             echo ""
             echo "- commit: \`$SHA\` (Quality: green)"
+            echo "- what's new: $PAGE"
             echo "- alpha age: $AGE"
             echo "- commits since ${PREVIOUS:-the beginning}: $COMMITS"
           } >> "$GITHUB_STEP_SUMMARY"
@@ -124,6 +132,9 @@ jobs:
     name: Bump main, write the changelog, prune alphas
     needs: [plan, release]
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write # to start pages.yml
     steps:
       # Checked out with the promote deploy key: the rulesets on main refuse a
       # direct push from anything else, and a deploy key is the one actor a
@@ -160,6 +171,14 @@ jobs:
           # else's commit is conflict-free unless they bumped by hand.
           git push origin HEAD:main || { git pull --rebase origin main && git push origin HEAD:main; }
           echo "main bumped to $NEXT" >> "$GITHUB_STEP_SUMMARY"
+
+      # The bump's [skip ci] also skips pages.yml, so without this the changelog
+      # page stays one release behind until the next push that touches the site.
+      # A workflow_dispatch is the one event GITHUB_TOKEN may start a run with.
+      - name: Deploy the site with the new changelog
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run pages.yml --repo "$GITHUB_REPOSITORY" --ref main
 
       - name: Prune old alphas
         shell: bash

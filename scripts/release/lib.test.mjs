@@ -11,8 +11,10 @@ import {
 	nextMinor,
 	parseVersion,
 	prependChangelog,
+	releaseHeadline,
 	releaseNotes,
 	touchesTheApp,
+	whatsNew,
 } from './lib.mjs';
 
 describe('versions', () => {
@@ -96,6 +98,47 @@ describe('releaseNotes', () => {
 		assert.equal(
 			releaseNotes({ subjects: ['chore: x'], headline: '  Channels. ' }),
 			'Channels.\n\nNo user-facing changes.\n',
+		);
+	});
+});
+
+describe("the What's new page", () => {
+	const page = (description) =>
+		`---\nid: v0-59\n${description}\n---\n\ndescription: not this one\n`;
+	const link =
+		"The highlights, with pictures: [What's new in 0.59](https://factorai.build/docs/releases/v0-59).";
+
+	it('is one page per minor', () => {
+		assert.deepEqual(whatsNew('0.59.0'), {
+			name: '0.59',
+			file: 'apps/docs/docs/releases/v0-59.mdx',
+			url: 'https://factorai.build/docs/releases/v0-59',
+		});
+		assert.throws(() => whatsNew('alpha-channel'), /not a version/);
+	});
+
+	it('gives the notes its description and its link', () => {
+		const version = '0.59.0';
+		assert.equal(
+			releaseHeadline({ version, page: page('description: Chat, and usage.') }),
+			`Chat, and usage.\n\n${link}`,
+		);
+		assert.equal(
+			releaseHeadline({ version, page: page('description: "Chat: an agent\'s other view."') }),
+			`Chat: an agent's other view.\n\n${link}`,
+		);
+	});
+
+	it('lets a typed headline replace the description, and a blank one not', () => {
+		const args = { version: '0.59.0', page: page('description: Chat.') };
+		assert.equal(releaseHeadline({ ...args, override: 'Typed.' }), `Typed.\n\n${link}`);
+		assert.equal(releaseHeadline({ ...args, override: ' ' }), `Chat.\n\n${link}`);
+	});
+
+	it('refuses a page with no description', () => {
+		assert.throws(
+			() => releaseHeadline({ version: '0.59.0', page: page('title: x') }),
+			/v0-59\.mdx has no description/,
 		);
 	});
 });

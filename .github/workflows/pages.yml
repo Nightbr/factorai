@@ -5,8 +5,9 @@ name: Pages
 # publish the decision trail as a website by accident (roadmap item 39 (#10)).
 #
 # Runs on every push to main that touches the site or what it is built with,
-# and by hand. Cheap enough to run on every push, or it would be skipped and go
-# stale — the whole build is one Docusaurus run.
+# by hand, and from promote.yml, whose [skip ci] bump writes the changelog
+# without starting this (ADR-0123). Cheap enough to run on every push, or it
+# would be skipped and go stale — the whole build is one Docusaurus run.
 
 on:
   push:
@@ -14,7 +15,7 @@ on:
     paths:
       - 'apps/docs/**'
       - 'assets/brand/**'
-      # The Changelog page imports it; promote.yml writes it on every stable release.
+      # The Changelog page imports it.
       - 'CHANGELOG.md'
       - 'pnpm-lock.yaml'
       - 'pnpm-workspace.yaml'
