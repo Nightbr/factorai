@@ -8,6 +8,7 @@ const sidebars: SidebarsConfig = {
 		'agents',
 		'projects',
 		'sessions',
+		'chat',
 		'routines',
 		'terminal',
 		'notifications',
@@ -37,7 +38,7 @@ const sidebars: SidebarsConfig = {
 			type: 'category',
 			label: 'Changelog',
 			link: { type: 'doc', id: 'changelog' },
-			items: ['releases/v0-58'],
+			items: ['releases/v0-59', 'releases/v0-58'],
 		},
 	],
 };

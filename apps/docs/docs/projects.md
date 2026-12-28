@@ -49,7 +49,7 @@ The sidebar resizes between 180 and 480px and collapses to a rail.
 
 <Shot
   src={require('../../../assets/images/guide/projects-row-menu@2x.png').default}
-  alt="The right-click menu of the homelab project inside the Side projects group: New session, New session with, New routine, Move up, Move down, Move to group, Remove from group, Reveal in file manager and Remove Project"
+  alt="The right-click menu of the homelab project inside the Side projects group: New session, New session with, New routine, Move up, Move down, Move to group, Remove from group, Profile, Issue tracker, Reveal in file manager and Remove Project"
 />
 
 - An avatar coloured from the path, with a status dot when a session is live.

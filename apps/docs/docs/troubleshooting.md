@@ -66,14 +66,22 @@ Anything but `0` means a build before v0.18.1: update.
 ## Windows updates
 
 - If **Could not check for updates** mentions a missing Windows target, check
-  the channel under **Settings → Advanced**. Stable `0.57.0` predates the native
-  Windows app. Wait for a newer Stable release or
-  [switch to Alpha](installation#updates).
+  that you have `0.58.0` or later under **Settings → About**. Older releases have no
+  native Windows app: [run the official installer](/?modal=download) once.
 - If **update controls are missing**, switch to the **Windows** workspace.
   One installation covers all WSL windows.
 - If **Could not restart to update** mentions other windows, finish your work and close
   the other factorai windows, including WSL windows. Click **Update ready**
   again in the Windows workspace.
+
+## Reporting an error
+
+A crash box, the crash screen and an error message all have **Copy details**. It copies the error, where it
+happened in the code, the page you were on and the last commands that failed. The crash box and screen
+also have **Report an issue**, which opens a filled-in form on GitHub.
+
+factorai sends nothing by itself, and adds no project names, paths or prompts to the report. The error's
+own message can contain a path, so read the report before you post it.
 
 ## Linux
 

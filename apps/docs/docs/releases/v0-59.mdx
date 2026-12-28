@@ -1,0 +1,79 @@
+---
+id: v0-59
+title: What's new in 0.59
+sidebar_label: '0.59'
+description: factorai 0.59 adds Chat, a second view of the same live session, shows how much of each agent's plan is used, and draws pull requests that sit on each other as one stack.
+---
+
+import Film from '@site/src/components/Film';
+import Shot from '@site/src/components/Shot';
+
+# What's new in 0.59
+
+*28 December 2026.* You can read and answer a live session as a chat, see how much of each agent's
+plan is used, and follow a stack of pull requests on one card. [Download it](/?modal=download), or
+click **Update ready** at the bottom of the file panel. The [changelog](../changelog.mdx) lists every
+change.
+
+## Chat, a second view of the same session
+
+<Film
+  webm={require('../../../../assets/images/guide/release-0-59-chat@2x.webm').default}
+  mp4={require('../../../../assets/images/guide/release-0-59-chat@2x.mp4').default}
+  poster={require('../../../../assets/images/guide/release-0-59-chat@2x.png').default}
+  label="A session changes from Terminal to Chat while the agent works. A message is typed and queued. The turn ends and folds to its answer, and the queued message is sent by itself."
+/>
+
+Choose **Chat** in the session header. The agent keeps running, and **Terminal** is one click away. It
+works with Claude Code and Codex.
+
+- **Each command and edit is a line** you can open for its output or its diff.
+- **A turn says how long it took** and folds to its answer when it is over.
+- **Queue messages** while the agent is busy. They go one a turn, also while you look at another
+  session.
+- **Type `/`** to find a skill, or `@` to find a file. **Attach** takes any file on your computer.
+- **Answer the agent's questions** on a card, and go back to change an answer.
+
+Sessions still open in Terminal. To start in Chat, choose **Settings → Sessions → Default session
+view → Chat**. See [Chat](../chat.md).
+
+## Dictate a message
+
+<Shot
+  src={require('../../../../assets/images/guide/chat-dictation@2x.png').default}
+  alt="The message field while dictating: Listening, a level bar, 0:02, and the Cancel and Done buttons"
+/>
+
+Press the microphone in Chat, or `Mod+Shift+D`, and speak. Speech becomes text on your computer, and
+nothing is sent until you send it. The first time, factorai offers to download the speech model
+(463 MB). See [Dictating a message](../chat.md#dictating-a-message).
+
+## How much of your plan is used
+
+<Shot
+  src={require('../../../../assets/images/guide/agents-usage@2x.png').default}
+  alt="The Usage card: Claude Code at 34% of its 5-hour limit and 58% of its weekly one, whose chart says at this pace, it is full before the reset, and Codex at 12% and 21%"
+/>
+
+The foot of the sidebar shows the limit closest to its cap, for Claude Code and Codex. Click it for
+every limit, and click a limit to see whether it lasts until the reset at your pace. It uses none of the
+plan. See [How much of the plan is used](../agents.md#how-much-of-the-plan-is-used).
+
+## Pull requests as a stack
+
+<Shot
+  src={require('../../../../assets/images/guide/pull-requests-stack@2x.png').default}
+  alt="The PR tab with a stack of three pull requests on main: #217, a draft with a failed check, #214, expanded and marked as linked, and #212 at the bottom"
+/>
+
+Pull requests that sit on each other are [one card](../integrations/pull-requests.md#stacks), in the
+order they merge from the bottom up. A session also keeps the pull requests it opened from another
+branch, worktree or repository. You can [link one yourself](../integrations/pull-requests.md#linked-to-a-session)
+by its URL.
+
+## Also in 0.59
+
+- **The update button and the zoom moved** from the sidebar to the bottom of the file panel.
+- **A merged pull request is purple**, and one dot on the tab says how it stands.
+- **A copied error report says more**: where in the code it happened, and what the app was doing.
+- **The panel follows an agent into its worktree** in more cases, Codex included.

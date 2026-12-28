@@ -72,6 +72,24 @@ function session(
 	};
 }
 
+type AgentUsage = Exclude<NonNullable<TestFixture['usage']>[string], string>;
+
+/** A plan with room left, for the strip at the foot of the sidebar (F36). */
+function plan(session: number, week: number): AgentUsage {
+	return {
+		state: 'limits',
+		limits: [
+			{
+				windowMinutes: 300,
+				scope: null,
+				percent: session,
+				resetsAt: Date.now() + 2 * HOUR + 10 * MIN,
+			},
+			{ windowMinutes: 10080, scope: null, percent: week, resetsAt: Date.now() + 2.5 * DAY },
+		],
+	};
+}
+
 export function world(): TestFixture & {
 	projects: Project[];
 	sessionsByProject: Record<string, SessionSummary[]>;
@@ -112,6 +130,18 @@ export function world(): TestFixture & {
 				children: [row(homelab), row(recipes)],
 			},
 		],
+		// The two defaults an install with both agents has.
+		profiles: (['claude', 'codex'] as const).map((agent) => ({
+			id: `profile-${agent}`,
+			agent,
+			name: 'Default',
+			configDir: `/home/ada/.${agent}`,
+			isDefault: true,
+			isAppDefault: agent === 'claude',
+			missing: false,
+			createdAt: Date.now() - 60 * DAY,
+		})),
+		usage: { 'profile-claude': plan(34, 58), 'profile-codex': plan(12, 21) },
 		claudeCli: { installed: true, binaryPath: '/home/ada/.local/bin/claude', version: '2.1.4' },
 		codexCli: { installed: true, binaryPath: '/home/ada/.local/bin/codex', version: '0.44.0' },
 	};
