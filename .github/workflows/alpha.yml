@@ -13,8 +13,10 @@ name: Alpha
 #
 # Skipped, green, when there is nothing worth an 80MB download: the commit is
 # already an alpha, the push only moved specs/, apps/docs/ or prose since the
-# last alpha, or main still holds a version that has already shipped as stable
-# (a Quality run that finished after a promote's bump commit landed).
+# last alpha, main still holds a version that has already shipped as stable
+# (a Quality run that finished after a promote's bump commit landed), or main
+# has changed a workflow since the commit, which GitHub would then refuse to
+# tag (ADR-0122).
 
 on:
   workflow_run:
@@ -84,6 +86,17 @@ jobs:
           PREVIOUS="$(cli newest alpha)"
           if [ "$(cli touches-app "$PREVIOUS" "$SHA")" != "true" ]; then
             skip "nothing since $PREVIOUS touches the app (only specs/, apps/docs/ or *.md)."
+          fi
+
+          # A job cannot tag a commit whose workflows are not main's: GitHub
+          # answers 403 (ADR-0122). Main has then moved on since this commit,
+          # and the commit that moved it gets the next alpha.
+          # Asked of git and not of `cli`: this file is main's, and the
+          # scripts are the commit's, which may be older than this check.
+          git fetch --quiet origin main
+          MOVED="$(git diff --name-only "$SHA" origin/main -- .github/workflows)"
+          if [ -n "$MOVED" ]; then
+            skip "main has changed ${MOVED//$'\n'/, } since $SHA, so GitHub would refuse its tag; the alpha of that later commit carries this one."
           fi
 
           VERSION="$(cli next-alpha)"
