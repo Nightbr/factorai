@@ -654,6 +654,7 @@ test('@smoke a queue from the last run is held, and one from before a reload goe
 				agent: 'claude',
 				kind: 'agent',
 				clientKey: null,
+				modes: [2004],
 			},
 		],
 		chatQueues: [{ sessionId: session, terminalId: terminal, paused: null, cards }],

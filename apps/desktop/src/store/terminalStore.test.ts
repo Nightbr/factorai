@@ -16,6 +16,7 @@ function dto(sessionId: string, over: Partial<TerminalStatusDto> = {}): Terminal
 		clientKey: null,
 		cwd: '/tmp',
 		agent: 'claude',
+		modes: [],
 		...over,
 	};
 }

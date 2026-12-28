@@ -255,6 +255,7 @@ describe('adoptLive', () => {
 				clientKey: chip.panes[0].key,
 				cwd: '/repo',
 				agent: null,
+				modes: [],
 			},
 			// An agent's row carries no pane key, so it matches nothing here.
 			{
@@ -270,6 +271,7 @@ describe('adoptLive', () => {
 				clientKey: null,
 				cwd: '/repo',
 				agent: 'claude',
+				modes: [],
 			},
 		]);
 
