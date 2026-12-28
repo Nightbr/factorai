@@ -9,28 +9,58 @@ name: Triage
 # A violation gets one comment, and the same violation is not repeated while
 # its comment is still the latest word on it. Nothing is labelled, closed or
 # edited: issues have no checks to fail, and the comment is the whole effect.
+#
+# **Only the three kinds of label the rules read start a check.** An issue is
+# filed with four or five labels at once, and each one is an event. Every event
+# used to queue a run in the issue's group, where a newer run replaces the one
+# waiting: in the week of 2026-12-20, 138 of 293 runs ended cancelled that way.
+# A label the rules do not read (`feature`, `bug`, `needs-adr`) now gets a group
+# of its own and a skipped job, so it neither waits nor pushes a real check out
+# of the queue.
+#
+# `opened` is not listened to. An issue opened with labels sends `labeled` for
+# each of them, and one opened with none has nothing a rule could object to.
 
 on:
   issues:
-    types: [opened, labeled, unlabeled]
+    types: [labeled, unlabeled]
 
 permissions:
   issues: write
 
 concurrency:
-  group: triage-${{ github.event.issue.number }}
+  # The condition is the job's `if` below, written twice because `concurrency`
+  # cannot read a job's outputs. Change one and change the other.
+  group: >-
+    triage-${{ github.event.issue.number }}-${{
+    (startsWith(github.event.label.name, 'size:') ||
+    startsWith(github.event.label.name, 'area:') ||
+    github.event.label.name == 'good first issue')
+    && 'labels' || github.run_id }}
   cancel-in-progress: false
 
 jobs:
   size:
     name: Check the size label
+    if: >-
+      ${{ startsWith(github.event.label.name, 'size:') ||
+      startsWith(github.event.label.name, 'area:') ||
+      github.event.label.name == 'good first issue' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/github-script@v9
         with:
           script: |
-            const issue = context.payload.issue;
-            const names = issue.labels.map((l) => l.name);
+            // The labels as they are now, not as the event saw them. Several
+            // label events arrive in the same second, a run starts some seconds
+            // after its event, and the one that runs has to judge the issue
+            // that exists.
+            const { data: issue } = await github.rest.issues.get({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              issue_number: context.payload.issue.number,
+            });
+            const names = issue.labels.map((l) => (typeof l === 'string' ? l : l.name));
             const sizes = names.filter((n) => n.startsWith('size:'));
             const triaged = names.some((n) => n.startsWith('area:'));
             const firstIssue = names.includes('good first issue');
