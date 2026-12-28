@@ -44,6 +44,7 @@ pub mod shell_path;
 pub mod shell_words;
 pub mod skills;
 pub mod sops;
+pub mod term_modes;
 pub mod terminal;
 pub mod terminal_output;
 pub mod trackers;

@@ -220,6 +220,7 @@ test('@smoke WSL reconnect only acknowledges output for the new window', async (
 				promptReady: false,
 				lastActivity: Date.now(),
 				cwd: '/home/alice/code/foo',
+				modes: [],
 			},
 		],
 	});

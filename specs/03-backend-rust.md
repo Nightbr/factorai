@@ -47,6 +47,7 @@ services/
   watcher.rs          # notify-rs wrapper, debounced channel
   terminal.rs         # TerminalManager — owns PTYs
   osc_title.rs        # session status out of the terminal title (ADR-0015)
+  term_modes.rs       # the input modes a program turned on, for a reload (ADR-0120)
   jsonl.rs            # streaming parser for session events
   shell_words.rs      # where a path starts in a shell command, and what the
                       #   shell would read there (F21)
@@ -491,8 +492,10 @@ check_claude_cli() -> ClaudeCliStatus
 // reaches the renderer.
 app_quit_confirmed() -> ()
 // TerminalStatusDto = { id, sessionId, projectId, status, attention, signal,
-//   promptReady, lastActivity, kind, clientKey, cwd, agent }. Shells have a
-//   null sessionId.
+//   promptReady, lastActivity, kind, clientKey, cwd, agent, modes }. Shells
+//   have a null sessionId.
+// modes is the input modes the program has on, such as mouse reports, in the
+// order to set them, for the xterm a reload builds (ADR-0120).
 // attention is permission | question | auth | input | null (ADR-0082).
 // signal is idle | done | error | action_required | null (F28, ADR-0084).
 // action_required is a Codex title with no report, and F31's request (ADR-0097).

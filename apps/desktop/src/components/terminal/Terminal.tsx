@@ -616,10 +616,14 @@ export function attachStream(
 	const { term } = entry;
 	const existing = entry.terminalId();
 	const id = existing ?? newTerminalId(kind);
-	// Both CLIs ask for bracketed paste once, as they start. An xterm made for one
-	// that already runs missed it, and Chat and a paste in Terminal need it
-	// (ADR-0116). Rust alone decides when the prompt is ready.
-	if (existing && kind === 'agent') term.write('\x1b[?2004h');
+	// A program asks for the mouse and for bracketed paste once, as it starts. An
+	// xterm made for one that already runs missed that, and without it every click
+	// was lost and Chat could not paste (ADR-0120).
+	const modes = existing && modesAtReload.get(existing);
+	if (modes) {
+		modesAtReload.delete(existing);
+		term.write(modes.map((mode) => `\x1b[?${mode}h`).join(''));
+	}
 	const focus = () => {
 		void cmd.terminalOutputFocus(id);
 	};
@@ -751,10 +755,16 @@ function getRoutinePane(): HTMLDivElement {
 	return pane;
 }
 
+/** The modes each PTY had on when this renderer found it running, until its
+ * xterm takes them (ADR-0120). A later change is in the output, and the first
+ * output is what builds an xterm nobody has opened, so these are never stale. */
+const modesAtReload = new Map<string, number[]>();
+
 /** A reload loses the hosts, including tabless routines and folded shells.
  * Recreate a consumer on first output without opening a tab (ADR-0086). */
 export function restoreTerminalOutput(live: TerminalStatusDto[]): void {
 	const byId = new Map(live.map((terminal) => [terminal.id, terminal]));
+	for (const { id, modes } of live) modesAtReload.set(id, modes);
 	terminalDelivery.restore([...byId.keys()], (id) => {
 		const terminal = byId.get(id);
 		const key = terminal?.sessionId ?? terminal?.clientKey;

@@ -51,6 +51,7 @@ test('@smoke reload binds the live PTY and Codex adoption keeps the same xterm',
 				promptReady: false,
 				lastActivity: Date.now(),
 				cwd: '/home/alice/code/foo',
+				modes: [],
 			},
 		],
 	});
@@ -105,6 +106,7 @@ test('@smoke a tabless terminal drains on reload before its first visit', async 
 				promptReady: false,
 				lastActivity: Date.now(),
 				cwd: '/home/alice/code/foo',
+				modes: [],
 			},
 		],
 	});
@@ -161,3 +163,66 @@ test('@smoke a tabless terminal drains on reload before its first visit', async 
 		),
 	).toBe(false);
 });
+
+/**
+ * A program asks for the mouse once, as it starts. The xterm a reload builds
+ * never heard it, so every click in a running Claude Code was lost while the
+ * keyboard still worked (ADR-0120).
+ */
+for (const { kind, modes, clicks } of [
+	{ kind: 'still reads the mouse', modes: [2004, 1004, 1049, 1003, 1006], clicks: true },
+	{ kind: 'never asked for the mouse', modes: [2004], clicks: false },
+]) {
+	test(`@smoke after a reload a click reaches the program only if it ${kind}`, async ({ page }) => {
+		const id = 'live-pty';
+		await installMockBridge(page, {
+			...fixtureOneProjectOneSession(),
+			liveTerminals: [
+				{
+					id,
+					sessionId,
+					projectId: FOO_ID,
+					kind: 'agent',
+					agent: 'claude',
+					status: 'waiting_input',
+					clientKey: null,
+					attention: 'question',
+					signal: null,
+					promptReady: false,
+					lastActivity: Date.now(),
+					cwd: '/home/alice/code/foo',
+					modes,
+				},
+			],
+		});
+		await page.goto(url);
+		const answer = page.locator('.xterm:visible .xterm-rows span', { hasText: '2. Banana' });
+		await page.waitForFunction(() =>
+			window.__FACTORAI_TEST_CALLS__?.some((c) => c.name === 'terminal_output_resume'),
+		);
+		await expect(page.locator('.xterm:visible')).toBeVisible();
+		await page.evaluate(
+			(id) =>
+				window.__FACTORAI_EMIT__?.('terminal:data', {
+					id,
+					bytesB64: btoa('\x1b[2J\x1b[5;1H2. Banana'),
+				}),
+			id,
+		);
+		await answer.click({ position: { x: 4, y: 4 } });
+		await page.keyboard.type('x');
+
+		const written = () =>
+			page.evaluate(() =>
+				(window.__FACTORAI_TEST_CALLS__ ?? [])
+					.filter((c) => c.name === 'terminal_write')
+					.map((c) => String(c.args?.data ?? ''))
+					.join(''),
+			);
+		// The key comes after the click, so once it is here the click would be too.
+		await expect.poll(written).toContain('x');
+		const press = '\x1b[<0;1;5M\x1b[<0;1;5m';
+		if (clicks) expect(await written()).toContain(press);
+		else expect(await written()).toBe('x');
+	});
+}
