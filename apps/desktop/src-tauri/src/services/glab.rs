@@ -677,8 +677,6 @@ fn merge_status(raw: &str) -> MergeStatus {
 
 #[cfg(test)]
 mod tests {
-	#[cfg(unix)]
-	use std::os::unix::fs::PermissionsExt;
 	use std::path::PathBuf;
 
 	use super::*;
@@ -816,8 +814,7 @@ mod tests {
 			auth = fixture("glab-auth-status.json").display(),
 			log = log.display(),
 		);
-		std::fs::write(&p, script).unwrap();
-		std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+		crate::test_support::write_script(&p, &script);
 		p
 	}
 

@@ -7,6 +7,8 @@ pub mod services;
 pub mod state;
 #[cfg(feature = "terminal-bench")]
 mod terminal_bench;
+#[cfg(all(test, unix))]
+mod test_support;
 
 use std::path::PathBuf;
 use std::sync::Arc;

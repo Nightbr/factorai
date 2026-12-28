@@ -5,7 +5,9 @@
 // The fake CLI is an executable POSIX shell script.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt as _;
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::path::{Path, PathBuf};
 
 use factorai_lib::db::Db;
@@ -33,8 +35,7 @@ fn fake_gh(dir: &Path) -> PathBuf {
 		 esac ;;\nesac\n",
 		dir.display()
 	);
-	std::fs::write(&bin, script).expect("script");
-	std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+	test_support::write_script(&bin, &script);
 	bin
 }
 

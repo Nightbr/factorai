@@ -246,8 +246,7 @@ mod tests {
 	/// these tests assertions about the machine they run on.
 	fn fake_shell(dir: &Path, body: &str) -> PathBuf {
 		let p = dir.join("fake-shell");
-		std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-		std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+		crate::test_support::write_script(&p, &format!("#!/bin/sh\n{body}\n"));
 		p
 	}
 

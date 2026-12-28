@@ -353,47 +353,13 @@ fn is_version_like(s: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-	#[cfg(unix)]
-	use std::os::unix::fs::PermissionsExt;
-
 	use super::*;
 
 	#[cfg(unix)]
 	fn fake_claude(dir: &Path, body: &str) -> PathBuf {
 		let p = dir.join("claude");
-		std::fs::write(&p, format!("#!/bin/sh\n{body}\n")).unwrap();
-		std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
-		wait_until_executable(&p);
+		crate::test_support::write_script(&p, &format!("#!/bin/sh\n{body}\n"));
 		p
-	}
-
-	/// Tests run in parallel threads, and a thread that forks while this one
-	/// still holds the script open for writing hands that descriptor to its
-	/// child until the child execs. Executing the script inside that window
-	/// fails with ETXTBSY, which `version_for` reports as `None`, so a test
-	/// would fail for a reason that has nothing to do with the probe. Once one
-	/// exec succeeds no writer is left, and the test proper can run.
-	#[cfg(unix)]
-	fn wait_until_executable(bin: &Path) {
-		for _ in 0..100 {
-			match Command::new(bin)
-				.stdin(Stdio::null())
-				.stdout(Stdio::null())
-				.stderr(Stdio::null())
-				.spawn()
-			{
-				Ok(mut child) => {
-					let _ = child.kill();
-					let _ = child.wait();
-					return;
-				}
-				Err(e) if e.kind() == std::io::ErrorKind::ExecutableFileBusy => {
-					std::thread::sleep(Duration::from_millis(10));
-				}
-				Err(e) => panic!("cannot run {}: {e}", bin.display()),
-			}
-		}
-		panic!("{} stayed busy for a second", bin.display());
 	}
 
 	#[cfg(unix)]

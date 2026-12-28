@@ -5,7 +5,9 @@
 // The fake CLIs are executable POSIX shell scripts.
 #![cfg(unix)]
 
-use std::os::unix::fs::PermissionsExt as _;
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::sync::Arc;
 
 use factorai_lib::db::Db;
@@ -41,8 +43,7 @@ impl World {
 			);
 			std::fs::write(home.join("auth.json"), r#"{"hosts":{}}"#).expect("write");
 			let bin = home.join("cli");
-			std::fs::write(&bin, script).expect("script");
-			std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+			test_support::write_script(&bin, &script);
 			let bin = bin.to_string_lossy().into_owned();
 			world.db.with(|conn| settings::set(conn, key, Some(&bin))).expect("set");
 			world.answers(cli, 1, "", "nobody told the script what to say");
