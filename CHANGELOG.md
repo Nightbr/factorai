@@ -5,6 +5,55 @@ release adds (ADR-0064); alphas are listed only on their GitHub prereleases.
 
 Releases before 0.49.0 are on [GitHub](https://github.com/Nightbr/factorai/releases).
 
+## 0.59.0 — 2026-12-28
+
+factorai 0.59 adds Chat, a second view of the same live session, shows how much of each agent's plan is used, and draws pull requests that sit on each other as one stack.
+
+The highlights, with pictures: [What's new in 0.59](https://factorai.build/docs/releases/v0-59).
+
+### Features
+
+- link a pull request to a session from its transcript, by hand or by the agent (#222)
+- switch between chat and terminal in Claude Code and Codex sessions (#212)
+- dictate a message in Chat (#223)
+- arrows move between questions in Chat (#230)
+- complete skill names in Chat by typing / (#226)
+- your message in Chat is a bubble at the right, with its copy and time on hover (#243)
+- Chat can use the full width of the session, with a Chat width setting (#244)
+- Chat says how long a turn took and folds it to its answer (#247)
+- move the update badge and zoom to the right panel's footer (#238)
+- show how much of each agent's plan is used, at the foot of the sidebar (#248)
+- see a limit's usage over time, and whether it lasts until the reset (#256)
+- show usage as a circle around each agent's logo (#262)
+- Chat queues the messages you send while the agent is busy (#260)
+- a copied error report has the stack, and what the app was doing (#268)
+- pull requests that sit on each other show as one stack (#265)
+- attach any file to a Chat message, also from outside the project (#272)
+
+### Fixes
+
+- a merged pull request is purple, and one dot on the panel tab says how it stands (#211)
+- the panel follows a worktree an agent reaches through ~/ or $HOME/ (#216)
+- the panel follows a worktree whose path has a space in it (#218)
+- a worktree reached through a symlink links its branch's issue to the session (#219)
+- renaming a profile in Settings works, and Escape cancels only the rename (#221)
+- the panel follows a Codex session into the worktree it works in (#220)
+- Chat no longer shows Claude Code's own messages as if you typed them (#224)
+- Chat shows when a background task ends while Claude Code is working (#228)
+- Chat shows the images a tool returned (#229)
+- Chat shows a question Claude Code has not saved yet (#227)
+- Chat shows the images you sent and accepts a pasted one (#234)
+- Terminal fits its pane after a resize in Chat (#236)
+- macOS releases build again (#237)
+- Chat keeps the conversation in one timeline (#235)
+- a select marks its chosen option at the end of the row (#240)
+- Chat drops the Open Terminal button above the composer (#239)
+- a shortcut's reset and unbind sit left of its chord, so every chord ends on the same edge (#242)
+- Chat sends while a background script, agent or server still runs (#245)
+- choosing Chat with Enter leaves no line break in the message (#264)
+- a resize the browser puts off to the next frame no longer shows as "Unexpected error" (#269)
+- clicks in a running session still work after the window reloads (#273)
+
 ## 0.58.0 — 2026-12-22
 
 factorai runs natively on Windows, pull requests and issues from GitHub, GitLab and Linear sit beside the session, and unread replies are marked.
