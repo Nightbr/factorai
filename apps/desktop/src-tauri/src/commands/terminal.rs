@@ -135,7 +135,7 @@ pub async fn send_chat(
 	id: String,
 	session_id: String,
 	text: String,
-	mentions: Vec<crate::services::ide::protocol::Mention>,
+	mentions: Vec<crate::services::chat::ChatMention>,
 ) -> AppResult<()> {
 	let terminals = state.terminals.clone();
 	off_main(move || terminals.send_chat(&id, &session_id, &text, &mentions)).await

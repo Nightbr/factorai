@@ -226,7 +226,7 @@ export function ChatComposer({ sessionId, session, agent, root }: Props) {
 							className="gap-1.5 px-1.5 text-xs"
 							disabled={!root || draft.pending}
 							onClick={() => void pick()}
-							title="Attach project files or local images (PNG, JPEG or WebP up to 8 MiB each)"
+							title="Attach files from anywhere on this computer"
 						>
 							<Paperclip />
 							Attach

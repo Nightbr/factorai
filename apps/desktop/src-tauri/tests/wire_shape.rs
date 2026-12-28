@@ -312,15 +312,10 @@ fn a_skill_matches_the_typescript_type() {
 /// `ChatQueue`, with its two enums, as `chat:queue` carries it (ADR-0116).
 #[test]
 fn a_chat_queue_matches_the_typescript_type() {
-	use factorai_lib::services::chat_queue::{
-		CardState, ChatQueue, QueuePause, QueuedCard, QueuedMention,
-	};
-	let mention = QueuedMention {
-		path: "/tmp/a.png".into(),
-		line_start: None,
-		line_end: None,
-		external_image: true,
-	};
+	use factorai_lib::services::chat::ChatMention;
+	use factorai_lib::services::chat_queue::{CardState, ChatQueue, QueuePause, QueuedCard};
+	let mention =
+		ChatMention { path: "/tmp/a.png".into(), line_start: None, line_end: None, external: true };
 	let queue = ChatQueue {
 		session_id: "s".into(),
 		terminal_id: Some("pty".into()),
@@ -342,7 +337,7 @@ fn a_chat_queue_matches_the_typescript_type() {
 			"cards": [{
 				"id": "c",
 				"text": "Look",
-				"mentions": [{ "path": "/tmp/a.png", "externalImage": true }],
+				"mentions": [{ "path": "/tmp/a.png", "external": true }],
 				"state": "sending",
 				"error": null,
 			}],

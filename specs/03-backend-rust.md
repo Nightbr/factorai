@@ -398,8 +398,10 @@ terminal_write(id: TerminalId, data: String) -> ()
 // before writing a single bracketed paste and submit. Recheck identity,
 // shutdown, prompt status and unsubmitted terminal input at the writer.
 // Ready is promptReady below: one rule for the composer and the writer.
-// No automatic retry.
-send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<Mention>) -> ()
+// No automatic retry. ChatMention is { path, line_start?, line_end?, external? }.
+// external skips the checkout scope for what the human chose in the native
+// picker or dropped, and is sent by its full path (ADR-0121).
+send_chat(id: TerminalId, session_id: String, text: String, mentions: Vec<ChatMention>) -> ()
 // F3, ADR-0107. What the session's own CLI says it can run: { name,
 // description, argument_hint?, aliases, source }. Starts a short-lived process
 // in the session's folder and profile. Rejects unless the agent is live and has
@@ -436,7 +438,7 @@ chat_image_input(session_id: String, observed: TerminalOutputAck, batch: ChatIma
 // `sending` then belonged to the one before it and becomes `failed`.
 chat_queues() -> Vec<ChatQueue>
 // queue_chat rejects what send_chat or chat_image_input would refuse.
-queue_chat(id: TerminalId, text: String, mentions: Vec<QueuedMention>) -> ()
+queue_chat(id: TerminalId, text: String, mentions: Vec<ChatMention>) -> ()
 // Before any byte. Rejects unless the card is there and none is being sent.
 // Without by_hand also unless it is first, `waiting`, and the queue is not
 // paused and belongs to this terminal.

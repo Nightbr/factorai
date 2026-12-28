@@ -62,6 +62,18 @@ describe('session chat drafts (F3)', () => {
 		expect(state().drafts.s.mentions).toHaveLength(2);
 	});
 
+	it('keeps lines of a file chosen outside the checkout attachable, and no other file', () => {
+		const path = '/home/alice/Downloads/a.csv';
+		const lines = { lineStart: 1, lineEnd: 3 };
+		state().attach('s', [{ path, external: true }]);
+		state().attach('s', [{ path, ...lines }, { path: '/repo/b.ts' }]);
+		expect(state().drafts.s.mentions).toEqual([
+			{ path, external: true },
+			{ path, ...lines, external: true },
+			{ path: '/repo/b.ts' },
+		]);
+	});
+
 	it('counts distinct image files and rejects the whole batch when it exceeds four', () => {
 		const paths = ['a.png', 'b.Jpg', 'c.WEBP', 'd.jpeg', 'a.png', 'doc.md'];
 		state().attach(
@@ -70,7 +82,7 @@ describe('session chat drafts (F3)', () => {
 		);
 		expect(state().drafts.s.mentions).toHaveLength(5);
 		expect(() =>
-			state().attach('s', [{ path: 'extra.ts' }, { path: '/tmp/image.png', externalImage: true }]),
+			state().attach('s', [{ path: 'extra.ts' }, { path: '/tmp/image.png', external: true }]),
 		).toThrow('four images');
 		expect(state().drafts.s.mentions).toHaveLength(5);
 	});

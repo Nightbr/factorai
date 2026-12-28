@@ -811,30 +811,39 @@ test('@smoke Chat previews, deduplicates and removes references before sending o
 	]);
 });
 
-test('@smoke out-of-project picks and rejected sends preserve the draft without retry', async ({
+test('@smoke picks from outside the project are labelled, and a rejected send keeps the draft', async ({
 	page,
 }) => {
 	await start(page);
 	await status(page);
 	const field = page.getByRole('textbox', { name: 'Message' });
-	await field.fill('Check these two files');
+	await field.fill('Check these files');
 	const attach = page.getByRole('button', { name: 'Attach', exact: true });
 	await attach.click();
 	await page.evaluate(() => {
 		if (window.__FACTORAI_TEST__) {
-			window.__FACTORAI_TEST__.filePick = ['/home/alice/private.txt'];
+			window.__FACTORAI_TEST__.filePick = ['/home/alice/Downloads/bank statement.csv'];
 			window.__FACTORAI_TEST__.chatFailure = 'The terminal changed.';
 		}
 	});
 	await attach.click();
-	await expect(page.getByText('Choose files inside the current checkout.')).toBeVisible();
+	const files = page.getByRole('list', { name: 'Attached references' }).getByRole('listitem');
+	await expect(files.nth(2)).toContainText('bank statement.csv');
+	await expect(files.nth(2)).toContainText('Outside project');
+	await expect(files.nth(0)).not.toContainText('Outside project');
 	await field.press('Enter');
 	await expect(page.getByText('The terminal changed.')).toBeVisible();
-	await expect(field).toHaveValue('Check these two files');
-	await expect(
-		page.getByRole('list', { name: 'Attached references' }).getByRole('listitem'),
-	).toHaveCount(2);
-	expect(await calls(page, 'send_chat')).toHaveLength(1);
+	await expect(field).toHaveValue('Check these files');
+	await expect(files).toHaveCount(3);
+	expect(await calls(page, 'send_chat')).toEqual([
+		expect.objectContaining({
+			mentions: [
+				{ path: `${root}/Cargo.toml` },
+				{ path: `${root}/README.md` },
+				{ path: '/home/alice/Downloads/bank statement.csv', external: true },
+			],
+		}),
+	]);
 });
 
 test('@smoke Chat accepts a tree selection by pointer or Alt+Enter without opening files', async ({
@@ -887,12 +896,35 @@ test('@smoke native drops target the composer and reject mixed batches atomicall
 	await start(page);
 	const files = page.getByRole('list', { name: 'Attached references' });
 	await dropFiles(page, [`${root}/Cargo.toml`], false);
-	await dropFiles(page, [`${root}/README.md`, `${root}-other/src`]);
-	await expect(page.getByText('Choose files inside the current checkout.')).toBeVisible();
+	await dropFiles(page, [`${root}/README.md`, `${root}/../secret`]);
+	await expect(page.getByText(`Cannot attach ${root}/../secret`)).toBeVisible();
 	await expect(files).toHaveCount(0);
-	await dropFiles(page, [`${root}/README.md`]);
-	await expect(files.getByRole('listitem')).toHaveCount(1);
+	await dropFiles(page, [`${root}/README.md`, `${root}-other/src`]);
+	await expect(files.getByRole('listitem')).toHaveCount(2);
+	await expect(files.getByRole('listitem').nth(1)).toContainText('src· Outside project');
 	expect(await calls(page, 'send_chat')).toHaveLength(0);
+});
+
+test('@smoke a file from outside the project previews, and its sent path does not open', async ({
+	page,
+}) => {
+	const data = fixture();
+	const manifest = data.files?.[`${root}/Cargo.toml`];
+	if (!manifest || !data.files) throw new Error('Missing fixture file');
+	const path = '/home/alice/Downloads/bank statement.csv';
+	data.files[path] = { ...manifest, path };
+	data.chatPages[session].rows = [row('1', 'user', `Read these\n@README.md\n@"${path}"`)];
+	await installMockBridge(page, data);
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await showView(page, 'Chat');
+	const chat = page.getByRole('region', { name: 'Conversation' });
+	await expect(chat.getByRole('button', { name: '@README.md' })).toBeVisible();
+	await expect(chat.getByText(`@"${path}"`)).toBeVisible();
+	await expect(chat.getByRole('button', { name: 'bank statement.csv' })).toHaveCount(0);
+	await dropFiles(page, [path]);
+	const files = page.getByRole('list', { name: 'Attached references' });
+	await files.getByRole('button', { name: /^bank statement\.csv/ }).click();
+	await expect(page.getByTestId('file-viewer')).toContainText('name = "foo"');
 });
 
 async function imagePrompt(page: Page, line: string, through: number) {

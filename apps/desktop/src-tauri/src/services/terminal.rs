@@ -40,8 +40,8 @@ use crate::error::{AppError, AppResult};
 use crate::models::{Profile, Tracker};
 use crate::services::agent_cli::find_agent_binary;
 use crate::services::agent_tools::{self, AgentTools, AgentToolsServer};
-use crate::services::chat::ChatImageBatch;
-use crate::services::chat_queue::{ChatQueues, QueuePause, QueuedMention};
+use crate::services::chat::{ChatImageBatch, ChatMention};
+use crate::services::chat_queue::{ChatQueues, QueuePause};
 use crate::services::cli_question::Questions;
 use crate::services::ide::protocol::{self, Mcp, Mention};
 use crate::services::ide::scope;
@@ -2122,7 +2122,7 @@ impl TerminalManager {
 	}
 
 	/// Whether this message could be sent here at a ready prompt (ADR-0116).
-	pub fn check_chat(&self, id: &str, text: &str, items: &[QueuedMention]) -> AppResult<()> {
+	pub fn check_chat(&self, id: &str, text: &str, items: &[ChatMention]) -> AppResult<()> {
 		let session = self.agent_session(id)?;
 		super::chat::check(&self.chat_handle(id, &session)?.cwd, text, items)
 	}
@@ -2132,7 +2132,7 @@ impl TerminalManager {
 		id: &str,
 		session_id: &str,
 		text: &str,
-		mentions: &[Mention],
+		mentions: &[ChatMention],
 	) -> AppResult<()> {
 		let handle = self.chat_handle(id, session_id)?;
 		let data = super::chat::prompt(&handle.cwd, text, mentions)?;

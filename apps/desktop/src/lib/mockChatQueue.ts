@@ -1,4 +1,4 @@
-import type { ChatQueue, QueuedMention } from '@factorai/types';
+import type { ChatQueue, ChatMention } from '@factorai/types';
 
 /** The part of a test fixture the queue lives in. */
 interface QueueFixture {
@@ -43,7 +43,7 @@ export function mockChatQueue(
 			queue.cards.push({
 				id: `card-${++cards}`,
 				text: String(args.text),
-				mentions: args.mentions as QueuedMention[],
+				mentions: args.mentions as ChatMention[],
 				state: 'waiting',
 				error: null,
 			});

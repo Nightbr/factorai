@@ -1,5 +1,6 @@
+import type { ChatMention } from '@factorai/types';
 import { create } from 'zustand';
-import { type ChatAttachment, type ImageTarget, isChatImage } from '@lib/chatImages';
+import { type ImageTarget, isChatImage } from '@lib/chatImages';
 import { writeMessage } from '@lib/chatPrompt';
 import { reasonOf } from '@lib/errors';
 import { samePath } from '@lib/paths';
@@ -7,7 +8,7 @@ import { cmd } from '@lib/tauri';
 
 export interface Draft {
 	text: string;
-	mentions: ChatAttachment[];
+	mentions: ChatMention[];
 	pending?: boolean;
 	/** While pending: on its way to the queue and not to the terminal. */
 	queueing?: boolean;
@@ -21,7 +22,7 @@ interface ChatState {
 	drafts: Record<string, Draft>;
 	show: (id: string, value: boolean) => void;
 	edit: (id: string, patch: Partial<Draft>) => void;
-	attach: (id: string, additions: ChatAttachment[]) => void;
+	attach: (id: string, additions: ChatMention[]) => void;
 	send: (id: string, terminal: string, target?: ImageTarget) => Promise<void>;
 	/** Leave the message for the next ready prompt (ADR-0116). */
 	queue: (id: string, terminal: string) => Promise<void>;
@@ -42,7 +43,11 @@ export const useChatStore = create<ChatState>((set, get) => ({
 		const draft = get().drafts[id] ?? emptyDraft;
 		if (draft.pending) throw new Error('Wait for the current message to finish sending.');
 		const mentions = [...draft.mentions];
-		for (const item of additions) {
+		for (const added of additions) {
+			// Lines of a file the human already chose outside the checkout.
+			const external =
+				added.external || mentions.some((m) => m.external && samePath(m.path, added.path));
+			const item = external ? { ...added, external } : added;
 			if (
 				!mentions.some(
 					(m) =>

@@ -1,14 +1,9 @@
-import type { ChatImageBatch, Mention } from '@factorai/types';
+import type { ChatImageBatch, ChatMention } from '@factorai/types';
 import type { Terminal } from '@xterm/xterm';
 import { afterRedraw } from './chatTerminal';
 import { cmd, terminalDelivery } from './tauri';
 
-export interface ChatAttachment extends Mention {
-	/** Only native file selection can grant this exception to checkout scope (ADR-0104). */
-	externalImage?: boolean;
-}
-
-export function isChatImage(item: ChatAttachment) {
+export function isChatImage(item: ChatMention) {
 	return !item.lineStart && !item.lineEnd && /\.(png|jpe?g|webp)$/i.test(item.path);
 }
 
@@ -35,13 +30,13 @@ function showsImages(term: Terminal, count: number) {
 export async function sendImages(
 	sessionId: string,
 	terminalId: string,
-	draft: { text: string; mentions: ChatAttachment[] },
+	draft: { text: string; mentions: ChatMention[] },
 	target: ImageTarget,
 ) {
 	const { term, signal, isReady } = target;
-	const images = draft.mentions.filter(isChatImage).map(({ path, externalImage }) => ({
+	const images = draft.mentions.filter(isChatImage).map(({ path, external }) => ({
 		path,
-		external: !!externalImage,
+		external: !!external,
 	}));
 	const mentions = draft.mentions.filter((item) => !isChatImage(item));
 	const turn: Omit<ChatImageBatch, 'staged'> = { images, text: draft.text, mentions };
