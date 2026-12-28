@@ -359,6 +359,9 @@ export interface TerminalStatusDto {
 	cwd: string;
 	/** Which agent runs in it (F30); null for a shell. */
 	agent: AgentId | null;
+	/** The input modes the program has on, such as mouse reports, in the order
+	 *  to set them. The xterm a reload builds never heard them (ADR-0120). */
+	modes: number[];
 }
 
 /**

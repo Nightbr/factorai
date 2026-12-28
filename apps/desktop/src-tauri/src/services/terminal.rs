@@ -54,6 +54,7 @@ use crate::services::osc_status::{
 use crate::services::proc_tree::{self, Background};
 use crate::services::pull_request_links;
 use crate::services::skills::{self, Skill};
+use crate::services::term_modes::ModeTracker;
 use crate::services::terminal_output::OutputWindow;
 use crate::services::usage::{self, AgentUsage};
 
@@ -204,6 +205,9 @@ pub struct TerminalStatusDto {
 	/// Which agent runs in it — `claude`, `codex` — and `None` for a shell
 	/// (F30). What the session header's agent mark reads after a reload.
 	pub agent: Option<String>,
+	/// The input modes the program has on, such as mouse reports, in the order
+	/// to set them. The xterm a reload builds never heard them (ADR-0120).
+	pub modes: Vec<u16>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -654,6 +658,8 @@ struct TerminalHandle {
 	/// Set by [`TerminalManager::kill`] before it signals, and read by the
 	/// waiter when it reports the exit. See `TerminalExitEvent::killed`.
 	killed: AtomicBool,
+	/// What `ModeTracker` last read, for `list` (ADR-0120).
+	modes: Mutex<Vec<u16>>,
 	last_activity: AtomicI64,
 	/// The directory this session runs in, and the root every IDE-bridge path is
 	/// checked against. Kept on the handle because the bridge's scope has to
@@ -1283,6 +1289,7 @@ impl TerminalManager {
 					client_key: h.client_key.clone(),
 					cwd: h.cwd.to_string_lossy().into_owned(),
 					agent: h.agent.map(|a| a.id.to_string()),
+					modes: h.modes.lock().clone(),
 				}
 			})
 			.collect()
@@ -2036,6 +2043,7 @@ impl TerminalManager {
 			servers: Mutex::new(proc_tree::Servers::default()),
 			activity: Mutex::new(Activity::default()),
 			killed: AtomicBool::new(false),
+			modes: Mutex::new(Vec::new()),
 			last_activity: AtomicI64::new(now_ms()),
 			cwd: cwd_path.clone(),
 			ide,
@@ -2396,6 +2404,7 @@ fn spawn_reader(
 			// anyway: a read boundary can fall inside an escape sequence.
 			let mut claude = ClaudeStatus::default();
 			let mut codex_status = CodexStatus::default();
+			let mut modes = ModeTracker::default();
 			let started = Instant::now();
 			let capability = handle.agent.and_then(|a| a.status);
 			drop(handle);
@@ -2407,6 +2416,11 @@ fn spawn_reader(
 						crate::terminal_bench::replay::read(&id_r, &tmp[..n]);
 						let Some(handle_r) = owner.upgrade() else { break };
 						handle_r.last_activity.store(now_ms(), Ordering::Relaxed);
+						// Before the bytes are buffered, so a snapshot is never
+						// behind what a renderer has confirmed (ADR-0120).
+						if let Some(on) = modes.push(&tmp[..n]) {
+							*handle_r.modes.lock() = on.to_vec();
+						}
 						match capability {
 							Some(agents::Status::Codex) => {
 								let read = codex_status.push(&tmp[..n]);
@@ -3651,6 +3665,34 @@ mod tests {
 		// A freshly spawned session counts as working, so quitting on top of one
 		// still asks.
 		assert_eq!(mgr.working_count(), 1);
+		let _ = mgr.kill(&id);
+	}
+
+	/// `term_modes` covers the parse. This covers the wiring, a shell included:
+	/// a program in the footer loses its mouse on a reload too (ADR-0120).
+	#[test]
+	#[cfg(unix)]
+	fn list_reports_the_input_modes_a_real_child_turned_on() {
+		let (mgr, _data, _exit) = make_manager();
+		let id = mgr
+			.spawn_with_argv(
+				opts(80, 24),
+				Some(vec![
+					"/bin/sh".into(),
+					"-c".into(),
+					"printf '\\033[?2004h\\033[?1003h\\033[?1006h'; sleep 30".into(),
+				]),
+			)
+			.unwrap();
+		let mut modes = Vec::new();
+		for _ in 0..100 {
+			modes = mgr.list()[0].modes.clone();
+			if modes.len() == 3 {
+				break;
+			}
+			std::thread::sleep(Duration::from_millis(20));
+		}
+		assert_eq!(modes, [2004, 1003, 1006]);
 		let _ = mgr.kill(&id);
 	}
 

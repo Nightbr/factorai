@@ -518,7 +518,9 @@ each for 30 seconds. On overflow or timeout show the launch error and
 allow a fresh attempt. Release failed or disposed routes, and stop a
 newly spawned PTY that answers after its owner has gone. Ignore output
 for unknown IDs, including during a renderer reload. Reattach to live
-PTYs without replaying acknowledged history.
+PTYs without replaying acknowledged history. Set the modes of the live
+snapshot on the fresh xterm before its first byte, so that clicks and pastes
+still reach the program (ADR-0120).
 
 **Backpressure (ADR-0086).** Batch the latest cumulative offset per PTY
 after xterm's write callback. Send after 8 ms and retry unconfirmed batches

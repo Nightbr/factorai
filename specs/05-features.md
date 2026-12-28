@@ -1382,6 +1382,12 @@ click, a plain click on a link included, still goes to the program. "On a
 link" comes from the `hover` / `leave` callbacks of all three link paths:
 regex URLs, OSC 8 and F19's file paths.
 
+**A click still reaches the program after the window reloads.** A program asks
+for the mouse once, as it starts, and the xterm that heard it goes with the
+renderer. Rust remembers which modes are on and the new xterm is given them
+(ADR-0120). Before that, a session that survived a reload took keys and ignored
+every click, on a question or a permission prompt too.
+
 **Leaving `linkHandler` unset was a crash, not a gap.** xterm's own default for
 OSC 8 calls `window.confirm` — and `tauri-plugin-dialog`'s injected init script
 unconditionally replaces `window.confirm` with
