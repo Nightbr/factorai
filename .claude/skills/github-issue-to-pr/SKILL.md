@@ -332,11 +332,13 @@ is green on the last pushed commit.
 
 ```bash
 gh pr ready <n>
-gh pr checks <n> --watch
+gh pr checks <n> --watch --fail-fast
 ```
 
-Watch **once**. A failing check is fixed on the branch and pushed, then
-watched once more. Do not poll in a loop, and do not merge: the run ends with
+Watch **once**, as a background command: the checks can outlast the ten
+minutes a foreground command gets, and the command ends by itself when they
+do. A failing check is fixed on the branch and pushed, then watched once more.
+Do not merge: the run ends with
 a PR that is ready for review, and the human merges it (`gh pr merge <n>
 --auto --squash` is their call).
 

@@ -114,8 +114,18 @@ not in the repository.
   gh pr merge <n> --auto --squash
   ```
 
-  GitHub merges it once both Quality jobs are green. Do not poll in a loop:
-  `gh pr checks <n> --watch` once if you need to know.
+  GitHub merges it once both Quality jobs are green.
+- **Wait with one command that ends by itself**, run as a background command.
+  The checks of a pull request that touches the app take twelve minutes at the
+  median, longer than a foreground command may run.
+
+  ```bash
+  gh pr checks <n> --watch --fail-fast    # ends when the checks do, or at the first red one
+  gh event listen --resource <pr url> --timeout 30m \
+    --event com.github.pull_request.state.changed.v1    # ends when it merges or closes
+  ```
+
+  Read the pull request once when the command ends.
 - **Anyone else:** request a review and wait. A maintainer approves, and then it
   merges on green.
 - **Red CI:** fix it on the branch and push. Never merge around it. The
