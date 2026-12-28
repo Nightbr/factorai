@@ -12,8 +12,8 @@ pnpm gate --list          # the checks and the command each one runs
 ```
 
 `scripts/gate.mjs` is the list: the install, formatting, bytes, ADR numbers,
-lint, types, unit tests, e2e, the two dependency checks, then `cargo fmt`,
-clippy and `cargo test`. It runs for longer than ten minutes, so start it as a
+the workflows, lint, types, unit tests, e2e, the two dependency checks, then
+`cargo fmt`, clippy and `cargo test`. It runs for longer than ten minutes, so start it as a
 background command.
 
 Run it **whole**: a scoped or filtered stand-in — `cargo test --lib`, an install
@@ -68,6 +68,14 @@ with more than one file and names the next free one. CI checks a pull request
 as merged into `main`, so the second branch to arrive is the one that fails.
 The two collisions already on `main` are listed in the script and stay: a
 merged ADR is never renumbered.
+
+`actions:check` was added 2026-12-28 (ADR-0119). Seven of the nine workflows
+never run on a pull request, so a change to one was first executed after it
+merged. actionlint reads all of them, with shellcheck over every `run:` block.
+`mise install` provides both at the versions Quality downloads; "actionlint:
+not found" means that has not been run. A red result names the file and line.
+It reads and does not run: a well-formed workflow that does the wrong thing
+still passes.
 
 **Formatting is gated as of 2026-08-16, both sides**, and the two fixers are
 `pnpm format` (oxfmt, whole repo) and `cargo fmt`. It is in the list for the
