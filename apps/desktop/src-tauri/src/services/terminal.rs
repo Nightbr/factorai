@@ -3134,14 +3134,24 @@ mod tests {
 					"stty raw -echo; exec dd if=/dev/zero bs=16384 count=48 2>/dev/null".into(),
 				]),
 			)?;
+			// The reader stops at the first read that would pass the cap, so the
+			// PTY is full somewhere in the last 8192 bytes under it. A chunk in
+			// that range is not yet the stall: a shorter read can still follow
+			// it, and on a busy machine one does. Quiet is what says full.
 			let mut through = 0;
-			while through <= 512 * 1024 - 8192 {
-				let chunk = rx.recv_timeout(Duration::from_secs(5))?;
-				assert_eq!(chunk.epoch, id);
-				through = chunk.through;
+			loop {
+				let near = through > 512 * 1024 - 8192;
+				let wait = if near { Duration::from_millis(60) } else { Duration::from_secs(5) };
+				match rx.recv_timeout(wait) {
+					Ok(chunk) => {
+						assert_eq!(chunk.epoch, id);
+						through = chunk.through;
+					}
+					Err(_) if near => break,
+					Err(e) => return Err(e.into()),
+				}
 			}
 			assert!(through <= 512 * 1024);
-			assert!(rx.recv_timeout(Duration::from_millis(60)).is_err());
 			assert!(exit.lock().expect("exit").is_empty());
 			match action {
 				"kill" => mgr.kill(&id)?,
