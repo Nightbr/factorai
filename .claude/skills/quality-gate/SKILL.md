@@ -5,25 +5,19 @@ description: The full check list a task must pass before it is done — pnpm ins
 
 # The gate
 
-Run, in this order, all green:
-
 ```bash
-pnpm install --frozen-lockfile
-pnpm format:check
-pnpm bytes:check
-pnpm adr:check
-pnpm lint
-pnpm typecheck
-pnpm test
-pnpm e2e
-pnpm deps:check
-pnpm deps:unused
-cd apps/desktop/src-tauri && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+pnpm gate                 # every check in order, stopping at the first red one
+pnpm gate --from lint     # the same from one check on, once it is fixed
+pnpm gate --list          # the checks and the command each one runs
 ```
 
-Run each **exactly as written**: a scoped or filtered stand-in — `cargo test
---lib`, an install without `--frozen-lockfile` — reads green over the coverage it
-skips.
+`scripts/gate.mjs` is the list: the install, formatting, bytes, ADR numbers,
+lint, types, unit tests, e2e, the two dependency checks, then `cargo fmt`,
+clippy and `cargo test`. It runs for longer than ten minutes, so start it as a
+background command.
+
+Run it **whole**: a scoped or filtered stand-in — `cargo test --lib`, an install
+without `--frozen-lockfile` — reads green over the coverage it skips.
 
 For UI / behaviour work, also: launch the app (`pnpm dev`) and **use the
 feature** in the actual window. Type checking does not validate UX.
@@ -124,7 +118,8 @@ builds only from a commit Quality passed on `main` (`alpha.yml` runs on its
 `workflow_run`), and `promote.yml` refuses an alpha whose commit has no green
 Quality run. In place of e2e's incidental coverage it
 builds the renderer (`vite:build`), which catches a bundler-visible break that
-`tsc` doesn't. If you add a check here, add it there.
+`tsc` doesn't. A check is added in two places, `scripts/gate.mjs` and
+`quality.yml`, and `scripts/gate.test.mjs` fails while only one has it.
 
 ## The quality floor these checks enforce
 

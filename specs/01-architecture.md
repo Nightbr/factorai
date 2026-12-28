@@ -113,6 +113,7 @@ A thin `apps/desktop/src/lib/tauri.ts` re-exports typed wrappers around
 | `pnpm typecheck`   | `turbo typecheck`                                               |
 | `pnpm deps:check`  | `syncpack list-mismatches`                                      |
 | `pnpm deps:unused` | `knip`                                                          |
+| `pnpm gate`       | `node scripts/gate.mjs`: every check a task passes, in order    |
 | `mise install`     | Pin node 24, pnpm 10, rust stable                               |
 
 `tauri dev` runs `pnpm vite:dev` (port 1420, strict) and reloads the Rust
