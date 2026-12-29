@@ -15,7 +15,7 @@ import {
 	resolvePath,
 	samePath,
 } from '@lib/paths';
-import { SentImage } from './SentImage';
+import { ImageFrame } from './ImageFrame';
 import { chatDirectory } from './chatDirectory';
 
 interface Target {
@@ -140,12 +140,13 @@ export function UserMessage({ sessionId, row }: { sessionId: string; row: ChatRo
 			{images.length > 0 && (
 				<div className="mb-2 flex flex-wrap gap-1.5 last:mb-0">
 					{images.map((name, index) => (
-						<SentImage
+						<ImageFrame
 							key={name}
 							sessionId={sessionId}
 							rowKey={row.key}
 							index={index}
 							name={name}
+							description="Sent with this message"
 						/>
 					))}
 				</div>

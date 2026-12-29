@@ -3,8 +3,10 @@ import { useQuery } from '@tanstack/react-query';
 import { cmd } from '@lib/tauri';
 import { ImageDialog } from './ImageDialog';
 
-/** An image as the agent saw it. It comes from the transcript, because the file
- *  it was read from can change or go away (F3). */
+/** An image of one row. What the human sent and a tool returned comes from the
+ *  transcript, because the file it was read from can change or go away (F3).
+ *  What a reply names is read from the disk once per reply, so a newer reply
+ *  that names the same path shows the file as it is then (ADR-0125). */
 export function useRecordedImage(sessionId: string, rowKey: string, index: number) {
 	return useQuery({
 		queryKey: ['chatRecordedImage', sessionId, rowKey, index],
@@ -14,7 +16,7 @@ export function useRecordedImage(sessionId: string, rowKey: string, index: numbe
 			await decoded.decode();
 			return decoded.src;
 		},
-		// A record never changes once written. Megabytes go when it leaves the page.
+		// Read once. Megabytes go when it leaves the page.
 		staleTime: Infinity,
 		gcTime: 0,
 		retry: false,

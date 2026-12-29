@@ -939,6 +939,31 @@ fn a_worktree_named_from_home_is_recovered_by_the_next_scan() {
 	);
 }
 
+/// The folders a reply's image may be in come from the index alone: the session's,
+/// the checkout it works in and its profile's (F3, ADR-0125).
+#[test]
+fn a_sessions_image_folders_come_from_the_index() {
+	use factorai_lib::commands::sessions::image_places;
+	use factorai_lib::services::{reply_images::Places, sessions::set_worktree};
+
+	let tmp = TempDir::new().unwrap();
+	let db = open_db(tmp.path());
+	let (claude_dir, cwd, _, session_id) = fixture_one_session(tmp.path(), &db);
+	let (indexer, _) = make_indexer(db.clone(), claude_dir.clone());
+	indexer.full_scan().expect("scan");
+
+	let places = || db.read(|conn| image_places(conn, &session_id)).expect("places");
+	let mut expected = Places {
+		cwd: Some(cwd.to_string_lossy().into_owned()),
+		checkout: None,
+		store: claude_dir.to_string_lossy().into_owned(),
+	};
+	assert_eq!(places(), expected);
+	set_worktree(&db, &session_id, "/work/foo-fix", 1).expect("signal a checkout");
+	expected.checkout = Some("/work/foo-fix".into());
+	assert_eq!(places(), expected);
+}
+
 /// A path that reaches a checkout by another name resolves to the checkout's own
 /// name before the renderer ever sees it (F21).
 ///

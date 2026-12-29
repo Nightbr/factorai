@@ -13,6 +13,7 @@ use serde_json::Value;
 
 use super::ide::scope;
 use super::jsonl::{tag_inner, title_display};
+use super::reply_images::{self, Places};
 use crate::agents::codex;
 use crate::error::{AppError, AppResult};
 
@@ -243,6 +244,19 @@ pub struct ChatPage {
 }
 
 impl ChatPage {
+	/// Say which images each reply names, of those that are there to show, so
+	/// their frames join the page with it (F3, ADR-0125).
+	pub fn find_images(&mut self, places: &Places) {
+		let mut scope = None;
+		for row in self.rows.iter_mut().filter(|row| row.kind == Kind::Assistant) {
+			for (index, path) in reply_images::named(&row.text).into_iter().enumerate() {
+				if scope.get_or_insert_with(|| places.scope()).find(&path).is_some() {
+					row.images.push(ReplyImage { index, path });
+				}
+			}
+		}
+	}
+
 	/// Whether an answer to this call is still wanted (ADR-0103). Claude Code
 	/// can show a question before it records the call. That one has no ID, and
 	/// only while the transcript does not end in a question (ADR-0106).
@@ -302,6 +316,14 @@ impl Task {
 	}
 }
 
+/// An image a reply names (ADR-0125): its place among them, which `read_image`
+/// takes, and its path as the agent wrote it.
+#[derive(Debug, Serialize, PartialEq)]
+struct ReplyImage {
+	index: usize,
+	path: String,
+}
+
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ChatRow {
@@ -309,6 +331,9 @@ struct ChatRow {
 	kind: Kind,
 	#[serde(skip_serializing_if = "Option::is_none")]
 	image_count: Option<usize>,
+	/// Only on an agent's reply, and only once `find_images` looked.
+	#[serde(skip_serializing_if = "Vec::is_empty")]
+	images: Vec<ReplyImage>,
 	timestamp: Option<String>,
 	text: String,
 	name: Option<String>,
@@ -536,6 +561,7 @@ fn project(line: &[u8], offset: u64, rollout: bool) -> Vec<ChatRow> {
 			key: format!("{offset}:{}", rows.len()),
 			kind,
 			image_count: (image_count > 0).then_some(image_count),
+			images: vec![],
 			timestamp: record["timestamp"].as_str().map(|s| clipped(s.into(), 64)),
 			truncated,
 			text,
@@ -741,9 +767,17 @@ fn read_window(
 	Ok((ChatPage { rows, before: (cursor > 0).then_some(cursor), skipped }, full))
 }
 
-/// One image of a human's message or a tool's result, as a `data:` URL. The
-/// page only counts them, so each is read on its own (F3). `key` is the row's.
-pub fn read_image(path: &Path, rollout: bool, key: &str, index: usize) -> AppResult<String> {
+/// One image of a message or a tool's result, as a `data:` URL. The page holds
+/// none of them, so each is read on its own (F3). `key` is the row's. What the
+/// human sent and a tool returned is in the transcript. What a reply names is
+/// on the disk, and only a path the reply itself has is ever read (ADR-0125).
+pub fn read_image(
+	path: &Path,
+	rollout: bool,
+	key: &str,
+	index: usize,
+	places: &Places,
+) -> AppResult<String> {
 	let missing = || AppError::NotFound("this image in the transcript".into());
 	let offset =
 		key.split_once(':').and_then(|(offset, _)| offset.parse().ok()).ok_or_else(missing)?;
@@ -753,8 +787,17 @@ pub fn read_image(path: &Path, rollout: bool, key: &str, index: usize) -> AppRes
 	BufReader::new(file).take(RECORD).read_until(b'\n', &mut line)?;
 	let row = project(&line, offset, rollout)
 		.into_iter()
-		.find(|row| matches!(row.kind, Kind::User | Kind::Result) && row.key == key)
+		.find(|row| {
+			matches!(row.kind, Kind::User | Kind::Assistant | Kind::Result) && row.key == key
+		})
 		.ok_or_else(missing)?;
+	if row.kind == Kind::Assistant {
+		let named = reply_images::named(&row.text).into_iter().nth(index).ok_or_else(missing)?;
+		let file = places.scope().find(&named).ok_or_else(missing)?;
+		let file = file.to_str().ok_or_else(missing)?;
+		let image = super::files::read_image(file, Some(MAX_IMAGE as usize))?;
+		return Ok(format!("data:{};base64,{}", image.mime, image.base64));
+	}
 	let record: Value = serde_json::from_slice(&line)?;
 	let content = if row.kind == Kind::User {
 		content_of(&record, rollout)
@@ -1583,14 +1626,15 @@ mod tests {
 		assert_eq!((rows[1].text.as_str(), rows[1].image_count), ("", Some(1)));
 		// A remote image is never fetched, so its placeholder stays.
 		assert_eq!((rows[2].text.as_str(), rows[2].image_count), ("Two shots\n[Image]", Some(3)));
-		let image = |row: &ChatRow, index| read_image(file.path(), false, &row.key, index);
+		let places = Places::default();
+		let image = |row: &ChatRow, index| read_image(file.path(), false, &row.key, index, &places);
 		assert_eq!(image(&rows[1], 0)?, format!("data:image/png;base64,{png}"));
 		assert_eq!(image(&rows[2], 1)?, format!("data:image/jpeg;base64,{jpeg}"));
 		assert!(matches!(image(&rows[2], 2), Err(AppError::InvalidInput(_))));
 		assert!(matches!(image(&rows[1], 1), Err(AppError::NotFound(_))));
 		assert!(matches!(image(&rows[0], 0), Err(AppError::NotFound(_))));
 		for key in ["", "x:0", "3:0", "99999:0"] {
-			assert!(read_image(file.path(), false, key, 0).is_err());
+			assert!(read_image(file.path(), false, key, 0, &places).is_err());
 		}
 
 		let mut rollout = tempfile::NamedTempFile::new()?;
@@ -1604,7 +1648,7 @@ mod tests {
 		let rows = read(rollout.path(), true, None)?.rows;
 		assert_eq!(rows[0].text, "Script completed\n[Image]");
 		assert_eq!(rows[0].image_count, Some(1));
-		assert_eq!(read_image(rollout.path(), true, &rows[0].key, 0)?, shot);
+		assert_eq!(read_image(rollout.path(), true, &rows[0].key, 0, &places)?, shot);
 		Ok(())
 	}
 
@@ -1639,13 +1683,14 @@ mod tests {
 		);
 		let png = format!("data:image/png;base64,{png}");
 		let jpeg = format!("data:image/jpeg;base64,{jpeg}");
+		let places = Places::default();
 		for (row, index, url) in
 			[(0, 0, &png), (0, 1, &jpeg), (1, 0, &png), (2, 0, &jpeg), (3, 0, &png)]
 		{
-			assert_eq!(&read_image(file.path(), false, &rows[row].key, index)?, url);
+			assert_eq!(&read_image(file.path(), false, &rows[row].key, index, &places)?, url);
 		}
 		assert!(matches!(
-			read_image(file.path(), false, &rows[1].key, 1),
+			read_image(file.path(), false, &rows[1].key, 1, &places),
 			Err(AppError::NotFound(_))
 		));
 
@@ -1662,7 +1707,56 @@ mod tests {
 			(rows[0].text.as_str(), rows[0].image_count),
 			("[Image #1] Describe this", Some(1))
 		);
-		assert_eq!(read_image(rollout.path(), true, &rows[0].key, 0)?, png);
+		assert_eq!(read_image(rollout.path(), true, &rows[0].key, 0, &places)?, png);
+		Ok(())
+	}
+
+	#[test]
+	fn an_image_a_reply_names_is_found_with_the_page_and_read_from_the_disk() -> AppResult<()> {
+		let repo = tempfile::tempdir()?;
+		let png = b"\x89PNG\r\n\x1a\n0123456789";
+		std::fs::write(repo.path().join("plot.png"), png)?;
+		std::fs::write(repo.path().join("fake.png"), "not an image")?;
+		let mut large = png.to_vec();
+		large.resize(MAX_IMAGE as usize + 1, 0);
+		std::fs::write(repo.path().join("large.png"), large)?;
+		let places = Places { cwd: Some(repo.path().display().to_string()), ..Default::default() };
+		let named = "`gone.png`, `plot.png`, `fake.png` and `large.png`";
+		let url = format!("data:image/png;base64,{}", B64.encode(png));
+
+		let claude = |role: &str| json!({"type":role,"message":{"role":role,"content":named}});
+		let codex = json!({"type":"response_item","payload":{"type":"message","role":"assistant",
+			"content":[{"type":"output_text","text":named}]}});
+		for (records, rollout) in
+			[(vec![claude("user"), claude("assistant")], false), (vec![codex], true)]
+		{
+			let mut file = tempfile::NamedTempFile::new()?;
+			for record in records {
+				writeln!(file, "{record}")?;
+			}
+			let mut page = read(file.path(), rollout, None)?;
+			assert!(page.rows.iter().all(|row| row.images.is_empty()));
+			page.find_images(&places);
+			let Some((reply, asked)) = page.rows.split_last() else { panic!("no rows") };
+			// The one that is gone keeps its place, so the others keep theirs.
+			let found: Vec<_> = reply.images.iter().map(|i| (i.index, i.path.as_str())).collect();
+			assert_eq!(found, [(1, "plot.png"), (2, "fake.png"), (3, "large.png")]);
+			// The human's own words show nothing.
+			assert!(asked.iter().all(|row| row.images.is_empty()));
+
+			let image = |index| read_image(file.path(), rollout, &reply.key, index, &places);
+			assert_eq!(image(1)?, url);
+			for (index, there) in [(0, false), (2, true), (3, true), (4, false)] {
+				let refused = image(index);
+				assert!(match there {
+					true => matches!(refused, Err(AppError::InvalidInput(_))),
+					false => matches!(refused, Err(AppError::NotFound(_))),
+				});
+			}
+			let elsewhere = Places::default();
+			let refused = read_image(file.path(), rollout, &reply.key, 1, &elsewhere);
+			assert!(matches!(refused, Err(AppError::NotFound(_))));
+		}
 		Ok(())
 	}
 
@@ -1727,7 +1821,7 @@ mod tests {
 		assert!(!page.skipped);
 		let row = page.rows.last().ok_or_else(|| AppError::NotFound("row".into()))?;
 		assert_eq!(row.image_count, Some(1));
-		assert!(read_image(file.path(), false, &row.key, 0)?.ends_with(&data));
+		assert!(read_image(file.path(), false, &row.key, 0, &Places::default())?.ends_with(&data));
 		Ok(())
 	}
 

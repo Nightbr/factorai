@@ -47,6 +47,7 @@ services/
   watcher.rs          # notify-rs wrapper, debounced channel
   terminal.rs         # TerminalManager — owns PTYs
   osc_title.rs        # session status out of the terminal title (ADR-0015)
+  reply_images.rs     # the images a reply names, and where they may be (ADR-0125)
   term_modes.rs       # the input modes a program turned on, for a reload (ADR-0120)
   jsonl.rs            # streaming parser for session events
   shell_words.rs      # where a path starts in a shell command, and what the
@@ -265,6 +266,11 @@ get_session_tail(session_id: String, limit: usize) -> SessionPage
 // the images the transcript holds, which leave no placeholder in the text. A
 // user row can be images alone, with no text. Never return the image contents
 // here: read_chat_image does, one at a time.
+// images on an assistant row lists the images its text names that are there to
+// show, as {index, path} (ADR-0125). index counts the missing ones too, so it
+// stays the same when a file goes. services/reply_images.rs reads the names and
+// holds the folders they may be in. A path outside is refused on its text,
+// before the filesystem is asked about it, then links are resolved.
 // A page holds up to 24 messages. It ends at the first message past 96 rows,
 // tool calls included, and at 192 rows whatever they are. A row's
 // text is at most 16 KiB. A longer JSON input has its long fields shortened,
@@ -274,10 +280,12 @@ get_session_tail(session_id: String, limit: usize) -> SessionPage
 // Resolve the indexed file by id. Bound bytes read and text returned. A 1 MiB
 // window that does not fill its page widens, up to 16 MiB.
 read_chat(session_id: String, before: Option<u64>) -> ChatPage
-// F3. One image of a user or result row, as a data: URL. key is the row's, index its
-// place among that row's images. Reads one record, at most 16 MiB. The type
-// comes from the image's own bytes. Anything but a format the viewer shows is
-// InvalidInput, and a row or an index with no image is NotFound.
+// F3. One image of a user, assistant or result row, as a data: URL. key is the
+// row's, index its place among that row's images. Reads one record, at most
+// 16 MiB. An assistant row's image is a file of up to 8 MiB that its text names,
+// looked up again as read_chat does. The type comes from the image's own bytes.
+// Anything but a format the viewer shows is InvalidInput. A row or an index with
+// no image, a file that is gone and one outside the folders are NotFound.
 read_chat_image(session_id: String, key: String, index: usize) -> String
 // F3, ADR-0109. Write a pasted image to pasted-images/ in the data directory,
 // readable by the user alone, and answer with its absolute path. InvalidInput

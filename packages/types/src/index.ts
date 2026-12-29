@@ -202,6 +202,9 @@ export interface ChatRow {
 	/** Images attached to a prompt, or the ones a tool returned. The transcript
 	 *  holds each of them, and `read_chat_image` reads one. */
 	imageCount?: number;
+	/** Images an agent's reply names by path that are there to show (ADR-0125).
+	 *  They are on the disk, and `read_chat_image` reads one of these too. */
+	images?: ChatReplyImage[];
 	timestamp: string | null;
 	text: string;
 	name: string | null;
@@ -218,6 +221,13 @@ export interface ChatRow {
 	durationMs?: number;
 	/** The human stopped the turn. Only on an `end`. */
 	interrupted?: boolean;
+}
+
+export interface ChatReplyImage {
+	/** Its place among the images the reply names, missing ones included. */
+	index: number;
+	/** As the agent wrote it. */
+	path: string;
 }
 
 export interface SessionPage {

@@ -10,6 +10,7 @@ use crate::models::UnreadSession;
 use crate::models::{SearchHit, SessionEvent, SessionPage, SessionSummary};
 use crate::services::activity;
 use crate::services::jsonl::EventIter;
+use crate::services::reply_images::Places;
 use crate::services::search;
 use crate::services::sessions::resolve;
 use crate::state::AppState;
@@ -313,13 +314,18 @@ pub async fn read_chat(
 ) -> AppResult<crate::services::chat::ChatPage> {
 	let db = state.db.clone();
 	off_main(move || {
-		let transcript = db.read(|conn| indexed_transcript(conn, &session_id))?;
-		crate::services::chat::read(&transcript.path, transcript.codex, before)
+		let (transcript, places) = db.read(|conn| {
+			Ok((indexed_transcript(conn, &session_id)?, image_places(conn, &session_id)?))
+		})?;
+		let mut page = crate::services::chat::read(&transcript.path, transcript.codex, before)?;
+		page.find_images(&places);
+		Ok(page)
 	})
 	.await
 }
 
-/// An image a tool returned, when its row is open in Chat (F3).
+/// An image the human sent, a tool returned or a reply names, as Chat shows it
+/// (F3).
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn read_chat_image(
 	state: State<'_, AppState>,
@@ -329,8 +335,10 @@ pub async fn read_chat_image(
 ) -> AppResult<String> {
 	let db = state.db.clone();
 	off_main(move || {
-		let transcript = db.read(|conn| indexed_transcript(conn, &session_id))?;
-		crate::services::chat::read_image(&transcript.path, transcript.codex, &key, index)
+		let (transcript, places) = db.read(|conn| {
+			Ok((indexed_transcript(conn, &session_id)?, image_places(conn, &session_id)?))
+		})?;
+		crate::services::chat::read_image(&transcript.path, transcript.codex, &key, index, &places)
 	})
 	.await
 }
@@ -442,6 +450,21 @@ fn indexed_transcript(
 		rusqlite::Error::QueryReturnedNoRows => AppError::NotFound(format!("session {session_id}")),
 		other => other.into(),
 	})
+}
+
+/// Where an image this session's agent names may be shown from (F3, ADR-0125).
+/// None of it comes from the renderer or from the reply.
+pub fn image_places(conn: &rusqlite::Connection, session_id: &str) -> AppResult<Places> {
+	Ok(conn.query_row(
+		"SELECT s.cwd, w.path, p.config_dir
+		 FROM sessions s
+		 JOIN discovered_projects d ON d.id = s.discovered_id
+		 JOIN profiles p ON p.id = d.profile_id
+		 LEFT JOIN session_worktrees w ON w.session_id = s.id
+		 WHERE s.id = ?1",
+		params![session_id],
+		|row| Ok(Places { cwd: row.get(0)?, checkout: row.get(1)?, store: row.get(2)? }),
+	)?)
 }
 
 impl IndexedTranscript {

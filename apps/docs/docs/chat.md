@@ -39,6 +39,9 @@ Some things are only in **Terminal**: permission requests, sign-in, and the menu
 - **The agent's name says how the turn goes**: `Working for 12s`, `Waiting for you`, then
   `Worked for 2m 17s`. A turn that is over folds to its answer. Click that line to see the work again.
 - Click a file name to open the file beside the conversation, at the line.
+- When the agent names an image it made, such as a screenshot or a plot, the picture shows under the
+  text. Click it to enlarge it. This works for images in the project, in the temporary folder and in
+  the agent's own folder.
 - Hover a message for its time and a copy button.
 
 ## Sending a message
