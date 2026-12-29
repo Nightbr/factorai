@@ -203,6 +203,44 @@ test('@smoke Chat reads a whole conversation while one terminal keeps receiving 
 	expect(await calls(page, 'terminal_kill')).toHaveLength(0);
 });
 
+test('@smoke Chat clears the unread mark once the end of the reply is on screen', async ({
+	page,
+}) => {
+	const text = Array.from({ length: 60 }, (_, i) => `Line ${i} of the reply.`).join('\n\n');
+	const reply = row('60', 'assistant', text);
+	const activity = {
+		projectId: FOO_ID,
+		sessionId: session,
+		activityAt: Date.parse(reply.timestamp ?? ''),
+		activityTurn: 42,
+	};
+	await installMockBridge(page, {
+		...fixture(),
+		unread: [{ ...activity, reply: text }],
+		chatPages: { [session]: { before: null, skipped: false, rows: [reply] } },
+	});
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await expect(page.locator('.xterm:visible')).toBeVisible();
+	const mark = page.locator('main header [data-unread="true"]');
+	await expect(mark).toHaveCount(1);
+	await page.evaluate(() => window.__FACTORAI_EMIT__?.('tauri://blur', {}));
+	await showView(page, 'Chat');
+	const conversation = page.getByRole('region', { name: 'Conversation' });
+	await expect(conversation.getByText('Line 59 of the reply.')).toBeInViewport();
+	// The start of the reply is on screen, and its end is not.
+	await conversation.hover();
+	await page.mouse.wheel(0, -100_000);
+	await expect(conversation.getByText('Line 0 of the reply.')).toBeInViewport();
+	await page.evaluate(() => window.__FACTORAI_EMIT__?.('tauri://focus', {}));
+	const latest = page.getByRole('button', { name: 'Latest', exact: true });
+	await expect(latest).toBeVisible();
+	await expect(mark).toHaveCount(1);
+	expect(await calls(page, 'mark_session_viewed')).toHaveLength(0);
+	await latest.click();
+	await expect(mark).toHaveCount(0);
+	expect(await calls(page, 'mark_session_viewed')).toMatchObject([{ activity }]);
+});
+
 test('@smoke earlier messages join the conversation and keep the reader in place', async ({
 	page,
 }) => {

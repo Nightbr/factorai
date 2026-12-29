@@ -2644,9 +2644,9 @@ Web links open in the browser; relative links and images stay text.
 The read-only view holds the version opened even if another reply arrives.
 
 Only a visible, focused window can acknowledge a reply. Either the read-only
-view has painted that reply or the selected terminal is visible at the live
-end and shows its ending. A covered, detached, offscreen or scrolled-back
-terminal cannot acknowledge it.
+view has painted that reply, Chat shows the end of it, or the selected terminal
+is visible at the live end and shows its ending. A covered, detached, offscreen
+or scrolled-back terminal or Chat cannot acknowledge it.
 
 The terminal shows what the agent made of the reply's markdown, so compare the
 letters and digits of both and ignore link targets: Claude paints a link as
