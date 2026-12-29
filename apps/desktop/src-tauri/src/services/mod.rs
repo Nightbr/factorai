@@ -33,6 +33,7 @@ pub mod proc_tree;
 pub mod profiles;
 pub mod pull_request_links;
 mod pull_request_stacks;
+pub mod reply_images;
 pub mod reveal;
 pub mod routines;
 pub mod search;

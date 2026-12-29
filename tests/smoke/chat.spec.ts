@@ -1612,6 +1612,75 @@ test('@smoke history shows the images a message was sent with and keeps literal 
 	expect(await calls(page, 'read_image')).toHaveLength(0);
 });
 
+test('@smoke a reply shows the images it names under the block that names them', async ({
+	page,
+}) => {
+	const data = fixture();
+	const shot = data.images?.[`${root}/logo.png`];
+	if (!shot) throw new Error('Missing fixture image');
+	const url = `data:${shot.mime};base64,${shot.base64}`;
+	const marked = '/private/tmp/claude-501/s/1/scratchpad/mic-joints-marked.png';
+	data.chatPages[session].before = null;
+	data.chatPages[session].rows = [
+		row('1', 'user', 'Which joints are they?'),
+		{
+			...row(
+				'2',
+				'assistant',
+				`I marked them with a red box:\n\`${marked}\`\n\nCheck it first.\n\n- ![Before](out/my%20before.png)\n- \`out/fake.png\`\n\nI removed \`old.png\`.`,
+			),
+			// `old.png` is third in the reply and is gone, so the page leaves it out.
+			images: [
+				{ index: 0, path: marked },
+				{ index: 1, path: 'out/my before.png' },
+				{ index: 2, path: 'out/fake.png' },
+			],
+		},
+	];
+	await installMockBridge(page, { ...data, chatImages: { '2:0': url, '2:1': url } });
+	await page.goto(`/#/projects/${FOO_ID}/sessions/${session}`);
+	await showView(page, 'Chat');
+	const reply = page
+		.getByRole('region', { name: 'Conversation' })
+		.getByRole('article', { name: 'Claude Code' });
+	const previews = reply.getByRole('button', { name: /^Preview/ });
+	await expect(previews).toHaveCount(3);
+	const first = reply.getByRole('button', { name: 'Preview mic-joints-marked.png' });
+	await expect(first.locator('img')).toHaveAttribute('src', url);
+	// The path stays, because it is what the agent said.
+	await expect(reply.getByText(marked, { exact: true })).toBeVisible();
+	await expect(reply.getByRole('button', { name: 'Preview fake.png' })).toHaveText(
+		'Cannot load image',
+	);
+
+	// Each one is between the block that names it and the next one, and a frame
+	// has one size whether or not its image arrived.
+	const top = async (at: Locator) => (await at.boundingBox())?.y ?? NaN;
+	const next = await top(reply.getByText('Check it first.'));
+	expect(await top(first)).toBeGreaterThan(await top(reply.getByText(marked, { exact: true })));
+	expect(await top(first)).toBeLessThan(next);
+	const second = await top(reply.getByRole('button', { name: 'Preview my before.png' }));
+	expect(second).toBeGreaterThan(await top(reply.getByText('out/fake.png', { exact: true })));
+	expect(second).toBeLessThan(await top(reply.getByText('I removed')));
+	const sizes = await previews.evaluateAll((all) =>
+		all.map((el) => [el.offsetWidth, el.offsetHeight].join()),
+	);
+	expect(new Set(sizes).size).toBe(1);
+
+	await first.click();
+	const dialog = page.getByRole('dialog', { name: 'mic-joints-marked.png' });
+	await expect(dialog.getByRole('img', { name: 'mic-joints-marked.png' })).toHaveAttribute(
+		'src',
+		url,
+	);
+	await expect(dialog.getByText(marked)).toBeVisible();
+	await page.keyboard.press('Escape');
+	await expect(first).toBeFocused();
+	// The renderer asks by row and place. It never sends a path from a reply.
+	expect(await calls(page, 'read_image')).toHaveLength(0);
+	expect(await calls(page, 'read_chat_image')).toHaveLength(3);
+});
+
 test('@smoke an image a tool returned shows when its row opens', async ({ page }) => {
 	const data = fixture();
 	const shot = data.images?.[`${root}/logo.png`];

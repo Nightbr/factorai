@@ -186,8 +186,8 @@ export const cmd = {
 	 *  Starts a process, so ask once and cache. Rejects for a session that is
 	 *  not running or has not reached its first prompt. */
 	listSkills: (sessionId: string) => invoke<Skill[]>('list_skills', { sessionId }),
-	/** One image the human sent or a tool returned, as a `data:` URL (F3). `key`
-	 *  is the row's, `index` its place among that row's images. */
+	/** One image the human sent, a tool returned or a reply names, as a `data:`
+	 *  URL (F3). `key` is the row's, `index` its place among that row's images. */
 	readChatImage: (sessionId: string, key: string, index: number) =>
 		invoke<string>('read_chat_image', { sessionId, key, index }),
 	/** Keep an image from the clipboard as a file the agent can read, and answer

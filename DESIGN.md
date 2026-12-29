@@ -805,7 +805,9 @@ with a 12px chevron after its words, pointing right when the turn is folded and
 down when it is open. The fold has no transition. A 16px row under a reply
 holds its copy action and its time in 12px muted, shown on hover or keyboard
 focus. Like the human's, the row is always there, so nothing moves when it
-shows and it covers none of the reply.
+shows and it covers none of the reply. The images a reply names sit under the
+block that names them in 352 by 224px frames, twice a sent image's, with a
+hairline border on the background: whole, and never enlarged.
 
 A tool call is a 28px row with no frame, directly on the ground: chevron, 14px
 glyph, verb, target. The verb is muted and the target takes the secondary

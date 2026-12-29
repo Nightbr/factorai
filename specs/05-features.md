@@ -775,7 +775,7 @@ Rows stay when the latest page moves on. When more arrived than one page holds,
 start again from the latest page rather than hide a gap.
 
 Show the speaker and time, render assistant Markdown with the unread reader's
-web link and image rules, and fold tool activity into disclosures. Summarise
+rules for web links and web images, and fold tool activity into disclosures. Summarise
 a question in plain language and retain its input in the disclosure. Name the
 agent once a turn, in a header above what it said and did. A reply shows its
 copy action and its time under it, on hover or keyboard focus. A
@@ -785,7 +785,9 @@ hover or keyboard focus. File
 links in replies and standalone `@path` lines in a message can open the
 viewer at a line on click. Resolve them inside the active checkout through
 the file tree. An `@path` line outside it shows as a reference that does not
-open. Never fetch images or inspect linked files on render. Allow
+open. Never fetch an image from the web, and never open a linked file on
+render. The images a reply names are the one thing read from the disk without
+a click, and only from the folders below. Allow
 copying a message or code block. Skip internal instructions, reasoning and
 metadata. Mark transcript interruptions as notices. Claude Code records some
 turns the human did not type as shown, in marker tags. A background task's
@@ -807,6 +809,28 @@ CLI's `[Image #1]` markers from the start of the text, where they only repeat
 the images. Keep one inside a sentence, and give its image that name. An image
 that cannot be shown says so in its frame. One the transcript only links to is
 never fetched. Leave literal image labels in plain text alone.
+
+**A reply shows the images it names** (ADR-0125). An agent shows a picture by
+writing where it is, so its path alone left the human to find the file. Take a
+code span that is a path, the target of a link or of `![…](…)`, and an absolute
+path in plain words, when it ends in `png`, `jpg`, `jpeg`, `webp` or `gif`. A
+name in a code block is a sample or a log and shows nothing. Read up to 16
+images a reply, 8 MiB each, from these folders only:
+
+- the session's folder and the checkouts of its repository;
+- the temporary folder, where agents keep their scratch files;
+- the agent's own folder, its profile's.
+
+A relative path is looked up in the checkout the session works in (F21), then in
+the folder it started in. Put the images under the paragraph, list or table that
+names them, and leave the path as it was written. Each has a frame of one size,
+twice that of a sent image and never enlarged, and clicking it opens the larger
+preview. The page says which images are there when it is read, so a frame never
+comes or goes under the reader. A path that is outside, or whose file is gone,
+stays text with no frame. A file that is there and cannot be shown says so in
+its frame. A newer reply that names the same path reads the file again, and an
+older one shows what is there now. A sub-agent's report and the unread reader
+(F10) show no images.
 
 Colour a labelled code block with the viewer's grammars and theme (F7). A
 label is a language id, an alias or an extension. Colour a `diff` or `patch`
@@ -1111,7 +1135,7 @@ v1 event viewer:
 `send_chat`, `chat_question_input`, `chat_image_input`, `list_skills`, the queue
 commands and the `chat:queue` event
 (ADR-0102, ADR-0103, ADR-0104, ADR-0106, ADR-0107, ADR-0109, ADR-0110, ADR-0111,
-ADR-0116).
+ADR-0116, ADR-0125).
 `get_session_tail(session_id, limit)` is
 what the sub-agent transcript view reads, and it resolves a sub-agent's
 transcript through its parent's directory for Claude or its own indexed

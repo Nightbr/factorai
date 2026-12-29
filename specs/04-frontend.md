@@ -231,8 +231,11 @@ one check of the prompt covers both (ADR-0116).
 `tools.ts` turns a call into words, a file, a diff or a plan, with no React in
 it. `ToolActivity.tsx` draws the rows and the folded runs. A closed row renders
 no body, so `OutputImage.tsx` asks for a tool's image only once its row is
-open, and keeps no copy after it closes. `SentImage.tsx` shows one the human
-sent, through the same query, as soon as its message is on the page.
+open, and keeps no copy after it closes. `ImageFrame.tsx` shows one the human
+sent or a reply names, through the same query, as soon as its message is on the
+page. `placeImages.ts` puts a reply's images under the blocks that name them, as
+a rehype plugin over what `read_chat` found (ADR-0125). The renderer asks for one
+by row and index and never sends a path.
 `ChatHistory` holds which rows are
 open, by row key, because a call that joins a run changes parent.
 `lib/skills.ts` holds the rules of the skill lookup: what opens it, what

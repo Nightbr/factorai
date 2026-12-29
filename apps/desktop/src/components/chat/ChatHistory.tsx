@@ -14,7 +14,7 @@ import {
 	useState,
 } from 'react';
 import { ChatLinks, UserMessage } from './ChatLinks';
-import { ChatMarkdown } from './ChatMarkdown';
+import { ReplyMarkdown } from './ChatMarkdown';
 import { QuestionCard, UnrecordedQuestion } from './QuestionCard';
 import { TaskNotice } from './TaskNotice';
 import { ToolGroup } from './ToolActivity';
@@ -119,7 +119,7 @@ const Message = memo(function Message({
 			aria-label={agentName(agent) || 'Agent'}
 			className="group/message -mb-2 flex min-w-0 flex-col px-3 last:mb-0"
 		>
-			<ChatMarkdown text={row.text} />
+			<ReplyMarkdown sessionId={sessionId} row={row} />
 			{truncated}
 			{activity && !row.truncated && time === activity.activityAt && (
 				<Viewed activity={activity} text={row.text} end={end} />
