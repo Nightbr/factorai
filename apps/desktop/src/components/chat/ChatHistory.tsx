@@ -4,6 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { ArrowDown, Copy, MessageSquare } from 'lucide-react';
 import {
 	type ReactNode,
+	type RefObject,
 	memo,
 	useCallback,
 	useEffect,
@@ -31,12 +32,21 @@ import { formatAbsolute } from '@lib/format';
 import { cmd } from '@lib/tauri';
 import { usePrefsStore } from '@store/prefsStore';
 
-// A matching reply must actually be visible before acknowledging its version (F10).
-function Viewed({ activity, text }: { activity: UnreadSession; text: string }) {
-	const ref = useRef<HTMLDivElement>(null);
+// A matching reply must actually be visible before acknowledging its version
+// (F10). `end` is the row right under it. A marker one pixel high does not work:
+// the point tested at its centre lands on whatever comes after it.
+function Viewed({
+	activity,
+	text,
+	end,
+}: {
+	activity: UnreadSession;
+	text: string;
+	end: RefObject<HTMLDivElement | null>;
+}) {
 	const reply = useReplyText(activity);
-	useDisplayedReply(activity, reply.data === text ? text : null, ref);
-	return <div ref={ref} className="h-px" />;
+	useDisplayedReply(activity, reply.data === text ? text : null, end);
+	return null;
 }
 
 const Message = memo(function Message({
@@ -51,6 +61,7 @@ const Message = memo(function Message({
 	activity?: UnreadSession;
 }) {
 	const clock = usePrefsStore((s) => s.clock24);
+	const end = useRef<HTMLDivElement>(null);
 	const time = Date.parse(row.timestamp ?? '');
 	if (row.task) return <TaskNotice row={row} task={row.task} />;
 	if (row.kind === 'notice')
@@ -111,9 +122,12 @@ const Message = memo(function Message({
 			<ChatMarkdown text={row.text} />
 			{truncated}
 			{activity && !row.truncated && time === activity.activityAt && (
-				<Viewed activity={activity} text={row.text} />
+				<Viewed activity={activity} text={row.text} end={end} />
 			)}
-			<div className="flex h-4 items-center gap-2 text-xs opacity-0 focus-within:opacity-100 group-hover/message:opacity-100">
+			<div
+				ref={end}
+				className="flex h-4 items-center gap-2 text-xs opacity-0 focus-within:opacity-100 group-hover/message:opacity-100"
+			>
 				<IconButton title="Copy message" aria-label="Copy message" onClick={() => copy(row.text)}>
 					<Copy />
 				</IconButton>
