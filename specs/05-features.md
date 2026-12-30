@@ -3180,8 +3180,8 @@ project it shows follows the route (`/projects/$id` or
 - **Right-click opens a menu on the row** (`FileRowMenu`), which is how the
   row can have no hover actions and still let you do more than open a file —
   at 288px a permanent control is a permanent accident. Right-clicking also
-  **selects** the row: `panelStore` holds one `selectedPath` and there is no
-  multi-select, so the row being acted on has to be the one you can see. Below
+  **selects** the row, unless it is part of a selection already, which it then
+  acts on (F20): what is acted on has to be what you can see. Below
   **Add to agent context** (F20), in order:
   - **Open** — the viewer, same as a click. Disabled on a directory.
   - **Open in default app** — `openExternally`. Enabled on a directory, where
@@ -3203,9 +3203,40 @@ project it shows follows the route (`/projects/$id` or
   - **Copy relative path** — against the project root, POSIX separators, no
     leading `./`. The root row itself is `.`.
 
+  - **Rename…** — turns the row's name into a field, below. It names one file, so
+    it acts on the row you clicked however many are selected. Disabled on the
+    root row.
+
   A copy is acknowledged by a **transient tick on the row**, the pattern the
   viewer's copy-path button already uses: the menu has closed by then, so it
   cannot say so itself. One the clipboard refused is a toast (§ "Error UX").
+- **Renaming happens in the row** (#283, ADR-0126). `Rename…` in the menu, or
+  **F2** while the row has focus, puts a field where the name is, with the name
+  selected up to its extension and a folder's selected whole.
+  - Enter renames, and so does leaving the field, as for a sidebar group (F1).
+    Escape puts the name back.
+  - **A refused name keeps the field open with what you typed**, and the reason
+    under it: an empty name, one with a path separator, one that is taken, or
+    whatever the disk said. Leaving the field with a refused name gives up.
+  - **Nothing is ever replaced.** Changing only the case of a name works where
+    the disk folds case.
+  - It is a rename on disk and not `git mv` (F13, ADR-0009). A symlink is renamed
+    itself.
+  - **What was on the old path follows**: open tabs, in every checkout; the file
+    in the viewer; unsaved edits, whether their tab shows or not; the selection;
+    and the folders open under a renamed folder. A diff becomes the file, because
+    git still knows it by its old name. The editor opens again on the new path,
+    so its undo history and scroll position start over, and a decrypted file
+    locks again (F27). A path already in a chat draft or typed to an agent is
+    text, and stays as it was.
+  - **A folder something is using asks first**: a running session that was started
+    in it or has moved into it, or a linked worktree it holds (F21). The dialog
+    names each and says what breaks, and `Rename anyway` goes on. Cancel goes back
+    to the field.
+- **The row's keys work while a row has focus**, and the menu shows them. They
+  are not in the keymap (F28), whose actions are the whole window's. A click on a
+  file gives focus to the viewer (ADR-0048), so after one they need the row to
+  have it back: a right-click, a modified click or Tab does that.
 - **The WebView's own context menu is suppressed on app chrome**
   (`useNativeContextMenu`), because it is a browser's: measured on WebKitGTK
   2.52.3, right-clicking the panel or the sidebar draws `Back · Forward ·
@@ -3223,6 +3254,7 @@ project it shows follows the route (`/projects/$id` or
 
 **Backend.** `list_dir(path, root?)` — see specs/03-backend-rust.md
 § `files` for the sorting, `.git` exclusion, entry cap and symlink rules.
+`rename_path(path, newName)` — § `file_ops`.
 
 **State.** `panelStore` (zustand). `open`, `width` and the tab persist to
 localStorage; expanded paths are per-project and deliberately **not**
@@ -7158,9 +7190,8 @@ takes its source as a prop, so this is what to pass, not a feature to build.
 
 ### What this does not do
 
-Creating, renaming and deleting files is a **different item**: a tree context
-menu, a destructive class of action that needs the trash-not-unlink treatment
-ADR-0027 gave transcripts, and its own confirm story. F9's "Create CLAUDE.md"
+Changing which files there are is the **file tree's** (F12, ADR-0126): it renames
+them there, and an unsaved buffer goes with its file. F9's "Create CLAUDE.md"
 stub button stays where it is — one button writing one known path is not file
 management.
 
@@ -7178,7 +7209,7 @@ under the editor, and put the pre-save text back. `write_claude_md` is dropped f
 before it is built — one write path means one place for the atomic write, the
 permission preservation and the symlink resolution to live. ADR-0039 states the
 boundary the command sits on: factorai writes **project** files, and never an
-agent's own store.
+agent's own store. ADR-0126 keeps it for the file tree's own commands.
 
 **Edge cases.**
 - Save with no changes → the button is disabled; there is nothing to write.
