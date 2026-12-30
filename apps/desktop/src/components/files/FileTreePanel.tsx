@@ -204,6 +204,7 @@ function PanelBody() {
 	const setOpen = usePanelStore((s) => s.setOpen);
 	const collapseAll = usePanelStore((s) => s.collapseAll);
 	const seedRoot = usePanelStore((s) => s.seedRoot);
+	const showRoot = usePanelStore((s) => s.showRoot);
 
 	// **Everything the rows share, resolved once here** (PERF-10). Each of these
 	// used to be called by every `FileTreeNode`, which put five query observers
@@ -212,7 +213,7 @@ function PanelBody() {
 	const { sessionId: activeSessionId } = useParams({ strict: false }) as { sessionId?: string };
 	const { open: openViewer } = useFileViewer();
 	const decorations = useGitDecorations();
-	const { actions, dialog } = useFileActions(projectRoot);
+	const { actions, dialog } = useFileActions(projectRoot, root);
 	const inChat = useChatStore((s) => Boolean(activeSessionId && s.open[activeSessionId]));
 	const treeContext = useMemo(
 		() =>
@@ -231,8 +232,10 @@ function PanelBody() {
 	);
 
 	useEffect(() => {
-		if (root) seedRoot(root);
-	}, [root, seedRoot]);
+		if (!root) return;
+		seedRoot(root);
+		showRoot(root);
+	}, [root, seedRoot, showRoot]);
 
 	const bodyName: Record<PanelTab, string> = {
 		files: 'The file tree',

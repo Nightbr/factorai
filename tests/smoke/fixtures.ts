@@ -1199,6 +1199,34 @@ export function fixtureFileTreeWithSops(): TestFixture {
 	};
 }
 
+/** `apps` with a session running in it and a linked worktree inside it (F12). */
+export function fixtureFolderInUse(): { fixture: TestFixture; session: string } {
+	const fixture = fixtureFileTreeInTwoCheckouts();
+	const project = fixture.projects?.[0];
+	const session = project && fixture.sessionsByProject?.[project.id]?.[0];
+	const linked = project && fixture.gitWorktrees?.[project.realPath]?.[1];
+	if (!project || !session || !linked) throw new Error('the fixture has no session or worktree');
+	linked.path = `${project.realPath}/apps/wt`;
+	fixture.liveTerminals = [
+		{
+			id: 'pty-1',
+			sessionId: session.id,
+			projectId: project.id,
+			status: 'waiting_input',
+			attention: null,
+			signal: null,
+			promptReady: true,
+			lastActivity: 0,
+			kind: 'agent',
+			clientKey: null,
+			cwd: `${project.realPath}/apps`,
+			agent: 'claude',
+			modes: [],
+		},
+	];
+	return { fixture, session: session.title };
+}
+
 /**
  * A tree in **both checkouts**, and a session in each (F7, F21).
  *

@@ -156,3 +156,45 @@ describe('movePaths', () => {
 		expect(s.anchorPath).toBe('/p/app/a.ts');
 	});
 });
+
+describe('dropPaths', () => {
+	it('forgets a deleted folder and what was open or selected in it', () => {
+		usePanelStore.setState({
+			expandedByCheckout: { '/p': new Set(['/p', '/p/src', '/p/src/lib', '/p/src-old']) },
+			selectedPaths: new Set(['/p/src/a.ts', '/p/README.md']),
+			anchorPath: '/p/src/a.ts',
+		});
+
+		usePanelStore.getState().dropPaths('/p/src');
+
+		const s = usePanelStore.getState();
+		expect([...s.expandedByCheckout['/p']]).toEqual(['/p', '/p/src-old']);
+		expect([...s.selectedPaths]).toEqual(['/p/README.md']);
+		expect(s.anchorPath).toBeNull();
+	});
+});
+
+describe('showing another checkout', () => {
+	const selected = () => [...usePanelStore.getState().selectedPaths];
+
+	it('drops what was selected in the one before', () => {
+		usePanelStore.setState({ shownRoot: null, selectedPaths: new Set() });
+		usePanelStore.getState().showRoot('/p');
+		usePanelStore.getState().select('/p/a.ts');
+		usePanelStore.getState().showRoot('/p');
+		expect(selected()).toEqual(['/p/a.ts']);
+
+		// A linked worktree can be inside the main checkout, or around it.
+		usePanelStore.getState().showRoot('/p/.wt/x');
+		expect(selected()).toEqual([]);
+		usePanelStore.getState().select('/p/.wt/x/a.ts');
+		usePanelStore.getState().showRoot('/p');
+		expect(selected()).toEqual([]);
+	});
+
+	it('keeps what a reveal selected before the panel opened on it', () => {
+		usePanelStore.setState({ shownRoot: '/p', selectedPaths: new Set(['/q/b.ts']) });
+		usePanelStore.getState().showRoot('/q');
+		expect(selected()).toEqual(['/q/b.ts']);
+	});
+});

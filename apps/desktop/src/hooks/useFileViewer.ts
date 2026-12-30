@@ -1,7 +1,7 @@
-import { useNavigate, useSearch } from '@tanstack/react-router';
+import { useNavigate, useRouter, useSearch } from '@tanstack/react-router';
 import { useCallback, useMemo } from 'react';
 import { isWithin, rebasePath } from '@lib/paths';
-import { useViewerStore } from '@store/viewerStore';
+import { tabsFor, useViewerStore } from '@store/viewerStore';
 
 /**
  * Which two revisions a diff compares (specs/05-features.md F13). The value
@@ -93,6 +93,7 @@ export function useFileViewer(): {
 	open: (path: string, opts?: OpenOptions) => void;
 	close: () => void;
 	follow: (from: string, to: string) => void;
+	closeUnder: (paths: readonly string[]) => void;
 } {
 	const search = useSearch({ strict: false }) as {
 		file?: string;
@@ -101,6 +102,7 @@ export function useFileViewer(): {
 		col?: number;
 	};
 	const navigate = useNavigate();
+	const router = useRouter();
 
 	const open = useCallback(
 		(path: string, opts?: OpenOptions) => {
@@ -171,6 +173,37 @@ export function useFileViewer(): {
 		[navigate],
 	);
 
+	/**
+	 * Close the files that were deleted (F12), and show the next open one, or
+	 * nothing, when the one in front was among them.
+	 *
+	 * In place of the current entry, for the reason `follow` gives, and without
+	 * asking for focus: whoever deleted the file is in the tree.
+	 */
+	const closeUnder = useCallback(
+		(paths: readonly string[]) => {
+			const { file } = router.state.location.search as { file?: string };
+			const store = useViewerStore.getState();
+			let next = file ?? null;
+			for (const path of paths) next = store.closeUnder(path, next);
+			if (next === (file ?? null)) return;
+			const { checkout } = store;
+			const tab = tabsFor(useViewerStore.getState(), checkout).find((t) => t.path === next);
+			void navigate({
+				to: '.',
+				replace: true,
+				search: (prev) => ({
+					...prev,
+					file: next ?? undefined,
+					diff: tab?.diff ?? undefined,
+					line: undefined,
+					col: undefined,
+				}),
+			});
+		},
+		[navigate, router],
+	);
+
 	const line = search.file ? parsePosition(search.line) : undefined;
 	const col = parsePosition(search.col) ?? null;
 	// **One object per position, not per render** (PERF-30). `Editor` keys its
@@ -190,5 +223,6 @@ export function useFileViewer(): {
 		open,
 		close,
 		follow,
+		closeUnder,
 	};
 }

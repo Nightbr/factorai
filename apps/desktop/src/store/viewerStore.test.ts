@@ -8,6 +8,7 @@ import {
 	withOpenTab,
 	withMovedTabs,
 	withoutTab,
+	withoutTabsUnder,
 	withPinnedTab,
 } from './viewerStore';
 
@@ -343,5 +344,42 @@ describe('movePaths', () => {
 		expect(s.activeByCheckout).toEqual({ '/p': '/p/b.ts', '/w': '/w/x.ts' });
 		expect(s.playback).toEqual({ '/p/b.ts': { time: 4, playing: true } });
 		expect(s.focusRequest).toBe('/p/b.ts');
+	});
+});
+
+describe('withoutTabsUnder', () => {
+	const tabs = [tab('/p/a.ts'), tab('/p/src/b.ts'), tab('/p/src/c.ts'), tab('/p/d.ts')];
+
+	it('shows the next tab kept when the one in front goes with others', () => {
+		const left = withoutTabsUnder(tabs, '/p/src', '/p/src/b.ts');
+		expect(left.tabs.map((t) => t.path)).toEqual(['/p/a.ts', '/p/d.ts']);
+		expect(left.active).toBe('/p/d.ts');
+	});
+
+	it('shows the last one kept when nothing follows, and nothing when none is', () => {
+		expect(withoutTabsUnder(tabs, '/p/d.ts', '/p/d.ts').active).toBe('/p/src/c.ts');
+		expect(withoutTabsUnder(tabs, '/p', '/p/a.ts')).toEqual({ tabs: [], active: null });
+	});
+
+	it('leaves the file in front alone when it stays', () => {
+		expect(withoutTabsUnder(tabs, '/p/src', '/p/a.ts').active).toBe('/p/a.ts');
+	});
+});
+
+describe('closeUnder', () => {
+	it('closes a deleted file in every checkout, and answers for the one shown', () => {
+		useViewerStore.setState({
+			checkout: '/p',
+			tabsByCheckout: { '/p': [tab('/p/a.ts'), tab('/p/b.ts')], '/w': [tab('/p/a.ts')] },
+			activeByCheckout: { '/p': '/p/a.ts', '/w': '/p/a.ts' },
+			playback: { '/p/a.ts': { time: 4, playing: true } },
+		});
+
+		expect(useViewerStore.getState().closeUnder('/p/a.ts', '/p/a.ts')).toBe('/p/b.ts');
+
+		const s = useViewerStore.getState();
+		expect(s.tabsByCheckout).toEqual({ '/p': [tab('/p/b.ts')], '/w': [] });
+		expect(s.activeByCheckout).toEqual({ '/p': '/p/b.ts' });
+		expect(s.playback).toEqual({});
 	});
 });

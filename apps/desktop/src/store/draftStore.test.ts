@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { moveDrafts, useDraftStore } from './draftStore';
+import { dropDrafts, moveDrafts, unsavedUnder, useDraftStore } from './draftStore';
 
 beforeEach(() => useDraftStore.setState({ drafts: {} }));
 
@@ -32,5 +32,20 @@ describe('moveDrafts', () => {
 		useDraftStore.setState({ drafts: { '/p/b.ts': draft('gone') } });
 		moveDrafts('/p/a.ts', '/p/b.ts');
 		expect(useDraftStore.getState().drafts).toEqual({});
+	});
+});
+
+describe('deleting files with unsaved edits', () => {
+	it('names those that go, and forgets only them', () => {
+		useDraftStore.setState({
+			drafts: { '/p/src/a.ts': draft('a'), '/p/src-old/b.ts': draft('b') },
+		});
+
+		expect(unsavedUnder(['/p/src', '/p/c.ts'])).toEqual(['/p/src/a.ts']);
+		useDraftStore.getState().notePlaintext('/p/src/env.yaml', true);
+		expect(unsavedUnder(['/p/src'])).toEqual(['/p/src/a.ts', '/p/src/env.yaml']);
+		dropDrafts('/p/src');
+
+		expect(useDraftStore.getState().drafts).toEqual({ '/p/src-old/b.ts': draft('b') });
 	});
 });

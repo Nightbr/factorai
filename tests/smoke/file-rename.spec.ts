@@ -1,13 +1,6 @@
 import { expect, type Page, test } from '@playwright/test';
-import {
-	fixtureFileTreeInTwoCheckouts,
-	fixtureFileTreeWithSops,
-	fixtureWithFileTree,
-	installMockBridge,
-	type TestFixture,
-} from './fixtures';
-
-const ROOT = '/home/alice/code/foo';
+import { fixtureFileTreeWithSops, fixtureFolderInUse, fixtureWithFileTree } from './fixtures';
+import { openTree, ROOT, row } from './fileTree';
 
 /**
  * Renaming from the file tree (specs/05-features.md F12, ADR-0126).
@@ -16,17 +9,6 @@ const ROOT = '/home/alice/code/foo';
  * what follows the file. That nothing is ever overwritten is `services::file_ops`'
  * own tests.
  */
-async function openTree(page: Page, fixture: TestFixture = fixtureWithFileTree()) {
-	await installMockBridge(page, fixture);
-	await page.goto('/');
-	await page.locator('aside').first().getByText('foo').click();
-	await page.getByRole('button', { name: 'Toggle file tree' }).click();
-	return page.getByTestId('file-tree-panel');
-}
-
-const row = (page: Page, name: string) =>
-	page.getByTestId('file-tree-panel').getByRole('button', { name, exact: true });
-
 const field = (page: Page) => page.getByTestId('rename-file');
 
 async function openField(page: Page, name: string) {
@@ -176,36 +158,14 @@ test.describe('renaming from the file tree', () => {
 	});
 
 	test('@smoke a folder a session is running in asks first, and can go on', async ({ page }) => {
-		const fixture = fixtureFileTreeInTwoCheckouts();
-		const project = fixture.projects?.[0];
-		const session = project && fixture.sessionsByProject?.[project.id]?.[0];
-		const linked = project && fixture.gitWorktrees?.[project.realPath]?.[1];
-		if (!project || !session || !linked) throw new Error('the fixture has no session');
-		linked.path = `${ROOT}/apps/wt`;
-		fixture.liveTerminals = [
-			{
-				id: 'pty-1',
-				sessionId: session.id,
-				projectId: project.id,
-				status: 'waiting_input',
-				attention: null,
-				signal: null,
-				promptReady: true,
-				lastActivity: 0,
-				kind: 'agent',
-				clientKey: null,
-				cwd: `${ROOT}/apps`,
-				agent: 'claude',
-				modes: [],
-			},
-		];
+		const { fixture, session } = fixtureFolderInUse();
 		await openTree(page, fixture);
 		await openField(page, 'apps');
 		await page.keyboard.type('packages');
 		await page.keyboard.press('Enter');
 
 		const dialog = page.getByTestId('confirm-rename-in-use');
-		await expect(dialog.getByTestId('folder-uses')).toContainText(session.title);
+		await expect(dialog.getByTestId('folder-uses')).toContainText(session);
 		await expect(dialog.getByTestId('folder-uses')).toContainText('feature-x');
 
 		// Cancelling keeps the text, so changing your mind costs nothing.

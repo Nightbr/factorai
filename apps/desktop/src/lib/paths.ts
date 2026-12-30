@@ -76,6 +76,12 @@ export function parentPath(path: string): string {
 	return parent === '' || /^[a-z]:$/i.test(parent) ? clean.slice(0, at + 1) : parent;
 }
 
+/** `paths` without the ones that are inside another of them: what is left takes
+ *  the rest along. */
+export function outermost(paths: readonly string[]): string[] {
+	return paths.filter((path) => !paths.some((other) => other !== path && isWithin(path, other)));
+}
+
 /** `path` after `from` became `to`: itself, something inside it, or neither, and
  *  then it is untouched. */
 export function rebasePath(path: string, from: string, to: string): string {

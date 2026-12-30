@@ -2,7 +2,7 @@ import { legacyDiffInline } from '@store/diffInlineHandover';
 import { clampViewerWidth, DEFAULT_VIEWER_WIDTH } from '@lib/viewerLayout';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { rebasePath } from '@lib/paths';
+import { isWithin, rebasePath } from '@lib/paths';
 import { deferredLocalStorage } from '@lib/persistStorage';
 
 /** Narrower than this and file names are unreadable; wider and the terminal
@@ -162,6 +162,8 @@ interface PanelState {
 	 *  exist next launch, and a restored selection nobody made is worse than
 	 *  none. */
 	selectedPaths: ReadonlySet<string>;
+	/** The checkout those rows are in. Not persisted, like them. */
+	shownRoot: string | null;
 	/** The row a shift-click measures its range from — the last one selected
 	 *  outright or toggled. Null when nothing has been clicked yet. */
 	anchorPath: string | null;
@@ -196,6 +198,11 @@ interface PanelState {
 	toggleExpanded: (checkout: string, path: string) => void;
 	/** Follow a rename: what is expanded and what is selected (F12). */
 	movePaths: (from: string, to: string) => void;
+	/** The tree shows this checkout now. A selection is of rows on screen, so one made
+	 *  in another checkout goes: the actions on it can delete. */
+	showRoot: (root: string) => void;
+	/** Forget a path that was deleted, and what was under it. */
+	dropPaths: (path: string) => void;
 	/** Expand all of these, idempotently. Revealing a path needs this rather
 	 *  than `toggleExpanded`: most of the ancestors are usually open already,
 	 *  and toggling would close exactly the ones you needed. */
@@ -242,6 +249,7 @@ export const usePanelStore = create<PanelState>()(
 			width: DEFAULT_PANEL_WIDTH,
 			expandedByCheckout: {},
 			selectedPaths: new Set<string>(),
+			shownRoot: null,
 			anchorPath: null,
 			detailHeight: DEFAULT_DETAIL_HEIGHT,
 			shellHeight: DEFAULT_SHELL_HEIGHT,
@@ -320,6 +328,33 @@ export const usePanelStore = create<PanelState>()(
 						),
 						selectedPaths: moved(s.selectedPaths),
 						anchorPath: s.anchorPath && rebasePath(s.anchorPath, from, to),
+					};
+				}),
+
+			showRoot: (root) =>
+				set((s) => {
+					if (s.shownRoot === root) return s;
+					const before = s.shownRoot;
+					// A reveal selects before a closed panel opens on the new checkout.
+					const kept = [...s.selectedPaths].filter(
+						(path) => isWithin(path, root) && !(before && isWithin(path, before)),
+					);
+					return { shownRoot: root, selectedPaths: new Set(kept), anchorPath: kept[0] ?? null };
+				}),
+
+			dropPaths: (path) =>
+				set((s) => {
+					const left = (paths: ReadonlySet<string>) =>
+						new Set([...paths].filter((p) => !isWithin(p, path)));
+					return {
+						expandedByCheckout: Object.fromEntries(
+							Object.entries(s.expandedByCheckout).map(([checkout, paths]) => [
+								checkout,
+								left(paths),
+							]),
+						),
+						selectedPaths: left(s.selectedPaths),
+						anchorPath: s.anchorPath && isWithin(s.anchorPath, path) ? null : s.anchorPath,
 					};
 				}),
 

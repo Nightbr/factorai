@@ -615,6 +615,14 @@ export interface IdeOpenFileEvent {
 	frontmost: boolean;
 }
 
+/** What `trash_paths` did with each path it was given (F12). */
+export interface TrashOutcome {
+	/** No longer at its path: moved to the trash, or gone before it was reached. */
+	trashed: string[];
+	/** Still where it was, and why. */
+	failed: { path: string; reason: string }[];
+}
+
 /**
  * A file's contents for the viewer (F7).
  *

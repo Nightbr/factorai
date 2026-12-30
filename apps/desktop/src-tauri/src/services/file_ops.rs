@@ -2,7 +2,7 @@
 //! (specs/05-features.md F12, ADR-0126).
 //!
 //! `services::files` reads, and writes the contents of one file. This is the
-//! other half: the name a file has. Only the renderer calls it, only from a row
+//! other half: the name a file has, and whether it is there. Only the renderer calls it, only from a row
 //! the human acted on, and none of it is offered to an agent over the MCP tool
 //! server (ADR-0029, ADR-0039).
 //!
@@ -11,10 +11,10 @@
 //! same folders and the gap between the two is where its file would go.
 
 use std::ffi::OsStr;
-#[cfg(unix)]
-use std::fs;
-use std::io;
 use std::path::Path;
+use std::{fs, io};
+
+use serde::Serialize;
 
 use crate::error::{AppError, AppResult};
 
@@ -55,6 +55,94 @@ pub fn rename_path(path: &str, new_name: &str) -> AppResult<String> {
 		_ => AppError::Io(format!("{path}: {e}")),
 	})?;
 	Ok(text(&to))
+}
+
+/// What became of each path [`trash_paths`] was given.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashOutcome {
+	/// No longer at its path: moved to the trash, or gone before it was reached.
+	pub trashed: Vec<String>,
+	/// Still where it was.
+	pub failed: Vec<TrashFailure>,
+}
+
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TrashFailure {
+	pub path: String,
+	pub reason: String,
+}
+
+/// Move files and folders to the OS trash (ADR-0027, ADR-0126).
+///
+/// One at a time, and past a failure: the caller closes the tabs of what went and
+/// keeps the unsaved edits of what did not, so it has to know which is which.
+///
+/// **A trash that refuses is a failure and never a delete.**
+pub fn trash_paths(paths: &[String]) -> AppResult<TrashOutcome> {
+	trash_each(paths, move_to_trash)
+}
+
+fn trash_each(
+	paths: &[String],
+	to_trash: impl Fn(&Path) -> Result<(), trash::Error>,
+) -> AppResult<TrashOutcome> {
+	// All of them before the first one moves.
+	let targets = paths.iter().map(|path| absolute(path)).collect::<AppResult<Vec<_>>>()?;
+	let mut outcome = TrashOutcome::default();
+	for (path, target) in paths.iter().zip(targets) {
+		let refused = if is_gone(target) { None } else { to_trash(target).err() };
+		// The disk is asked, and not only the call: what the renderer closes is
+		// decided by this answer.
+		if is_gone(target) {
+			outcome.trashed.push(path.clone());
+		} else {
+			outcome.failed.push(TrashFailure {
+				path: path.clone(),
+				reason: refused
+					.map_or_else(|| "It was not moved to the trash.".into(), trash_reason),
+			});
+		}
+	}
+	Ok(outcome)
+}
+
+/// The system's own words where it gave some. The crate prints its errors as Rust
+/// values, and puts its own words before the system's.
+fn trash_reason(error: trash::Error) -> String {
+	let said = match error {
+		trash::Error::Unknown { description } | trash::Error::Os { description, .. } => description,
+		#[cfg(all(unix, not(target_os = "macos")))]
+		trash::Error::FileSystem { source, .. } => source.to_string(),
+		other => other.to_string(),
+	};
+	["`trashItemAtURL` failed: ", "windows error: "]
+		.iter()
+		.find_map(|before| said.split_once(before))
+		.map_or_else(|| said.clone(), |(_, reason)| reason.to_owned())
+}
+
+/// Asked of the entry itself, so a symlink to nothing is still there.
+fn is_gone(path: &Path) -> bool {
+	matches!(fs::symlink_metadata(path), Err(e) if e.kind() == io::ErrorKind::NotFound)
+}
+
+/// `NSFileManager` rather than the crate's default, which asks the Finder through
+/// AppleScript: that waits for a permission the person may never have given. The
+/// crate warns that the Finder's "Put Back" can be missing this way on some systems.
+#[cfg(target_os = "macos")]
+fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
+	use trash::macos::{DeleteMethod, TrashContextExtMacos};
+
+	let mut context = trash::TrashContext::default();
+	context.set_delete_method(DeleteMethod::NsFileManager);
+	context.delete(path)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn move_to_trash(path: &Path) -> Result<(), trash::Error> {
+	trash::delete(path)
 }
 
 fn absolute(path: &str) -> AppResult<&Path> {
@@ -142,7 +230,6 @@ fn text(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
-	use std::fs;
 	use tempfile::tempdir;
 
 	fn write(dir: &Path, name: &str, contents: &str) -> String {
@@ -274,5 +361,107 @@ mod tests {
 
 		assert!(rename_path(&from, "b.txt").is_err());
 		assert_eq!(names(dir.path()), ["a.txt", "b.txt"]);
+	}
+
+	/// Stands in for the OS trash, which a test must not fill.
+	fn bin(dir: &Path) -> impl Fn(&Path) -> Result<(), trash::Error> {
+		let bin = dir.join("bin");
+		fs::create_dir(&bin).unwrap();
+		move |path| {
+			fs::rename(path, bin.join(path.file_name().unwrap())).unwrap();
+			Ok(())
+		}
+	}
+
+	fn refuse(_: &Path) -> Result<(), trash::Error> {
+		Err(trash::Error::Unknown { description: "no trash here".into() })
+	}
+
+	#[test]
+	fn the_reason_is_what_the_system_said() {
+		let reason = |said: &str| trash_reason(trash::Error::Unknown { description: said.into() });
+		assert_eq!(
+			reason(
+				"While deleting '\"/p/a.ts\"', `trashItemAtURL` failed: The volume has no trash."
+			),
+			"The volume has no trash."
+		);
+		assert_eq!(reason("windows error: Access is denied."), "Access is denied.");
+		assert_eq!(reason("Some operations were aborted"), "Some operations were aborted");
+	}
+
+	#[test]
+	fn what_the_trash_refuses_is_reported_and_stays_and_the_rest_goes() {
+		let dir = tempdir().unwrap();
+		let kept = write(dir.path(), "kept.txt", "k");
+		let sent = write(dir.path(), "sent.txt", "s");
+		let to_bin = bin(dir.path());
+
+		let outcome = trash_each(&[kept.clone(), sent.clone()], |path| {
+			if path == Path::new(&kept) {
+				refuse(path)
+			} else {
+				to_bin(path)
+			}
+		})
+		.unwrap();
+
+		assert_eq!(outcome.trashed, [sent]);
+		assert_eq!(outcome.failed.len(), 1);
+		assert_eq!(outcome.failed[0].path, kept);
+		assert_eq!(outcome.failed[0].reason, "no trash here");
+		assert_eq!(names(dir.path()), ["bin", "kept.txt"]);
+	}
+
+	#[test]
+	fn a_file_still_there_after_a_success_did_not_go() {
+		let dir = tempdir().unwrap();
+		let path = write(dir.path(), "big.iso", "b");
+
+		let outcome = trash_each(&[path], |_| Ok(())).unwrap();
+
+		assert!(outcome.trashed.is_empty());
+		assert_eq!(outcome.failed[0].reason, "It was not moved to the trash.");
+	}
+
+	#[test]
+	fn a_file_that_has_gone_already_counts_as_gone() {
+		let dir = tempdir().unwrap();
+		let gone = text(&dir.path().join("gone.txt"));
+
+		let outcome = trash_each(std::slice::from_ref(&gone), refuse).unwrap();
+
+		assert_eq!(outcome.trashed, [gone]);
+		assert!(outcome.failed.is_empty());
+	}
+
+	#[test]
+	fn one_relative_path_stops_all_of_them_before_any_moves() {
+		let dir = tempdir().unwrap();
+		let path = write(dir.path(), "a.txt", "a");
+
+		let refused = trash_each(&[path, "b.txt".into()], bin(dir.path())).unwrap_err();
+
+		assert!(matches!(refused, AppError::InvalidInput(_)));
+		assert_eq!(names(dir.path()), ["a.txt", "bin"]);
+	}
+
+	/// Run by hand, since it leaves two links in the trash of whoever runs it:
+	/// `cargo test the_real_trash -- --ignored`.
+	#[cfg(unix)]
+	#[test]
+	#[ignore = "moves two links to the real trash"]
+	fn the_real_trash_takes_a_link_and_leaves_its_target() {
+		let dir = tempdir().unwrap();
+		let target = write(dir.path(), "target.txt", "t");
+		let link = dir.path().join("factorai-test-link");
+		let broken = dir.path().join("factorai-test-broken-link");
+		std::os::unix::fs::symlink(target, &link).unwrap();
+		std::os::unix::fs::symlink("/nowhere", &broken).unwrap();
+
+		let outcome = trash_paths(&[text(&link), text(&broken)]).unwrap();
+
+		assert!(outcome.failed.is_empty(), "{outcome:?}");
+		assert_eq!(names(dir.path()), ["target.txt"]);
 	}
 }

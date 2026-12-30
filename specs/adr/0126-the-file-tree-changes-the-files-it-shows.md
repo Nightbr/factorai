@@ -41,6 +41,9 @@ Three rules are new:
 - **A delete goes to the system's trash, and always asks first.** ADR-0027 chose
   the trash for a transcript, and the reasons are the same. When the trash
   refuses, the delete fails: there is no permanent delete to fall back on.
+  Windows has one of its own. For a file its recycle bin cannot take, too big or
+  on a network share, it asks the person itself, and only a yes there deletes for
+  good.
 - **A folder in use warns and does not refuse.** A running session or a linked
   worktree inside a folder breaks when the folder moves. The app names them and
   lets the human go on, who may know that the session is done with it.
