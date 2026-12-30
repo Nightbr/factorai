@@ -147,6 +147,13 @@ const ContextMenuSeparator = React.forwardRef<
 ));
 ContextMenuSeparator.displayName = ContextMenuPrimitive.Separator.displayName;
 
+/** The row's key, for one that works while the row is not on screen. Mirrors
+ *  `DropdownMenuShortcut`. */
+const ContextMenuShortcut = ({ className, ...props }: React.HTMLAttributes<HTMLSpanElement>) => (
+	<span className={cn('ml-auto text-xs tracking-widest opacity-60', className)} {...props} />
+);
+ContextMenuShortcut.displayName = 'ContextMenuShortcut';
+
 export {
 	ContextMenu,
 	ContextMenuContent,
@@ -155,6 +162,7 @@ export {
 	ContextMenuLabel,
 	ContextMenuPortal,
 	ContextMenuSeparator,
+	ContextMenuShortcut,
 	ContextMenuSub,
 	ContextMenuSubContent,
 	ContextMenuSubTrigger,

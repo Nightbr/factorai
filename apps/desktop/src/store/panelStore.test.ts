@@ -16,6 +16,7 @@ import {
 	MIN_DETAIL_HEIGHT,
 	MIN_PANEL_WIDTH,
 	MIN_SHELL_HEIGHT,
+	usePanelStore,
 	withExpanded,
 } from './panelStore';
 
@@ -136,5 +137,22 @@ describe('clampViewerHeight', () => {
 		expect(clampViewerHeight(0)).toBe(MIN_VIEWER_HEIGHT);
 		expect(clampViewerHeight(4000)).toBe(MAX_VIEWER_HEIGHT);
 		expect(clampViewerHeight(Number.NaN)).toBe(DEFAULT_VIEWER_HEIGHT);
+	});
+});
+
+describe('movePaths', () => {
+	it('keeps a renamed folder open and selected, with what is open inside it', () => {
+		usePanelStore.setState({
+			expandedByCheckout: { '/p': new Set(['/p', '/p/src', '/p/src/lib', '/p/src-old']) },
+			selectedPaths: new Set(['/p/src/a.ts', '/p/README.md']),
+			anchorPath: '/p/src/a.ts',
+		});
+
+		usePanelStore.getState().movePaths('/p/src', '/p/app');
+
+		const s = usePanelStore.getState();
+		expect([...s.expandedByCheckout['/p']]).toEqual(['/p', '/p/app', '/p/app/lib', '/p/src-old']);
+		expect([...s.selectedPaths]).toEqual(['/p/app/a.ts', '/p/README.md']);
+		expect(s.anchorPath).toBe('/p/app/a.ts');
 	});
 });

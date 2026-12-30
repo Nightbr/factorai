@@ -6,6 +6,7 @@ import {
 	viewerFocusVerdict,
 	viewerHandoff,
 	withOpenTab,
+	withMovedTabs,
 	withoutTab,
 	withPinnedTab,
 } from './viewerStore';
@@ -287,5 +288,60 @@ describe('the media handover position', () => {
 		expect(playback['/p/a.mp4']).toBeUndefined();
 		// The other file's position is untouched — one close is one tab.
 		expect(playback['/p/b.mp4']).toEqual({ time: 7, playing: false });
+	});
+});
+
+describe('withMovedTabs', () => {
+	it('moves the renamed file and keeps its place and its pin', () => {
+		const tabs = [tab('/p/a.ts'), tab('/p/b.ts', true), tab('/p/c.ts')];
+		expect(withMovedTabs(tabs, '/p/b.ts', '/p/z.ts')).toEqual([
+			tab('/p/a.ts'),
+			tab('/p/z.ts', true),
+			tab('/p/c.ts'),
+		]);
+	});
+
+	it('moves every file under a renamed folder, and not a folder that only starts like it', () => {
+		const tabs = [tab('/p/src/a.ts'), tab('/p/src/deep/b.ts'), tab('/p/src-old/c.ts')];
+		expect(withMovedTabs(tabs, '/p/src', '/p/lib').map((t) => t.path)).toEqual([
+			'/p/lib/a.ts',
+			'/p/lib/deep/b.ts',
+			'/p/src-old/c.ts',
+		]);
+	});
+
+	it('turns a moved diff into the file, since git knows it by its old name', () => {
+		const diff: ViewerTab = { path: '/p/a.ts', preview: false, diff: 'unstaged' };
+		expect(withMovedTabs([diff], '/p/a.ts', '/p/b.ts')[0].diff).toBeNull();
+	});
+
+	it('replaces a tab left on a file that had the new name and has gone', () => {
+		const tabs = [tab('/p/b.ts'), tab('/p/a.ts')];
+		expect(withMovedTabs(tabs, '/p/a.ts', '/p/b.ts')).toEqual([tab('/p/b.ts')]);
+	});
+
+	it('returns the same array when nothing moved', () => {
+		const tabs = [tab('/p/a.ts')];
+		expect(withMovedTabs(tabs, '/p/z.ts', '/p/y.ts')).toBe(tabs);
+	});
+});
+
+describe('movePaths', () => {
+	it('follows a rename in every checkout, and in what a relaunch would reopen', () => {
+		useViewerStore.setState({
+			tabsByCheckout: { '/p': [tab('/p/a.ts')], '/w': [tab('/p/a.ts'), tab('/w/x.ts')] },
+			activeByCheckout: { '/p': '/p/a.ts', '/w': '/w/x.ts' },
+			playback: { '/p/a.ts': { time: 4, playing: true } },
+			focusRequest: '/p/a.ts',
+		});
+
+		useViewerStore.getState().movePaths('/p/a.ts', '/p/b.ts');
+
+		const s = useViewerStore.getState();
+		expect(s.tabsByCheckout['/p'].map((t) => t.path)).toEqual(['/p/b.ts']);
+		expect(s.tabsByCheckout['/w'].map((t) => t.path)).toEqual(['/p/b.ts', '/w/x.ts']);
+		expect(s.activeByCheckout).toEqual({ '/p': '/p/b.ts', '/w': '/w/x.ts' });
+		expect(s.playback).toEqual({ '/p/b.ts': { time: 4, playing: true } });
+		expect(s.focusRequest).toBe('/p/b.ts');
 	});
 });

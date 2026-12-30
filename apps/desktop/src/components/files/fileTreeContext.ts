@@ -1,4 +1,5 @@
 import { createContext, useContext } from 'react';
+import type { FileActions } from '@components/files/useFileActions';
 import type { GitDecorations } from '@hooks/useGitDecorations';
 
 /**
@@ -38,6 +39,7 @@ interface FileTreeContextValue {
 	 *  distinction a second click makes (ADR-0037). */
 	openViewer: (path: string, opts?: { preview?: boolean }) => void;
 	decorations: GitDecorations;
+	actions: FileActions;
 }
 
 const FileTreeContext = createContext<FileTreeContextValue | null>(null);

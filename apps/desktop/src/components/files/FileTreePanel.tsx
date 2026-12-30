@@ -32,6 +32,7 @@ import { PR_MARK, PullRequestDot, PullRequestsView } from '@components/forge/Pul
 import { FileTreeNode } from '@components/files/FileTreeNode';
 import { useChatStore } from '@store/chatStore';
 import { FileTreeProvider } from '@components/files/fileTreeContext';
+import { useFileActions } from '@components/files/useFileActions';
 import { GraphView } from '@components/graph/GraphView';
 import { IssuesView } from '@components/issues/IssuesView';
 import { useActiveCheckout } from '@hooks/useActiveCheckout';
@@ -173,7 +174,7 @@ function PanelBody() {
 	// **The checkout, not the project folder** (F21): the tree roots where the
 	// agent is working, and every cache below keys on that path rather than on the
 	// project id, which no longer identifies one tree.
-	const { projectId, root, worktree, isLinked, isLoading } = useActiveCheckout();
+	const { projectId, root, projectRoot, worktree, isLinked, isLoading } = useActiveCheckout();
 	const storedTab = usePanelStore((s) => s.tab);
 	const { entries, forge, hasTab, settling } = usePullRequests();
 	// A stored `pr` with no PR tab draws Files rather than an empty panel, and
@@ -211,6 +212,7 @@ function PanelBody() {
 	const { sessionId: activeSessionId } = useParams({ strict: false }) as { sessionId?: string };
 	const { open: openViewer } = useFileViewer();
 	const decorations = useGitDecorations();
+	const { actions, dialog } = useFileActions(projectRoot);
 	const inChat = useChatStore((s) => Boolean(activeSessionId && s.open[activeSessionId]));
 	const treeContext = useMemo(
 		() =>
@@ -222,9 +224,10 @@ function PanelBody() {
 						inChat,
 						openViewer,
 						decorations,
+						actions,
 					}
 				: null,
-		[root, projectId, activeSessionId, inChat, openViewer, decorations],
+		[root, projectId, activeSessionId, inChat, openViewer, decorations, actions],
 	);
 
 	useEffect(() => {
@@ -407,6 +410,7 @@ function PanelBody() {
 												}
 											/>
 										</ul>
+										{dialog}
 									</FileTreeProvider>
 								)}
 							</>

@@ -1,13 +1,23 @@
 import type { DirEntry } from '@factorai/types';
 import { ChatTreeTrigger } from '@components/chat/ChatFileDrag';
-import { ContextMenu } from '@factorai/ui';
+import { ContextMenu, InlineEdit } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronRight, Link2 } from 'lucide-react';
-import { memo, type MouseEvent as ReactMouseEvent, type ReactNode, useRef, useState } from 'react';
+import {
+	type KeyboardEvent as ReactKeyboardEvent,
+	memo,
+	type MouseEvent as ReactMouseEvent,
+	type ReactNode,
+	useEffect,
+	useId,
+	useRef,
+	useState,
+} from 'react';
 import { FileIcon } from '@components/files/FileIcon';
 import { useFileTreeContext } from '@components/files/fileTreeContext';
 import { FileRowMenu } from '@components/files/FileRowMenu';
 import { DECORATION_CLASSES } from '@hooks/useGitDecorations';
+import { reasonOf } from '@lib/errors';
 import { cmd } from '@lib/tauri';
 import { queryKeys } from '@lib/queryKeys';
 import { expandedFor, usePanelStore } from '@store/panelStore';
@@ -76,7 +86,7 @@ export const FileTreeNode = memo(function FileTreeRow({
 	siblings,
 	trailing,
 }: FileTreeNodeProps) {
-	const { root, activeSessionId, inChat, openViewer, decorations } = useFileTreeContext();
+	const { root, activeSessionId, inChat, openViewer, decorations, actions } = useFileTreeContext();
 	// Keyed on `root` — the checkout the tree is rooted at, not the project (F21).
 	const expanded = usePanelStore((s) => expandedFor(s, root).has(entry.path));
 	const selected = usePanelStore((s) => s.selectedPaths.has(entry.path));
@@ -93,10 +103,59 @@ export const FileTreeNode = memo(function FileTreeRow({
 	// copy-path button already uses. A copy that failed is a toast.
 	const [done, setDone] = useState(false);
 
+	// The checkout's own row is not a file in it, so nothing here renames it.
+	const isRoot = entry.path === root;
+	const [renaming, setRenaming] = useState(false);
+	/** Why the last name was refused, under the field until it is given up. */
+	const [refusal, setRefusal] = useState<string | null>(null);
+	const refusalId = useId();
+	const row = useRef<HTMLButtonElement>(null);
+	const hadField = useRef(false);
+	const { landing } = actions;
+
+	// Closing the field leaves focus on nothing, on this row after Escape and on
+	// the new row a rename makes. Only then: a rename that ended with a click
+	// elsewhere has given focus away.
+	useEffect(() => {
+		const closed = hadField.current && !renaming;
+		hadField.current = renaming;
+		const landed = landing.current === entry.path;
+		if (landed) landing.current = null;
+		if ((closed || landed) && document.activeElement === document.body) row.current?.focus();
+	}, [renaming, landing, entry.path]);
+
+	async function rename(name: string): Promise<boolean> {
+		try {
+			const renamed = await actions.rename(entry, name);
+			setRefusal(null);
+			return renamed;
+		} catch (err) {
+			setRefusal(reasonOf(err));
+			return false;
+		}
+	}
+
+	function stopRenaming() {
+		setRefusal(null);
+		setRenaming(false);
+	}
+
+	/** The row's own keys (F12). Not in the keymap, whose actions are the whole
+	 *  window's (F28): these mean something only while a row has focus. */
+	function handleKeyDown(event: ReactKeyboardEvent) {
+		if (event.key === 'F2' && !isRoot) {
+			event.preventDefault();
+			setRenaming(true);
+		}
+	}
+
 	function acknowledge() {
 		setDone(true);
 		setTimeout(() => setDone(false), 1400);
 	}
+
+	/** The chat this row can be dragged to, when one is open. */
+	const chatSession = inChat && !entry.symlinkOutsideRoot ? activeSessionId : null;
 
 	// A symlink pointing out of the project is shown but not walked.
 	const canExpand = entry.isDir && !entry.symlinkOutsideRoot;
@@ -142,6 +201,9 @@ export const FileTreeNode = memo(function FileTreeRow({
 	 * differently.
 	 */
 	function handleClick(event: ReactMouseEvent) {
+		// WebKit leaves focus where it was when a button is clicked, and the row's
+		// keys need it here.
+		row.current?.focus();
 		if (event.metaKey || event.ctrlKey) {
 			toggleSelected(entry.path);
 			return;
@@ -172,69 +234,106 @@ export const FileTreeNode = memo(function FileTreeRow({
 		? `${entry.path} — symlink outside the project, not expandable`
 		: entry.path;
 
+	const icon = entry.isDir ? (
+		<ChevronRight
+			className={`size-3.5 shrink-0 text-muted-foreground transition-all group-hover:text-primary ${
+				expanded ? 'rotate-90' : ''
+			} ${canExpand ? '' : 'opacity-30'}`}
+		/>
+	) : (
+		<FileIcon fileName={entry.name} />
+	);
+
 	return (
 		<li>
 			<ContextMenu onOpenChange={setMenuOpen}>
-				<ChatTreeTrigger
-					sessionId={inChat && !entry.symlinkOutsideRoot ? activeSessionId : null}
-					path={entry.path}
-				>
-					<button
-						type="button"
-						title={hint}
-						aria-expanded={canExpand ? expanded : undefined}
+				{renaming ? (
+					// The same row with a field for a name. Outside the menu's trigger, so
+					// that a right-click in the field is the field's own (F12).
+					<div
 						style={{ paddingLeft: depth * INDENT + 6 }}
-						className={`group flex w-full items-center gap-1.5 py-[3px] pr-2 text-left text-sm transition-colors ${
-							selected
-								? 'bg-secondary text-foreground'
-								: 'text-muted-foreground hover:bg-secondary/50'
-						}`}
-						onClick={handleClick}
-						// Right-clicking *inside* a selection acts on the whole of it, the
-						// way every file manager does; right-clicking outside one
-						// replaces it. Either way the menu acts on rows you can see are
-						// selected.
-						onContextMenu={() => {
-							if (!usePanelStore.getState().selectedPaths.has(entry.path)) select(entry.path);
-						}}
+						className="flex w-full items-center gap-1.5 bg-secondary py-[3px] pr-2 text-sm"
 					>
-						{entry.isDir ? (
-							<ChevronRight
-								className={`size-3.5 shrink-0 text-muted-foreground transition-all group-hover:text-primary ${
-									expanded ? 'rotate-90' : ''
-								} ${canExpand ? '' : 'opacity-30'}`}
-							/>
-						) : (
-							<FileIcon fileName={entry.name} />
-						)}
-						<span
-							className={`min-w-0 flex-1 truncate ${
-								decoration && !entry.isDir ? DECORATION_CLASSES[decoration] : ''
-							} ${entry.ignored ? 'opacity-45' : ''}`}
+						{icon}
+						<InlineEdit
+							value={entry.name}
+							selectTo={entry.isDir ? undefined : stemLength(entry.name)}
+							aria-label={`Rename ${entry.name}`}
+							aria-describedby={refusalId}
+							invalid={refusal !== null}
+							data-testid="rename-file"
+							onSubmit={rename}
+							onCancel={stopRenaming}
+						/>
+					</div>
+				) : (
+					<ChatTreeTrigger sessionId={chatSession} path={entry.path}>
+						<button
+							ref={row}
+							type="button"
+							aria-keyshortcuts={rowShortcuts(isRoot, chatSession !== null)}
+							title={hint}
+							aria-expanded={canExpand ? expanded : undefined}
+							style={{ paddingLeft: depth * INDENT + 6 }}
+							className={`group flex w-full items-center gap-1.5 py-[3px] pr-2 text-left text-sm transition-colors ${
+								selected
+									? 'bg-secondary text-foreground'
+									: 'text-muted-foreground hover:bg-secondary/50'
+							}`}
+							onClick={handleClick}
+							onKeyDown={handleKeyDown}
+							// Right-clicking *inside* a selection acts on the whole of it, the
+							// way every file manager does; right-clicking outside one
+							// replaces it. Either way the menu acts on rows you can see are
+							// selected.
+							onContextMenu={() => {
+								row.current?.focus();
+								if (!usePanelStore.getState().selectedPaths.has(entry.path)) select(entry.path);
+							}}
 						>
-							{entry.name}
-						</span>
-						{/* The root row's checkout mark (F21) — nothing else passes this. It
-						    sits after the name and before the row's own marks, so it reads
-						    as part of what the row is called rather than as a status on it. */}
-						{trailing}
-						{entry.isSymlink && <Link2 className="size-3 shrink-0 text-muted-foreground/60" />}
-						{done && <Check data-testid="row-copied" className="size-3.5 shrink-0 text-primary" />}
-						{/* A directory says "there is something in here" with a dot rather than
-				    a colour: at depth, a coloured folder name reads as a changed file. */}
-						{decoration && entry.isDir && (
+							{icon}
 							<span
-								aria-hidden="true"
-								data-testid="git-dot"
-								className={`size-1.5 shrink-0 rounded-full bg-current ${DECORATION_CLASSES[decoration]}`}
-							/>
-						)}
-					</button>
-				</ChatTreeTrigger>
+								className={`min-w-0 flex-1 truncate ${
+									decoration && !entry.isDir ? DECORATION_CLASSES[decoration] : ''
+								} ${entry.ignored ? 'opacity-45' : ''}`}
+							>
+								{entry.name}
+							</span>
+							{/* The root row's checkout mark (F21) — nothing else passes this. It
+							    sits after the name and before the row's own marks, so it reads
+							    as part of what the row is called rather than as a status on it. */}
+							{trailing}
+							{entry.isSymlink && <Link2 className="size-3 shrink-0 text-muted-foreground/60" />}
+							{done && (
+								<Check data-testid="row-copied" className="size-3.5 shrink-0 text-primary" />
+							)}
+							{/* A directory says "there is something in here" with a dot rather than
+							    a colour: at depth, a coloured folder name reads as a changed file. */}
+							{decoration && entry.isDir && (
+								<span
+									aria-hidden="true"
+									data-testid="git-dot"
+									className={`size-1.5 shrink-0 rounded-full bg-current ${DECORATION_CLASSES[decoration]}`}
+								/>
+							)}
+						</button>
+					</ChatTreeTrigger>
+				)}
+				{refusal !== null && (
+					<p
+						id={refusalId}
+						role="alert"
+						style={{ paddingLeft: depth * INDENT + 6 + 20 }}
+						className="py-[3px] pr-2 text-destructive text-xs"
+					>
+						{refusal}
+					</p>
+				)}
 				<FileRowMenu
 					entry={entry}
 					root={root}
 					onOpen={entry.isDir ? undefined : () => openViewer(entry.path)}
+					onRename={isRoot ? undefined : () => setRenaming(true)}
 					onDone={acknowledge}
 					menuOpen={menuOpen}
 					activeSessionId={activeSessionId}
@@ -269,6 +368,20 @@ export const FileTreeNode = memo(function FileTreeRow({
 		</li>
 	);
 });
+
+/** How much of a file's name is its own, before the extension. All of a dotfile's
+ *  and of a name without one. */
+function stemLength(name: string): number {
+	const dot = name.lastIndexOf('.');
+	return dot > 0 ? dot : name.length;
+}
+
+/** What a screen reader says the row answers to. `Alt+Enter` attaches it to the
+ *  chat, and is set by the trigger around the row, which this one replaces. */
+function rowShortcuts(isRoot: boolean, attachable: boolean): string | undefined {
+	const keys = [...(isRoot ? [] : ['F2']), ...(attachable ? ['Alt+Enter'] : [])];
+	return keys.length > 0 ? keys.join(' ') : undefined;
+}
 
 interface PlaceholderProps {
 	depth: number;

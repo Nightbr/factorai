@@ -1,5 +1,6 @@
 import { useNavigate, useSearch } from '@tanstack/react-router';
 import { useCallback, useMemo } from 'react';
+import { isWithin, rebasePath } from '@lib/paths';
 import { useViewerStore } from '@store/viewerStore';
 
 /**
@@ -91,6 +92,7 @@ export function useFileViewer(): {
 	position: ViewerPosition | null;
 	open: (path: string, opts?: OpenOptions) => void;
 	close: () => void;
+	follow: (from: string, to: string) => void;
 } {
 	const search = useSearch({ strict: false }) as {
 		file?: string;
@@ -146,6 +148,29 @@ export function useFileViewer(): {
 		});
 	}, [navigate]);
 
+	/**
+	 * Keep showing a file that was renamed, or that is under a folder that was
+	 * (F12). The strip is moved first: `AppShell` gives a file with no tab a new
+	 * preview tab.
+	 *
+	 * In place of the current entry, so that going back does not lead to a path
+	 * with nothing at it. The diff goes for the reason `withMovedTabs` gives.
+	 */
+	const follow = useCallback(
+		(from: string, to: string) => {
+			useViewerStore.getState().movePaths(from, to);
+			void navigate({
+				to: '.',
+				replace: true,
+				search: (prev) =>
+					prev.file && isWithin(prev.file, from)
+						? { ...prev, file: rebasePath(prev.file, from, to), diff: undefined }
+						: prev,
+			});
+		},
+		[navigate],
+	);
+
 	const line = search.file ? parsePosition(search.line) : undefined;
 	const col = parsePosition(search.col) ?? null;
 	// **One object per position, not per render** (PERF-30). `Editor` keys its
@@ -164,5 +189,6 @@ export function useFileViewer(): {
 		position,
 		open,
 		close,
+		follow,
 	};
 }

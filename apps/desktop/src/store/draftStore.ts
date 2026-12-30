@@ -1,3 +1,4 @@
+import { rebasePath } from '@lib/paths';
 import { create } from 'zustand';
 
 /** One unsaved text, and what was on disk when it was typed. */
@@ -50,4 +51,13 @@ export const useDraftStore = create<DraftState>()((set) => ({
 /** Read one draft without subscribing — what an effect wants on mount. */
 export function draftFor(path: string): Draft | undefined {
 	return useDraftStore.getState().drafts[path];
+}
+
+/** Carry unsaved edits to where a renamed file or folder went (F12, F26). */
+export function moveDrafts(from: string, to: string): void {
+	useDraftStore.setState((s) => ({
+		drafts: Object.fromEntries(
+			Object.entries(s.drafts).map(([path, draft]) => [rebasePath(path, from, to), draft]),
+		),
+	}));
 }
