@@ -1,11 +1,13 @@
 import type { ChatRow } from '@factorai/types';
 import { describe, expect, it } from 'vitest';
 import {
+	answerText,
 	collectQuestion,
 	matchQuestion,
 	questionsFor,
 	readQuestion,
 	recordedAnswers,
+	showsAnswer,
 	type QuestionSet,
 } from './questions';
 
@@ -397,5 +399,129 @@ describe('going back to an answered question (ADR-0108)', () => {
 			'  tab or esc to clear notes | enter to submit answer',
 		]);
 		expect(open?.typing).toBe(true);
+	});
+});
+
+// Screens Claude Code 2.1.358 and Codex 0.180.0 drew in a real PTY, 60 columns wide.
+describe('a custom answer longer than one row of the terminal', () => {
+	const long = 'Create dedicated small issues and dedicated small PR for each new feature';
+	const url = 'see https://example.com/a/very/long/path/that/does/not/fit/in/one/row ok';
+	const set: QuestionSet = { ...claude, questions: [q, { ...q, header: 'Store', question: 'W?' }] };
+	const one = (cursor: string, rows: string[], footer: string) => [
+		'  Ask  Coverage ✔   Store   Submit',
+		'  Which test first?',
+		`  ${cursor} 1. Concurrent`,
+		'       Use two workers.',
+		'    2. Restart',
+		...rows,
+		`  ${footer} · esc to cancel`,
+	];
+
+	it('reads every row while Claude Code has it open and after it was given', () => {
+		const open = one(
+			' ',
+			[
+				'  ❯ 3. Create dedicated small issues and dedicated small',
+				'       PR for each new feature',
+			],
+			'enter to submit · ctrl+g to edit in Vim',
+		);
+		const typed = matchQuestion(set, open);
+		expect(typed).toMatchObject({ focus: 2, checked: [], typing: true });
+		expect(showsAnswer(typed?.custom ?? '', long)).toBe(true);
+		// The mark of a given answer ends its first row, and can cut a word there.
+		const given = matchQuestion(
+			set,
+			one(
+				'❯',
+				[
+					'    3. see https://example.com/a/very/long/path/that/doe ✔',
+					'       s/not/fit/in/one/row ok',
+				],
+				'←/→ to switch · enter to select',
+			),
+		);
+		expect(given).toMatchObject({ focus: 0, checked: [2], typing: false });
+		expect(showsAnswer(given?.custom ?? '', url)).toBe(true);
+	});
+
+	it('keeps the submit row of a multiple choice out of the words', () => {
+		const many: QuestionSet = {
+			...set,
+			questions: set.questions.map((item) => ({ ...item, multiSelect: true })),
+		};
+		const rows = (cursor: string, button: string) => [
+			'  Ask  Coverage ✔   Store   Submit',
+			'  Which test first?',
+			'    1. [ ] Concurrent',
+			'    2. [ ] Restart',
+			`  ${cursor} 3. [✔] Create dedicated small issues and dedicated`,
+			'           small PR for each new',
+			'           feature',
+			`  ${button}    Next`,
+			'  ↑/↓ to navigate · enter to confirm · esc to cancel',
+		];
+		for (const [cursor, button, focus] of [
+			['❯', ' ', 2],
+			[' ', '❯', 3],
+		] as const) {
+			const found = matchQuestion(many, rows(cursor, button));
+			expect(found).toMatchObject({ focus, checked: [2] });
+			expect(showsAnswer(found?.custom ?? '', long)).toBe(true);
+		}
+		expect(matchQuestion(many, rows('❯', '❯'))).toBeNull();
+	});
+
+	it('reads a Codex note between its rules, whatever its rows look like', () => {
+		const note = '1. Ship every part on its own, then review each one with 2. care';
+		const found = matchQuestion({ ...claude, agent: 'codex' }, [
+			'  Question 1/1 (1 unanswered)',
+			'  Which test first?',
+			'    1. Concurrent         Use two workers.',
+			'    2. Restart            Replay.',
+			'  › 3. None of the above  Optionally, add details in',
+			'                          notes (tab)',
+			'  ────────────────────────────────────────────────────────',
+			'  › 1. Ship every part on its own, then review each one with',
+			'    2. care',
+			'  ────────────────────────────────────────────────────────',
+			'  tab or esc to clear notes | enter to submit answer',
+		]);
+		expect(found).toMatchObject({ focus: 2, checked: [2], typing: true });
+		expect(showsAnswer(found?.custom ?? '', note)).toBe(true);
+	});
+
+	it('knows the quotes of a review with several choices, and that one choice has none', () => {
+		const parts = { ...q, options: [{ label: 'One issue, two PRs', description: '' }] };
+		const note = 'a, "b" c';
+		const review: QuestionSet = {
+			...claude,
+			questions: [
+				{ ...parts, multiSelect: true },
+				{ ...parts, header: 'Store', question: 'Where?' },
+			],
+		};
+		const answers = review.questions.map((item, i) => answerText(item, i ? [1] : [0, 1], note));
+		expect(answers).toEqual(['"One issue, two PRs", "a, \\"b\\" c"', note]);
+		const lines = [
+			'  Ask  Coverage ✔   Store ✔   Submit',
+			'  Coverage:  "One issue, two PRs", "a, \\"b\\" c"',
+			'  Store:     a, "b" c',
+			'  ❯ 1. Submit answers',
+			'    2. Cancel',
+			'  ↑/↓ to navigate · ←/→ to switch · enter to select · esc to cancel',
+		];
+		expect(matchQuestion(review, lines, answers)?.index).toBe(2);
+		expect(answerText({ ...parts, multiSelect: true }, [1], 'a,b; c')).toBe('a,b; c');
+	});
+
+	it('takes only the same words, with a space or nothing where a row ends', () => {
+		expect(showsAnswer('small\nPR', 'small PR')).toBe(true);
+		expect(showsAnswer('sma\nll PR', 'small PR')).toBe(true);
+		expect(showsAnswer('small PR', 'smallPR')).toBe(false);
+		expect(showsAnswer('small\nPR', 'small PR now')).toBe(false);
+		expect(showsAnswer('small\nPR now', 'small PR')).toBe(false);
+		expect(showsAnswer('small', 'small PR')).toBe(false);
+		expect(showsAnswer('', 'small')).toBe(false);
 	});
 });

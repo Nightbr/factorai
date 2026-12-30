@@ -960,6 +960,8 @@ For a verified live question show the choices and descriptions in Chat
 (ADR-0103). Start without a selected answer. Allow keyboard selection, a
 custom single-line reply and multiple choices when the question allows
 them. Keep each choice local until the user presses the answer button.
+A custom reply can take several rows of the terminal. Check all of them against
+what was typed, and allow a space or nothing where a row ends.
 Advance one question at a time and preserve the CLI's final review when
 it has one. With several questions offer previous and next arrows beside the
 count, and the left and right keys outside a text field (ADR-0108). An arrow
