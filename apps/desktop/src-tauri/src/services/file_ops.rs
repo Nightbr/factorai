@@ -11,8 +11,10 @@
 //! same folders and the gap between the two is where its file would go.
 
 use std::ffi::OsStr;
+#[cfg(unix)]
+use std::fs;
+use std::io;
 use std::path::Path;
-use std::{fs, io};
 
 use crate::error::{AppError, AppResult};
 
@@ -140,6 +142,7 @@ fn text(path: &Path) -> String {
 #[cfg(test)]
 mod tests {
 	use super::*;
+	use std::fs;
 	use tempfile::tempdir;
 
 	fn write(dir: &Path, name: &str, contents: &str) -> String {
