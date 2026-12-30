@@ -92,13 +92,15 @@ the request, the waveform returns.
   launch**).
 - `Mod+W` closes the focused tab, `Mod+PageDown` / `Mod+PageUp` step through tabs, `Mod+1` …
   `Mod+8` jump to a tab by position and `Mod+9` to the last, middle-click closes a tab.
+- Right-click a tab for **Pin session**, **Copy transcript path**, **Close session** and
+  **Delete session**.
 - Closing a working session asks first. **Settings → Confirmations**: **Ask before closing
   a running session** and **Ask when a middle-click closes a tab**.
 
 ## Pinning
 
-**Pin session** in the right-click menu, or the pin in the session header. Pinned sessions lead
-their project's list.
+**Pin session** in the right-click menu of a session's sidebar row or tab, or the pin in the session
+header. Pinned sessions lead their project's list.
 
 ## Deleting
 

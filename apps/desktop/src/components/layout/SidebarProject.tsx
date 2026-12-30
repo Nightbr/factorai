@@ -5,6 +5,8 @@ import { DropLine } from '@components/layout/DropLine';
 import { DwellRing } from '@components/layout/DwellRing';
 import { ProjectIcon } from '@components/layout/ProjectIcon';
 import { RoutineOrigin } from '@components/routines/RoutineOrigin';
+import { DeleteSessionConfirm } from '@components/dialog/DeleteSessionConfirm';
+import { SessionMenu } from '@components/session/SessionMenu';
 import { useSortable } from '@dnd-kit/sortable';
 // Aliased for the same reason `SessionTabs` aliases it: dnd-kit's `CSS` helper
 // shadows the global one at module scope, and a file that ever calls
@@ -12,33 +14,22 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS as DndCss } from '@dnd-kit/utilities';
 import type { Project, SessionSummary } from '@factorai/types';
 import {
-	Button,
 	ContextMenu,
-	ContextMenuContent,
 	ContextMenuItem,
 	ContextMenuSeparator,
 	ContextMenuSub,
 	ContextMenuSubContent,
 	ContextMenuSubTrigger,
 	ContextMenuTrigger,
-	Dialog,
-	DialogContent,
-	DialogDescription,
-	DialogFooter,
-	DialogHeader,
-	DialogTitle,
 	IconButton,
 } from '@factorai/ui';
-import { useDeleteSession } from '@hooks/useDeleteSession';
-import { useSetSessionPinned } from '@hooks/useSetSessionPinned';
+import { useCopyTranscriptPath } from '@hooks/useCopyTranscriptPath';
 import { useSessionMarks } from '@hooks/useSessionMarks';
 import { useStartSession } from '@hooks/useStartSession';
 import { queryKeys } from '@lib/queryKeys';
 import { formatStamp, routineSessionLabel } from '@lib/cron';
-import { formatError } from '@lib/errors';
-import { toastFailure } from '@lib/errorToast';
 import { type SessionMark, compareSessions, pendingSessions } from '@lib/sessionGroups';
-import { cmd, copyText } from '@lib/tauri';
+import { cmd } from '@lib/tauri';
 import type { DropIndicator } from '@lib/sidebarTree';
 import { useSidebarStore } from '@store/sidebarStore';
 import { usePrefsStore } from '@store/prefsStore';
@@ -46,7 +37,6 @@ import { useTerminalStore } from '@store/terminalStore';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
-	AlertTriangle,
 	ArrowDown,
 	ArrowUp,
 	Check,
@@ -54,11 +44,7 @@ import {
 	FolderInput,
 	FolderOutput,
 	FolderPlus,
-	Pin,
-	PinOff,
 	Plus,
-	Route,
-	Trash2,
 } from 'lucide-react';
 import { Fragment, type ReactNode, useMemo, useState } from 'react';
 
@@ -733,12 +719,11 @@ interface SessionRowProps {
 }
 
 /**
- * One indexed session in the sidebar's inline list, with its delete menu (F2).
+ * One indexed session in the sidebar's inline list, with its menu (F2).
  *
- * Its own component because the menu brings state — a dialog, an in-flight
- * request, an error to show — and `SessionList` renders three kinds of row.
- * Holding ten rows' worth of that in the list would mean keying every piece of
- * it by session id.
+ * Its own component because the menu brings state — an open dialog, a tick to
+ * show — and `SessionList` renders three kinds of row. Holding ten rows' worth
+ * of that in the list would mean keying every piece of it by session id.
  *
  * **The pending rows above it deliberately do not have this menu.** A session
  * that has been spawned but never messaged has no transcript (ADR-0008) and so
@@ -746,60 +731,13 @@ interface SessionRowProps {
  * of it.
  */
 function SessionRow({ session, projectId, mark, subagentCount, clock24, pad }: SessionRowProps) {
-	const deleteSession = useDeleteSession();
-	const setPinned = useSetSessionPinned();
 	const [confirming, setConfirming] = useState(false);
-	// In flight: the button says so and neither button can be pressed again. A
-	// delete stops a PTY and then waits for it to actually exit, which is a
-	// second or two on a busy agent — long enough for a second click.
-	const [deleting, setDeleting] = useState(false);
-	// **Shown in the dialog, which stays open.** The trash can legitimately
-	// refuse — a store on a filesystem that has none — and the one thing the user
-	// must not be left believing is that a delete which failed succeeded. A
-	// closed dialog and an unchanged list says exactly that.
-	const [error, setError] = useState<string | null>(null);
-	// A copy that worked, shown on the row for a moment: the menu has closed by
-	// the time the clipboard write returns, so it cannot report anything itself.
-	// Same transient tick the file tree's rows use. One that failed is a toast.
-	const [copied, setCopied] = useState(false);
+	const { copied, copy } = useCopyTranscriptPath(session.id);
 
 	const title = session.title.trim() || session.id.slice(0, 8);
-	const running = mark !== undefined && mark.status !== 'stopped';
-
-	async function copyTranscriptPath() {
-		try {
-			await copyText(await cmd.sessionTranscriptPath(session.id));
-			setCopied(true);
-			setTimeout(() => setCopied(false), 1400);
-		} catch (err) {
-			// Either half can refuse — the session may not be in the index any more,
-			// and a clipboard write can be turned down by the platform. Unsaid, you
-			// would paste a stale path into a bug report and not know why it was
-			// wrong.
-			toastFailure('Could not copy the transcript path', err);
-		}
-	}
-
-	async function confirmDelete() {
-		setDeleting(true);
-		setError(null);
-		try {
-			await deleteSession(session.id, projectId);
-			setConfirming(false);
-		} catch (e) {
-			setError(formatError(e));
-		} finally {
-			setDeleting(false);
-		}
-	}
 
 	return (
 		<li>
-			{/* Three items. Clicking the row is still what opens the session, so this
-			    stays the menu of things the row itself cannot do: pinning it, where
-			    the transcript is, and deleting it. Anything beyond those would be a
-			    decoy around the only entry here that cannot be undone from inside
-			    the app, which is why the destructive one sits below a separator. */}
 			<ContextMenu>
 				<ContextMenuTrigger asChild>
 					<Link
@@ -848,101 +786,23 @@ function SessionRow({ session, projectId, mark, subagentCount, clock24, pad }: S
 						/>
 					</Link>
 				</ContextMenuTrigger>
-				{/* No `w-56` here, unlike the project row's. That width exists to stop
-				    a menu of eight items of different lengths ragging; two short items
-				    in a 224px box just read as a mis-sized menu. */}
-				<ContextMenuContent>
-					{/* First, because it is the only reversible thing here you would
-					    reach for twice. */}
-					<ContextMenuItem
-						data-testid={`pin-session-${session.id}`}
-						onSelect={() => void setPinned(session.id, projectId, !session.pinned)}
-					>
-						{session.pinned ? <PinOff /> : <Pin />}
-						{session.pinned ? 'Unpin session' : 'Pin session'}
-					</ContextMenuItem>
-					{/* The transcript file, not the session id. It is what you hand to
-					    another agent, to `jq`, or to a bug report, and finding it by
-					    hand means knowing how Claude encodes a project path into a
-					    directory name. */}
-					<ContextMenuItem
-						data-testid={`copy-session-path-${session.id}`}
-						onSelect={() => void copyTranscriptPath()}
-					>
-						<Route />
-						Copy transcript path
-					</ContextMenuItem>
-					<ContextMenuSeparator />
-					<ContextMenuItem
-						variant="destructive"
-						data-testid={`delete-session-${session.id}`}
-						onSelect={() => {
-							setError(null);
-							setConfirming(true);
-						}}
-					>
-						<Trash2 />
-						Delete session
-					</ContextMenuItem>
-				</ContextMenuContent>
+				<SessionMenu
+					sessionId={session.id}
+					projectId={projectId}
+					session={session}
+					onCopyPath={() => void copy()}
+					onDelete={() => setConfirming(true)}
+				/>
 			</ContextMenu>
 
-			{/* Always asks. This is the only action in the app that removes the
-			    user's own work, and the row it starts from is one pixel of travel
-			    from the row that merely opens the session. */}
-			<Dialog
+			<DeleteSessionConfirm
 				open={confirming}
-				onOpenChange={(next) => {
-					// Not dismissible mid-flight: the PTY is being stopped and the
-					// transcript moved, and a dialog that vanishes halfway leaves you
-					// guessing which half happened.
-					if (deleting) return;
-					setConfirming(next);
-				}}
-			>
-				<DialogContent data-testid="confirm-delete-session">
-					<DialogHeader>
-						<DialogTitle className="flex items-center gap-2">
-							<AlertTriangle className="size-5 text-destructive" />
-							Delete {title}?
-						</DialogTitle>
-						<DialogDescription>
-							{running
-								? 'This session is running. It will be stopped first, and its transcript moved to the trash — '
-								: 'Its transcript moves to the trash — '}
-							{/* Where it went, not "this cannot be undone": the sentence is
-							    true, and a true sentence that names the way back is less
-							    frightening than a warning that overstates the loss. */}
-							you can restore it from there, and factorai will list the session again when you do.
-							{subagentCount > 0 &&
-								` ${subagentCount} sub-agent transcript${subagentCount === 1 ? '' : 's'} go with it.`}
-						</DialogDescription>
-					</DialogHeader>
-					{error && (
-						// The dialog stays open behind this. Nothing was deleted, and the
-						// row is still in the list to try again from.
-						<p
-							data-testid="delete-session-error"
-							className="rounded-sm bg-destructive/10 px-3 py-2 text-destructive text-sm"
-						>
-							{error}
-						</p>
-					)}
-					<DialogFooter>
-						<Button variant="outline" disabled={deleting} onClick={() => setConfirming(false)}>
-							Cancel
-						</Button>
-						<Button
-							variant="destructive"
-							disabled={deleting}
-							data-testid="confirm-delete-session-yes"
-							onClick={() => void confirmDelete()}
-						>
-							{deleting ? 'Deleting…' : running ? 'Stop & delete' : 'Delete'}
-						</Button>
-					</DialogFooter>
-				</DialogContent>
-			</Dialog>
+				sessionId={session.id}
+				projectId={projectId}
+				title={title}
+				subagentCount={subagentCount}
+				onClose={() => setConfirming(false)}
+			/>
 		</li>
 	);
 }

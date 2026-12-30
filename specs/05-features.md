@@ -592,8 +592,8 @@ rows live.
 
 ### Pinning a session
 
-**Right-click a session row → `Pin session`, or the pin button in the session
-header.** A pinned session leads its project's list — in the sidebar's inline list
+**Right-click a session row or its tab → `Pin session`, or the pin button in the
+session header.** A pinned session leads its project's list — in the sidebar's inline list
 and on the project page — where recency can no longer push it below the fold. It
 is the answer to "the session I keep coming back to keeps sinking", which until
 now was solved by leaving a tab open.
@@ -616,10 +616,11 @@ pin, not the row's: `list_sessions` orders by it and the renderer's
 never being pinned itself. Sub-agents cannot be pinned — they are not sessions
 you go back into.
 
-**Where the control is.** Two places, and no third.
+**Where the control is.** The session's menu and its header, and no third.
 
-- **The sidebar row's context menu**, first item — `Pin session` / `Unpin
-  session`. The row itself carries no button: an affordance on every row of a
+- **The session's context menu**, first item — `Pin session` / `Unpin
+  session`. The same menu opens on the sidebar row and on the session's tab
+  (F16). The row itself carries no button: an affordance on every row of a
   ten-row list is ten affordances competing with the titles, and the boundary
   between the blocks is what says which rows are pinned.
 - **The session header**, as an icon-only button for the session you are looking
@@ -662,7 +663,7 @@ unpinned.
 
 ### Copying a session's transcript path
 
-**Right-click a session row → `Copy transcript path`.** The absolute path of the
+**Right-click a session row or its tab → `Copy transcript path`.** The absolute path of the
 session's `.jsonl`, on the clipboard. It is the file you feed to another agent,
 to `jq`, or to a bug report, and there is no other way to get it from inside the
 app: deriving it by hand means knowing that Claude names a project's directory
@@ -674,18 +675,18 @@ recorded when the session was indexed — so a sub-agent's nested
 the file is still there; a transcript that has moved since the last scan is one
 of the reasons someone is asking where it lives.
 
-**The row reports, not the menu.** The menu has closed by the time the clipboard
-write returns, so the row wears a tick for a moment after, the same mark the file
-tree's rows use (F12). When either half refuses there is no tick, and a toast
+**The row or the tab reports, not the menu.** The menu has closed by the time the
+clipboard write returns, so whichever it was opened on wears a tick for a moment
+after, the same mark the file tree's rows use (F12). When either half refuses there is no tick, and a toast
 gives the reason: a copy that failed unsaid is a stale path pasted into the bug
 report.
 
 ### Deleting a session
 
-**Right-click a session row → `Delete session` → confirm.** The row is in the
-sidebar's inline list under an expanded project — the surface you are already on
-when a stale session is in your way. The project page's rows do not carry the
-menu yet.
+**Right-click a session row or its tab → `Delete session` → confirm.** The row is
+in the sidebar's inline list under an expanded project — the surface you are
+already on when a stale session is in your way. The project page's rows do not
+carry the menu yet.
 
 **What it does** (ADR-0027): moves the transcript
 `<store dir>/<session-id>.jsonl` to the operating system's trash, along with the
@@ -714,11 +715,12 @@ the tab standing rather than orphan a running `claude` (ADR-0005).
 - With nested Claude sub-agents, name how many go with it. Codex child
   rollouts are separate files and stay readable as orphans.
 
-**The menu holds this one item.** A session row's other verbs are already the
-row itself — clicking it opens the session — so a menu padded out to look like
-the project row's would be three decoys around the one destructive thing. The
-item is `destructive`, which is the same marking `Remove Project` carries and
-the only signal a one-item menu has room for.
+**The menu stays short: `Pin session`, `Copy transcript path`, a separator, and
+`Delete session`.** Opening the session is already the click, so a menu padded
+out to look like the project row's would be decoys around the one destructive
+thing. That item is `destructive`, the same marking `Remove Project` carries,
+and it sits alone below the separator. A tab's menu is this one with `Close
+session` added (F16).
 
 **Edge cases.**
 - Deleting the session you are looking at navigates to the project page. Same
@@ -733,8 +735,12 @@ the only signal a one-item menu has room for.
   another mount. The error is shown and **nothing is deleted**; there is no
   `unlink` fallback, since quietly turning a recoverable delete into a permanent
   one is the surprise the decision exists to avoid.
-- A session with no transcript yet (spawned, never messaged — ADR-0008) has no
-  row to right-click. Closing its tab is what disposes of it.
+- **The delete drops the tab before the trash answers**, so the dialog belongs to
+  the strip and not to the tab it was opened from. A refusal still says why, even
+  when that was the last tab.
+- A session with no transcript yet (spawned, never messaged — ADR-0008) has
+  nothing to delete. Its sidebar row has no menu, and on its tab the item is off.
+  Closing the tab is what disposes of it.
 
 ---
 
@@ -3702,6 +3708,17 @@ at. Same corner badge as `ProjectIcon`, not a second mechanism.
   `KeyboardSensor`: it lifts an item with the space bar, and space on a
   `role="tab"` already means *activate this tab*. A nudge needs no mode, and
   `aria-keyshortcuts` on the tab is where a screen reader finds it.
+- **Right-clicking a tab opens the session's menu**, the one its sidebar row has
+  (F2): `Pin session`, `Copy transcript path`, `Close session`, a separator, and
+  `Delete session`. One component draws both, so the same session never offers
+  two different things. `Close session` is the tab's own, and it takes the `×`'s
+  path: it asks exactly when the `×` does. Opening the menu selects nothing and
+  restarts nothing, a stopped tab included. The `Menu` key or `Shift+F10` opens
+  it on a focused tab.
+
+  A session with no index row — spawned and never messaged, or its transcript is
+  gone — can only be closed. The other three items are off rather than absent, so
+  the menu keeps one shape.
 - **Overflow** scrolls horizontally, with the scrollbar hidden (at 42px it
   would eat a third of the strip) and a wheel handler mapping vertical scroll
   onto it — otherwise the wheel does nothing over the header and the tabs read
