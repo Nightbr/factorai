@@ -11,7 +11,13 @@ import {
 	type ActiveQuestion,
 	type Answer,
 } from './answerQuestion';
-import { NOT_ANSWERED, collectQuestion, questionsFor, type QuestionSet } from './questions';
+import {
+	NOT_ANSWERED,
+	answerText,
+	collectQuestion,
+	questionsFor,
+	type QuestionSet,
+} from './questions';
 import { pooledTerminal } from '@components/terminal/Terminal';
 import { reasonOf } from '@lib/errors';
 
@@ -105,7 +111,7 @@ function LiveQuestion({ active, children }: { active: ActiveQuestion; children?:
 			if (!screen) return;
 			setUnanswered(screen.unanswered);
 			// Start from an answer the CLI already has, such as one given in Terminal.
-			const given = { selected: screen.checked, custom: screen.custom };
+			const given = { selected: screen.checked, custom: screen.custom.replace(/\n/g, ' ') };
 			setDrafts((now) => (now[screen.index] ? now : { ...now, [screen.index]: given }));
 		}
 		const write = term.onWriteParsed(refresh);
@@ -157,10 +163,7 @@ function LiveQuestion({ active, children }: { active: ActiveQuestion; children?:
 	function send(answer: Answer) {
 		return run((signal) => {
 			const q = set.questions[answer.index];
-			if (q)
-				answers.current[answer.index] = answer.selected
-					.map((i) => q.options[i]?.label ?? answer.other)
-					.join(', ');
+			if (q) answers.current[answer.index] = answerText(q, answer.selected, answer.other);
 			return answerQuestion(active, answers.current, answer, signal);
 		});
 	}

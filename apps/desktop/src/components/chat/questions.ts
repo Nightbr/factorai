@@ -136,6 +136,7 @@ export interface QuestionScreen {
 	focus: number;
 	/** The choices the CLI marks as given. A custom answer is the last one. */
 	checked: number[];
+	/** A custom answer, with a line break where the CLI wraps it. */
 	custom: string;
 	/** Keys go into a custom answer, arrows included. */
 	typing: boolean;
@@ -148,6 +149,27 @@ const choice = /^(?:([❯›])\s*)?(\d+)\.\s+(?:\[([ ✔])\]\s+)?(.+)$/;
 const OTHER = 'Type something else';
 const GIVEN = /\s*✔$/;
 export const NOT_ANSWERED = 'Not answered';
+
+/** Whether a custom answer on the screen is exactly these words. A row can end
+ *  at a space, which is not drawn, or in the middle of a long word. */
+export function showsAnswer(custom: string, words: string) {
+	let at = 0;
+	for (const row of custom.split('\n')) {
+		while (/\s/.test(words.charAt(at))) at++;
+		if (!words.startsWith(row, at)) return false;
+		at += row.length;
+	}
+	return at === words.length;
+}
+
+/** An answer in the words of the review screen. Claude Code lists several
+ *  choices with commas, and quotes one that has a comma or a quote itself. */
+export function answerText(q: Question, selected: number[], other: string) {
+	const words = selected.map((i) => q.options[i]?.label ?? other);
+	return (q.multiSelect ? words.map((w) => (/, |"/.test(w) ? JSON.stringify(w) : w)) : words).join(
+		', ',
+	);
+}
 
 // Claude Code drops hints from the left of its footer in a narrow pane.
 const hints = {
@@ -248,11 +270,16 @@ export function matchQuestion(
 	let focus = -1,
 		custom = '',
 		count = 0;
+	const button =
+		claude && q.multiSelect && /^(❯\s+)?(?:Submit|Next)$/.exec(rows.at(-1)?.text ?? '');
+	if (button) rows.pop();
+	if (button && button[1]) focus = q.options.length + 1;
 	for (const { text, item } of rows) {
-		if (!item) {
-			if (claude && q.multiSelect && /^❯\s+(Submit|Next)$/.test(text)) focus = q.options.length + 1;
-			if (!claude && text.startsWith('› ') && count === q.options.length + 1)
-				custom = text.slice(2);
+		// Codex draws its note below the choices, between two rules.
+		const below = !claude && count === q.options.length + 1;
+		if (!item || below) {
+			if (custom && !/^─+$/.test(text)) custom += `\n${text}`;
+			else if (below && text.startsWith('› ')) custom = text.slice(2);
 			continue;
 		}
 		const [, marker, n, check, shown] = item;

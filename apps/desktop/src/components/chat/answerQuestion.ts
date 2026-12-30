@@ -1,6 +1,12 @@
 import type { QuestionInput } from '@factorai/types';
 import type { Terminal } from '@xterm/xterm';
-import { matchQuestion, readQuestion, type QuestionSet, type QuestionScreen } from './questions';
+import {
+	matchQuestion,
+	readQuestion,
+	showsAnswer,
+	type QuestionSet,
+	type QuestionScreen,
+} from './questions';
 import { pooledTerminal } from '@components/terminal/Terminal';
 import { afterRedraw } from '@lib/chatTerminal';
 import { cmd, terminalDelivery } from '@lib/tauri';
@@ -121,8 +127,15 @@ export async function answerQuestion(
 	const extra = q.options.length;
 	const { checked, custom, typing } = current().screen;
 	if (typing || !selected.length) throw changed();
+	const kept = showsAnswer(custom, other);
 	const pick = (i: number): QuestionInput => ({ kind: 'choice', value: i + 1 });
-	const clear = () => press({ kind: 'clear' }, (s) => !s.custom);
+	async function clear() {
+		// Claude Code removes one row of a wrapped answer at a time.
+		for (let left = current().screen.custom.length; left > 0;) {
+			await press({ kind: 'clear' }, (s) => s.custom.length < left);
+			left = current().screen.custom.length;
+		}
+	}
 	async function moveTo(target: number) {
 		// Moving down off the last choice enters the CLI's submit row.
 		// Refuse an unexpected cursor instead of cycling indefinitely.
@@ -141,25 +154,25 @@ export async function answerQuestion(
 	}
 	if (!q.multiSelect) {
 		if (!other) return press(pick(selected[0]));
-		if (claude && other === custom) return press(pick(extra));
+		if (claude && kept) return press(pick(extra));
 	} else {
 		for (let i = 0; i <= extra; i++) {
 			const on = selected.includes(i);
 			// New words for a custom answer are typed below.
-			if (checked.includes(i) === on || (i === extra && on && other !== custom)) continue;
+			if (checked.includes(i) === on || (i === extra && on && !kept)) continue;
 			await press(pick(i), (s) => s.checked.includes(i) === on);
 		}
 	}
-	if (other && (other !== custom || !claude)) {
+	if (other && (!kept || !claude)) {
 		if (!current().term.modes.bracketedPasteMode) throw changed();
 		if (claude && !q.multiSelect && !custom) {
 			if (current().screen.focus !== extra) await press(pick(extra), (s) => s.focus === extra);
 		} else await moveTo(extra);
 		if (current().screen.custom) await clear();
 		if (current().screen.focus !== extra || current().screen.custom) throw changed();
-		await press({ kind: 'text', value: other }, (s) => s.custom === other && s.focus === extra);
-		if (q.multiSelect)
-			await press({ kind: 'confirm' }, (s) => s.focus === extra + 1 && s.custom === other);
+		const typed = (s: QuestionScreen) => showsAnswer(s.custom, other);
+		await press({ kind: 'text', value: other }, (s) => typed(s) && s.focus === extra);
+		if (q.multiSelect) await press({ kind: 'confirm' }, (s) => s.focus === extra + 1 && typed(s));
 	}
 	if (q.multiSelect) {
 		await moveTo(extra + 1);
@@ -171,6 +184,6 @@ export async function answerQuestion(
 		)
 			throw changed();
 	}
-	if (other && current().screen.custom !== other) throw changed();
+	if (other && !showsAnswer(current().screen.custom, other)) throw changed();
 	return press({ kind: 'confirm' });
 }

@@ -2182,6 +2182,82 @@ test('@smoke a custom answer waits for each matching redraw and stops on a chang
 	expect(await steps()).toHaveLength(2);
 });
 
+test('@smoke a custom answer that wraps in the terminal is sent, and is not typed again', async ({
+	page,
+}) => {
+	const footer = '←/→ to switch · enter to select · esc to cancel';
+	const tabs = 'Ask  Coverage ✔  Store  Submit';
+	const listed = ['  1. Concurrent', '     Use two workers.', '  2. Restart', '     Replay.'];
+	const asked = [tabs, 'Which test first?', ...listed];
+	const answer = 'Create small issues and a small PR for each of them';
+	const { card, steps } = await askSeveral(page, 'claude');
+	const first = [tabs, ...prompt.slice(1, 7), footer];
+	await questionPrompt(page, first, 110);
+	await card.getByRole('radio', { name: 'Other' }).click();
+	await card.getByRole('textbox', { name: 'Custom answer' }).fill(answer);
+	await card.getByRole('button', { name: 'Next', exact: true }).click();
+	const open = (rows: string[]) => [...asked, ...rows, 'enter to submit · esc to cancel'];
+	await questionPrompt(page, open(['❯ 3. Type something else']), 200);
+	const sent = [
+		{ kind: 'choice', value: 3 },
+		{ kind: 'text', value: answer },
+	];
+	await expect.poll(steps).toEqual(sent);
+	await questionPrompt(page, open(['❯ 3. Create small issues and', '     a small PR']), 300);
+	await questionPrompt(
+		page,
+		open(['❯ 3. Create small issues and', '     a small PR for each of', '     them']),
+		400,
+	);
+	await expect.poll(steps).toEqual([...sent, { kind: 'confirm' }]);
+	await expect(card.getByRole('alert')).toHaveCount(0);
+	const store = ['❯ 1. Redis', '  2. Disk', '  3. Type something else', footer];
+	await questionPrompt(page, [tabs, 'Where?', ...store], 500);
+	await expect(card).toContainText('2 of 2');
+	await card.getByRole('button', { name: 'Previous question' }).click();
+	const given = ['  3. Create small issues and ✔', '     a small PR for each of them', footer];
+	await questionPrompt(page, [...asked.map((l) => l.replace('  1.', '❯ 1.')), ...given], 600);
+	await expect(card.getByRole('textbox', { name: 'Custom answer' })).toHaveValue(answer);
+	await card.getByRole('button', { name: 'Next', exact: true }).click();
+	await expect
+		.poll(steps)
+		.toEqual([...sent, { kind: 'confirm' }, { kind: 'previous' }, { kind: 'choice', value: 3 }]);
+});
+
+// One Ctrl+U takes out one row of the terminal, not the whole answer.
+test('@smoke a wrapped answer is removed row by row before another is typed', async ({ page }) => {
+	const { card, steps } = await askSeveral(page, 'claude');
+	const shown = (focus: 1 | 2 | 3, rows: string[], footer: string) => [
+		'Ask  Coverage ✔  Store  Submit',
+		'Which test first?',
+		`${focus === 1 ? '❯' : ' '} 1. Concurrent`,
+		`${focus === 2 ? '❯' : ' '} 2. Restart`,
+		`${focus === 3 ? '❯' : ' '} 3. ${rows[0]}`,
+		...rows.slice(1).map((row) => `     ${row}`),
+		`${footer} · esc to cancel`,
+	];
+	const given = ['Create small issues and ✔', 'a small PR for each'];
+	await questionPrompt(page, shown(1, given, 'enter to select'), 110);
+	const field = card.getByRole('textbox', { name: 'Custom answer' });
+	await expect(field).toHaveValue('Create small issues and a small PR for each');
+	await field.fill('One PR');
+	await card.getByRole('button', { name: 'Next', exact: true }).click();
+	const sent: { kind: string; value?: string }[] = [{ kind: 'down' }];
+	await expect.poll(steps).toEqual(sent);
+	const after = [
+		[shown(2, given, 'enter to select'), { kind: 'down' }],
+		[shown(3, given, 'enter to submit'), { kind: 'clear' }],
+		[shown(3, given.slice(0, 1), 'enter to submit'), { kind: 'clear' }],
+		[shown(3, ['Type something else'], 'enter to submit'), { kind: 'text', value: 'One PR' }],
+		[shown(3, ['One PR'], 'enter to submit'), { kind: 'confirm' }],
+	] as const;
+	for (const [i, [screen, step]] of after.entries()) {
+		await questionPrompt(page, [...screen], 200 + i * 50);
+		sent.push(step);
+		await expect.poll(steps).toEqual(sent);
+	}
+});
+
 // Claude Code can hold a message back until its question is answered. The tabs
 // tell which question is up by colour alone (ADR-0106).
 test('@smoke questions the transcript does not have yet are read from the terminal', async ({
