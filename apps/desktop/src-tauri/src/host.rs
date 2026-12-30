@@ -6,6 +6,7 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use crate::models::MediaProbe;
+use crate::services::clipboard::ClipboardOffer;
 use crate::services::media_server::MediaServer;
 use anyhow::{anyhow, ensure, Context};
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -204,6 +205,14 @@ impl Remote {
 		Ok(())
 	}
 
+	/// What the distribution calls these files, if it can open every one of them.
+	async fn reachable(&self, files: &[String]) -> Option<Vec<String>> {
+		let paths =
+			files.iter().map(|f| distro_path(&self.distro, f)).collect::<Option<Vec<_>>>()?;
+		let kinds = self.request("path_kinds", json!({ "paths": &paths })).await.ok()?;
+		all_there(&kinds).then_some(paths)
+	}
+
 	// Enqueue synchronously, before Tauri schedules the reply future. Reversing
 	// two terminal_write calls can turn a harmless command into a different one.
 	fn request(
@@ -382,6 +391,32 @@ async fn reconnect_host(
 	window.reload().map_err(|e| AppError::Process(e.to_string()))
 }
 
+/// Whether the answer of `path_kinds` has a kind for every path.
+fn all_there(kinds: &Value) -> bool {
+	let there = |kind: &Value| kind.as_str().is_some_and(|kind| kind != "missing");
+	kinds.as_array().is_some_and(|kinds| kinds.iter().all(there))
+}
+
+/// The name the distribution has for a path Windows gave: one of its own files, or
+/// one on a drive, where WSL mounts drives unless told otherwise.
+fn distro_path(distro: &str, path: &str) -> Option<String> {
+	let path = path.strip_prefix(r"\\?\").unwrap_or(path);
+	let share = path.strip_prefix(r"UNC\").or_else(|| path.strip_prefix(r"\\"));
+	let (root, rest) = if let Some(share) = share {
+		let (server, share) = share.split_once('\\')?;
+		let (name, rest) = share.split_once('\\').unwrap_or((share, ""));
+		let ours = ["wsl.localhost", "wsl$"].iter().any(|wsl| server.eq_ignore_ascii_case(wsl))
+			&& name.eq_ignore_ascii_case(distro);
+		(ours.then(String::new)?, rest)
+	} else {
+		let (drive, rest) = path.split_once(r":\")?;
+		let letter =
+			drive.chars().next().filter(|c| drive.len() == 1 && c.is_ascii_alphabetic())?;
+		(format!("/mnt/{}", letter.to_ascii_lowercase()), rest)
+	};
+	Some(format!("{root}/{}", rest.replace('\\', "/")))
+}
+
 /// The name Windows has for a path in the distribution.
 fn windows_path(distro: &str, path: &Value) -> Option<String> {
 	let path = path.as_str().filter(|p| p.starts_with('/'))?;
@@ -463,6 +498,31 @@ pub fn route(local: impl Fn(Invoke) -> bool) -> impl Fn(Invoke) -> bool {
 					crate::commands::files::copy_files(paths).await.map_err(Into::into)
 				});
 			}
+			"clipboard_offer" => {
+				let host = webview.app_handle().clone();
+				invoke.resolver.respond_async(async move {
+					let host = host.state::<Remote>();
+					let files = crate::commands::files::clipboard_files().await?;
+					Ok(if files.is_empty() {
+						ClipboardOffer::Nothing
+					} else if host.reachable(&files).await.is_some() {
+						ClipboardOffer::Files
+					} else {
+						ClipboardOffer::Unreachable
+					})
+				});
+			}
+			"clipboard_files" => {
+				let host = webview.app_handle().clone();
+				invoke.resolver.respond_async(async move {
+					let host = host.state::<Remote>();
+					let files = crate::commands::files::clipboard_files().await?;
+					host.reachable(&files).await.ok_or_else(|| {
+						AppError::InvalidInput(format!("{} cannot open these files.", host.distro))
+							.into()
+					})
+				});
+			}
 			_ => {
 				let InvokeBody::Json(args) = invoke.message.payload() else { return false };
 				let response = host.request(command, args.clone());
@@ -518,5 +578,27 @@ mod tests {
 		);
 		assert_eq!(windows_path("Ubuntu", &json!(r"C:\Users")), None);
 		assert_eq!(windows_path("Ubuntu", &json!(null)), None);
+	}
+
+	#[test]
+	fn files_are_reachable_when_the_distribution_has_every_one() {
+		assert!(all_there(&json!(["file", "dir"])));
+		assert!(!all_there(&json!(["file", "missing"])));
+		assert!(!all_there(&json!(["file", null])));
+		assert!(!all_there(&json!(null)));
+	}
+
+	#[test]
+	fn a_file_copied_in_windows_has_a_name_in_the_distribution() {
+		let path = |path| distro_path("Ubuntu", path);
+		assert_eq!(path(r"C:\Users\dev\a b.ts").as_deref(), Some("/mnt/c/Users/dev/a b.ts"));
+		assert_eq!(path(r"D:\").as_deref(), Some("/mnt/d/"));
+		assert_eq!(path(r"\\?\C:\a.ts").as_deref(), Some("/mnt/c/a.ts"));
+		for ours in [r"\\wsl.localhost\Ubuntu\home\a.ts", r"\\wsl$\ubuntu\home\a.ts"] {
+			assert_eq!(path(ours).as_deref(), Some("/home/a.ts"));
+		}
+		assert_eq!(path(r"\\?\UNC\wsl.localhost\Ubuntu\home\a.ts").as_deref(), Some("/home/a.ts"));
+		assert_eq!(path(r"\\wsl.localhost\Debian\home\a.ts"), None);
+		assert_eq!(path(r"\\nas\share\a.ts"), None);
 	}
 }

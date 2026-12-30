@@ -24,6 +24,21 @@ Project files with git decorations: changed files coloured, folders with changes
 files dimmed. With a session open,
 right-click a file for **Add to agent context**.
 
+### Change files
+
+Right-click a row to change what is in the project:
+
+- **New file…** and **New folder…** open a row to type the name in. A new file opens in the viewer,
+  ready to type in.
+- **Rename…**, or `F2`. Open tabs and unsaved edits follow the new name.
+- **Duplicate** makes `notes copy.md` beside `notes.md`.
+- **Copy** and **Paste** work with your file manager, both ways. Pasting copies, and never moves.
+- **Delete**, or `Cmd+Backspace` on macOS and `Delete` elsewhere, moves to the trash after asking.
+
+Nothing replaces a file that is there: a name that is taken is refused, or a copy gets the next free
+one. `Cmd`-click or `Ctrl`-click rows to duplicate, copy or delete several at once. The two keys work
+while a row has focus.
+
 ## The viewer
 
 <Shot

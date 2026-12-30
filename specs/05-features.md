@@ -3198,6 +3198,10 @@ project it shows follows the route (`/projects/$id` or
     toast that names it, and the clipboard keeps what it had. A symlink is copied as
     what it points to. In a WSL window the paths are the ones Windows opens
     (ADR-0098).
+  - **Paste** — copies the files on the system clipboard into the folder that was
+    clicked, or beside the file, below. The root row has it. Disabled with nothing
+    to paste, and on a folder that links out of the project. In a WSL window it says
+    so when the distribution cannot read them.
   - **Copy contents** — the file as text. Disabled, *with the reason in the
     label*, for a directory, a binary, or a file `read_file` returned
     truncated: half a file on the clipboard that looks like a whole one is
@@ -3282,6 +3286,17 @@ project it shows follows the route (`/projects/$id` or
     others of a selection still go on. Quitting in the middle leaves that folder.
   - The copies are selected, and the first has focus. Not when the selection was
     changed meanwhile, or another checkout is on screen.
+- **Pasting copies, and never moves** (#288, ADR-0126). It takes files copied in the
+  file manager and files copied with the tree's own Copy, and nothing else: an image
+  or a text on the clipboard is not a file.
+  - A name that is taken gets the next one, as for Duplicate, and so does the rest:
+    what a folder's copy holds, and what a failure leaves.
+  - A folder cannot be pasted into itself or into a folder inside it.
+  - The folder opens, the copies are selected, and the first has focus.
+  - **The row asks what is on the clipboard each time the menu opens.** On macOS it
+    asks only what kind of thing that is, and the click reads it: the system can ask
+    the person about an app that reads the clipboard by itself, and a right-click is
+    not a wish to paste.
 - **Deleting is a move to the OS trash, and it always asks** (#284, ADR-0126).
   `Delete` in the menu, or **Cmd+Backspace** on macOS and **Delete** elsewhere
   while the row has focus.
@@ -3324,8 +3339,9 @@ project it shows follows the route (`/projects/$id` or
 **Backend.** `list_dir(path, root?)` — see specs/03-backend-rust.md
 § `files` for the sorting, `.git` exclusion, entry cap and symlink rules.
 `rename_path(path, newName)`, `create_path(parent, name, isDir)`,
-`duplicate_path(path)` and `trash_paths(paths)` — § `file_ops`.
-`copy_files(paths)` — § `clipboard`.
+`duplicate_path(path)`, `paste_files(paths, into)` and `trash_paths(paths)` —
+§ `file_ops`. `copy_files(paths)`, `clipboard_offer()` and `clipboard_files()` —
+§ `clipboard`.
 
 **State.** `panelStore` (zustand). `open`, `width` and the tab persist to
 localStorage; expanded paths are per-project and deliberately **not**

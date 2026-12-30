@@ -4,7 +4,19 @@
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
+use serde::Serialize;
+
 use crate::error::{AppError, AppResult};
+
+/// What the clipboard has for a folder of the tree.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ClipboardOffer {
+	Files,
+	Nothing,
+	/// Files that the distribution of this window cannot open (ADR-0098).
+	Unreachable,
+}
 
 /// Put `paths` on the clipboard, all of them or none.
 pub fn copy_files(paths: &[String]) -> AppResult<()> {
@@ -93,6 +105,70 @@ fn offer(uris: Vec<String>) -> bool {
 	})
 }
 
+/// Whether the clipboard has files.
+///
+/// Asked each time a row's menu opens, so on macOS it looks at what kinds of thing
+/// are there and not at the things: reading those without a paste is what the
+/// system asks the person about. The others ask nobody.
+#[cfg(target_os = "macos")]
+pub fn has_files() -> AppResult<bool> {
+	use objc2_app_kit::{NSPasteboard, NSPasteboardTypeFileURL};
+	let kinds = NSPasteboard::generalPasteboard().types();
+	// SAFETY: a constant of AppKit's, set before anything of ours runs.
+	let files = unsafe { NSPasteboardTypeFileURL };
+	Ok(kinds.is_some_and(|kinds| kinds.iter().any(|kind| &*kind == files)))
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn has_files() -> AppResult<bool> {
+	files().map(|files| !files.is_empty())
+}
+
+/// The files on the clipboard, and none if it has something else.
+pub fn files() -> AppResult<Vec<String>> {
+	let read = arboard::Clipboard::new().and_then(|mut clipboard| clipboard.get().file_list());
+	match read {
+		Ok(paths) => {
+			Ok(paths.into_iter().map(|p| line(&as_on_disk(p).to_string_lossy())).collect())
+		}
+		Err(arboard::Error::ContentNotAvailable) => Ok(Vec::new()),
+		Err(e) => Err(AppError::Process(e.to_string())),
+	}
+}
+
+/// AppKit spells an accent as a letter and a mark, whatever the file's name has.
+/// The disk opens either, but a copy would be given the other spelling, which git
+/// and Linux take for another name. So the name is read from the folder.
+#[cfg(target_os = "macos")]
+fn as_on_disk(path: PathBuf) -> PathBuf {
+	use std::os::unix::fs::{DirEntryExt, MetadataExt};
+	if path.file_name().is_none_or(|name| name.is_ascii()) {
+		return path;
+	}
+	let spelled = || {
+		let inode = fs::symlink_metadata(&path).ok()?.ino();
+		let entries = fs::read_dir(path.parent()?).ok()?;
+		// Two names of one file, two hard links, are one inode.
+		let mut names = entries
+			.flatten()
+			.filter(|entry| entry.ino() == inode && !entry.file_name().is_ascii())
+			.map(|entry| entry.path());
+		names.next().filter(|_| names.next().is_none())
+	};
+	spelled().unwrap_or(path)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn as_on_disk(path: PathBuf) -> PathBuf {
+	path
+}
+
+/// Linux sends one URI a line and ends each with CRLF (RFC 2483), of which `arboard`
+/// takes the LF.
+fn line(path: &str) -> String {
+	path.strip_suffix('\r').unwrap_or(path).to_owned()
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;
@@ -108,5 +184,41 @@ mod tests {
 		assert!(matches!(gone, AppError::NotFound(why) if why.contains("gone.ts")));
 		let relative = all_there(&[text("a.ts"), "a.ts".into()]).unwrap_err();
 		assert!(matches!(relative, AppError::InvalidInput(_)));
+	}
+
+	#[test]
+	fn a_uri_list_leaves_no_carriage_return_in_a_path() {
+		assert_eq!(line("/home/dev/a.ts\r"), "/home/dev/a.ts");
+		assert_eq!(line("/home/dev/a.ts"), "/home/dev/a.ts");
+	}
+
+	#[cfg(target_os = "macos")]
+	#[test]
+	fn an_accent_keeps_the_spelling_the_disk_has() {
+		let dir = tempfile::tempdir().unwrap();
+		let composed = dir.path().join("caf\u{e9}.ts");
+		fs::write(&composed, "a").unwrap();
+		assert_eq!(as_on_disk(dir.path().join("cafe\u{301}.ts")), composed);
+		fs::hard_link(&composed, dir.path().join("a-backup.ts")).unwrap();
+		assert_eq!(as_on_disk(dir.path().join("cafe\u{301}.ts")), composed);
+		let gone = dir.path().join("the\u{301}.ts");
+		assert_eq!(as_on_disk(gone.clone()), gone);
+	}
+
+	/// Takes the clipboard of whoever runs it:
+	/// `cargo test --lib clipboard -- --ignored`.
+	#[test]
+	#[ignore = "replaces what is on the clipboard"]
+	fn the_real_clipboard_gives_back_the_files_it_was_given() {
+		let dir = tempfile::tempdir().unwrap();
+		let dir = fs::canonicalize(dir.path()).unwrap();
+		let file = dir.join("été #1.ts");
+		fs::write(&file, "a").unwrap();
+		let paths = [file, dir].map(|path| path.to_string_lossy().into_owned());
+
+		copy_files(&paths).unwrap();
+
+		assert!(has_files().unwrap());
+		assert_eq!(files().unwrap(), paths);
 	}
 }

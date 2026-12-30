@@ -7,8 +7,8 @@ use crate::commands::off_main;
 use crate::error::AppResult;
 use crate::models::{DirListing, FileContents, ImageContents, MediaProbe, PathKind, PdfContents};
 #[cfg(feature = "desktop")]
-use crate::services::clipboard;
-use crate::services::file_ops::{self, TrashOutcome};
+use crate::services::clipboard::{self, ClipboardOffer};
+use crate::services::file_ops::{self, PasteOutcome, TrashOutcome};
 use crate::services::media_server::MediaServer;
 use crate::services::{files, reveal};
 use crate::state::AppState;
@@ -175,6 +175,33 @@ pub async fn reveal_in_file_manager(path: String) -> AppResult<()> {
 #[tauri::command]
 pub async fn copy_files(paths: Vec<String>) -> AppResult<()> {
 	off_main(move || clipboard::copy_files(&paths)).await
+}
+
+/// Whether there is something to paste, for the row that offers it (F12). See
+/// `services::clipboard::has_files` for why this is not [`clipboard_files`].
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn clipboard_offer() -> AppResult<ClipboardOffer> {
+	off_main(|| {
+		Ok(if clipboard::has_files()? { ClipboardOffer::Files } else { ClipboardOffer::Nothing })
+	})
+	.await
+}
+
+/// The files on the system clipboard, once the human has asked to paste them.
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn clipboard_files() -> AppResult<Vec<String>> {
+	off_main(clipboard::files).await
+}
+
+/// Copy files and folders from anywhere on the disk into a folder of the tree (F12,
+/// ADR-0126).
+///
+/// For the human only, like [`write_file`] and for the same reason.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn paste_files(paths: Vec<String>, into: String) -> AppResult<PasteOutcome> {
+	off_main(move || file_ops::paste_files(&paths, &into)).await
 }
 
 /// `file:changed` — the file the viewer has open is no longer what the renderer

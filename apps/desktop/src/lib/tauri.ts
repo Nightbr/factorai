@@ -74,6 +74,8 @@ import type {
 	TerminalId,
 	TerminalStatusDto,
 	TrashOutcome,
+	ClipboardOffer,
+	PasteOutcome,
 	TerminalStatusEvent,
 	UiSnapshot,
 	SidebarOrder,
@@ -310,6 +312,15 @@ export const cmd = {
 	/** Put files and folders on the system clipboard, for another application to
 	 *  paste (F12). */
 	copyFiles: (paths: string[]) => invoke<void>('copy_files', { paths }),
+	/** Whether the clipboard has files to paste. On macOS it reads none of them, so it
+	 *  can be asked without the human having asked for anything (F12). */
+	clipboardOffer: () => invoke<ClipboardOffer>('clipboard_offer'),
+	/** The files on the clipboard. macOS may ask the human first. */
+	clipboardFiles: () => invoke<string[]>('clipboard_files'),
+	/** Copy files from anywhere into a folder (F12, ADR-0126). Settles with what
+	 *  became of each one. */
+	pasteFiles: (paths: string[], into: string) =>
+		invoke<PasteOutcome>('paste_files', { paths, into }),
 	/** Watch the file the viewer just opened, so an edit made while it is on
 	 *  screen arrives as `file:changed` (F7). One watch at a time: this replaces
 	 *  whatever was being watched, and the *directory* is what is watched, so an
@@ -1118,6 +1129,10 @@ interface TestFixture {
 	/** Make a command reject with this `AppError`, by name. `open` stands for the
 	 *  shell plugin behind `openExternally`, which is not a command. */
 	commandFails?: Record<string, { kind: string; message: string }>;
+	/** The files on the system clipboard, or that a WSL window cannot open them. */
+	clipboardFiles?: string[] | 'unreachable';
+	/** Paths that cannot be pasted, and why (F12). */
+	pasteRefuses?: Record<string, string>;
 	/** Paths the OS trash refuses, and why (F12). */
 	trashRefuses?: Record<string, string>;
 	/** Paths that cannot be duplicated, and why (F12). */
@@ -1832,16 +1847,24 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				await new Promise((resolve) => setTimeout(resolve, fx.duplicateDelayMs));
 			}
 			const parent = parentPath(path);
-			const siblings = fx?.dirListings?.[parent]?.entries ?? [];
-			const isDir = siblings.find((e) => e.path === path)?.isDir ?? false;
-			const [, stem, extension] = /^(.+?)(\.[^.]*)?$/.exec(basename(path)) ?? [];
-			// The first two names of `services::file_ops`, which is all a spec reaches.
-			const to = ['copy', 'copy 2']
-				.map((mark) => `${parent}/${stem} ${mark}${extension ?? ''}`)
-				.find((candidate) => siblings.every((e) => e.path !== candidate));
-			if (!to) throw { kind: 'Io', message: 'the mock has no more names' };
-			addToFixture(parent, to, isDir);
-			return to as unknown as T;
+			return copyInFixture(path, parent) as unknown as T;
+		}
+		case 'clipboard_offer': {
+			const files = fx?.clipboardFiles ?? [];
+			if (files === 'unreachable') return files as unknown as T;
+			return (files.length > 0 ? 'files' : 'nothing') as unknown as T;
+		}
+		case 'clipboard_files':
+			return (Array.isArray(fx?.clipboardFiles) ? fx.clipboardFiles : []) as unknown as T;
+		case 'paste_files': {
+			const paths = (args?.paths ?? []) as string[];
+			const refuses = (path: string) => fx?.pasteRefuses?.[path];
+			return {
+				pasted: paths
+					.filter((path) => !refuses(path))
+					.map((path) => copyInFixture(path, String(args?.into ?? ''))),
+				failed: paths.filter(refuses).map((path) => ({ path, reason: refuses(path) ?? '' })),
+			} as unknown as T;
 		}
 		case 'trash_paths': {
 			const paths = (args?.paths ?? []) as string[];
@@ -1927,9 +1950,10 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		// spec can assert the viewer subscribes on open and releases on close, and
 		// `__FACTORAI_EMIT__('file:changed', …)` stands in for the watch firing.
 		case 'copy_files':
+			if (fx) fx.clipboardFiles = (args?.paths ?? []) as string[];
+			return undefined as unknown as T;
 		case 'reveal_in_file_manager':
-			// There is no file manager to reach from a browser tab, and no clipboard
-			// that takes files. Resolving
+			// There is no file manager to reach from a browser tab. Resolving
 			// rather than rejecting keeps a smoke test able to click the button
 			// and assert the path that was asked for, which is this button's whole
 			// renderer-side contract.
@@ -2604,6 +2628,19 @@ function freePathInFixture(parent: string, name: string): string {
 	const siblings = testFixture()?.dirListings?.[parent]?.entries ?? [];
 	if (siblings.some((e) => e.path === path)) refuse(`“${name}” already exists in this folder.`);
 	return path;
+}
+
+/** The first names of `services::file_ops`, which is all a spec reaches. */
+function copyInFixture(path: string, parent: string): string {
+	const siblings = testFixture()?.dirListings?.[parent]?.entries ?? [];
+	const isDir = Boolean(testFixture()?.dirListings?.[path]);
+	const [, stem, extension] = /^(.+?)(\.[^.]*)?$/.exec(basename(path)) ?? [];
+	const to = ['', ' copy', ' copy 2']
+		.map((mark) => `${parent}/${stem}${mark}${extension ?? ''}`)
+		.find((candidate) => siblings.every((e) => e.path !== candidate));
+	if (!to) throw { kind: 'Io', message: 'the mock has no more names' };
+	addToFixture(parent, to, isDir);
+	return to;
 }
 
 function addToFixture(parent: string, path: string, isDir: boolean): void {

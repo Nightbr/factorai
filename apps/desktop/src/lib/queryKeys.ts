@@ -13,6 +13,7 @@ export const queryKeys = {
 	unread: () => ['projects', 'unread'] as const,
 	unreadReply: (id: string, at: number, turn: number) => ['unread-reply', id, at, turn] as const,
 	wslHosts: () => ['wsl-hosts'] as const,
+	clipboardOffer: () => ['clipboard-offer'] as const,
 	projects: () => ['projects'] as const,
 	/** The sidebar's tree — groups and the projects in them, in order (ADR-0025).
 	 *  Its own key rather than a `projects` variant: this one is the *arrangement*

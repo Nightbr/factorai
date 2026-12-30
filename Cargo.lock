@@ -1412,6 +1412,7 @@ dependencies = [
  "notify",
  "notify-debouncer-mini",
  "objc2",
+ "objc2-app-kit",
  "objc2-av-foundation",
  "parking_lot",
  "portable-pty",
