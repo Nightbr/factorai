@@ -900,7 +900,7 @@ mod tests {
 		}
 		let beside = paste_files(&[text(&src)], &text(&dir.path().join("src-old"))).unwrap();
 
-		assert_eq!(beside.pasted, [text(&dir.path().join("src-old/src"))]);
+		assert_eq!(beside.pasted, [text(&dir.path().join("src-old").join("src"))]);
 		assert_eq!(names(&src), ["lib"]);
 		assert_eq!(names(&deep), [""; 0]);
 	}
