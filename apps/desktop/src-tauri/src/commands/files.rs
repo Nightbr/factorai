@@ -54,6 +54,15 @@ pub async fn rename_path(path: String, new_name: String) -> AppResult<String> {
 	off_main(move || file_ops::rename_path(&path, &new_name)).await
 }
 
+/// Make an empty file or folder, from the tree (F12, ADR-0126), and answer with
+/// its path. Refuses a name that is taken.
+///
+/// For the human only, like [`write_file`] and for the same reason.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn create_path(parent: String, name: String, is_dir: bool) -> AppResult<String> {
+	off_main(move || file_ops::create_path(&parent, &name, is_dir)).await
+}
+
 /// Move files and folders to the OS trash, from the tree (F12, ADR-0126), and
 /// answer with what went and what did not.
 ///

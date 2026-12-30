@@ -239,6 +239,10 @@ export const cmd = {
 	/** Rename a file or a folder in the folder it is in, and answer with its new
 	 *  path (F12, ADR-0126). Rejects a name that is taken, and never replaces. */
 	renamePath: (path: string, newName: string) => invoke<string>('rename_path', { path, newName }),
+	/** Make an empty file or folder in a folder, and answer with its path (F12,
+	 *  ADR-0126). Rejects a name that is taken. */
+	createPath: (parent: string, name: string, isDir: boolean) =>
+		invoke<string>('create_path', { parent, name, isDir }),
 	/** Move files and folders to the OS trash (F12, ADR-0027). Resolves with what
 	 *  went and what did not, and never deletes what the trash refuses. */
 	trashPaths: (paths: string[]) => invoke<TrashOutcome>('trash_paths', { paths }),
@@ -1800,18 +1804,14 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		}
 		case 'rename_path': {
 			const path = String(args?.path ?? '');
-			const name = String(args?.newName ?? '');
-			const to = `${parentPath(path)}/${name}`;
-			const siblings = fx?.dirListings?.[parentPath(path)]?.entries ?? [];
-			// The refusals a spec can reach, in the words of `services::file_ops`.
-			if (!name) throw { kind: 'InvalidInput', message: 'A name is required.' };
-			if (name.includes('/')) {
-				throw { kind: 'InvalidInput', message: 'A name cannot contain a path separator.' };
-			}
-			if (siblings.some((e) => e.path === to)) {
-				throw { kind: 'InvalidInput', message: `“${name}” already exists in this folder.` };
-			}
+			const to = freePathInFixture(parentPath(path), String(args?.newName ?? ''));
 			moveInFixture(path, to);
+			return to as unknown as T;
+		}
+		case 'create_path': {
+			const parent = String(args?.parent ?? '');
+			const to = freePathInFixture(parent, String(args?.name ?? ''));
+			addToFixture(parent, to, args?.isDir === true);
 			return to as unknown as T;
 		}
 		case 'trash_paths': {
@@ -2560,6 +2560,54 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		default:
 			throw new Error(`mockInvoke: unknown command "${name}"`);
 	}
+}
+
+/** Where `name` would go, or the refusal, in the words of `services::file_ops`. */
+function freePathInFixture(parent: string, name: string): string {
+	const refuse = (message: string) => {
+		throw { kind: 'InvalidInput', message };
+	};
+	if (!name) refuse('A name is required.');
+	if (name.includes('/')) refuse('A name cannot contain a path separator.');
+	const path = `${parent}/${name}`;
+	const siblings = testFixture()?.dirListings?.[parent]?.entries ?? [];
+	if (siblings.some((e) => e.path === path)) refuse(`“${name}” already exists in this folder.`);
+	return path;
+}
+
+function addToFixture(parent: string, path: string, isDir: boolean): void {
+	const fx = testFixture();
+	if (!fx) return;
+	const listing = fx.dirListings?.[parent] ?? { entries: [], total: 0, truncated: false };
+	const entry = {
+		name: basename(path),
+		path,
+		isDir,
+		isSymlink: false,
+		symlinkOutsideRoot: false,
+		size: 0,
+		modifiedAt: null,
+		ignored: false,
+	};
+	fx.dirListings = {
+		...fx.dirListings,
+		[parent]: { ...listing, entries: [...listing.entries, entry], total: listing.total + 1 },
+		...(isDir ? { [path]: { entries: [], total: 0, truncated: false } } : {}),
+	};
+	if (isDir) return;
+	fx.files = {
+		...fx.files,
+		[path]: {
+			path,
+			contents: '',
+			size: 0,
+			isBinary: false,
+			truncated: false,
+			lineCount: 0,
+			lossy: false,
+			sopsEncrypted: false,
+		},
+	};
 }
 
 /** Take a path out of the fixture, and what is under it, as the trash does. */

@@ -3203,6 +3203,10 @@ project it shows follows the route (`/projects/$id` or
   - **Copy relative path** — against the project root, POSIX separators, no
     leading `./`. The root row itself is `.`.
 
+  - **New file…**, **New folder…** — opens a row to name one in, below: inside
+    the folder that was clicked, or beside the file. The root row has them.
+    Disabled on a folder that links out of the project, which the tree does not
+    show the inside of.
   - **Rename…** — turns the row's name into a field, below. It names one file, so
     it acts on the row you clicked however many are selected. Disabled on the
     root row.
@@ -3243,6 +3247,15 @@ project it shows follows the route (`/projects/$id` or
     in it or has moved into it, or a linked worktree it holds (F21). The dialog
     names each and says what breaks, and `Rename anyway` goes on. Cancel goes back
     to the field.
+- **A new file or folder is named before it exists** (#285, ADR-0126). The folder
+  opens, with a row for the new one at its top that is only a field.
+  - **Nothing is written before Enter.** Escape gives it up, and so does leaving
+    the field, unlike a rename: a half-typed name is not a file anybody asked for.
+  - A name is refused as for a rename, with the reason under the field and the text
+    kept. An empty one is too.
+  - A new file is empty and opens in the viewer in a tab that stays (ADR-0037). A
+    new folder is selected, closed, and has focus.
+  - One name, not a path: `a/b/c.ts` does not make the folders on the way.
 - **Deleting is a move to the OS trash, and it always asks** (#284, ADR-0126).
   `Delete` in the menu, or **Cmd+Backspace** on macOS and **Delete** elsewhere
   while the row has focus.
@@ -3284,7 +3297,8 @@ project it shows follows the route (`/projects/$id` or
 
 **Backend.** `list_dir(path, root?)` — see specs/03-backend-rust.md
 § `files` for the sorting, `.git` exclusion, entry cap and symlink rules.
-`rename_path(path, newName)` and `trash_paths(paths)` — § `file_ops`.
+`rename_path(path, newName)`, `create_path(parent, name, isDir)` and
+`trash_paths(paths)` — § `file_ops`.
 
 **State.** `panelStore` (zustand). `open`, `width` and the tab persist to
 localStorage; expanded paths are per-project and deliberately **not**
@@ -7220,8 +7234,9 @@ takes its source as a prop, so this is what to pass, not a feature to build.
 
 ### What this does not do
 
-Changing which files there are is the **file tree's** (F12, ADR-0126). It renames
-them, and an unsaved buffer goes with its file. It deletes them, and the buffer is
+Changing which files there are is the **file tree's** (F12, ADR-0126). It creates
+them, and a new file opens here empty. It renames them, and an unsaved buffer goes
+with its file. It deletes them, and the buffer is
 dropped, after a dialog that names it. F9's "Create CLAUDE.md"
 stub button stays where it is — one button writing one known path is not file
 management.

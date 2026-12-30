@@ -394,6 +394,7 @@ pub fn run() {
 		commands::files::read_file,
 		commands::files::write_file,
 		commands::files::rename_path,
+		commands::files::create_path,
 		commands::files::trash_paths,
 		commands::files::read_image,
 		commands::files::probe_media,

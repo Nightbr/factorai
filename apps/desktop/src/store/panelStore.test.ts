@@ -192,6 +192,16 @@ describe('showing another checkout', () => {
 		expect(selected()).toEqual([]);
 	});
 
+	it('gives up a name being typed in the one before', () => {
+		usePanelStore.setState({ shownRoot: '/p' });
+		usePanelStore
+			.getState()
+			.startCreating('/p', { kind: 'file', parent: '/p/src', from: '/p/src' });
+		expect(usePanelStore.getState().expandedByCheckout['/p']).toContain('/p/src');
+		usePanelStore.getState().showRoot('/q');
+		expect(usePanelStore.getState().creating).toBeNull();
+	});
+
 	it('keeps what a reveal selected before the panel opened on it', () => {
 		usePanelStore.setState({ shownRoot: '/p', selectedPaths: new Set(['/q/b.ts']) });
 		usePanelStore.getState().showRoot('/q');

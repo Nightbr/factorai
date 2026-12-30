@@ -20,7 +20,8 @@ commands/
   terminal.rs         # terminal_spawn, terminal_write, terminal_resize, terminal_kill, shell_spawn, shell_name
   files.rs            # read_file, write_file, read_image, read_pdf, probe_media,
                       #   list_dir, path_kinds, watch_file, unwatch_file,
-                      #   reveal_in_file_manager, rename_path, trash_paths
+                      #   reveal_in_file_manager, rename_path, create_path,
+                      #   trash_paths
   git.rs              # git_status, git_blob, git_graph, git_commit, git_blob_at
                       #   (+ git_worktrees — F21, planned)
   ide.rs              # the IDE bridge's command surface (F20)
@@ -56,8 +57,8 @@ services/
                       #   command layer needs — today, a recorded cwd
   files.rs            # list_dir, read_file, read_image, read_pdf, probe_media,
                       #   path_kinds
-  file_ops.rs         # rename_path, trash_paths: what the tree does to files
-                      #   (ADR-0126)
+  file_ops.rs         # rename_path, create_path, trash_paths: what the tree does
+                      #   to files (ADR-0126)
   sops.rs             # what a SOPS-encrypted file looks like, and where the
                       #   `sops` binary is (F27)
   file_watch.rs       # FileWatch — the one watch on the file the viewer has
@@ -538,6 +539,9 @@ write_file(path: String, contents: String) -> FileContents
 // Rename in place, from the tree (F12, ADR-0126). `new_name` is a name, not a
 // path. Answers with the new path. Never replaces: see § `file_ops`.
 rename_path(path: String, new_name: String) -> String
+// An empty file or folder in `parent`, from the tree (F12, ADR-0126). Answers with
+// its path. Never replaces, and never makes the parent.
+create_path(parent: String, name: String, is_dir: bool) -> String
 // Move to the OS trash, from the tree (F12, ADR-0027, ADR-0126). Per path: what
 // went, and what did not with its reason. Never deletes for good by itself: see
 // § `file_ops` for the question Windows asks.
@@ -1497,6 +1501,12 @@ off the main thread.
 - Nothing follows the last component, so a symlink is renamed and its target is
   not.
 - Its errors are the shapes of `write_file`: `NotFound`, `permission denied`.
+
+`create_path(parent, name, is_dir) -> String` answers with the path it made:
+
+- The name follows the rules of `rename_path`, and one that is taken is refused by
+  the call that creates: `O_EXCL` for a file, `mkdir` for a folder.
+- A missing parent is `NotFound`, and is not made.
 
 `trash_paths(paths) -> TrashOutcome { trashed, failed: [{ path, reason }] }`:
 

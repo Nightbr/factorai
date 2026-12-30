@@ -12,6 +12,9 @@ interface InlineEditBaseProps {
 	/** How much of the value is selected on mount, from its start. All of it by
 	 *  default. A file's name is selected up to its extension. */
 	selectTo?: number;
+	/** Leaving the field gives up instead of committing: for something that does not
+	 *  exist until it is named. */
+	cancelOnBlur?: boolean;
 	/** The name was refused. Marks the field for a screen reader. */
 	invalid?: boolean;
 	/** The element that says why, while `invalid`. */
@@ -77,6 +80,7 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 			onSubmit,
 			onCancel,
 			selectTo,
+			cancelOnBlur,
 			invalid,
 			placeholder,
 			className,
@@ -116,7 +120,9 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 
 		const commit = React.useCallback(() => {
 			if (settled.current) return;
-			if (onSubmit && draft !== value) {
+			// An unchanged name is nothing to do, unless there is nothing yet: Enter on
+			// the empty field of something new asks for it, and gets told why not.
+			if (onSubmit && (cancelOnBlur || draft !== value)) {
 				void submit(onSubmit);
 				return;
 			}
@@ -127,7 +133,7 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 			// editor refuses to close.
 			if (next && next !== value) onCommit?.(next);
 			onCancel();
-		}, [draft, onCancel, onCommit, onSubmit, submit, value]);
+		}, [cancelOnBlur, draft, onCancel, onCommit, onSubmit, submit, value]);
 
 		const cancel = React.useCallback(() => {
 			if (settled.current) return;
@@ -183,7 +189,7 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 					// Another window took the focus, and gives it back here. What is typed
 					// may be half a name, and `onSubmit` acts on more than this app.
 					if (onSubmit && !document.hasFocus()) return;
-					if (refused.current === draft) cancel();
+					if (cancelOnBlur || refused.current === draft) cancel();
 					else commit();
 				}}
 				onKeyDown={(e) => {

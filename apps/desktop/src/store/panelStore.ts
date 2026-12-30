@@ -126,6 +126,15 @@ export function withExpanded(
  *  one stored elsewhere draws the Files tab rather than nothing. */
 export type PanelTab = 'files' | 'changes' | 'graph' | 'issues' | 'pr';
 
+/** A file or folder that has no name yet, and so is not on disk (F12). */
+export interface NewEntry {
+	kind: 'file' | 'folder';
+	/** The folder it will be in. */
+	parent: string;
+	/** The row it was asked from, which takes focus back when it is given up. */
+	from: string;
+}
+
 interface PanelState {
 	/** Is the file tree panel showing? Persisted. */
 	open: boolean;
@@ -164,6 +173,8 @@ interface PanelState {
 	selectedPaths: ReadonlySet<string>;
 	/** The checkout those rows are in. Not persisted, like them. */
 	shownRoot: string | null;
+	/** What is being named in the tree, if anything. Not persisted. */
+	creating: NewEntry | null;
 	/** The row a shift-click measures its range from — the last one selected
 	 *  outright or toggled. Null when nothing has been clicked yet. */
 	anchorPath: string | null;
@@ -199,8 +210,12 @@ interface PanelState {
 	/** Follow a rename: what is expanded and what is selected (F12). */
 	movePaths: (from: string, to: string) => void;
 	/** The tree shows this checkout now. A selection is of rows on screen, so one made
-	 *  in another checkout goes: the actions on it can delete. */
+	 *  in another checkout goes: the actions on it can delete. So does a name being
+	 *  typed there. */
 	showRoot: (root: string) => void;
+	/** Open the row a new file or folder is named in, and the folder around it. */
+	startCreating: (checkout: string, creating: NewEntry) => void;
+	stopCreating: () => void;
 	/** Forget a path that was deleted, and what was under it. */
 	dropPaths: (path: string) => void;
 	/** Expand all of these, idempotently. Revealing a path needs this rather
@@ -243,13 +258,14 @@ type PanelStateV2 = PersistedPanelState & { diffInline?: boolean };
 
 export const usePanelStore = create<PanelState>()(
 	persist(
-		(set) => ({
+		(set, get) => ({
 			open: false,
 			tab: 'files',
 			width: DEFAULT_PANEL_WIDTH,
 			expandedByCheckout: {},
 			selectedPaths: new Set<string>(),
 			shownRoot: null,
+			creating: null,
 			anchorPath: null,
 			detailHeight: DEFAULT_DETAIL_HEIGHT,
 			shellHeight: DEFAULT_SHELL_HEIGHT,
@@ -339,8 +355,18 @@ export const usePanelStore = create<PanelState>()(
 					const kept = [...s.selectedPaths].filter(
 						(path) => isWithin(path, root) && !(before && isWithin(path, before)),
 					);
-					return { shownRoot: root, selectedPaths: new Set(kept), anchorPath: kept[0] ?? null };
+					return {
+						shownRoot: root,
+						selectedPaths: new Set(kept),
+						anchorPath: kept[0] ?? null,
+						creating: null,
+					};
 				}),
+			startCreating: (checkout, creating) => {
+				get().expandAll(checkout, [creating.parent]);
+				set({ creating });
+			},
+			stopCreating: () => set({ creating: null }),
 
 			dropPaths: (path) =>
 				set((s) => {
