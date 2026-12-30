@@ -2,9 +2,9 @@
 //! (specs/05-features.md F12, ADR-0126).
 //!
 //! `services::files` reads, and writes the contents of one file. This is the
-//! other half: the name a file has, and whether it is there. Only the renderer calls it, only from a row
-//! the human acted on, and none of it is offered to an agent over the MCP tool
-//! server (ADR-0029, ADR-0039).
+//! other half: the name a file has, and whether it is there. Only the renderer
+//! calls it, only from a row the human acted on, and none of it is offered to an
+//! agent over the MCP tool server (ADR-0029, ADR-0039).
 //!
 //! **Nothing here overwrites.** A name that is taken is refused by the kernel
 //! rather than by a check before the call, because an agent is writing in the
@@ -76,22 +76,29 @@ pub fn duplicate_path(path: &str) -> AppResult<String> {
 	copy_into(from, parent).map(|to| text(&to))
 }
 
-/// Copy `from` into the folder `into`, under its own name or the first free one
-/// after it: `notes copy.md`, `notes copy 2.md`.
+/// Copy `from` into the folder `into`, under the first free name of
+/// [`copy_names`].
 ///
-/// Built in a temporary folder there and renamed into place, so that nothing sees
-/// half of it, and a copy that fails takes what it wrote with it.
+/// Built in a temporary folder there and renamed into place, so that half a copy
+/// never has the copy's name, and a copy that fails takes what it wrote with it.
 fn copy_into(from: &Path, into: &Path) -> AppResult<PathBuf> {
 	let failed = |e: io::Error| copy_error(from, &e);
 	let Some(name) = from.file_name() else {
 		return Err(AppError::InvalidInput(format!("cannot copy {}", from.display())));
 	};
-	let is_dir = fs::symlink_metadata(from).map_err(failed)?.is_dir();
-	let temp =
-		tempfile::Builder::new().prefix(".factorai-copy-").tempdir_in(into).map_err(failed)?;
-	let built = temp.path().join(name);
+	// Through a link, as the tree draws it. The copy itself is still a link.
+	let is_dir = fs::metadata(from).is_ok_and(|m| m.is_dir());
+	let temp = building_site(into).map_err(failed)?;
+	let built = temp.path().join("copy");
 	let mut folders = Vec::new();
 	copy_entry(from, &built, &mut folders)?;
+	// From the inside out, since a folder may close the way to what it holds. The
+	// owner keeps every right until the copy is in place: a folder nobody may write
+	// in cannot be moved to another folder, or cleaned up.
+	folders.reverse();
+	for (folder, permissions) in &folders {
+		fs::set_permissions(folder, open_to_owner(permissions)).map_err(failed)?;
+	}
 
 	for candidate in copy_names(name, is_dir) {
 		let to = into.join(candidate);
@@ -100,15 +107,43 @@ fn copy_into(from: &Path, into: &Path) -> AppResult<PathBuf> {
 			Err(e) => return Err(failed(e)),
 			Ok(()) => {}
 		}
-		// Last, and from the inside out: a folder nobody may write in takes no files,
-		// cannot be moved to another folder, and could not be cleaned up.
-		for (folder, permissions) in folders.into_iter().rev() {
+		for (folder, permissions) in folders {
 			let folder = to.join(folder.strip_prefix(&built).unwrap_or(&folder));
-			fs::set_permissions(folder, permissions).map_err(failed)?;
+			// The copy is whole and has its name. What fails here is a folder that
+			// someone has already moved, and it is theirs.
+			let _ = fs::set_permissions(folder, permissions);
 		}
 		return Ok(to);
 	}
 	unreachable!("copy_names never ends")
+}
+
+/// Where a copy is built: beside where it goes, since a rename does not cross
+/// disks. Closed to everyone else, because what is copied may be, and out of git's
+/// sight, because an agent may be staging everything.
+fn building_site(into: &Path) -> io::Result<tempfile::TempDir> {
+	let mut site = tempfile::Builder::new();
+	site.prefix(".factorai-copy-");
+	#[cfg(unix)]
+	{
+		use std::os::unix::fs::PermissionsExt;
+		site.permissions(fs::Permissions::from_mode(0o700));
+	}
+	let site = site.tempdir_in(into)?;
+	fs::write(site.path().join(".gitignore"), "*\n")?;
+	Ok(site)
+}
+
+#[cfg(unix)]
+fn open_to_owner(permissions: &fs::Permissions) -> fs::Permissions {
+	use std::os::unix::fs::PermissionsExt;
+	fs::Permissions::from_mode(permissions.mode() | 0o700)
+}
+
+/// A read-only folder can be written in, moved and removed there.
+#[cfg(windows)]
+fn open_to_owner(permissions: &fs::Permissions) -> fs::Permissions {
+	permissions.clone()
 }
 
 /// Copy one entry, and what is in it. The folders made are noted with the
@@ -133,7 +168,7 @@ fn copy_entry(
 		Ok(())
 	} else if kind.is_file() {
 		// With its permission bits, which is `fs::copy`'s own promise.
-		fs::copy(from, to).map(drop).map_err(failed)
+		fs::copy(from, to).map(drop).and_then(|()| unlock(to)).map_err(failed)
 	} else {
 		// A pipe would be waited on for ever, and leaving it out would be a copy
 		// that is not one.
@@ -142,6 +177,31 @@ fn copy_entry(
 			from.display()
 		)))
 	}
+}
+
+/// `fs::copy` takes the Finder's "Locked" along, and a locked file can be neither
+/// moved nor removed.
+#[cfg(target_os = "macos")]
+fn unlock(path: &Path) -> io::Result<()> {
+	use std::os::macos::fs::MetadataExt;
+	use std::os::unix::ffi::OsStrExt;
+
+	const LOCKED: u32 = libc::UF_IMMUTABLE | libc::UF_APPEND;
+	let flags = fs::symlink_metadata(path)?.st_flags();
+	if flags & LOCKED == 0 {
+		return Ok(());
+	}
+	let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+	// SAFETY: `path` is a NUL-terminated string that outlives the call.
+	match unsafe { libc::chflags(path.as_ptr(), flags & !LOCKED) } {
+		0 => Ok(()),
+		_ => Err(io::Error::last_os_error()),
+	}
+}
+
+#[cfg(not(target_os = "macos"))]
+fn unlock(_: &Path) -> io::Result<()> {
+	Ok(())
 }
 
 #[cfg(unix)]
@@ -161,18 +221,17 @@ fn copy_symlink(from: &Path, to: &Path) -> io::Result<()> {
 	}
 }
 
-/// `notes.md`, `notes copy.md`, `notes copy 2.md`, and so on. A folder's name has
-/// no extension, whatever dots are in it.
+/// `notes copy.md`, `notes copy 2.md`, and so on. A folder's name has no extension,
+/// whatever dots are in it.
 fn copy_names(name: &OsStr, is_dir: bool) -> impl Iterator<Item = OsString> {
-	let whole = name.to_os_string();
 	let path = Path::new(name);
 	let (stem, extension) = match (is_dir, path.file_stem(), path.extension()) {
 		(false, Some(stem), Some(extension)) => {
 			(stem.to_os_string(), Some(extension.to_os_string()))
 		}
-		_ => (whole.clone(), None),
+		_ => (name.to_os_string(), None),
 	};
-	std::iter::once(whole).chain((1u32..).map(move |n| {
+	(1u32..).map(move |n| {
 		let mut name = stem.clone();
 		name.push(" copy");
 		if n > 1 {
@@ -183,7 +242,7 @@ fn copy_names(name: &OsStr, is_dir: bool) -> impl Iterator<Item = OsString> {
 			name.push(extension);
 		}
 		name
-	}))
+	})
 }
 
 fn copy_error(path: &Path, e: &io::Error) -> AppError {
@@ -669,13 +728,13 @@ mod tests {
 
 	#[test]
 	fn the_copy_mark_goes_before_an_extension_and_only_there() {
-		let second = |name: &str, is_dir| {
-			copy_names(OsStr::new(name), is_dir).nth(1).unwrap().into_string().unwrap()
+		let first = |name: &str, is_dir| {
+			copy_names(OsStr::new(name), is_dir).next().unwrap().into_string().unwrap()
 		};
-		assert_eq!(second("a.test.ts", false), "a.test copy.ts");
-		assert_eq!(second("Makefile", false), "Makefile copy");
-		assert_eq!(second(".env", false), ".env copy");
-		assert_eq!(second("v1.2", true), "v1.2 copy");
+		assert_eq!(first("a.test.ts", false), "a.test copy.ts");
+		assert_eq!(first("Makefile", false), "Makefile copy");
+		assert_eq!(first(".env", false), ".env copy");
+		assert_eq!(first("v1.2", true), "v1.2 copy");
 	}
 
 	#[cfg(unix)]
@@ -708,6 +767,53 @@ mod tests {
 		for folder in [&from, &locked, &copy, &copy.join("locked")] {
 			mode(folder, 0o755).unwrap();
 		}
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_link_to_a_folder_is_named_like_the_folder_it_looks_like() {
+		let dir = tempdir().unwrap();
+		fs::create_dir(dir.path().join("releases")).unwrap();
+		std::os::unix::fs::symlink("releases", dir.path().join("v1.2")).unwrap();
+
+		let copy = duplicate_path(&text(&dir.path().join("v1.2"))).unwrap();
+
+		assert_eq!(copy, text(&dir.path().join("v1.2 copy")));
+		assert_eq!(fs::read_link(copy).unwrap(), Path::new("releases"));
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn half_a_copy_is_closed_to_others_and_hidden_from_git() {
+		use std::os::unix::fs::PermissionsExt;
+		let dir = tempdir().unwrap();
+		let repo = git2::Repository::init(dir.path()).unwrap();
+
+		let site = building_site(dir.path()).unwrap();
+		write(site.path(), "copy", "half");
+
+		assert_eq!(fs::metadata(site.path()).unwrap().permissions().mode() & 0o777, 0o700);
+		let half = site.path().join("copy");
+		assert!(repo.status_should_ignore(half.strip_prefix(dir.path()).unwrap()).unwrap());
+	}
+
+	#[cfg(target_os = "macos")]
+	#[test]
+	fn a_file_locked_in_the_finder_is_copied_unlocked() {
+		let dir = tempdir().unwrap();
+		let from = write(dir.path(), "notes.md", "a");
+		let lock = |flag| {
+			let done = std::process::Command::new("chflags").args([flag, &from]).status().unwrap();
+			assert!(done.success());
+		};
+		lock("uchg");
+
+		let copy = duplicate_path(&from);
+		// Or the temporary folder of this test could not be removed.
+		lock("nouchg");
+
+		fs::write(copy.unwrap(), "b").unwrap();
+		assert_eq!(names(dir.path()), ["notes copy.md", "notes.md"]);
 	}
 
 	#[cfg(unix)]

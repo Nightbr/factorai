@@ -3265,13 +3265,16 @@ project it shows follows the route (`/projects/$id` or
   - One name, not a path: `a/b/c.ts` does not make the folders on the way.
 - **A copy is named after the original** (#286, ADR-0126): `notes copy.md`, then
   `notes copy 2.md`, up to the first free one. The mark goes before the extension; a
-  folder has none, whatever dots are in its name.
+  folder has none, whatever dots are in its name, and nor does a link to one.
   - It is what is on disk. Unsaved edits stay with the original (F26).
   - A folder is copied with everything in it, permission bits are kept, and a
     symlink is copied as one.
-  - It appears once it is whole. One that fails leaves nothing behind, and a toast
-    says why; the others of a selection still go on.
-  - The copies are selected, and the first has focus.
+  - It gets its name once it is whole. While a large one is being made, the folder
+    it is built in, `.factorai-copy-…`, can show in the tree, dimmed like anything
+    git ignores. One that fails leaves nothing behind, and a toast says why; the
+    others of a selection still go on. Quitting in the middle leaves that folder.
+  - The copies are selected, and the first has focus. Not when the selection was
+    changed meanwhile, or another checkout is on screen.
 - **Deleting is a move to the OS trash, and it always asks** (#284, ADR-0126).
   `Delete` in the menu, or **Cmd+Backspace** on macOS and **Delete** elsewhere
   while the row has focus.

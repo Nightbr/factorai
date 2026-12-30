@@ -1515,9 +1515,15 @@ off the main thread.
 
 - **Built in a temporary folder beside the original, then renamed into place** with
   the rename that never replaces, trying `x copy`, `x copy 2` and on until one is
-  free. Nothing sees half a copy, and a failure removes the temporary folder.
-- Permission bits are kept. Those of folders are set last, since a read-only one
-  takes no files. Symlinks are read and made again, not followed.
+  free. Half a copy never has the copy's name, and a failure removes the temporary
+  folder.
+- The temporary folder is `.factorai-copy-…`. It is closed to other users, since
+  what is copied may be, and it ignores itself for git, so an agent that stages
+  everything does not take it. Quitting in the middle of a copy leaves it there.
+- Permission bits are kept. A folder its owner may not write in gets its own only
+  once it is in place, since it could not be moved before. Symlinks are read and
+  made again, not followed. On macOS a copy is not "Locked", which would keep it
+  from being moved into place.
 - A socket, a pipe or a device in a folder fails the copy and is named. Reading a
   pipe would wait for ever, and leaving it out would not be a copy.
 
