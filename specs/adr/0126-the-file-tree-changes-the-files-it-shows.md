@@ -23,9 +23,11 @@ The file tree can rename, delete, create and copy the files and folders of a
 project. The boundary of ADR-0039 stays for all four:
 
 - **A human asked, by name.** Each is a menu row or a key on a row that has
-  focus. None happens on a timer or inside another command. A name that was typed
-  is also taken by leaving its field, as everywhere in the app that a name is
-  edited in place. Another window coming forward is not leaving it.
+  focus. None happens on a timer or inside another command. In a rename, a
+  name that was typed is also taken by leaving its field, as everywhere in the app
+  that a name is edited in place. For something new, leaving the field gives up:
+  half a name is a file nobody asked for. Another window coming forward is not
+  leaving it.
 - **Project files, never an agent's store.** ADR-0004 and ADR-0027 are unchanged.
 - **Not for agents.** None is offered over the MCP tool server (ADR-0029). An
   agent has its own tools, with the approvals its user has set on them.

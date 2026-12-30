@@ -1,4 +1,4 @@
-import type { DirEntry } from '@factorai/types';
+import type { DirEntry, DirListing } from '@factorai/types';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { actedOn } from '@components/files/actedOn';
@@ -155,11 +155,14 @@ export function useFileActions(
 		function startNew(entry: DirEntry, kind: NewEntry['kind']) {
 			if (root === null) return;
 			const parent = entry.isDir ? entry.path : parentPath(entry.path);
+			landing.current = null;
 			usePanelStore.getState().startCreating(root, { parent, kind, from: entry.path });
 		}
 
-		function stopNew({ from }: NewEntry) {
-			usePanelStore.getState().stopCreating();
+		function stopNew(creating: NewEntry) {
+			const { from } = creating;
+			// Another may have been opened while this one was being made.
+			if (usePanelStore.getState().creating === creating) usePanelStore.getState().stopCreating();
 			// After the click that ended it has given focus to what was clicked, if
 			// one did, and after a row that was made has taken it.
 			requestAnimationFrame(() => {
@@ -175,9 +178,14 @@ export function useFileActions(
 			landing.current = path;
 			void queryClient.invalidateQueries({ queryKey: ['git-status'] });
 			await queryClient.invalidateQueries({ queryKey: queryKeys.dir(parent) });
+			// A listing stops at a number of entries, and this one may be past it.
+			if (!isListed(queryClient, path)) landing.current = null;
+			if (usePanelStore.getState().shownRoot !== root) return true;
 			usePanelStore.getState().select(path);
-			// A tab that stays: making a file is not browsing (ADR-0037).
-			if (kind === 'file') open(path);
+			// A tab that stays: making a file is not browsing (ADR-0037). At its first
+			// line, which is the editor with the caret in it: nobody makes a file to
+			// look at it.
+			if (kind === 'file') open(path, { line: 1 });
 			return true;
 		}
 		return { rename, startNew, stopNew, create, remove, landing };
@@ -206,6 +214,12 @@ export function useFileActions(
 			</>
 		),
 	};
+}
+
+/** Is there a row for this path in the folder it is in, as last read? */
+function isListed(queryClient: QueryClient, path: string): boolean {
+	const listing = queryClient.getQueryData<DirListing>(queryKeys.dir(parentPath(path)));
+	return listing?.entries.some((entry) => entry.path === path) ?? false;
 }
 
 /** Drop every read of `path` and of what is under it. One that is on screen is

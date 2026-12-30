@@ -42,6 +42,30 @@ test.describe('creating from the file tree', () => {
 		await expect(page.getByTestId('file-tab')).toHaveCount(2);
 	});
 
+	test('@smoke a new file has the caret in it, markdown too, and saves what is typed', async ({
+		page,
+	}) => {
+		await openTree(page);
+		await choose(page, 'foo', 'New file…');
+		await page.keyboard.type('NOTES.md');
+		await page.keyboard.press('Enter');
+
+		const viewer = page.getByTestId('file-viewer');
+		await expect(viewer.locator('.monaco-editor.focused')).toBeVisible();
+		await page.keyboard.type('first line');
+		await expect(viewer.locator('.view-line').first()).toHaveText('first line');
+		await viewer.getByTestId('viewer-save').click();
+		await expect
+			.poll(() =>
+				page.evaluate(() =>
+					(window.__FACTORAI_TEST_CALLS__ ?? [])
+						.filter((c) => c.name === 'write_file')
+						.map((c) => [c.args?.path, c.args?.contents]),
+				),
+			)
+			.toEqual([[`${ROOT}/NOTES.md`, 'first line']]);
+	});
+
 	test('@smoke from a file it goes beside it, and a new folder is selected', async ({ page }) => {
 		await openTree(page);
 		await choose(page, 'main.py', 'New folder…');
@@ -67,7 +91,22 @@ test.describe('creating from the file tree', () => {
 		await row(page, 'Cargo.toml').click({ modifiers: ['ControlOrMeta'] });
 		await expect(field(page)).toHaveCount(0);
 		await expect(row(page, 'Cargo.toml')).toBeFocused();
+		await expect(row(page, 'Cargo.toml')).toHaveClass(/bg-secondary text-foreground/);
 		expect(await createCalls(page)).toEqual([]);
+	});
+
+	test('@smoke a click that leaves the field reaches the row it was aimed at', async ({ page }) => {
+		await openTree(page);
+		await choose(page, 'main.py', 'New file…');
+		await row(page, 'Cargo.toml').click();
+		await expect(field(page)).toHaveCount(0);
+		await expect(page.getByTestId('file-tab')).toHaveText(/Cargo\.toml/);
+
+		await choose(page, 'main.py', 'New file…');
+		await row(page, 'Cargo.toml').click({ button: 'right' });
+		await page.getByRole('menuitem', { name: 'Rename…' }).click();
+		await expect(page.getByTestId('rename-file')).toHaveValue('Cargo.toml');
+		await expect(field(page)).toHaveCount(0);
 	});
 
 	test('@smoke a name that is taken, empty or a path is refused, and the text is kept', async ({

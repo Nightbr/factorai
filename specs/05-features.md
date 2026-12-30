@@ -2270,8 +2270,8 @@ how, what counts as a change — and it is in roadmap item 63 (#26), not here.
   the second read actually happens.
 - Path gone since the tree listed it → "File not found. The tree may be out
   of date — try refreshing it." (the tree has no watcher, by F12's design).
-- Empty file → "This file is empty." rather than a blank editor that looks
-  broken.
+- Empty file → its editor, since it can be typed in (F26). Where it cannot, in a
+  preview or read-only, "This file is empty."
 
 ---
 
@@ -3253,8 +3253,13 @@ project it shows follows the route (`/projects/$id` or
     the field, unlike a rename: a half-typed name is not a file anybody asked for.
   - A name is refused as for a rename, with the reason under the field and the text
     kept. An empty one is too.
-  - A new file is empty and opens in the viewer in a tab that stays (ADR-0037). A
-    new folder is selected, closed, and has focus.
+  - Leaving it with a click does what the click was for: the row stays until the
+    press has ended, so nothing moves under the pointer.
+  - A new file is empty and opens in the viewer in a tab that stays (ADR-0037), as
+    source and with the caret in it. A new folder is selected, closed, and has
+    focus.
+  - Unsaved edits left by a file of that name that has gone are kept, since they
+    are the only copy. F26's banner says that the file on disk is another.
   - One name, not a path: `a/b/c.ts` does not make the folders on the way.
 - **Deleting is a move to the OS trash, and it always asks** (#284, ADR-0126).
   `Delete` in the menu, or **Cmd+Backspace** on macOS and **Delete** elsewhere

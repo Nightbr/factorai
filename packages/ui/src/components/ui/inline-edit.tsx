@@ -12,8 +12,8 @@ interface InlineEditBaseProps {
 	/** How much of the value is selected on mount, from its start. All of it by
 	 *  default. A file's name is selected up to its extension. */
 	selectTo?: number;
-	/** Leaving the field gives up instead of committing: for something that does not
-	 *  exist until it is named. */
+	/** For something that does not exist until it is named: leaving the field gives
+	 *  up instead of committing, and Enter submits even an empty one. */
 	cancelOnBlur?: boolean;
 	/** The name was refused. Marks the field for a screen reader. */
 	invalid?: boolean;
@@ -58,7 +58,7 @@ type InlineEditProps = InlineEditBaseProps &
  * replaces; a click places the caret if you would rather edit.
  *
  * **Three exits, and they mean different things.** Enter commits. Escape restores
- * the previous value. Blur commits too — losing focus while renaming is almost
+ * the previous value. Blur commits too, unless `cancelOnBlur` — losing focus while renaming is almost
  * always "I am done", and treating it as a cancel silently discards typing the
  * user watched themselves do. That is the opposite of the file tree's rule for a
  * *destructive* confirm, and deliberately so: this one is reversible by renaming
@@ -100,6 +100,38 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 		/** The text that was turned down last. Leaving the field with it still there
 		 *  gives up, or there would be no way out but Escape. */
 		const refused = React.useRef<string | null>(null);
+
+		const canRefuse = onSubmit !== undefined;
+		const pressed = React.useRef(false);
+		/** How to leave, once the press that took the focus has ended. */
+		const leaving = React.useRef<(() => void) | null>(null);
+		// **A click outside lands before the field goes.** Focus leaves on the way
+		// down, and what is under the pointer is decided on the way up: a list that
+		// closes up in between gives the click to the row below, or the menu of one.
+		React.useEffect(() => {
+			if (!canRefuse) return;
+			let timer: ReturnType<typeof setTimeout> | undefined;
+			const down = () => {
+				pressed.current = true;
+			};
+			const up = () => {
+				pressed.current = false;
+				// The click comes after this event, in the same task.
+				timer = setTimeout(() => {
+					leaving.current?.();
+					leaving.current = null;
+				});
+			};
+			window.addEventListener('pointerdown', down, true);
+			window.addEventListener('pointerup', up, true);
+			window.addEventListener('pointercancel', up, true);
+			return () => {
+				clearTimeout(timer);
+				window.removeEventListener('pointerdown', down, true);
+				window.removeEventListener('pointerup', up, true);
+				window.removeEventListener('pointercancel', up, true);
+			};
+		}, [canRefuse]);
 
 		const submit = React.useCallback(
 			async (send: (value: string) => Promise<boolean>) => {
@@ -189,8 +221,9 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 					// Another window took the focus, and gives it back here. What is typed
 					// may be half a name, and `onSubmit` acts on more than this app.
 					if (onSubmit && !document.hasFocus()) return;
-					if (cancelOnBlur || refused.current === draft) cancel();
-					else commit();
+					const leave = cancelOnBlur || refused.current === draft ? cancel : commit;
+					if (canRefuse && pressed.current) leaving.current = leave;
+					else leave();
 				}}
 				onKeyDown={(e) => {
 					if (e.key === 'Enter') {

@@ -134,6 +134,9 @@ fn projects_git_watch_and_edits_stay_in_the_host_database() {
 	let renamed = host.call("rename_path", json!({"path":file,"newName":"renamed.txt"}));
 	assert_eq!(renamed, json!(repo.join("renamed.txt")));
 	assert!(!file.exists());
+	let made = host.call("create_path", json!({"parent":repo,"name":"docs","isDir":true}));
+	assert_eq!(made, json!(repo.join("docs")));
+	assert!(repo.join("docs").is_dir());
 	assert_eq!(host.send("no_such_command", Value::Null)["Err"]["kind"], "InvalidInput");
 	host.quit();
 	let mut reopened = Host::start(home.path());

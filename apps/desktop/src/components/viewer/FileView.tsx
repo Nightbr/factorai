@@ -365,6 +365,15 @@ function TextFileView({ path, position, onOpenPath }: FileViewProps) {
 	// the file being gone is what the banner is for, and unmounting the editor
 	// would take the only copy of the text with it.
 	const showEditor = !!file && !file.isBinary && !showPreview && !decrypted;
+	/** Said where there is nothing to show and nowhere to type. An empty file that
+	 *  can be edited gets its editor (F26). */
+	const emptyNote =
+		!!file &&
+		!file.isBinary &&
+		!decrypted &&
+		file.contents.length === 0 &&
+		!dirty &&
+		(showPreview || !editable);
 	/** What the footer says instead of the file's own reason while the plaintext
 	 *  is on screen. The ciphertext's reason (`encrypted (SOPS)`) is about the
 	 *  file on disk, which is not what is being shown — and unlike it, this one
@@ -411,9 +420,7 @@ function TextFileView({ path, position, onOpenPath }: FileViewProps) {
 				{fileQ.isPending && <Centered>Loading…</Centered>}
 				{fileQ.isError && !deleted && <Centered tone="error">{errorText(fileQ.error)}</Centered>}
 				{file?.isBinary && <BinaryCard path={path} size={file.size} />}
-				{file && !file.isBinary && !decrypted && file.contents.length === 0 && !dirty && (
-					<Centered>This file is empty.</Centered>
-				)}
+				{emptyNote && <Centered>This file is empty.</Centered>}
 				{/* **The plaintext, in its own editor** (F27). A second `Editor`
 				    rather than the one below with a different `baseline`, because
 				    the two are measured against different things: that one's
@@ -443,7 +450,7 @@ function TextFileView({ path, position, onOpenPath }: FileViewProps) {
 						/>
 					</Suspense>
 				)}
-				{!showConflictDiff && showEditor && (file.contents.length > 0 || dirty) && (
+				{!showConflictDiff && showEditor && !emptyNote && (
 					<Editor
 						// Keyed by the disk contents this edit is against: adopting a new
 						// baseline is the one thing that should replace what the editor
@@ -856,6 +863,8 @@ function Editor({
 	/** The last position actually jumped to, so a *new* `?line=` wins over the
 	 *  restored scroll while a re-render does not re-jump to an old one. */
 	const appliedPositionRef = useRef<ViewerPosition | null>(null);
+	/** The editor before this one had the caret, so this one takes it. */
+	const hadFocusRef = useRef(false);
 	/** Save through a ref: the handler's identity changes on every render, and
 	 *  a dep on it would recreate the editor mid-keystroke. */
 	const onSaveRef = useRef(onSave);
@@ -943,6 +952,7 @@ function Editor({
 			appliedPositionRef.current = position;
 		} else if (viewStateRef.current) {
 			editor.restoreViewState(viewStateRef.current);
+			if (hadFocusRef.current) editor.focus();
 		}
 
 		// After the view state, because the query is set from the selection the
@@ -989,6 +999,7 @@ function Editor({
 			// Before disposal, not after: a disposed editor has no view state to
 			// give, and this is the only moment the next one can inherit from.
 			viewStateRef.current = editor.saveViewState();
+			hadFocusRef.current = editor.hasTextFocus();
 			findStateRef.current = saveFindState(editor);
 			// Only while the buffer still holds this editor's text. If it holds
 			// something else, disk was adopted since the last keystroke and the

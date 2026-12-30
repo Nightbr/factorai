@@ -141,7 +141,7 @@ export function FileRowMenu({
 			className="w-56"
 			onCloseAutoFocus={(event) => {
 				// Radix gives focus back to the row, which would take it from the field
-				// `Rename…` has just opened.
+				// that was just opened.
 				if (leavesFocus.current) event.preventDefault();
 				leavesFocus.current = false;
 			}}
