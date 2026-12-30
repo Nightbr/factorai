@@ -59,7 +59,11 @@ pub fn create_path(parent: &str, name: &str, is_dir: bool) -> AppResult<String> 
 	} else {
 		fs::OpenOptions::new().write(true).create_new(true).open(&to).map(drop)
 	};
-	created.map_err(|e| refusal(&e, name, parent, "writing in"))?;
+	created.map_err(|e| match e.kind() {
+		// What Windows says of a new file where a folder has the name.
+		io::ErrorKind::PermissionDenied if fs::symlink_metadata(&to).is_ok() => taken(name),
+		_ => refusal(&e, name, parent, "writing in"),
+	})?;
 	Ok(text(&to))
 }
 
