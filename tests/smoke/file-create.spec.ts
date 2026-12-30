@@ -64,6 +64,15 @@ test.describe('creating from the file tree', () => {
 				),
 			)
 			.toEqual([[`${ROOT}/NOTES.md`, 'first line']]);
+
+		// A rename from the tree leaves focus there, and not in the editor again.
+		await row(page, 'NOTES.md').click({ modifiers: ['ControlOrMeta'] });
+		await page.keyboard.press('F2');
+		await page.keyboard.type('TODO');
+		await page.keyboard.press('Enter');
+		await expect(page.getByTestId('file-tab')).toHaveText(/TODO\.md/);
+		await page.waitForTimeout(500);
+		await expect(row(page, 'TODO.md')).toBeFocused();
 	});
 
 	test('@smoke from a file it goes beside it, and a new folder is selected', async ({ page }) => {
