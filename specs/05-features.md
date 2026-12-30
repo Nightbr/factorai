@@ -3193,7 +3193,8 @@ project it shows follows the route (`/projects/$id` or
     so (#68).
   - **Copy** — `copy_files`: the files themselves on the system clipboard, for a
     file manager or an email to paste. On a selection it copies all of it and says
-    how many. Folders and the root row too. All or nothing: one that is gone is a
+    how many. Folders too, and the root row when it is the one clicked: in a
+    selection of others it is left out. All or nothing: one that is gone is a
     toast that names it, and the clipboard keeps what it had. A symlink is copied as
     what it points to. In a WSL window the paths are the ones Windows opens
     (ADR-0098).
@@ -3324,6 +3325,7 @@ project it shows follows the route (`/projects/$id` or
 § `files` for the sorting, `.git` exclusion, entry cap and symlink rules.
 `rename_path(path, newName)`, `create_path(parent, name, isDir)`,
 `duplicate_path(path)` and `trash_paths(paths)` — § `file_ops`.
+`copy_files(paths)` — § `clipboard`.
 
 **State.** `panelStore` (zustand). `open`, `width` and the tab persist to
 localStorage; expanded paths are per-project and deliberately **not**

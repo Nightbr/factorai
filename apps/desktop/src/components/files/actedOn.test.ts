@@ -19,4 +19,7 @@ it('is never the root, and never what another checkout has', () => {
 	select();
 	expect(actedOn(entry('/p'), '/p')).toEqual([]);
 	expect(actedOn(entry('/p'), '/p', true)).toEqual(['/p']);
+	select('/p', '/p/a.ts');
+	expect(actedOn(entry('/p'), '/p', true)).toEqual(['/p']);
+	expect(actedOn(entry('/p/a.ts'), '/p', true)).toEqual(['/p/a.ts']);
 });
