@@ -10,8 +10,8 @@
 //! rather than by a check before the call, because an agent is writing in the
 //! same folders and the gap between the two is where its file would go.
 
-use std::ffi::OsStr;
-use std::path::Path;
+use std::ffi::{OsStr, OsString};
+use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 use serde::Serialize;
@@ -65,6 +65,135 @@ pub fn create_path(parent: &str, name: &str, is_dir: bool) -> AppResult<String> 
 		_ => refusal(&e, name, parent, "writing in"),
 	})?;
 	Ok(text(&to))
+}
+
+/// Copy a file or folder beside itself, and answer with the copy's path.
+pub fn duplicate_path(path: &str) -> AppResult<String> {
+	let from = absolute(path)?;
+	let Some(parent) = from.parent() else {
+		return Err(AppError::InvalidInput(format!("cannot duplicate {path}")));
+	};
+	copy_into(from, parent).map(|to| text(&to))
+}
+
+/// Copy `from` into the folder `into`, under its own name or the first free one
+/// after it: `notes copy.md`, `notes copy 2.md`.
+///
+/// Built in a temporary folder there and renamed into place, so that nothing sees
+/// half of it, and a copy that fails takes what it wrote with it.
+fn copy_into(from: &Path, into: &Path) -> AppResult<PathBuf> {
+	let failed = |e: io::Error| copy_error(from, &e);
+	let Some(name) = from.file_name() else {
+		return Err(AppError::InvalidInput(format!("cannot copy {}", from.display())));
+	};
+	let is_dir = fs::symlink_metadata(from).map_err(failed)?.is_dir();
+	let temp =
+		tempfile::Builder::new().prefix(".factorai-copy-").tempdir_in(into).map_err(failed)?;
+	let built = temp.path().join(name);
+	let mut folders = Vec::new();
+	copy_entry(from, &built, &mut folders)?;
+
+	for candidate in copy_names(name, is_dir) {
+		let to = into.join(candidate);
+		match rename_noreplace(&built, &to) {
+			Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
+			Err(e) => return Err(failed(e)),
+			Ok(()) => {}
+		}
+		// Last, and from the inside out: a folder nobody may write in takes no files,
+		// cannot be moved to another folder, and could not be cleaned up.
+		for (folder, permissions) in folders.into_iter().rev() {
+			let folder = to.join(folder.strip_prefix(&built).unwrap_or(&folder));
+			fs::set_permissions(folder, permissions).map_err(failed)?;
+		}
+		return Ok(to);
+	}
+	unreachable!("copy_names never ends")
+}
+
+/// Copy one entry, and what is in it. The folders made are noted with the
+/// permissions they are to have, a folder before what it holds.
+fn copy_entry(
+	from: &Path,
+	to: &Path,
+	folders: &mut Vec<(PathBuf, fs::Permissions)>,
+) -> AppResult<()> {
+	let failed = |e: io::Error| copy_error(from, &e);
+	let meta = fs::symlink_metadata(from).map_err(failed)?;
+	let kind = meta.file_type();
+	if kind.is_symlink() {
+		copy_symlink(from, to).map_err(failed)
+	} else if kind.is_dir() {
+		fs::create_dir(to).map_err(failed)?;
+		folders.push((to.to_path_buf(), meta.permissions()));
+		for entry in fs::read_dir(from).map_err(failed)? {
+			let entry = entry.map_err(failed)?;
+			copy_entry(&entry.path(), &to.join(entry.file_name()), folders)?;
+		}
+		Ok(())
+	} else if kind.is_file() {
+		// With its permission bits, which is `fs::copy`'s own promise.
+		fs::copy(from, to).map(drop).map_err(failed)
+	} else {
+		// A pipe would be waited on for ever, and leaving it out would be a copy
+		// that is not one.
+		Err(AppError::InvalidInput(format!(
+			"{} is not a file, a folder or a link, so it cannot be copied.",
+			from.display()
+		)))
+	}
+}
+
+#[cfg(unix)]
+fn copy_symlink(from: &Path, to: &Path) -> io::Result<()> {
+	std::os::unix::fs::symlink(fs::read_link(from)?, to)
+}
+
+#[cfg(windows)]
+fn copy_symlink(from: &Path, to: &Path) -> io::Result<()> {
+	use std::os::windows::fs::{symlink_dir, symlink_file};
+	let target = fs::read_link(from)?;
+	// Windows has two kinds, and only the thing at the other end says which.
+	if fs::metadata(from).is_ok_and(|m| m.is_dir()) {
+		symlink_dir(target, to)
+	} else {
+		symlink_file(target, to)
+	}
+}
+
+/// `notes.md`, `notes copy.md`, `notes copy 2.md`, and so on. A folder's name has
+/// no extension, whatever dots are in it.
+fn copy_names(name: &OsStr, is_dir: bool) -> impl Iterator<Item = OsString> {
+	let whole = name.to_os_string();
+	let path = Path::new(name);
+	let (stem, extension) = match (is_dir, path.file_stem(), path.extension()) {
+		(false, Some(stem), Some(extension)) => {
+			(stem.to_os_string(), Some(extension.to_os_string()))
+		}
+		_ => (whole.clone(), None),
+	};
+	std::iter::once(whole).chain((1u32..).map(move |n| {
+		let mut name = stem.clone();
+		name.push(" copy");
+		if n > 1 {
+			name.push(format!(" {n}"));
+		}
+		if let Some(extension) = &extension {
+			name.push(".");
+			name.push(extension);
+		}
+		name
+	}))
+}
+
+fn copy_error(path: &Path, e: &io::Error) -> AppError {
+	match e.kind() {
+		io::ErrorKind::NotFound => AppError::NotFound(format!("path {}", path.display())),
+		io::ErrorKind::PermissionDenied => {
+			AppError::Io(format!("permission denied copying {}", path.display()))
+		}
+		_ => AppError::Io(format!("{}: {e}", path.display())),
+	}
 }
 
 fn refusal(e: &io::Error, name: &str, path: &str, doing: &str) -> AppError {
@@ -522,5 +651,77 @@ mod tests {
 		assert!(matches!(create_path(&gone, "a", true).unwrap_err(), AppError::NotFound(_)));
 		assert!(create_path(&text(dir.path()), "a/b.ts", false).is_err());
 		assert!(names(dir.path()).is_empty());
+	}
+
+	#[test]
+	fn duplicates_take_the_first_free_name_and_leave_the_others() {
+		let dir = tempdir().unwrap();
+		let from = write(dir.path(), "notes.md", "new");
+		write(dir.path(), "notes copy.md", "older");
+
+		let copy = duplicate_path(&from).unwrap();
+
+		assert_eq!(copy, text(&dir.path().join("notes copy 2.md")));
+		assert_eq!(fs::read_to_string(copy).unwrap(), "new");
+		assert_eq!(fs::read_to_string(dir.path().join("notes copy.md")).unwrap(), "older");
+		assert_eq!(names(dir.path()), ["notes copy 2.md", "notes copy.md", "notes.md"]);
+	}
+
+	#[test]
+	fn the_copy_mark_goes_before_an_extension_and_only_there() {
+		let second = |name: &str, is_dir| {
+			copy_names(OsStr::new(name), is_dir).nth(1).unwrap().into_string().unwrap()
+		};
+		assert_eq!(second("a.test.ts", false), "a.test copy.ts");
+		assert_eq!(second("Makefile", false), "Makefile copy");
+		assert_eq!(second(".env", false), ".env copy");
+		assert_eq!(second("v1.2", true), "v1.2 copy");
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_folder_is_copied_with_its_links_and_permissions() {
+		use std::os::unix::fs::{symlink, PermissionsExt};
+		let dir = tempdir().unwrap();
+		let from = dir.path().join("src");
+		let locked = from.join("locked");
+		fs::create_dir_all(&locked).unwrap();
+		let secret = write(&from, ".env", "k");
+		write(&locked, "a.ts", "a");
+		symlink("../elsewhere", from.join("link")).unwrap();
+		let mode = |path: &Path, mode| fs::set_permissions(path, fs::Permissions::from_mode(mode));
+		mode(Path::new(&secret), 0o600).unwrap();
+		mode(&locked, 0o555).unwrap();
+		mode(&from, 0o555).unwrap();
+
+		let copy = PathBuf::from(duplicate_path(&text(&from)).unwrap());
+
+		let bits = |path: PathBuf| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+		assert_eq!(names(&copy), [".env", "link", "locked"]);
+		assert_eq!(fs::read_link(copy.join("link")).unwrap(), Path::new("../elsewhere"));
+		assert_eq!(fs::read_to_string(copy.join("locked/a.ts")).unwrap(), "a");
+		assert_eq!(bits(copy.join(".env")), 0o600);
+		assert_eq!(bits(copy.join("locked")), 0o555);
+		assert_eq!(bits(copy.clone()), 0o555);
+		assert_eq!(names(dir.path()), ["src", "src copy"]);
+		// Or the temporary folder of this test could not be removed.
+		for folder in [&from, &locked, &copy, &copy.join("locked")] {
+			mode(folder, 0o755).unwrap();
+		}
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn what_cannot_be_copied_is_named_and_nothing_is_left_behind() {
+		let dir = tempdir().unwrap();
+		let from = dir.path().join("run");
+		fs::create_dir(&from).unwrap();
+		write(&from, "a.ts", "a");
+		let _socket = std::os::unix::net::UnixListener::bind(from.join("agent.sock")).unwrap();
+
+		let refused = duplicate_path(&text(&from)).unwrap_err().to_string();
+
+		assert!(refused.contains("agent.sock is not a file"), "{refused}");
+		assert_eq!(names(dir.path()), ["run"]);
 	}
 }

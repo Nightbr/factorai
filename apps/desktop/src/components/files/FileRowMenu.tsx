@@ -8,6 +8,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import {
 	Clipboard,
+	CopyPlus,
 	ExternalLink,
 	FilePlus,
 	FileText,
@@ -44,10 +45,10 @@ function addLabel(entry: DirEntry, enabled: boolean, inChat: boolean): string {
 	return entry.isDir ? `Add folder to ${target}` : `Add to ${target}`;
 }
 
-/** The number is what the dialog will say. */
-function deleteLabel(entry: DirEntry, root: string): string {
+/** The row's verb, with how many it is about when that is not one. */
+function several(verb: string, entry: DirEntry, root: string): string {
 	const { length } = actedOn(entry, root);
-	return length > 1 ? `Delete ${length} items` : 'Delete';
+	return length > 1 ? `${verb} ${length} items` : verb;
 }
 
 interface FileRowMenuProps {
@@ -61,6 +62,8 @@ interface FileRowMenuProps {
 	onNew?: (kind: NewEntry['kind']) => void;
 	/** Turn the row's name into a field. Undefined for the checkout's own row. */
 	onRename?: () => void;
+	/** Copy it beside itself. Undefined for the checkout's own row. */
+	onDuplicate?: () => void;
 	/** Ask about moving it to the trash. Undefined for the checkout's own row. */
 	onDelete?: () => void;
 	/** An action with nothing else to show for it worked, so the row can: the menu
@@ -96,6 +99,7 @@ export function FileRowMenu({
 	root,
 	onOpen,
 	onNew,
+	onDuplicate,
 	onRename,
 	onDelete,
 	onDone,
@@ -120,7 +124,7 @@ export function FileRowMenu({
 	});
 
 	const file = fileQ.data;
-	/** The row is about to become a field, which takes focus itself. */
+	/** What was chosen gives focus to a field or to another row. */
 	const leavesFocus = useRef(false);
 	const copyableText = Boolean(file && !file.isBinary && !file.truncated);
 	const canCopyContents = isImage || copyableText;
@@ -140,8 +144,7 @@ export function FileRowMenu({
 		<ContextMenuContent
 			className="w-56"
 			onCloseAutoFocus={(event) => {
-				// Radix gives focus back to the row, which would take it from the field
-				// that was just opened.
+				// Radix gives focus back to the row, which would take it from there.
 				if (leavesFocus.current) event.preventDefault();
 				leavesFocus.current = false;
 			}}
@@ -237,6 +240,16 @@ export function FileRowMenu({
 				<FolderPlus /> New folder…
 			</ContextMenuItem>
 			<ContextMenuSeparator />
+			<ContextMenuItem
+				disabled={!onDuplicate}
+				onSelect={() => {
+					// The copy's row takes it.
+					leavesFocus.current = true;
+					onDuplicate?.();
+				}}
+			>
+				<CopyPlus /> {several('Duplicate', entry, root)}
+			</ContextMenuItem>
 			{/* One row whatever the selection holds: a name belongs to one file. */}
 			<ContextMenuItem
 				disabled={!onRename}
@@ -249,7 +262,7 @@ export function FileRowMenu({
 				<ContextMenuShortcut>F2</ContextMenuShortcut>
 			</ContextMenuItem>
 			<ContextMenuItem variant="destructive" disabled={!onDelete} onSelect={() => onDelete?.()}>
-				<Trash2 /> {deleteLabel(entry, root)}
+				<Trash2 /> {several('Delete', entry, root)}
 				<ContextMenuShortcut>{isMacOS() ? '⌘⌫' : 'Del'}</ContextMenuShortcut>
 			</ContextMenuItem>
 		</ContextMenuContent>
