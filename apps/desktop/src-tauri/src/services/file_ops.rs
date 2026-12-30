@@ -802,7 +802,7 @@ mod tests {
 	fn a_file_locked_in_the_finder_is_copied_unlocked() {
 		let dir = tempdir().unwrap();
 		let from = write(dir.path(), "notes.md", "a");
-		let lock = |flag| {
+		let lock = |flag: &str| {
 			let done = std::process::Command::new("chflags").args([flag, &from]).status().unwrap();
 			assert!(done.success());
 		};

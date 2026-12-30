@@ -109,6 +109,7 @@ export function useFileActions(
 
 		async function duplicate(entry: DirEntry): Promise<void> {
 			const paths = actedOn(entry, root);
+			const { selectedPaths } = usePanelStore.getState();
 			const copies: string[] = [];
 			const failures: unknown[] = [];
 			for (const path of paths) {
@@ -118,19 +119,32 @@ export function useFileActions(
 					failures.push(err);
 				}
 			}
-			if (copies.length > 0) {
-				for (const copy of copies) forget(queryClient, copy);
-				landing.current = copies[0];
-				await reread(queryClient, copies.map(parentPath));
-				usePanelStore.getState().selectRange(copies);
-			} else if (document.activeElement === document.body) {
-				focusRow(entry.path);
-			}
+			await land(entry, copies, selectedPaths);
 			if (failures.length > 0) {
 				const what =
 					paths.length === 1 ? basename(paths[0]) : `${failures.length} of ${paths.length} items`;
 				toastFailure(`Could not duplicate ${what}`, failures[0]);
 			}
+		}
+
+		/** Show the copies an action on `entry` made: selected, the first with focus.
+		 *
+		 *  A copy can take a while, and what was selected since is not taken away.
+		 *  `before` is the selection the action started with, and showing another
+		 *  checkout replaces it too. */
+		async function land(entry: DirEntry, copies: string[], before: ReadonlySet<string>) {
+			if (copies.length === 0) {
+				if (document.activeElement === document.body) focusRow(entry.path);
+				return;
+			}
+			const undisturbed = () => usePanelStore.getState().selectedPaths === before;
+			for (const copy of copies) forget(queryClient, copy);
+			if (undisturbed()) landing.current = copies[0];
+			await reread(queryClient, copies.map(parentPath));
+			if (landing.current === copies[0] && !isListed(queryClient, copies[0])) {
+				landing.current = null;
+			}
+			if (undisturbed()) usePanelStore.getState().selectRange(copies);
 		}
 
 		async function remove(entry: DirEntry): Promise<void> {
@@ -238,6 +252,8 @@ export function useFileActions(
 function isListed(queryClient: QueryClient, path: string): boolean {
 	const listing = queryClient.getQueryData<DirListing>(queryKeys.dir(parentPath(path)));
 	return listing?.entries.some((entry) => entry.path === path) ?? false;
+}
+
 /** Read these folders again, and what git says of the checkout. Settles once the
  *  folders are read: the rows are what the person is waiting for. */
 async function reread(queryClient: QueryClient, folders: string[]): Promise<void> {

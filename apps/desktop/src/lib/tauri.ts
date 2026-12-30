@@ -1117,6 +1117,10 @@ interface TestFixture {
 	commandFails?: Record<string, { kind: string; message: string }>;
 	/** Paths the OS trash refuses, and why (F12). */
 	trashRefuses?: Record<string, string>;
+	/** Paths that cannot be duplicated, and why (F12). */
+	duplicateRefuses?: Record<string, string>;
+	/** How long a duplicate takes, for what a person does meanwhile. */
+	duplicateDelayMs?: number;
 	/** What `webview_crash_notice` answers (F17, ADR-0059). */
 	webviewCrashNotice?: string;
 	/** Make `list_routine_runs` reject, for the Runs tab's error state (F22). */
@@ -1819,6 +1823,11 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		}
 		case 'duplicate_path': {
 			const path = String(args?.path ?? '');
+			const refused = fx?.duplicateRefuses?.[path];
+			if (refused) throw { kind: 'Io', message: refused };
+			if (fx?.duplicateDelayMs) {
+				await new Promise((resolve) => setTimeout(resolve, fx.duplicateDelayMs));
+			}
 			const parent = parentPath(path);
 			const siblings = fx?.dirListings?.[parent]?.entries ?? [];
 			const isDir = siblings.find((e) => e.path === path)?.isDir ?? false;
