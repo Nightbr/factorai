@@ -5,8 +5,11 @@ import {
 	CloseSessionConfirm,
 	needsCloseConfirm,
 } from '@components/dialog/CloseSessionConfirm';
+import { DeleteSessionConfirm } from '@components/dialog/DeleteSessionConfirm';
 import { ProjectIcon } from '@components/layout/ProjectIcon';
+import { countSubagents } from '@components/layout/SidebarProject';
 import { RoutineOrigin } from '@components/routines/RoutineOrigin';
+import { SessionMenu } from '@components/session/SessionMenu';
 import { disposeTerminal, restartSession } from '@components/terminal/Terminal';
 import { DndContext, PointerSensor, closestCenter, useSensor, useSensors } from '@dnd-kit/core';
 import type { DragEndEvent } from '@dnd-kit/core';
@@ -17,6 +20,8 @@ import { SortableContext, horizontalListSortingStrategy, useSortable } from '@dn
 // `CSS.escape is not a function` the moment you switch session.
 import { CSS as DndCss } from '@dnd-kit/utilities';
 import type { Project, SessionSummary } from '@factorai/types';
+import { ContextMenu, ContextMenuTrigger } from '@factorai/ui';
+import { useCopyTranscriptPath } from '@hooks/useCopyTranscriptPath';
 import { useShortcuts } from '@hooks/useShortcuts';
 import { toastFailure } from '@lib/errorToast';
 import { stepTab, tabAtDigit } from '@lib/keymap';
@@ -28,7 +33,7 @@ import { useQueuedCount } from '@store/chatQueueStore';
 import { useTerminalStore } from '@store/terminalStore';
 import { useQueries, useQuery } from '@tanstack/react-query';
 import { useNavigate, useParams } from '@tanstack/react-router';
-import { X } from 'lucide-react';
+import { Check, X } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 
 /**
@@ -84,6 +89,12 @@ export function SessionTabs() {
 
 	const [closing, setClosing] = useState<string | null>(null);
 	const queued = useQueuedCount(closing);
+	// What the delete dialog is about, and whether it is up. A copy rather than
+	// an id to look up: the delete takes the tab and the index row with it, and
+	// the dialog still has to name the session while it closes, or while it says
+	// why the trash refused.
+	const [deleting, setDeleting] = useState<DeleteTarget | null>(null);
+	const [deleteOpen, setDeleteOpen] = useState(false);
 	const stripRef = useRef<HTMLDivElement>(null);
 
 	// The avatar answers "which project is this one?", and it carries the
@@ -115,7 +126,9 @@ export function SessionTabs() {
 	// renders it doesn't change in.
 	const tabIds = useMemo(() => tabs.map((t) => t.id), [tabs]);
 
-	const titles = useSessionTitles(tabs);
+	const sessions = useSessionSummaries(tabs);
+	const titleOf = (sessionId: string) =>
+		sessions.get(sessionId)?.title.trim() || shortId(sessionId);
 	const projectById = useMemo(
 		() => new Map((projectsQ.data ?? []).map((p) => [p.id, p])),
 		[projectsQ.data],
@@ -251,6 +264,17 @@ export function SessionTabs() {
 		[activeId, openSession, tabIds, tabs],
 	);
 
+	/** From the tab's menu (F2). The dialog asks; nothing is deleted here. */
+	function requestDelete(sessionId: string, projectId: string) {
+		setDeleting({
+			sessionId,
+			projectId,
+			title: titleOf(sessionId),
+			subagentCount: countSubagents([...sessions.values()])[sessionId] ?? 0,
+		});
+		setDeleteOpen(true);
+	}
+
 	/** `arrayMove` semantics, which is what `terminalStore.reorder` already does:
 	 *  lift the tab out, then insert it at the index the drop landed on. */
 	const onDragEnd = useCallback(
@@ -283,76 +307,98 @@ export function SessionTabs() {
 		[reorder, tabIds],
 	);
 
-	if (tabs.length === 0) {
-		// Nothing open, but the row still needs something between the brand and the
-		// panel toggle: the strip is the only flexible element in that flex line,
-		// so returning null slides the toggle across to sit beside the app name.
-		// A spacer keeps the toggle on the right without a second `flex-1` sibling,
-		// which is what made the strip half-width in the first place.
-		return <div className="flex-1" aria-hidden />;
-	}
-
 	const closingTab = closing ? tabs.find((t) => t.id === closing) : undefined;
 
 	return (
 		<>
-			{/* `restrictToHorizontalAxis`: a tab strip has one axis, and a tab you can
-			    lift into the middle of the window suggests it can be dropped there.
-			    Auto-scroll is dnd-kit's default and we keep it — the strip overflows,
-			    so dragging to its edge scrolls it, which the old implementation could
-			    not do at all. */}
-			<DndContext
-				sensors={sensors}
-				collisionDetection={closestCenter}
-				modifiers={[restrictToHorizontalAxis]}
-				onDragEnd={onDragEnd}
-			>
-				<SortableContext items={tabIds} strategy={horizontalListSortingStrategy}>
-					<div
-						ref={stripRef}
-						role="tablist"
-						aria-label="Open sessions"
-						data-testid="session-tabs"
-						// `overflow-x-auto` with the bar hidden: at 42px tall a scrollbar
-						// would eat a third of the strip. The wheel handler below is what
-						// makes it reachable without one.
-						className="scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
-						onWheel={(e) => {
-							// A vertical wheel over a horizontal strip does nothing by default,
-							// which reads as "these tabs are stuck".
-							if (e.deltaY !== 0 && stripRef.current) {
-								stripRef.current.scrollLeft += e.deltaY;
-							}
-						}}
-					>
-						{tabs.map(({ id, projectId, status }) => (
-							<SessionTab
-								key={id}
-								id={id}
-								projectId={projectId}
-								status={status}
-								project={projectById.get(projectId)}
-								title={titles.get(id) ?? shortId(id)}
-								isActive={id === activeId}
-								onOpen={openSession}
-								onRequestClose={requestClose}
-								onNudge={nudge}
-								routine={routineOrigins[id]}
-							/>
-						))}
-					</div>
-				</SortableContext>
-			</DndContext>
+			{tabs.length === 0 ? (
+				// Nothing open, but the row still needs something between the brand and
+				// the panel toggle: the strip is the only flexible element in that flex
+				// line, so rendering nothing slides the toggle across to sit beside the
+				// app name. A spacer keeps the toggle on the right without a second
+				// `flex-1` sibling, which is what made the strip half-width in the first
+				// place.
+				//
+				// A branch here rather than an early return: deleting the last tab's
+				// session empties the strip while its dialog is still up.
+				<div className="flex-1" aria-hidden />
+			) : (
+				// `restrictToHorizontalAxis`: a tab strip has one axis, and a tab you can
+				// lift into the middle of the window suggests it can be dropped there.
+				// Auto-scroll is dnd-kit's default and we keep it — the strip overflows,
+				// so dragging to its edge scrolls it, which the old implementation could
+				// not do at all.
+				<DndContext
+					sensors={sensors}
+					collisionDetection={closestCenter}
+					modifiers={[restrictToHorizontalAxis]}
+					onDragEnd={onDragEnd}
+				>
+					<SortableContext items={tabIds} strategy={horizontalListSortingStrategy}>
+						<div
+							ref={stripRef}
+							role="tablist"
+							aria-label="Open sessions"
+							data-testid="session-tabs"
+							// `overflow-x-auto` with the bar hidden: at 42px tall a scrollbar
+							// would eat a third of the strip. The wheel handler below is what
+							// makes it reachable without one.
+							className="scrollbar-none flex min-w-0 flex-1 items-center gap-1 overflow-x-auto py-1"
+							onWheel={(e) => {
+								// A vertical wheel over a horizontal strip does nothing by default,
+								// which reads as "these tabs are stuck".
+								if (e.deltaY !== 0 && stripRef.current) {
+									stripRef.current.scrollLeft += e.deltaY;
+								}
+							}}
+						>
+							{tabs.map(({ id, projectId, status }) => (
+								<SessionTab
+									key={id}
+									id={id}
+									projectId={projectId}
+									status={status}
+									project={projectById.get(projectId)}
+									session={sessions.get(id)}
+									title={titleOf(id)}
+									isActive={id === activeId}
+									onOpen={openSession}
+									onRequestClose={requestClose}
+									onRequestDelete={requestDelete}
+									onNudge={nudge}
+									routine={routineOrigins[id]}
+								/>
+							))}
+						</div>
+					</SortableContext>
+				</DndContext>
+			)}
 
 			<CloseSessionConfirm
-				sessionName={closing ? (titles.get(closing) ?? shortId(closing)) : null}
+				sessionName={closing ? titleOf(closing) : null}
 				canConfirm={Boolean(closing && bySession[closing])}
 				queued={queued}
 				onCancel={() => setClosing(null)}
 				onConfirm={() => closingTab && closeSession(closingTab.id, closingTab.projectId)}
 			/>
+			{deleting && (
+				<DeleteSessionConfirm
+					key={deleting.sessionId}
+					open={deleteOpen}
+					{...deleting}
+					onClose={() => setDeleteOpen(false)}
+				/>
+			)}
 		</>
 	);
+}
+
+/** The session the delete dialog names, as it was when the menu asked. */
+interface DeleteTarget {
+	sessionId: string;
+	projectId: string;
+	title: string;
+	subagentCount: number;
 }
 
 interface SessionTabProps {
@@ -362,10 +408,14 @@ interface SessionTabProps {
 	 *  session whose process has exited since. */
 	status: SessionIndicator;
 	project: Project | undefined;
+	/** Its index row, or undefined while it has none — which is what turns most of
+	 *  its menu off. */
+	session: SessionSummary | undefined;
 	title: string;
 	isActive: boolean;
 	onOpen: (sessionId: string, projectId: string) => void;
 	onRequestClose: (sessionId: string, projectId: string, gesture: CloseGesture) => void;
+	onRequestDelete: (sessionId: string, projectId: string) => void;
 	onNudge: (sessionId: string, delta: -1 | 1) => void;
 	/** The routine that started this session, when one did (F22). A tabbed
 	 *  routine session is one you opened, and this is what still says where it
@@ -390,103 +440,122 @@ function SessionTab({
 	projectId,
 	status,
 	project,
+	session,
 	title,
 	isActive,
 	onOpen,
 	onRequestClose,
+	onRequestDelete,
 	onNudge,
 	routine,
 }: SessionTabProps) {
 	const { setNodeRef, listeners, transform, transition, isDragging } = useSortable({ id });
+	const { copied, copy } = useCopyTranscriptPath(id);
 
 	return (
-		<div
-			ref={setNodeRef}
-			role="tab"
-			aria-selected={isActive}
-			aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
-			data-session-id={id}
-			{...listeners}
-			// **`Translate`, not `Transform`** — the difference is `scaleX`, and tabs
-			// are not all the same width. dnd-kit publishes the active item's transform
-			// through `adjustScale(translate, over.rect, activeNodeRect)`
-			// (core.esm.js:2997), so `scaleX` is the ratio of the tab you are over to
-			// the tab you are holding: drag a short title onto a long one and it zooms
-			// up, drag a long one onto a short one and it shrinks. That scale is there
-			// for a `DragOverlay` that morphs into the target's box; we drag the
-			// element itself, so it is pure distortion. Reported 2026-08-18 as a tab
-			// that "zooms weirdly" mid-drag, and it did.
-			style={{ transform: DndCss.Translate.toString(transform), transition }}
-			// **The tab you are dragging is the tab, not a snapshot of it.** The old
-			// implementation dimmed the source and dragged a cloned drag image,
-			// because the browser snapshots the element *after* `dragstart` and the
-			// dimming landed on the snapshot. dnd-kit translates the real element, so
-			// the ghost, the clone and the dimming all go away: it lifts (shadow,
-			// above its neighbours) and the others slide under it.
-			className={`group flex h-7.5 max-w-60 shrink-0 cursor-pointer touch-none items-center gap-2 rounded px-2 text-sm ${
-				isDragging
-					? 'z-10 bg-secondary text-foreground shadow-lg'
-					: isActive
-						? 'bg-secondary text-foreground transition-colors'
-						: 'text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground'
-			}`}
-			onClick={() => onOpen(id, projectId)}
-			// Middle-click closes, the way every tab strip does. It goes through the
-			// same path as the × — a shortcut to the action, not a way around the
-			// question it may ask.
-			onAuxClick={(e) => {
-				if (e.button !== 1) return;
-				e.preventDefault();
-				onRequestClose(id, projectId, 'middle-click');
-			}}
-			onKeyDown={(e) => {
-				if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
-					e.preventDefault();
-					onNudge(id, e.key === 'ArrowLeft' ? -1 : 1);
-					return;
-				}
-				if (e.key === 'Enter' || e.key === ' ') {
-					e.preventDefault();
-					onOpen(id, projectId);
-				}
-			}}
-			tabIndex={0}
-			title={`${project?.displayName ?? projectId} — ${title}`}
-		>
-			{/* The badge is the only thing that says whether this session is running.
-			    No dimming, no italics: at 14px a second treatment says the same thing
-			    twice and makes the strip harder to read, not easier (F16). */}
-			<ProjectIcon
-				name={project?.displayName ?? projectId}
-				size={16}
-				status={status}
+		<ContextMenu>
+			<ContextMenuTrigger asChild>
+				<div
+					ref={setNodeRef}
+					role="tab"
+					aria-selected={isActive}
+					aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+					data-session-id={id}
+					{...listeners}
+					// **`Translate`, not `Transform`** — the difference is `scaleX`, and tabs
+					// are not all the same width. dnd-kit publishes the active item's transform
+					// through `adjustScale(translate, over.rect, activeNodeRect)`
+					// (core.esm.js:2997), so `scaleX` is the ratio of the tab you are over to
+					// the tab you are holding: drag a short title onto a long one and it zooms
+					// up, drag a long one onto a short one and it shrinks. That scale is there
+					// for a `DragOverlay` that morphs into the target's box; we drag the
+					// element itself, so it is pure distortion. Reported 2026-08-18 as a tab
+					// that "zooms weirdly" mid-drag, and it did.
+					style={{ transform: DndCss.Translate.toString(transform), transition }}
+					// **The tab you are dragging is the tab, not a snapshot of it.** The old
+					// implementation dimmed the source and dragged a cloned drag image,
+					// because the browser snapshots the element *after* `dragstart` and the
+					// dimming landed on the snapshot. dnd-kit translates the real element, so
+					// the ghost, the clone and the dimming all go away: it lifts (shadow,
+					// above its neighbours) and the others slide under it.
+					className={`group flex h-7.5 max-w-60 shrink-0 cursor-pointer touch-none items-center gap-2 rounded px-2 text-sm ${
+						isDragging
+							? 'z-10 bg-secondary text-foreground shadow-lg'
+							: isActive
+								? 'bg-secondary text-foreground transition-colors'
+								: 'text-muted-foreground transition-colors hover:bg-secondary/50 hover:text-foreground'
+					}`}
+					onClick={() => onOpen(id, projectId)}
+					// Middle-click closes, the way every tab strip does. It goes through the
+					// same path as the × — a shortcut to the action, not a way around the
+					// question it may ask.
+					onAuxClick={(e) => {
+						if (e.button !== 1) return;
+						e.preventDefault();
+						onRequestClose(id, projectId, 'middle-click');
+					}}
+					onKeyDown={(e) => {
+						if (e.altKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+							e.preventDefault();
+							onNudge(id, e.key === 'ArrowLeft' ? -1 : 1);
+							return;
+						}
+						if (e.key === 'Enter' || e.key === ' ') {
+							e.preventDefault();
+							onOpen(id, projectId);
+						}
+					}}
+					tabIndex={0}
+					title={`${project?.displayName ?? projectId} — ${title}`}
+				>
+					{/* The badge is the only thing that says whether this session is running.
+					    No dimming, no italics: at 14px a second treatment says the same thing
+					    twice and makes the strip harder to read, not easier (F16). */}
+					<ProjectIcon
+						name={project?.displayName ?? projectId}
+						size={16}
+						status={status}
+						sessionId={id}
+					/>
+					{/* A routine started this one (F22). Beside the avatar rather than in
+					    the title, so it stays visible when a long title truncates. */}
+					{routine && <RoutineOrigin name={routine.routineName} />}
+					<span className="min-w-0 flex-1 truncate">{title}</span>
+					{copied && (
+						<Check data-testid="session-path-copied" className="size-3.5 shrink-0 text-primary" />
+					)}
+					<RequestLabel status={status} />
+					{/* Only where the pointer already is, or on the active tab: a row of
+					    permanent × buttons is a row of accidents waiting. */}
+					<button
+						type="button"
+						aria-label={`Close ${title}`}
+						className={`-mr-1 rounded p-0.5 text-muted-foreground/70 transition-all hover:text-primary focus-visible:opacity-100 ${
+							isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+						}`}
+						// The sensor listens on the tab, so a press on the × is a press on the
+						// tab: stop it here or a slightly draggy click on the close button
+						// starts a drag instead of closing anything.
+						onPointerDown={(e) => e.stopPropagation()}
+						onClick={(e) => {
+							e.stopPropagation();
+							onRequestClose(id, projectId, 'button');
+						}}
+					>
+						<X className="size-3.5" />
+					</button>
+				</div>
+			</ContextMenuTrigger>
+			<SessionMenu
 				sessionId={id}
+				projectId={projectId}
+				session={session}
+				onCopyPath={() => void copy()}
+				// The aimed gesture, so it asks exactly when the × does (F10).
+				onClose={() => onRequestClose(id, projectId, 'button')}
+				onDelete={() => onRequestDelete(id, projectId)}
 			/>
-			{/* A routine started this one (F22). Beside the avatar rather than in
-			    the title, so it stays visible when a long title truncates. */}
-			{routine && <RoutineOrigin name={routine.routineName} />}
-			<span className="min-w-0 flex-1 truncate">{title}</span>
-			<RequestLabel status={status} />
-			{/* Only where the pointer already is, or on the active tab: a row of
-			    permanent × buttons is a row of accidents waiting. */}
-			<button
-				type="button"
-				aria-label={`Close ${title}`}
-				className={`-mr-1 rounded p-0.5 text-muted-foreground/70 transition-all hover:text-primary focus-visible:opacity-100 ${
-					isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
-				}`}
-				// The sensor listens on the tab, so a press on the × is a press on the
-				// tab: stop it here or a slightly draggy click on the close button
-				// starts a drag instead of closing anything.
-				onPointerDown={(e) => e.stopPropagation()}
-				onClick={(e) => {
-					e.stopPropagation();
-					onRequestClose(id, projectId, 'button');
-				}}
-			>
-				<X className="size-3.5" />
-			</button>
-		</div>
+		</ContextMenu>
 	);
 }
 
@@ -495,15 +564,19 @@ function shortId(sessionId: string): string {
 }
 
 /**
- * Titles for the open sessions, looked up per project.
+ * The index rows behind the open sessions, looked up per project: a tab's title,
+ * and what its menu needs to know (F2).
  *
  * One query per distinct project rather than per session — they share the cache
  * entry the sidebar and project page already fill, so an open project costs
- * nothing extra. A session too new to be indexed has no title yet and falls
- * back to its short id, matching the session header — as does a restored tab
- * whose transcript has since been deleted, since the index row goes with it.
+ * nothing extra. A session too new to be indexed has no row yet and its tab
+ * falls back to its short id, matching the session header — as does a restored
+ * tab whose transcript has since been deleted, since the index row goes with it.
+ *
+ * Every row of those projects, sub-agents included, because the delete dialog
+ * counts the ones that go with their parent.
  */
-function useSessionTitles(tabs: Array<{ projectId: string }>): Map<string, string> {
+function useSessionSummaries(tabs: Array<{ projectId: string }>): Map<string, SessionSummary> {
 	const projectIds = useMemo(() => [...new Set(tabs.map((t) => t.projectId))].sort(), [tabs]);
 
 	// `combine` rather than a useMemo over the results array: useQueries hands
@@ -515,11 +588,10 @@ function useSessionTitles(tabs: Array<{ projectId: string }>): Map<string, strin
 			queryFn: () => cmd.listSessions(projectId),
 		})),
 		combine: (results) => {
-			const map = new Map<string, string>();
+			const map = new Map<string, SessionSummary>();
 			for (const result of results) {
 				for (const session of (result.data ?? []) as SessionSummary[]) {
-					const title = session.title.trim();
-					if (title) map.set(session.id, title);
+					map.set(session.id, session);
 				}
 			}
 			return map;
