@@ -63,12 +63,15 @@ test.describe('renaming from the file tree', () => {
 	test('@smoke a name that is taken is refused with the reason, and the text is kept', async ({
 		page,
 	}) => {
+		// The row is then the last one on screen, with no room under it.
+		await page.setViewportSize({ width: 1180, height: 640 });
 		const panel = await openTree(page);
 		await openField(page, 'main.py');
 		await field(page).fill('README.md');
 		await page.keyboard.press('Enter');
 
 		await expect(panel.getByRole('alert')).toHaveText('“README.md” already exists in this folder.');
+		await expect(panel.getByRole('alert')).toBeInViewport({ ratio: 1 });
 		await expect(field(page)).toHaveValue('README.md');
 		await expect(field(page)).toBeFocused();
 

@@ -201,7 +201,11 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 				input.current?.setSelectionRange(0, onMount.current ?? input.current.value.length);
 			};
 			take();
-			const frame = requestAnimationFrame(take);
+			const frame = requestAnimationFrame(() => {
+				// Only if it was taken away: whoever is typing already would have what
+				// they typed selected, and replaced by the next key.
+				if (document.activeElement !== input.current) take();
+			});
 			return () => cancelAnimationFrame(frame);
 		}, []);
 

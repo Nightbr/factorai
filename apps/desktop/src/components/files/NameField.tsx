@@ -17,6 +17,12 @@ interface NameFieldProps {
 	'data-testid': string;
 }
 
+/** Under the last row on screen there is no room, and a reason out of sight is an
+ *  Enter that does nothing. */
+function showWhole(reason: HTMLElement | null): void {
+	reason?.scrollIntoView({ block: 'nearest' });
+}
+
 /**
  * A row of the file tree with a field for a name (F12): one being renamed, or one
  * that is not there yet. A refused name says why under it.
@@ -67,6 +73,7 @@ export function NameField({
 			</div>
 			{refusal !== null && (
 				<p
+					ref={showWhole}
 					id={refusalId}
 					role="alert"
 					style={{ paddingLeft: indent + 20 }}

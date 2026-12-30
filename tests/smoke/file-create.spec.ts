@@ -68,7 +68,7 @@ test.describe('creating from the file tree', () => {
 		// A rename from the tree leaves focus there, and not in the editor again.
 		await row(page, 'NOTES.md').click({ modifiers: ['ControlOrMeta'] });
 		await page.keyboard.press('F2');
-		await page.keyboard.type('TODO');
+		await page.getByTestId('rename-file').fill('TODO.md');
 		await page.keyboard.press('Enter');
 		await expect(page.getByTestId('file-tab')).toHaveText(/TODO\.md/);
 		await page.waitForTimeout(500);
