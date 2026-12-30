@@ -1396,6 +1396,7 @@ name = "factorai"
 version = "0.60.0"
 dependencies = [
  "anyhow",
+ "arboard",
  "base64 0.22.1",
  "block2",
  "chrono",

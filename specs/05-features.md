@@ -3191,6 +3191,12 @@ project it shows follows the route (`/projects/$id` or
     a directory, which comes up selected in its parent. A failure is a toast;
     success marks nothing, because the file manager coming forward already says
     so (#68).
+  - **Copy** — `copy_files`: the files themselves on the system clipboard, for a
+    file manager or an email to paste. On a selection it copies all of it and says
+    how many. Folders and the root row too. All or nothing: one that is gone is a
+    toast that names it, and the clipboard keeps what it had. A symlink is copied as
+    what it points to. In a WSL window the paths are the ones Windows opens
+    (ADR-0098).
   - **Copy contents** — the file as text. Disabled, *with the reason in the
     label*, for a directory, a binary, or a file `read_file` returned
     truncated: half a file on the clipboard that looks like a whole one is

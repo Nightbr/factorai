@@ -6,6 +6,8 @@ use serde::Serialize;
 use crate::commands::off_main;
 use crate::error::AppResult;
 use crate::models::{DirListing, FileContents, ImageContents, MediaProbe, PathKind, PdfContents};
+#[cfg(feature = "desktop")]
+use crate::services::clipboard;
 use crate::services::file_ops::{self, TrashOutcome};
 use crate::services::media_server::MediaServer;
 use crate::services::{files, reveal};
@@ -162,6 +164,17 @@ pub fn path_kinds(paths: Vec<String>) -> Vec<PathKind> {
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn reveal_in_file_manager(path: String) -> AppResult<()> {
 	off_main(move || reveal::reveal(&path)).await
+}
+
+/// Put files and folders on the system clipboard, for another application to paste
+/// (F12).
+///
+/// The desktop's own, in a WSL window too: `host::route` answers it on the Windows
+/// side with paths Windows can open (ADR-0098).
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn copy_files(paths: Vec<String>) -> AppResult<()> {
+	off_main(move || clipboard::copy_files(&paths)).await
 }
 
 /// `file:changed` — the file the viewer has open is no longer what the renderer

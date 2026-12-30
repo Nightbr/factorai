@@ -402,6 +402,7 @@ pub fn run() {
 		commands::files::read_pdf,
 		commands::files::path_kinds,
 		commands::files::reveal_in_file_manager,
+		commands::files::copy_files,
 		commands::files::watch_file,
 		commands::files::unwatch_file,
 		commands::sops::sops_status,

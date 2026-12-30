@@ -6,6 +6,9 @@ pub mod chat;
 pub mod chat_queue;
 pub mod child_env;
 pub mod cli_question;
+// The clipboard is the desktop's too (F12, ADR-0098).
+#[cfg(feature = "desktop")]
+pub mod clipboard;
 // The microphone is the desktop's, whichever host the sessions run on (F35).
 #[cfg(feature = "desktop")]
 pub mod dictation;

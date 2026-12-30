@@ -20,7 +20,7 @@ commands/
   terminal.rs         # terminal_spawn, terminal_write, terminal_resize, terminal_kill, shell_spawn, shell_name
   files.rs            # read_file, write_file, read_image, read_pdf, probe_media,
                       #   list_dir, path_kinds, watch_file, unwatch_file,
-                      #   reveal_in_file_manager, rename_path, create_path,
+                      #   reveal_in_file_manager, copy_files, rename_path, create_path,
                       #   duplicate_path, trash_paths
   git.rs              # git_status, git_blob, git_graph, git_commit, git_blob_at
                       #   (+ git_worktrees — F21, planned)
@@ -620,6 +620,10 @@ sops_aws_context(path: String) -> Option<SopsAwsContext>
 // gone, InvalidInput on a relative one, Process when the desktop has no way to
 // be asked at all.
 reveal_in_file_manager(path: String) -> ()
+// Files and folders on the system clipboard, for another application to paste
+// (F12). Fails, and leaves the clipboard alone, if one of them is gone. The desktop
+// answers it in a WSL window, with the paths Windows opens (ADR-0098).
+copy_files(paths: Vec<String>) -> ()
 // NOTE: file_diff(path, original, modified) -> DiffPayload was specced and
 // never built. Monaco's createDiffEditor (ADR-0007) diffs two strings itself,
 // so a Rust hunk list has no consumer. Dropped in ADR-0009; the diff viewer is

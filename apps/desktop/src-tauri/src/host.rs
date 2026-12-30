@@ -382,6 +382,12 @@ async fn reconnect_host(
 	window.reload().map_err(|e| AppError::Process(e.to_string()))
 }
 
+/// The name Windows has for a path in the distribution.
+fn windows_path(distro: &str, path: &Value) -> Option<String> {
+	let path = path.as_str().filter(|p| p.starts_with('/'))?;
+	Some(format!(r"\\wsl.localhost\{distro}{}", path.replace('/', "\\")))
+}
+
 pub fn configure(builder: tauri::Builder<tauri::Wry>) -> tauri::Builder<tauri::Wry> {
 	let mut args = std::env::args().skip(1);
 	if args.next().as_deref() != Some("--wsl-host") {
@@ -439,12 +445,22 @@ pub fn route(local: impl Fn(Invoke) -> bool) -> impl Fn(Invoke) -> bool {
 			"media_read" | "quit_counts" => return false,
 			"reveal_in_file_manager" => {
 				let InvokeBody::Json(args) = invoke.message.payload() else { return false };
-				let Some(path) = args["path"].as_str().filter(|p| p.starts_with('/')) else {
-					return false;
-				};
-				let path = format!(r"\\wsl.localhost\{}{}", host.distro, path.replace('/', "\\"));
+				let Some(path) = windows_path(&host.distro, &args["path"]) else { return false };
 				invoke.resolver.respond_async(async move {
 					crate::commands::files::reveal_in_file_manager(path).await.map_err(Into::into)
+				});
+			}
+			"copy_files" => {
+				let InvokeBody::Json(args) = invoke.message.payload() else { return false };
+				let paths = args["paths"].as_array().and_then(|paths| {
+					paths
+						.iter()
+						.map(|path| windows_path(&host.distro, path))
+						.collect::<Option<Vec<_>>>()
+				});
+				let Some(paths) = paths else { return false };
+				invoke.resolver.respond_async(async move {
+					crate::commands::files::copy_files(paths).await.map_err(Into::into)
 				});
 			}
 			_ => {
@@ -492,5 +508,15 @@ mod tests {
 		assert_eq!(distributions(text.as_bytes()), ["Ubuntu", "My Linux"]);
 		assert!(!valid_name("../host"));
 		assert!(!valid_name("--exec"));
+	}
+
+	#[test]
+	fn a_path_in_the_distribution_has_a_name_windows_can_open() {
+		assert_eq!(
+			windows_path("Ubuntu", &json!("/home/dev/my app/a.ts")).as_deref(),
+			Some(r"\\wsl.localhost\Ubuntu\home\dev\my app\a.ts")
+		);
+		assert_eq!(windows_path("Ubuntu", &json!(r"C:\Users")), None);
+		assert_eq!(windows_path("Ubuntu", &json!(null)), None);
 	}
 }
