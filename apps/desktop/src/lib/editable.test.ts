@@ -168,4 +168,24 @@ describe('dirtyCheck', () => {
 		m.type('disk');
 		expect(isDirty()).toBe(false);
 	});
+
+	// Monaco gives a file back with one kind of line ending and no byte order mark,
+	// which is what the next editor of the same visit is created from.
+	it.each([
+		['mixed line endings', '# a\r\n\nb\n', '# a\r\n\r\nb\r\n'],
+		['a byte order mark', '\uFEFF# a\n', '# a\n'],
+	])('does not take %s for an edit', (_, disk, opened) => {
+		const m = model(opened);
+		const isDirty = dirtyCheck(m, opened, disk);
+		m.type(`${opened}!`);
+		m.undo();
+		expect(isDirty()).toBe(false);
+	});
+
+	it('compares past the line endings when it opened on edits', () => {
+		const m = model('edited\r\n');
+		const isDirty = dirtyCheck(m, 'edited\r\n', 'disk\n');
+		m.type('disk\r\n');
+		expect(isDirty()).toBe(false);
+	});
 });

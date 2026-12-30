@@ -816,10 +816,11 @@ interface EditorProps {
  * through React: a prop would make every keystroke a new value, a new dep, and
  * a recreated editor with the caret back at the top.
  *
- * **Dirty is Monaco's alternative version id, not a string comparison.** It is
- * O(1) where comparing the buffer is O(size) per keystroke, and it is the only
- * way to get undoing back to the start reported as clean rather than as an
- * edit that happens to match.
+ * **Dirty is Monaco's alternative version id where it can be** (`dirtyCheck`). It
+ * is O(1) where comparing the buffer is O(size) per keystroke, and it is the only
+ * way to get undoing back to the start reported as clean rather than as an edit
+ * that happens to match. An editor opened on an earlier visit's edits has no such
+ * start, and compares.
  *
  * **The search survives the same way the scroll does** (F7 § "Find"). Monaco's
  * own view state does not carry the find widget's query — see

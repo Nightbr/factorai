@@ -431,8 +431,7 @@ interface DiffEditorProps {
  * means by it; `originalEditable` stays off, so the left side is never
  * writable whatever the mode. The right side, when it is the working tree,
  * carries everything `FileView`'s editor does for the same buffer: the file's
- * own EOL, dirty from Monaco's alternative version id rather than a string
- * comparison, `Cmd/Ctrl+S` bound inside the host only, and a view state that
+ * own EOL, the same answer to what dirty is (`dirtyCheck`), `Cmd/Ctrl+S` bound inside the host only, and a view state that
  * survives the editor being recreated by a save (F26).
  */
 function DiffEditor({
@@ -452,7 +451,7 @@ function DiffEditor({
 		original: monaco.editor.ITextModel;
 		modified: monaco.editor.ITextModel;
 	} | null>(null);
-	/** The modified model's version id at the last point it matched disk. */
+	/** Whether the modified model differs from the baseline it stands on. */
 	const isDirtyRef = useRef<() => boolean>(() => false);
 	/** The baseline the modified model currently stands on, so the effect below
 	 *  can tell "a new one arrived" from "this is the first run". */

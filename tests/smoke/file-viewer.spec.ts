@@ -1224,15 +1224,14 @@ test.describe('file viewer', () => {
 	});
 
 	/**
-	 * **Monaco's keybindings cannot be driven from here**, so undo and
-	 * `Cmd/Ctrl+S` have no smoke coverage.
+	 * **Monaco's keybindings cannot be driven from here**, so `Cmd/Ctrl+S` has no
+	 * smoke coverage, and undo is asked of the model where a test needs it.
 	 *
 	 * `Cmd/Ctrl+A` and `Cmd/Ctrl+Z` pressed through CDP never reach the editor —
 	 * on macOS Chromium they are browser-level shortcuts, and what the page sees
 	 * is a select-all or an undo the browser has already handled against the
 	 * contenteditable. It is a limitation of the harness rather than of the
-	 * feature, but it means the way back from a dirty buffer is proved only by
-	 * the Reload path below, which is a click.
+	 * feature.
 	 */
 	test('@smoke going clean drops the draft, so the tab comes back unedited', async ({ page }) => {
 		await installMockBridge(page, fixtureWithFileTree());
@@ -1479,6 +1478,60 @@ test.describe('file viewer', () => {
 		// The text and not only the mark: the edit is on screen, and it is what a
 		// save writes with no key pressed since.
 		await expect(viewer.getByTestId('file-view-editor')).toContainText('still here');
+		await viewer.getByTestId('viewer-save').click();
+		await expect(viewer.getByTestId('viewer-save')).toBeDisabled();
+		expect((await writeCalls(page))[0].contents).toContain('still here');
+	});
+
+	test('@smoke a file the agent wrote while its tab was away is still a conflict', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixtureWithFileTree());
+		await page.goto('/');
+		const panel = await openTree(page);
+		await panel.getByRole('button', { name: 'Cargo.toml' }).dblclick();
+		await typeInEditor(page, 'mine-and-unsaved');
+		await page.evaluate((path) => {
+			const files = window.__FACTORAI_TEST__?.files;
+			const file = files?.[path];
+			if (files && file) files[path] = { ...file, contents: 'theirs\n' };
+			window.__FACTORAI_EMIT__?.('file:changed', { path });
+		}, `${ROOT}/Cargo.toml`);
+		const viewer = page.getByTestId('file-viewer');
+		await expect(viewer.getByTestId('viewer-conflict')).toBeVisible();
+
+		await panel.getByRole('button', { name: 'knip.jsonc' }).dblclick();
+		await page.getByTestId('file-tab').filter({ hasText: 'Cargo.toml' }).click();
+
+		// Their version is not what my edit was typed against, whichever tab was in
+		// front when they wrote it: the banner is back, and Save asks.
+		await expect(viewer.getByTestId('viewer-conflict')).toBeVisible();
+		await expect(viewer.getByTestId('file-view-editor')).toContainText('mine-and-unsaved');
+		await viewer.getByTestId('viewer-save').click();
+		await expect(page.getByTestId('viewer-edit-confirm')).toBeVisible();
+		expect(await writeCalls(page)).toEqual([]);
+	});
+
+	test('@smoke undoing back to the edits of an earlier visit keeps them', async ({ page }) => {
+		await installMockBridge(page, fixtureWithFileTree());
+		await page.goto('/');
+		const panel = await openTree(page);
+		await panel.getByRole('button', { name: 'Cargo.toml' }).dblclick();
+		await typeInEditor(page, 'still here');
+		await panel.getByRole('button', { name: 'knip.jsonc' }).dblclick();
+		await page.getByTestId('file-tab').filter({ hasText: 'Cargo.toml' }).click();
+
+		const viewer = page.getByTestId('file-viewer');
+		await typeInEditor(page, 'and more');
+		await expect(viewer.getByTestId('file-view-editor')).toContainText('and more');
+		// Asked of the model, since the key never reaches Monaco from here (above).
+		await page.evaluate(async (module) => {
+			const { monaco } = await import(module);
+			monaco.editor.getEditors()[0].getModel().undo();
+		}, '/src/components/viewer/monaco.ts');
+
+		await expect(viewer.getByTestId('file-view-editor')).not.toContainText('and more');
+		await expect(viewer.getByTestId('viewer-save')).toBeEnabled();
 		await viewer.getByTestId('viewer-save').click();
 		await expect(viewer.getByTestId('viewer-save')).toBeDisabled();
 		expect((await writeCalls(page))[0].contents).toContain('still here');

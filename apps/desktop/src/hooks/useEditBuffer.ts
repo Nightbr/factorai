@@ -58,8 +58,8 @@ interface EditBuffer {
 	dirty: boolean;
 	saving: boolean;
 	saveError: string | null;
-	/** Report Monaco's own answer to "does this differ from what I opened
-	 *  with". Going clean deletes the draft (F26 § Save). */
+	/** Report whether the text differs from `baseline`, after each change to it.
+	 *  Keeps the draft, and deletes it on going clean (F26 § Save). */
 	noteDirty: (dirty: boolean) => void;
 	/** Save, asking first when it would write over a change nobody has read. */
 	requestSave: () => void;
@@ -92,8 +92,6 @@ export function useEditBuffer({
 }: EditBufferInput): EditBuffer {
 	const [baseline, setBaseline] = useState<string | null>(null);
 	const bufferRef = useRef<string>('');
-	/** Whether `bufferRef` has been filled for this file yet. */
-	const seeded = useRef(false);
 	const [dirty, setDirty] = useState(false);
 	const [saveError, setSaveError] = useState<string | null>(null);
 	const [saving, setSaving] = useState(false);
@@ -127,22 +125,20 @@ export function useEditBuffer({
 	// applied, and the remount with the real text restored that view state
 	// instead of jumping again (F19).
 	//
-	// A draft from an earlier visit to this tab wins over disk: it is the newer
-	// of the two, and the reader never said to throw it away.
-	if (file && !file.isBinary && !seeded.current) {
-		seeded.current = true;
-		bufferRef.current = draftFor(path) ?? file.contents;
+	// A draft from an earlier visit wins over disk: it is the newer of the two,
+	// and the reader never said to throw it away. **It brings its own baseline**,
+	// so a file written by something else in the meantime is a conflict here as it
+	// would have been with the tab in front. The three are set together and once:
+	// a surface that has no file to edit, such as a commit's diff, never gets here
+	// and so never calls itself dirty over a draft it is not showing.
+	if (file && !file.isBinary && baseline === null) {
+		const draft = draftFor(path);
+		bufferRef.current = draft?.text ?? file.contents;
+		setBaseline(draft?.base ?? file.contents);
+		setDirty(draft !== undefined);
 	}
-
-	// A draft from an earlier visit means the file is dirty before a key is
-	// pressed. Gated on the seeding above, and re-run when the read lands,
-	// because until there is a buffer there is nothing for the draft to be a
-	// draft *of*: a surface that never seeds one — a commit diff, which cannot
-	// be written — must not report itself dirty over a draft it is not showing.
-	useEffect(() => {
-		if (!file || !seeded.current) return;
-		if (draftFor(path) !== undefined) setDirty(true);
-	}, [path, file]);
+	const baselineRef = useRef(baseline);
+	baselineRef.current = baseline;
 
 	/**
 	 * **Going clean drops the draft**, and that is the whole of the way back now
@@ -151,13 +147,18 @@ export function useEditBuffer({
 	 * kept for the next visit. Without this the draft would outlive the edit it
 	 * recorded, and reopening the file would mark it dirty against a buffer
 	 * identical to disk.
+	 *
+	 * **And an edit is a draft as soon as it is typed**, not when the tab goes. The
+	 * next view of this file can be created before this one has gone: the diff of a
+	 * file open in the editor, or the pane expanded to the whole window.
 	 */
 	const noteDirty = useCallback(
 		(next: boolean) => {
 			setDirty(next);
-			if (!next) clearDraft(path);
+			if (next) setDraft(path, { text: bufferRef.current, base: baselineRef.current ?? '' });
+			else clearDraft(path);
 		},
-		[clearDraft, path],
+		[clearDraft, path, setDraft],
 	);
 
 	// **Disk lands only when the buffer is clean.** This is the suppression F26
@@ -167,25 +168,9 @@ export function useEditBuffer({
 	useEffect(() => {
 		if (!file || file.isBinary || dirty) return;
 		if (file.contents === baseline) return;
-		// The first landing of a file with a draft moves the baseline alone. The
-		// buffer already holds the draft, and `dirty` says so only from the next
-		// render on: taking disk here dropped the edit, and Save wrote the old text.
-		if (baseline !== null || draftFor(path) === undefined) bufferRef.current = file.contents;
+		bufferRef.current = file.contents;
 		setBaseline(file.contents);
-	}, [file, dirty, baseline, path]);
-
-	// The draft outlives the tab, not the app (ADR-0040 is the next slice).
-	// Written on the way out rather than per keystroke: nothing reads it while
-	// this component is mounted, since the editor holds the same text.
-	const dirtyRef = useRef(false);
-	dirtyRef.current = dirty;
-	useEffect(() => {
-		return () => {
-			// `seeded` for the same reason: an unseeded buffer is the empty string,
-			// and writing that back would erase the draft rather than keep it.
-			if (seeded.current && dirtyRef.current) setDraft(path, bufferRef.current);
-		};
-	}, [path, setDraft]);
+	}, [file, dirty, baseline]);
 
 	const diskContents = file?.contents ?? null;
 	/** Something else wrote the file while this buffer was dirty (F26). */
