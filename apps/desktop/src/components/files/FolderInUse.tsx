@@ -17,7 +17,7 @@ function FolderUses({ uses }: { uses: readonly FolderUse[] }) {
 	return (
 		<ul className="flex flex-col gap-1 text-sm" data-testid="folder-uses">
 			{uses.map((use) => (
-				<li key={`${use.kind}:${use.name}`}>
+				<li key={use.id}>
 					{use.kind === 'session' ? (
 						<>
 							The session <strong>{use.name}</strong> is running in it, and its agent will keep

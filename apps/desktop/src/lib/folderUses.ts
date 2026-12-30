@@ -4,6 +4,8 @@ import { basename, isWithin } from '@lib/paths';
 /** Something that stops working when a folder moves or goes (F12). */
 export interface FolderUse {
 	kind: 'session' | 'worktree';
+	/** Two sessions can have one title. */
+	id: string;
 	name: string;
 }
 
@@ -26,10 +28,11 @@ export function folderUses(
 		if (!terminal.sessionId || terminal.status === 'stopped') return [];
 		const session = sessions.find((s) => s.id === terminal.sessionId);
 		if (!inside(terminal.cwd) && !inside(session?.lastCwd)) return [];
-		return [{ kind: 'session', name: session?.title.trim() || 'New session' }];
+		const name = session?.title.trim() || 'New session';
+		return [{ kind: 'session', id: terminal.id, name }];
 	});
 	const linked = worktrees
 		.filter((w) => !w.isMain && w.exists && inside(w.path))
-		.map((w): FolderUse => ({ kind: 'worktree', name: w.name ?? basename(w.path) }));
+		.map((w): FolderUse => ({ kind: 'worktree', id: w.path, name: w.name ?? basename(w.path) }));
 	return [...running, ...linked];
 }

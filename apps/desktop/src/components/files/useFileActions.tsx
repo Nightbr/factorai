@@ -4,11 +4,12 @@ import { type ReactNode, type RefObject, useMemo, useRef, useState } from 'react
 import { RenameInUse } from '@components/files/FolderInUse';
 import { useFileViewer } from '@hooks/useFileViewer';
 import { type FolderUse, folderUses } from '@lib/folderUses';
-import { isWithin, parentPath, samePath } from '@lib/paths';
+import { basename, isWithin, parentPath, samePath } from '@lib/paths';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
-import { moveDrafts } from '@store/draftStore';
+import { editedPlaintextUnder, moveDrafts } from '@store/draftStore';
 import { usePanelStore } from '@store/panelStore';
+import { useSopsProfileStore } from '@store/sopsProfileStore';
 
 export interface FileActions {
 	/** Rename in place. Answers whether it happened, and rejects with the reason
@@ -43,6 +44,13 @@ export function useFileActions(projectRoot: string | null): {
 
 	const actions = useMemo((): FileActions => {
 		async function rename(entry: DirEntry, newName: string): Promise<boolean> {
+			// The one text that cannot follow: it lives in the view, which closes (F27).
+			const plaintext = editedPlaintextUnder(entry.path);
+			if (plaintext) {
+				throw new Error(
+					`“${basename(plaintext)}” has decrypted edits. Encrypt or discard them first.`,
+				);
+			}
 			if (entry.isDir) {
 				const uses = await usesOf(entry.path, projectRoot, queryClient);
 				if (uses.length > 0) {
@@ -54,15 +62,18 @@ export function useFileActions(projectRoot: string | null): {
 				}
 			}
 			const to = await cmd.renamePath(entry.path, newName);
+			landing.current = to;
+			if (to === entry.path) return true;
 			// Nothing had this name, so whatever is cached under it is a file that
 			// has gone.
 			if (!samePath(entry.path, to)) forget(queryClient, to);
 			// Before the viewer: the view of the new path reads its draft as it mounts.
 			moveDrafts(entry.path, to);
+			useSopsProfileStore.getState().movePaths(entry.path, to);
 			usePanelStore.getState().movePaths(entry.path, to);
 			follow(entry.path, to);
-			landing.current = to;
 			void queryClient.invalidateQueries({ queryKey: ['git-status'] });
+			void queryClient.invalidateQueries({ queryKey: ['git-worktrees'] });
 			// Waited for, so that the field gives way to the new name and not to a
 			// frame of the old one.
 			await queryClient.invalidateQueries({ queryKey: queryKeys.dir(parentPath(to)) });
@@ -77,9 +88,10 @@ export function useFileActions(projectRoot: string | null): {
 	};
 }
 
-/** Drop every read of `path` and of what is under it. */
+/** Drop every read of `path` and of what is under it. One that is on screen is
+ *  read again: removing it would leave its view with nothing to refresh. */
 function forget(queryClient: QueryClient, path: string): void {
-	queryClient.removeQueries({
+	void queryClient.resetQueries({
 		predicate: ({ queryKey: [kind, at] }) =>
 			typeof kind === 'string' &&
 			['dir', 'file', 'image', 'pdf', 'media'].includes(kind) &&

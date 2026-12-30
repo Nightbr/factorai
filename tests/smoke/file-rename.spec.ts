@@ -1,6 +1,7 @@
 import { expect, type Page, test } from '@playwright/test';
 import {
 	fixtureFileTreeInTwoCheckouts,
+	fixtureFileTreeWithSops,
 	fixtureWithFileTree,
 	installMockBridge,
 	type TestFixture,
@@ -38,6 +39,11 @@ async function openField(page: Page, name: string) {
 const selection = (page: Page) =>
 	field(page).evaluate((el: HTMLInputElement) =>
 		el.value.slice(el.selectionStart ?? 0, el.selectionEnd ?? 0),
+	);
+
+const renames = (page: Page) =>
+	page.evaluate(() =>
+		(window.__FACTORAI_TEST_CALLS__ ?? []).filter((c) => c.name === 'rename_path'),
 	);
 
 test.describe('renaming from the file tree', () => {
@@ -210,5 +216,71 @@ test.describe('renaming from the file tree', () => {
 		await page.keyboard.press('Enter');
 		await dialog.getByRole('button', { name: 'Rename anyway' }).click();
 		await expect(row(page, 'packages')).toBeVisible();
+	});
+
+	test('@smoke another window coming forward does not take a half-typed name', async ({ page }) => {
+		await openTree(page);
+		await openField(page, 'main.py');
+		await page.keyboard.type('ser');
+		await page.evaluate(() => {
+			document.hasFocus = () => false;
+			(document.activeElement as HTMLElement).blur();
+		});
+		await expect(field(page)).toHaveValue('ser.py');
+		await expect(row(page, 'Cargo.toml')).toBeVisible();
+		expect(await renames(page)).toEqual([]);
+	});
+
+	test('@smoke a decrypted file with unsaved edits is not renamed', async ({ page }) => {
+		const panel = await openTree(page, fixtureFileTreeWithSops());
+		await row(page, 'secrets.yaml').click();
+		await page.getByTestId('viewer-decrypt').click();
+		const editor = page.getByTestId('file-view-editor');
+		await expect(editor).toContainText('sk-live-abc123');
+		await editor.click();
+		await page.keyboard.type('typed');
+		await expect(page.getByTestId('viewer-save')).toBeEnabled();
+
+		await openField(page, 'secrets.yaml');
+		await page.keyboard.type('keys');
+		await page.keyboard.press('Enter');
+
+		await expect(panel.getByRole('alert')).toContainText('has decrypted edits');
+		await expect(editor).toContainText('typed');
+		expect(await renames(page)).toEqual([]);
+
+		// Discarding them is enough.
+		await page.getByTestId('viewer-decrypt').click();
+		await openField(page, 'secrets.yaml');
+		await page.keyboard.type('keys');
+		await page.keyboard.press('Enter');
+		await expect(row(page, 'keys.yaml')).toBeVisible();
+	});
+
+	test('@smoke a file renamed onto one that is gone shows in the tab that was left', async ({
+		page,
+	}) => {
+		await openTree(page);
+		await row(page, 'Cargo.toml').dblclick();
+		const viewer = page.getByTestId('file-viewer');
+		await expect(viewer.locator('.monaco-editor').first()).toContainText('[');
+		const gone = `${ROOT}/Cargo.toml`;
+		await page.evaluate((path) => {
+			const fixture = window.__FACTORAI_TEST__;
+			delete fixture?.files?.[path];
+			for (const listing of Object.values(fixture?.dirListings ?? {})) {
+				listing.entries = listing.entries.filter((e) => e.path !== path);
+			}
+			window.__FACTORAI_EMIT__?.('file:changed', { path });
+		}, gone);
+		await expect(viewer).toContainText('File not found');
+
+		await openField(page, 'README.md');
+		await field(page).fill('Cargo.toml');
+		await page.keyboard.press('Enter');
+
+		await expect(row(page, 'Cargo.toml')).toBeVisible();
+		await expect(viewer).not.toContainText('File not found');
+		await expect(viewer.locator('.monaco-editor').first()).toContainText('title: foo');
 	});
 });

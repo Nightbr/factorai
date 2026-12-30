@@ -39,6 +39,7 @@ import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { awsProfileToSend, initialAwsProfile } from '@lib/sopsAws';
 import { REREAD_ON_OPEN } from '@lib/viewerQuery';
+import { useDraftStore } from '@store/draftStore';
 import { useSopsProfileStore } from '@store/sopsProfileStore';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useParams } from '@tanstack/react-router';
@@ -166,6 +167,13 @@ function TextFileView({ path, position, onOpenPath }: FileViewProps) {
 	const [decryptError, setDecryptError] = useState<string | null>(null);
 	/** The buffer differs from what `sops` handed back. */
 	const [plainDirty, setPlainDirty] = useState(false);
+	// For the file tree, which must not lose these edits without a word (F12).
+	useEffect(() => {
+		if (!plainDirty) return;
+		const { notePlaintext } = useDraftStore.getState();
+		notePlaintext(path, true);
+		return () => notePlaintext(path, false);
+	}, [path, plainDirty]);
 	const [encrypting, setEncrypting] = useState(false);
 	const [encryptError, setEncryptError] = useState<string | null>(null);
 	/** The ciphertext this plaintext came out of. What a change on disk is

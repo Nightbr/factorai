@@ -12,7 +12,7 @@ const worktree = (over: Partial<GitWorktree>) =>
 describe('folderUses', () => {
 	it('names a running session that was started in the folder, or below it', () => {
 		const uses = folderUses('/p/app', [terminal({ cwd: '/p/app/src' })], [session({})], []);
-		expect(uses).toEqual([{ kind: 'session', name: 'Fix the parser' }]);
+		expect(uses).toMatchObject([{ kind: 'session', name: 'Fix the parser' }]);
 	});
 
 	it('names a session that moved into the folder after its start', () => {
@@ -31,7 +31,13 @@ describe('folderUses', () => {
 
 	it('still names a session the index has not seen', () => {
 		const uses = folderUses('/p/app', [terminal({ cwd: '/p/app' })], [], []);
-		expect(uses).toEqual([{ kind: 'session', name: 'New session' }]);
+		expect(uses).toMatchObject([{ kind: 'session', name: 'New session' }]);
+	});
+
+	it('tells two sessions with one title apart', () => {
+		const terminals = ['pty-1', 'pty-2'].map((id) => terminal({ id, cwd: '/p/app' }));
+		const uses = folderUses('/p/app', terminals, [], []);
+		expect(new Set(uses.map((use) => use.id)).size).toBe(2);
 	});
 
 	it('names a linked worktree, and not the main checkout or one that has gone', () => {
@@ -41,6 +47,6 @@ describe('folderUses', () => {
 			worktree({ path: '/p/wt/gone', exists: false }),
 			worktree({ path: '/elsewhere/y', name: 'y' }),
 		];
-		expect(folderUses('/p/wt', [], [], worktrees)).toEqual([{ kind: 'worktree', name: 'x' }]);
+		expect(folderUses('/p/wt', [], [], worktrees)).toMatchObject([{ kind: 'worktree', name: 'x' }]);
 	});
 });

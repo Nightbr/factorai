@@ -1,4 +1,4 @@
-import { rebasePath } from '@lib/paths';
+import { isWithin, rebaseKeys } from '@lib/paths';
 import { create } from 'zustand';
 
 /** One unsaved text, and what was on disk when it was typed. */
@@ -33,18 +33,30 @@ interface DraftState {
 	/** A path with no entry has no draft; a draft equal to what is on disk is never
 	 *  written (see `useEditBuffer`). */
 	drafts: Record<string, Draft>;
+	/** The files whose decrypted text has unsaved edits. Only that they have some: the
+	 *  text stays in the view that shows it, and dies with it (F27). */
+	plaintexts: ReadonlySet<string>;
 	setDraft: (path: string, draft: Draft) => void;
 	clearDraft: (path: string) => void;
+	notePlaintext: (path: string, edited: boolean) => void;
 }
 
 export const useDraftStore = create<DraftState>()((set) => ({
 	drafts: {},
+	plaintexts: new Set<string>(),
 	setDraft: (path, draft) => set((s) => ({ drafts: { ...s.drafts, [path]: draft } })),
 	clearDraft: (path) =>
 		set((s) => {
 			if (!(path in s.drafts)) return s;
 			const { [path]: _gone, ...rest } = s.drafts;
 			return { drafts: rest };
+		}),
+	notePlaintext: (path, edited) =>
+		set((s) => {
+			const plaintexts = new Set(s.plaintexts);
+			if (edited) plaintexts.add(path);
+			else plaintexts.delete(path);
+			return { plaintexts };
 		}),
 }));
 
@@ -55,9 +67,10 @@ export function draftFor(path: string): Draft | undefined {
 
 /** Carry unsaved edits to where a renamed file or folder went (F12, F26). */
 export function moveDrafts(from: string, to: string): void {
-	useDraftStore.setState((s) => ({
-		drafts: Object.fromEntries(
-			Object.entries(s.drafts).map(([path, draft]) => [rebasePath(path, from, to), draft]),
-		),
-	}));
+	useDraftStore.setState((s) => ({ drafts: rebaseKeys(s.drafts, from, to) }));
+}
+
+/** A decrypted file at or under `path` with unsaved edits, if there is one. */
+export function editedPlaintextUnder(path: string): string | undefined {
+	return [...useDraftStore.getState().plaintexts].find((file) => isWithin(file, path));
 }

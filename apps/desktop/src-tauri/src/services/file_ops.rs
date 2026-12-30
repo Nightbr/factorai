@@ -33,6 +33,7 @@ pub fn rename_path(path: &str, new_name: &str) -> AppResult<String> {
 		return Ok(text(&to));
 	}
 
+	#[cfg(unix)]
 	let renamed = if is_same_entry(from, &to) {
 		// `readme.md` to `README.md` where the disk folds case: the new name is
 		// taken, by the file being renamed.
@@ -40,6 +41,9 @@ pub fn rename_path(path: &str, new_name: &str) -> AppResult<String> {
 	} else {
 		rename_noreplace(from, &to)
 	};
+	// Windows tells the two apart by itself, folder by folder.
+	#[cfg(windows)]
+	let renamed = rename_noreplace(from, &to);
 	renamed.map_err(|e| match e.kind() {
 		io::ErrorKind::AlreadyExists => taken(name),
 		io::ErrorKind::NotFound => AppError::NotFound(format!("path {path}")),
@@ -88,6 +92,7 @@ fn taken(name: &str) -> AppError {
 ///
 /// Asked of the names first: two hard links to one file are one inode under two
 /// names, and renaming one over the other does nothing while reporting success.
+#[cfg(unix)]
 fn is_same_entry(from: &Path, to: &Path) -> bool {
 	let folded = |p: &Path| p.file_name().map(|n| n.to_string_lossy().to_lowercase());
 	folded(from) == folded(to) && same_file(from, to)
@@ -100,12 +105,6 @@ fn same_file(a: &Path, b: &Path) -> bool {
 		(Ok(a), Ok(b)) => a.dev() == b.dev() && a.ino() == b.ino(),
 		_ => false,
 	}
-}
-
-/// NTFS folds case, so a name that is taken by the same letters is this entry.
-#[cfg(windows)]
-fn same_file(_: &Path, b: &Path) -> bool {
-	fs::symlink_metadata(b).is_ok()
 }
 
 /// Rename, failing with `AlreadyExists` when anything has the new name.

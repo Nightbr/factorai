@@ -3214,7 +3214,8 @@ project it shows follows the route (`/projects/$id` or
   **F2** while the row has focus, puts a field where the name is, with the name
   selected up to its extension and a folder's selected whole.
   - Enter renames, and so does leaving the field, as for a sidebar group (F1).
-    Escape puts the name back.
+    Another window coming forward is not leaving it: the field waits with what was
+    typed. Escape puts the name back.
   - **A refused name keeps the field open with what you typed**, and the reason
     under it: an empty name, one with a path separator, one that is taken, or
     whatever the disk said. Leaving the field with a refused name gives up.
@@ -3227,8 +3228,14 @@ project it shows follows the route (`/projects/$id` or
     and the folders open under a renamed folder. A diff becomes the file, because
     git still knows it by its old name. The editor opens again on the new path,
     so its undo history and scroll position start over, and a decrypted file
-    locks again (F27). A path already in a chat draft or typed to an agent is
+    locks again (F27). The AWS profile chosen for it stays chosen. A path already in a chat draft or typed to an agent is
     text, and stays as it was.
+  - **A decrypted file with unsaved edits is not renamed**, and neither is a folder
+    it is in. Its text exists only in the view that shows it (F27), so it is the one
+    edit that cannot follow. The reason under the field says to encrypt or discard
+    it.
+  - **What the new name still had from a file that is gone** is dropped: its tab,
+    and edits to it that were never saved.
   - **A folder something is using asks first**: a running session that was started
     in it or has moved into it, or a linked worktree it holds (F21). The dialog
     names each and says what breaks, and `Rename anyway` goes on. Cancel goes back

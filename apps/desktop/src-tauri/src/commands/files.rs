@@ -30,11 +30,11 @@ pub fn read_file(path: String, max_bytes: Option<usize>) -> AppResult<FileConten
 
 /// Write one file from the viewer's editor (F26).
 ///
-/// The only command that writes something a human typed. ADR-0039 draws the line it sits on: project
-/// files yes, an agent's own store never (ADR-0004 is unchanged), and this is
-/// not offered to agents over the MCP tool server (ADR-0029) — they have `Write`
-/// and `Edit`, and a second path through us would route around their own
-/// approvals.
+/// The only command that writes something a human typed. ADR-0039 draws the line
+/// it sits on: project files yes, an agent's own store never (ADR-0004 is
+/// unchanged), and this is not offered to agents over the MCP tool server
+/// (ADR-0029) — they have `Write` and `Edit`, and a second path through us would
+/// route around their own approvals.
 ///
 /// Atomic, symlink-resolving and mode-preserving; see `services::files::write_file`
 /// for each and why — including why it answers with the file it wrote rather

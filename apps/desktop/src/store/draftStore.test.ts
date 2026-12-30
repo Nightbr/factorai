@@ -23,4 +23,14 @@ describe('moveDrafts', () => {
 			'/p/src-old/c.ts': draft('c'),
 		});
 	});
+
+	it('does not give a renamed file what was typed in one that had the name before', () => {
+		useDraftStore.setState({ drafts: { '/p/a.ts': draft('a'), '/p/b.ts': draft('gone') } });
+		moveDrafts('/p/a.ts', '/p/b.ts');
+		expect(useDraftStore.getState().drafts).toEqual({ '/p/b.ts': draft('a') });
+
+		useDraftStore.setState({ drafts: { '/p/b.ts': draft('gone') } });
+		moveDrafts('/p/a.ts', '/p/b.ts');
+		expect(useDraftStore.getState().drafts).toEqual({});
+	});
 });

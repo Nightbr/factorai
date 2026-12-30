@@ -179,7 +179,13 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 				readOnly={submitting}
 				placeholder={placeholder}
 				onChange={(e) => setDraft(e.target.value)}
-				onBlur={() => (refused.current === draft ? cancel() : commit())}
+				onBlur={() => {
+					// Another window took the focus, and gives it back here. What is typed
+					// may be half a name, and `onSubmit` acts on more than this app.
+					if (onSubmit && !document.hasFocus()) return;
+					if (refused.current === draft) cancel();
+					else commit();
+				}}
 				onKeyDown={(e) => {
 					if (e.key === 'Enter') {
 						e.preventDefault();
