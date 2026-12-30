@@ -86,3 +86,24 @@ export function eolOf(contents: string): 'crlf' | 'lf' {
 	if (lf < 0) return 'lf';
 	return lf > 0 && contents[lf - 1] === '\r' ? 'crlf' : 'lf';
 }
+
+/** What `dirtyCheck` reads of a Monaco model. */
+interface Versioned {
+	getValue: () => string;
+	getAlternativeVersionId: () => number;
+}
+
+/**
+ * Whether an editor's text differs from the disk, asked after each change.
+ *
+ * Monaco's alternative version id answers it, so undoing to the start is clean
+ * (F26 § "Save"). **Unless the editor opened on unsaved edits**, those of a tab
+ * you came back to: its start is then those edits, and undoing to them is not
+ * clean. Such an editor has no undo that leads to the disk, so the text is
+ * compared.
+ */
+export function dirtyCheck(model: Versioned, opened: string, disk: string): () => boolean {
+	if (opened !== disk) return () => model.getValue() !== disk;
+	const clean = model.getAlternativeVersionId();
+	return () => model.getAlternativeVersionId() !== clean;
+}

@@ -1473,7 +1473,15 @@ test.describe('file viewer', () => {
 		// pointed at, so without somewhere to keep the buffer this click is where
 		// the edit would have vanished.
 		await page.getByTestId('file-tab').filter({ hasText: 'Cargo.toml' }).click();
-		await expect(page.getByTestId('file-viewer').getByTestId('viewer-save')).toBeEnabled();
+		const viewer = page.getByTestId('file-viewer');
+		await expect(viewer.getByTestId('viewer-save')).toBeEnabled();
+
+		// The text and not only the mark: the edit is on screen, and it is what a
+		// save writes with no key pressed since.
+		await expect(viewer.getByTestId('file-view-editor')).toContainText('still here');
+		await viewer.getByTestId('viewer-save').click();
+		await expect(viewer.getByTestId('viewer-save')).toBeDisabled();
+		expect((await writeCalls(page))[0].contents).toContain('still here');
 	});
 
 	test('@smoke the strip scrolls to whatever is showing', async ({ page }) => {

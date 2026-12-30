@@ -167,9 +167,12 @@ export function useEditBuffer({
 	useEffect(() => {
 		if (!file || file.isBinary || dirty) return;
 		if (file.contents === baseline) return;
-		bufferRef.current = file.contents;
+		// The first landing of a file with a draft moves the baseline alone. The
+		// buffer already holds the draft, and `dirty` says so only from the next
+		// render on: taking disk here dropped the edit, and Save wrote the old text.
+		if (baseline !== null || draftFor(path) === undefined) bufferRef.current = file.contents;
 		setBaseline(file.contents);
-	}, [file, dirty, baseline]);
+	}, [file, dirty, baseline, path]);
 
 	// The draft outlives the tab, not the app (ADR-0040 is the next slice).
 	// Written on the way out rather than per keystroke: nothing reads it while

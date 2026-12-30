@@ -30,7 +30,7 @@ import type { SopsStatus } from '@factorai/types';
 import { Button } from '@factorai/ui';
 import { useEditBuffer } from '@hooks/useEditBuffer';
 import type { ViewerPosition } from '@hooks/useFileViewer';
-import { eolOf, readOnlyReason } from '@lib/editable';
+import { dirtyCheck, eolOf, readOnlyReason } from '@lib/editable';
 import { iconKeyFor } from '@lib/fileIcon';
 import { formatBytes } from '@lib/format';
 import { useChatStore } from '@store/chatStore';
@@ -904,9 +904,8 @@ function Editor({
 				? monaco.editor.EndOfLineSequence.CRLF
 				: monaco.editor.EndOfLineSequence.LF,
 		);
-		// What "clean" is, for the version-id comparison below. Read after the
-		// EOL is set, since setting it counts as an edit.
-		const cleanVersion = model?.getAlternativeVersionId() ?? 0;
+		// After the EOL is set, since setting it counts as an edit.
+		const isDirty = model && dirtyCheck(model, lastWritten, baseline);
 
 		// A position the reader has not been sent to yet is a jump they asked for
 		// — a terminal link, or a second `foo.ts:99` for the file already open.
@@ -969,7 +968,7 @@ function Editor({
 			// that knows it changed.
 			lastWritten = model.getValue();
 			bufferRef.current = lastWritten;
-			onDirtyChange(model.getAlternativeVersionId() !== cleanVersion);
+			onDirtyChange(isDirty?.() ?? false);
 		});
 
 		// **`Cmd/Ctrl+S`, scoped to the editor.** Not a global binding: `Ctrl+S`

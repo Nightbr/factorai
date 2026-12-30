@@ -3,6 +3,7 @@ import type { FileContents } from '@factorai/types';
 import {
 	diffEditsWorktree,
 	diffReadOnlyReason,
+	dirtyCheck,
 	eolOf,
 	isPlanPath,
 	readOnlyReason,
@@ -136,4 +137,35 @@ describe('diffReadOnlyReason', () => {
 
 it('also protects Claude plans on Windows', () => {
 	expect(isPlanPath('C:\\Users\\Alice\\.claude\\plans\\one.md')).toBe(true);
+});
+
+describe('dirtyCheck', () => {
+	const model = (text: string) => {
+		const versions = [text];
+		return {
+			getValue: () => versions[versions.length - 1],
+			getAlternativeVersionId: () => versions.length,
+			type: (next: string) => versions.push(next),
+			undo: () => versions.pop(),
+		};
+	};
+
+	it('is clean again when undo leads back to the disk', () => {
+		const m = model('disk');
+		const isDirty = dirtyCheck(m, 'disk', 'disk');
+		m.type('disk!');
+		expect(isDirty()).toBe(true);
+		m.undo();
+		expect(isDirty()).toBe(false);
+	});
+
+	it('stays dirty when undo leads back to the edits of an earlier visit', () => {
+		const m = model('edited');
+		const isDirty = dirtyCheck(m, 'edited', 'disk');
+		m.type('edited!');
+		m.undo();
+		expect(isDirty()).toBe(true);
+		m.type('disk');
+		expect(isDirty()).toBe(false);
+	});
 });
