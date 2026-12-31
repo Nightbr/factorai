@@ -20,8 +20,6 @@
 //! [`super::glab`]; [`pull_requests`] picks the forge from the remote's host.
 
 use std::collections::BTreeMap;
-use std::fs::File;
-use std::io::{Read, Seek};
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -36,7 +34,7 @@ use crate::models::{
 	PullRequestCheck, PullRequestState, PullRequests, PullRequestsStatus, ReviewDecision,
 };
 use crate::services::agent_cli::{self, ClaudeCliStatus};
-use crate::services::{child_env, glab, pull_request_stacks};
+use crate::services::{child_env, child_output, glab, pull_request_stacks};
 
 const GH: &str = "gh";
 
@@ -876,20 +874,14 @@ pub(crate) struct Output {
 }
 
 /// Run a forge CLI (`gh` or `glab`) with a real deadline: a stalled network must not hold a
-/// blocking-pool thread forever.
-///
-/// It writes to files with no name, and not to pipes. A pipe ends when the last
-/// program that holds it is gone, and that is not always the CLI: macOS makes a pipe
-/// and keeps it from other children in two steps, so one spawned in between holds it
-/// too, and a whole answer waits for a program that has nothing to do with it. A file
-/// has all that the CLI wrote once it has exited, and it is never full.
+/// blocking-pool thread forever. Its output goes to files: see [`child_output`].
 pub(crate) fn run(
 	bin: &Path,
 	args: &[&str],
 	cwd: Option<&Path>,
 	timeout: Duration,
 ) -> std::io::Result<Output> {
-	let (stdout, stderr) = (tempfile::tempfile()?, tempfile::tempfile()?);
+	let (stdout, stderr) = (child_output::file()?, child_output::file()?);
 	let mut cmd = Command::new(bin);
 	cmd.args(args).stdin(Stdio::null()).stdout(stdout.try_clone()?).stderr(stderr.try_clone()?);
 	if let Some(cwd) = cwd {
@@ -926,18 +918,10 @@ pub(crate) fn run(
 	};
 	Ok(Output {
 		code: status.and_then(|s| s.code()),
-		stdout: written(stdout)?,
-		stderr: written(stderr)?,
+		stdout: child_output::read(stdout)?,
+		stderr: child_output::read(stderr)?,
 		timed_out: status.is_none(),
 	})
-}
-
-/// All of a file whose position is where its writer left it.
-fn written(mut file: File) -> std::io::Result<String> {
-	let mut bytes = Vec::new();
-	file.rewind()?;
-	file.read_to_end(&mut bytes)?;
-	Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 #[cfg(test)]

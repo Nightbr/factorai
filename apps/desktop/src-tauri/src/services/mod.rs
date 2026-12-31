@@ -5,6 +5,7 @@ pub mod aws_config;
 pub mod chat;
 pub mod chat_queue;
 pub mod child_env;
+mod child_output;
 pub mod cli_question;
 // The clipboard is the desktop's too (F12, ADR-0098).
 #[cfg(feature = "desktop")]
