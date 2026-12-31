@@ -302,7 +302,7 @@ test('files: the tree with git decorations, and a file row menu', async ({ page 
 	// A row below the decorated ones, so the menu covers none of them.
 	await panel
 		.getByRole('button', { name: 'README.md' })
-		.click({ button: 'right', position: { x: 60, y: 10 } });
+		.click({ button: 'right', position: { x: 16, y: 10 } });
 	const menu = page.getByRole('menu');
 	await expect(page.getByRole('menuitem', { name: /agent context/ })).toBeVisible();
 	await page.mouse.move(-10, -10);
