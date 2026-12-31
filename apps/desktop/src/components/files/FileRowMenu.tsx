@@ -146,7 +146,7 @@ export function FileRowMenu({
 
 	return (
 		<ContextMenuContent
-			className="w-64"
+			className="min-w-56 whitespace-nowrap"
 			onCloseAutoFocus={(event) => {
 				// Radix gives focus back to the row, which would take it from there.
 				if (leavesFocus.current) event.preventDefault();
@@ -298,9 +298,9 @@ export function FileRowMenu({
 }
 
 /**
- * Why the contents row is off, in the row itself. A disabled control with no
- * reason reads as a broken one, and one you cannot press never gets to explain
- * itself any other way.
+ * Why the contents row is off, in the row itself (F12). A disabled control with no
+ * reason reads as a broken one. This one is about the file you clicked, and short
+ * enough to be read without waiting for a tooltip.
  */
 function contentsLabel(
 	entry: DirEntry,
