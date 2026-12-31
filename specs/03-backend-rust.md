@@ -1975,11 +1975,15 @@ The `session_pull_requests` table.
 only: on GitLab, and where GitHub has no stack, the renderer reads one from the branch
 names (`lib/pullRequests.ts`).
 
-- **`describe`** is the query of `pull_request_links`, with `PullRequest.stack` in it:
-  its base branch and at most 20 entries, each a whole pull request with its position,
-  counted from the bottom. One `gh api graphql`, as before.
+- **`describe`** is the query of `pull_request_links`, with the id of each one's
+  `PullRequest.stack` in it. When any is in a stack, a second `gh api graphql` asks for
+  each stack once, through one pull request of it: its base branch and at most 100
+  entries, each a whole pull request with its position, counted from the bottom. Asked
+  for on every linked one, a stack comes, and counts against the account's API budget,
+  as often as it has links. When the second question fails, the pull requests are shown
+  without a stack.
 - **`of_listed`** asks for the stacks of a branch's first 20 pull requests, after
-  `gh pr list`, which has no field for it. A branch with none is not asked about. When
+  `gh pr list`, which has no field for it, in the same two questions. A branch with none is not asked about. When
   it fails, the pull requests are shown without a stack.
 - **A host that refuses the field** (`Field 'stack' doesn't exist on type`) is asked again
   without it, and is kept in a process-wide set, so that later polls ask once.

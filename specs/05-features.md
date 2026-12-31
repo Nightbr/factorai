@@ -8961,7 +8961,7 @@ a worktree that is gone. Those are **linked** to it, whatever its checkout is no
 **Decided in [ADR-0118](adr/0118-a-stack-is-the-forges-own-or-read-from-branch-names.md).**
 PRs that sit on each other are one **stack**, and the tab draws them as one.
 
-- **GitHub's own stack**, when it has one, with every PR of it, 20 at most. Some may
+- **GitHub's own stack**, when it has one, with every PR of it, 100 at most. Some may
   not be the session's: not linked to it, and not on the checkout's branch.
 - **Otherwise by branch name**, on GitHub and GitLab, among the PRs the tab already
   has. One sits on another when its base is the other's head, both are open, and both

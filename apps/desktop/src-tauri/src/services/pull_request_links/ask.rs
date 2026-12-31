@@ -248,14 +248,14 @@ fn at_host(
 }
 
 fn at_github(bin: &Path, host: &str, of: &[&Reference]) -> Vec<Answer> {
-	let (mut data, withheld) = match pull_request_stacks::describe(bin, host, of) {
-		Ok(answer) => answer,
+	let asked = match pull_request_stacks::describe(bin, host, of) {
+		Ok(asked) => asked,
 		Err(trouble) => return vec![Err(trouble.into()); of.len()],
 	};
-	let answer = |(at, reference): (usize, &&Reference)| {
+	let pull_request_stacks::Described { mut data, withheld, stacks } = asked;
+	let answer = |((at, reference), stack): ((usize, &&Reference), Option<PullRequestStack>)| {
 		let name = format!("p{at}");
-		let mut node = data[&name]["pullRequest"].take();
-		let stack = pull_request_stacks::from_api(&mut node);
+		let node = data[&name]["pullRequest"].take();
 		let its = |of: &Option<String>| of.as_ref().is_none_or(|of| *of == name);
 		let described = forge::from_api(node);
 		described.map(|pull_request| Described { pull_request, stack }).ok_or_else(
@@ -267,7 +267,7 @@ fn at_github(bin: &Path, host: &str, of: &[&Reference]) -> Vec<Answer> {
 			},
 		)
 	};
-	of.iter().enumerate().map(answer).collect()
+	of.iter().enumerate().zip(stacks).map(answer).collect()
 }
 
 fn at_gitlab(bin: &Path, host: &str, of: &[&Reference]) -> Vec<Answer> {
