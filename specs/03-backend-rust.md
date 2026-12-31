@@ -1891,7 +1891,8 @@ stores no credential.
   `gh pr list`. Its output goes to two temporary files that remove themselves,
   read once it has exited (`services/child_output.rs`). Not to pipes: on macOS a
   program started at the same moment can inherit one and hold it open, and the
-  answer then waited for that program and was lost. `gh` runs with `GH_PROMPT_DISABLED`, `GH_NO_UPDATE_NOTIFIER`,
+  answer then waited for that program and was lost. `gh` runs with
+  `GH_PROMPT_DISABLED`, `GH_NO_UPDATE_NOTIFIER`,
   `GH_NO_EXTENSION_UPDATE_NOTIFIER` and `NO_COLOR` set, after
   `child_env::changes_for_current_env()`.
 - **`gh auth status --json hosts`** gives the hosts. An older `gh` without
