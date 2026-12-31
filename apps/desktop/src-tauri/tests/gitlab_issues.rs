@@ -53,11 +53,12 @@ fn data(issues: &[Value], ids: &[Value]) -> Value {
 	data
 }
 
+/// Names are kept for the whole process, so this project is of this test.
 #[test]
 fn by_remote_is_whichever_forge_hosts_the_project() {
 	let w = World::new(billing());
-	let folder = w.project(&[("origin", "git@gitlab.com:Team/sub/billing.git")]);
-	let ours = Source::Forge(gitlab("gitlab.com", "Team/sub/billing"));
+	let folder = w.project(&[("origin", "git@gitlab.com:Team/sub/ledger.git")]);
+	let ours = Source::Forge(gitlab("gitlab.com", "Team/sub/ledger"));
 	w.set(SettingKey::IssuesDefaultTracker, Some("remote"));
 	assert_eq!(w.source(Hosts::Known), ours);
 	w.set(SettingKey::IssuesDefaultTracker, Some("gitlab"));
@@ -80,7 +81,7 @@ fn by_remote_is_whichever_forge_hosts_the_project() {
 
 	// SSH over 443 is another host, for the same project.
 	repo.remote_delete("origin").expect("delete");
-	repo.remote("origin", "ssh://git@altssh.gitlab.com:443/Team/sub/billing.git").expect("remote");
+	repo.remote("origin", "ssh://git@altssh.gitlab.com:443/Team/sub/ledger.git").expect("remote");
 	assert_eq!(w.source(Hosts::Known), ours);
 	repo.remote_delete("origin").expect("delete");
 	let nowhere = Source::NoRepository { tracker: Tracker::GitLab, unknown: None };
