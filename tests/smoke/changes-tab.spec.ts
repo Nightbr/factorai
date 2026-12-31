@@ -276,6 +276,35 @@ test.describe('changes tab', () => {
 		await expect(viewer.getByTestId('viewer-save-error')).toHaveCount(0);
 	});
 
+	test('@smoke a buffer typed in the editor is the buffer its diff shows, and back', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixtureWithChanges());
+		const file = '/home/alice/code/foo/src/index.ts';
+		await page.goto(`${PROJECT}?file=${encodeURIComponent(file)}`);
+		const viewer = page.getByTestId('file-viewer');
+		const editor = viewer.getByTestId('file-view-editor');
+		await editor.click();
+		await expect(editor.locator('.monaco-editor').first()).toHaveClass(/(^|\s)focused(\s|$)/);
+		await page.keyboard.insertText('typed-in-the-editor');
+		await expect(viewer.getByTestId('viewer-save')).toBeEnabled();
+
+		await openPanel(page);
+		await page.getByRole('tab', { name: 'Changes' }).click();
+		await openChange(page, /^Changes/);
+		await expect.poll(() => modifiedText(page)).toContain('typed-in-the-editor');
+
+		await typeInModifiedSide(page, 'and-in-the-diff');
+		await page.goto(`${PROJECT}?file=${encodeURIComponent(file)}`);
+		await expect(editor).toContainText('and-in-the-diff');
+		await expect(editor).toContainText('typed-in-the-editor');
+
+		await viewer.getByTestId('viewer-save').click();
+		const writes = await writeCalls(page);
+		expect(writes[0].contents).toContain('typed-in-the-editor');
+		expect(writes[0].contents).toContain('and-in-the-diff');
+	});
+
 	test('@smoke a staged diff is read-only, because the index is not a file', async ({ page }) => {
 		await installMockBridge(page, fixtureWithChanges());
 		await page.goto(PROJECT);

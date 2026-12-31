@@ -6,7 +6,13 @@ import { Columns2, Rows2 } from 'lucide-react';
 import { type MutableRefObject, useEffect, useRef } from 'react';
 import { type DiffMode, parseCommitRange } from '@hooks/useFileViewer';
 import { useEditBuffer } from '@hooks/useEditBuffer';
-import { diffEditsWorktree, diffReadOnlyReason, eolOf, readOnlyReason } from '@lib/editable';
+import {
+	diffEditsWorktree,
+	diffReadOnlyReason,
+	dirtyCheck,
+	eolOf,
+	readOnlyReason,
+} from '@lib/editable';
 import { iconKeyFor } from '@lib/fileIcon';
 import { MediaView } from '@components/viewer/MediaView';
 import { formatBytes } from '@lib/format';
@@ -425,8 +431,7 @@ interface DiffEditorProps {
  * means by it; `originalEditable` stays off, so the left side is never
  * writable whatever the mode. The right side, when it is the working tree,
  * carries everything `FileView`'s editor does for the same buffer: the file's
- * own EOL, dirty from Monaco's alternative version id rather than a string
- * comparison, `Cmd/Ctrl+S` bound inside the host only, and a view state that
+ * own EOL, the same answer to what dirty is (`dirtyCheck`), `Cmd/Ctrl+S` bound inside the host only, and a view state that
  * survives the editor being recreated by a save (F26).
  */
 function DiffEditor({
@@ -446,8 +451,8 @@ function DiffEditor({
 		original: monaco.editor.ITextModel;
 		modified: monaco.editor.ITextModel;
 	} | null>(null);
-	/** The modified model's version id at the last point it matched disk. */
-	const cleanVersionRef = useRef(0);
+	/** Whether the modified model differs from the baseline it stands on. */
+	const isDirtyRef = useRef<() => boolean>(() => false);
 	/** The baseline the modified model currently stands on, so the effect below
 	 *  can tell "a new one arrived" from "this is the first run". */
 	const appliedBaselineRef = useRef<string | null>(null);
@@ -508,7 +513,8 @@ function DiffEditor({
 		const originalModel = monaco.editor.createModel(left, language);
 		// A draft from an earlier visit wins over what was read, exactly as it
 		// does in the file view — the buffer is the same buffer.
-		const modifiedModel = monaco.editor.createModel(bufferRef?.current ?? baseline, language);
+		const opened = bufferRef?.current ?? baseline;
+		const modifiedModel = monaco.editor.createModel(opened, language);
 		editor.setModel({ original: originalModel, modified: modifiedModel });
 		modelsRef.current = { original: originalModel, modified: modifiedModel };
 		appliedBaselineRef.current = baseline;
@@ -525,12 +531,11 @@ function DiffEditor({
 					? monaco.editor.EndOfLineSequence.CRLF
 					: monaco.editor.EndOfLineSequence.LF,
 			);
-			// What "clean" is, read after the EOL is set since setting it counts
-			// as an edit.
-			cleanVersionRef.current = modifiedModel.getAlternativeVersionId();
+			// After the EOL is set, since setting it counts as an edit.
+			isDirtyRef.current = dirtyCheck(modifiedModel, opened, baseline);
 			contentSub = modifiedModel.onDidChangeContent(() => {
 				bufferRef.current = modifiedModel.getValue();
-				onDirtyRef.current(modifiedModel.getAlternativeVersionId() !== cleanVersionRef.current);
+				onDirtyRef.current(isDirtyRef.current());
 			});
 			// **`Cmd/Ctrl+S`, scoped to the editor.** Not a global binding:
 			// `Ctrl+S` reaching a focused terminal is XOFF, which freezes the PTY
@@ -597,7 +602,7 @@ function DiffEditor({
 		// so there is nothing to write, only a new mark for what clean means.
 		if (models.modified.getValue() !== modified) models.modified.setValue(modified);
 		if (bufferRef) bufferRef.current = models.modified.getValue();
-		cleanVersionRef.current = models.modified.getAlternativeVersionId();
+		isDirtyRef.current = dirtyCheck(models.modified, modified, modified);
 		onDirtyRef.current(false);
 	}, [modified, bufferRef]);
 

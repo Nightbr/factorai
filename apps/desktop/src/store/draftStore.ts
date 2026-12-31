@@ -1,5 +1,13 @@
 import { create } from 'zustand';
 
+/** One unsaved text, and what was on disk when it was typed. */
+interface Draft {
+	text: string;
+	/** A disk that says something else means that another program wrote the file
+	 *  since, and that is a conflict however long the tab was away (F26). */
+	base: string;
+}
+
 /**
  * Unsaved edit buffers, keyed by absolute path (specs/05-features.md F26).
  *
@@ -21,17 +29,16 @@ import { create } from 'zustand';
  * `persist` here would be choosing the store that decision rejected.
  */
 interface DraftState {
-	/** Path → the unsaved text. A path with no entry has no draft; a draft equal
-	 *  to what is on disk is never written (see `FileView`). */
-	drafts: Record<string, string>;
-	setDraft: (path: string, contents: string) => void;
+	/** A path with no entry has no draft; a draft equal to what is on disk is never
+	 *  written (see `useEditBuffer`). */
+	drafts: Record<string, Draft>;
+	setDraft: (path: string, draft: Draft) => void;
 	clearDraft: (path: string) => void;
 }
 
 export const useDraftStore = create<DraftState>()((set) => ({
 	drafts: {},
-	setDraft: (path, contents) =>
-		set((s) => (s.drafts[path] === contents ? s : { drafts: { ...s.drafts, [path]: contents } })),
+	setDraft: (path, draft) => set((s) => ({ drafts: { ...s.drafts, [path]: draft } })),
 	clearDraft: (path) =>
 		set((s) => {
 			if (!(path in s.drafts)) return s;
@@ -41,6 +48,6 @@ export const useDraftStore = create<DraftState>()((set) => ({
 }));
 
 /** Read one draft without subscribing — what an effect wants on mount. */
-export function draftFor(path: string): string | undefined {
+export function draftFor(path: string): Draft | undefined {
 	return useDraftStore.getState().drafts[path];
 }

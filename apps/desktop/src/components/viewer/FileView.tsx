@@ -30,7 +30,7 @@ import type { SopsStatus } from '@factorai/types';
 import { Button } from '@factorai/ui';
 import { useEditBuffer } from '@hooks/useEditBuffer';
 import type { ViewerPosition } from '@hooks/useFileViewer';
-import { eolOf, readOnlyReason } from '@lib/editable';
+import { dirtyCheck, eolOf, readOnlyReason } from '@lib/editable';
 import { iconKeyFor } from '@lib/fileIcon';
 import { formatBytes } from '@lib/format';
 import { useChatStore } from '@store/chatStore';
@@ -816,10 +816,11 @@ interface EditorProps {
  * through React: a prop would make every keystroke a new value, a new dep, and
  * a recreated editor with the caret back at the top.
  *
- * **Dirty is Monaco's alternative version id, not a string comparison.** It is
- * O(1) where comparing the buffer is O(size) per keystroke, and it is the only
- * way to get undoing back to the start reported as clean rather than as an
- * edit that happens to match.
+ * **Dirty is Monaco's alternative version id where it can be** (`dirtyCheck`). It
+ * is O(1) where comparing the buffer is O(size) per keystroke, and it is the only
+ * way to get undoing back to the start reported as clean rather than as an edit
+ * that happens to match. An editor opened on an earlier visit's edits has no such
+ * start, and compares.
  *
  * **The search survives the same way the scroll does** (F7 § "Find"). Monaco's
  * own view state does not carry the find widget's query — see
@@ -904,9 +905,8 @@ function Editor({
 				? monaco.editor.EndOfLineSequence.CRLF
 				: monaco.editor.EndOfLineSequence.LF,
 		);
-		// What "clean" is, for the version-id comparison below. Read after the
-		// EOL is set, since setting it counts as an edit.
-		const cleanVersion = model?.getAlternativeVersionId() ?? 0;
+		// After the EOL is set, since setting it counts as an edit.
+		const isDirty = model && dirtyCheck(model, lastWritten, baseline);
 
 		// A position the reader has not been sent to yet is a jump they asked for
 		// — a terminal link, or a second `foo.ts:99` for the file already open.
@@ -969,7 +969,7 @@ function Editor({
 			// that knows it changed.
 			lastWritten = model.getValue();
 			bufferRef.current = lastWritten;
-			onDirtyChange(model.getAlternativeVersionId() !== cleanVersion);
+			onDirtyChange(isDirty?.() ?? false);
 		});
 
 		// **`Cmd/Ctrl+S`, scoped to the editor.** Not a global binding: `Ctrl+S`

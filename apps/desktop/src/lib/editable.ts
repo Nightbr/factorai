@@ -86,3 +86,30 @@ export function eolOf(contents: string): 'crlf' | 'lf' {
 	if (lf < 0) return 'lf';
 	return lf > 0 && contents[lf - 1] === '\r' ? 'crlf' : 'lf';
 }
+
+/** What `dirtyCheck` reads of a Monaco model. */
+interface Versioned {
+	getValue: () => string;
+	getAlternativeVersionId: () => number;
+}
+
+/** `text` as Monaco gives it back: one kind of line ending, and no mark at the
+ *  start. A file with either differs from its own editor without being edited. */
+function asMonacoHasIt(text: string): string {
+	return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+}
+
+/**
+ * Whether an editor's text differs from the disk, asked after each change.
+ *
+ * Monaco's alternative version id answers it, so undoing to the start is clean
+ * and costs nothing per key (F26 § "Save"). **Unless the editor opened on unsaved
+ * edits**, those of an earlier visit: its start is then those edits, and no undo
+ * leads to the disk, so the text is compared.
+ */
+export function dirtyCheck(model: Versioned, opened: string, disk: string): () => boolean {
+	const clean = asMonacoHasIt(disk);
+	if (asMonacoHasIt(opened) !== clean) return () => asMonacoHasIt(model.getValue()) !== clean;
+	const start = model.getAlternativeVersionId();
+	return () => model.getAlternativeVersionId() !== start;
+}

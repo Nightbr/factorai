@@ -7012,7 +7012,9 @@ saying one thing.
   reversing the interview's answer). `Ctrl/Cmd+Z` until the buffer matches disk
   reports the file clean, because dirty is Monaco's own alternative version id
   rather than a comparison of two strings — undoing to the start is *clean*, not
-  an edit that happens to match. **Going clean deletes the draft**, which is what
+  an edit that happens to match. An editor that opened on a draft from an earlier
+  visit does compare: its start is the draft, and typing the text on disk again is
+  the way to clean. **Going clean deletes the draft**, which is what
   a Revert would have done and is now the only thing that does it short of
   saving.
 
@@ -7074,7 +7076,10 @@ editor:
 - A file **deleted** on disk gets the same banner with different words, and Save
   recreates (above).
 
-Neither side is ever discarded without a click. That is the whole invariant.
+Neither side is ever discarded without a click. That is the whole invariant, and
+**it holds for a tab you left**: a draft keeps the text it was typed against, so
+coming back to a file that something else wrote in the meantime shows the banner,
+and Save asks. A banner dismissed before leaving shows again.
 
 ### Drafts
 
@@ -7083,6 +7088,8 @@ of open files is already persisted and restored on launch (F7), so a buffer that
 died with the process would be the one thing in the pane that does not come
 back: the file reopens on the next launch, in the same tab, with your edit gone.
 
+- **An edit is a draft as soon as it is typed**, so every view of the file has it:
+  the editor, the diff, the pane expanded to the window.
 - **Storage** is the SQLite `file_drafts` table (`02-data-model.md`, migration
   `0020`), not localStorage. ADR-0013 sends renderer-only state to localStorage,
   and this bends that rule on purpose: a draft is content, not a preference, it

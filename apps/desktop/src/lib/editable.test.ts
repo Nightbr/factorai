@@ -3,6 +3,7 @@ import type { FileContents } from '@factorai/types';
 import {
 	diffEditsWorktree,
 	diffReadOnlyReason,
+	dirtyCheck,
 	eolOf,
 	isPlanPath,
 	readOnlyReason,
@@ -136,4 +137,55 @@ describe('diffReadOnlyReason', () => {
 
 it('also protects Claude plans on Windows', () => {
 	expect(isPlanPath('C:\\Users\\Alice\\.claude\\plans\\one.md')).toBe(true);
+});
+
+describe('dirtyCheck', () => {
+	const model = (text: string) => {
+		const versions = [text];
+		return {
+			getValue: () => versions[versions.length - 1],
+			getAlternativeVersionId: () => versions.length,
+			type: (next: string) => versions.push(next),
+			undo: () => versions.pop(),
+		};
+	};
+
+	it('is clean again when undo leads back to the disk', () => {
+		const m = model('disk');
+		const isDirty = dirtyCheck(m, 'disk', 'disk');
+		m.type('disk!');
+		expect(isDirty()).toBe(true);
+		m.undo();
+		expect(isDirty()).toBe(false);
+	});
+
+	it('stays dirty when undo leads back to the edits of an earlier visit', () => {
+		const m = model('edited');
+		const isDirty = dirtyCheck(m, 'edited', 'disk');
+		m.type('edited!');
+		m.undo();
+		expect(isDirty()).toBe(true);
+		m.type('disk');
+		expect(isDirty()).toBe(false);
+	});
+
+	// Monaco gives a file back with one kind of line ending and no byte order mark,
+	// which is what the next editor of the same visit is created from.
+	it.each([
+		['mixed line endings', '# a\r\n\nb\n', '# a\r\n\r\nb\r\n'],
+		['a byte order mark', '\uFEFF# a\n', '# a\n'],
+	])('does not take %s for an edit', (_, disk, opened) => {
+		const m = model(opened);
+		const isDirty = dirtyCheck(m, opened, disk);
+		m.type(`${opened}!`);
+		m.undo();
+		expect(isDirty()).toBe(false);
+	});
+
+	it('compares past the line endings when it opened on edits', () => {
+		const m = model('edited\r\n');
+		const isDirty = dirtyCheck(m, 'edited\r\n', 'disk\n');
+		m.type('disk\r\n');
+		expect(isDirty()).toBe(false);
+	});
 });
