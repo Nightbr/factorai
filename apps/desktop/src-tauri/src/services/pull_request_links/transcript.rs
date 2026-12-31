@@ -6,6 +6,8 @@
 //! - what `gh pr create` or `glab mr create` printed, for any agent;
 //! - Claude Code's own `pr-link` event, which it writes for a pull request that
 //!   the session created or worked on. Undocumented, so its absence is no error.
+//!
+//! Neither counts when it names `owner/repo`, as a CLI's help does.
 
 use std::collections::HashSet;
 use std::fs::File;
@@ -55,6 +57,13 @@ fn creates(command: &str) -> bool {
 /// `--jq .url` does, links them all (ADR-0101).
 fn printed(output: &str) -> impl Iterator<Item = Reference> + '_ {
 	output.lines().map(str::trim).filter(|line| line.contains("://")).filter_map(Reference::parse)
+}
+
+/// Whether this is the example of a CLI's help and not a repository. Claude Code
+/// writes a `pr-link` for the first URL that a `gh` command printed, so
+/// `gh stack link --help` gives one for `https://github.com/owner/repo/pull/123`.
+fn is_example(reference: &Reference) -> bool {
+	reference.path.eq_ignore_ascii_case("owner/repo")
 }
 
 /// One that was found, and when its line was written.
@@ -132,7 +141,7 @@ impl Finder {
 	}
 
 	fn keep(&mut self, found: impl IntoIterator<Item = Reference>, at: Option<&str>) {
-		let found = found.into_iter();
+		let found = found.into_iter().filter(|reference| !is_example(reference));
 		self.found.extend(found.map(|reference| Found { reference, at: at.map(str::to_owned) }));
 	}
 
@@ -290,6 +299,22 @@ mod tests {
 		let event = json!({ "type": "pr-link", "sessionId": "s", "prNumber": 42, "prUrl": URL });
 		assert_eq!(claude(&mut finder, event), ["octo/billing#42"]);
 		assert!(claude(&mut finder, json!({ "type": "pr-link", "prNumber": 42 })).is_empty());
+	}
+
+	#[test]
+	fn the_example_in_a_clis_help_is_not_a_link() {
+		let mut finder = Finder::default();
+		for url in
+			["https://github.com/owner/repo/pull/123", "https://github.com/OWNER/REPO/pull/1"]
+		{
+			let event = json!({ "type": "pr-link", "prNumber": 123, "prUrl": url });
+			assert!(claude(&mut finder, event).is_empty(), "{url}");
+			claude(&mut finder, bash("t1", "gh pr create --help; gh pr create --fill"));
+			let printed = json!(format!("{url}\n{URL}"));
+			assert_eq!(claude(&mut finder, result("t1", printed)), ["octo/billing#42"], "{url}");
+		}
+		let event = json!({ "type": "pr-link", "prUrl": "https://github.com/owner/repo-2/pull/1" });
+		assert_eq!(claude(&mut finder, event), ["owner/repo-2#1"]);
 	}
 
 	#[test]

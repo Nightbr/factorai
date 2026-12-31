@@ -110,6 +110,8 @@ const MIGRATIONS: &[(&str, &str)] = &[
 	("0030_usage_samples", include_str!("migrations/0030_usage_samples.sql")),
 	// Messages waiting in Chat (F3, ADR-0116).
 	("0031_chat_queue", include_str!("migrations/0031_chat_queue.sql")),
+	// Links to the example pull request of a CLI's help (F33).
+	("0032_example_pull_requests", include_str!("migrations/0032_example_pull_requests.sql")),
 ];
 
 /// Migrations that need the connection to themselves, with foreign keys off.
