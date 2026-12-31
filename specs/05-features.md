@@ -8808,6 +8808,9 @@ a worktree that is gone. Those are **linked** to it, whatever its checkout is no
 - **A PR that is only mentioned is not linked**: one the agent listed, read or
   quoted, or whose URL is in a prompt. One command that both creates a PR and lists
   others by their URL alone links them all.
+- **A PR of `owner/repo` is not linked from a transcript.** It is the example in a
+  CLI's help: Claude Code writes a `pr-link` for the URL that `gh stack link --help`
+  prints.
 - **A sub-agent's PR** is linked to the session that started it.
 - **Unlink holds.** Only the human brings the PR back, with Undo or by its URL, not the
   transcript, however often it is read, and not the agent, by any URL of it that
