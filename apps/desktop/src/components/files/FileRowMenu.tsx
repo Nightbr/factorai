@@ -8,6 +8,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import {
 	Clipboard,
+	ClipboardPaste,
 	Copy,
 	CopyPlus,
 	ExternalLink,
@@ -60,6 +61,9 @@ interface FileRowMenuProps {
 	/** Name something new, in this folder or beside this file. Undefined for a folder
 	 *  that is a link out of the project. */
 	onNew?: (kind: NewEntry['kind']) => void;
+	/** Copy the clipboard's files into this folder or beside this file. Undefined
+	 *  where `onNew` is. */
+	onPaste?: () => void;
 	/** Turn the row's name into a field. Undefined for the checkout's own row. */
 	onRename?: () => void;
 	/** Copy it beside itself. Undefined for the checkout's own row. */
@@ -99,6 +103,7 @@ export function FileRowMenu({
 	root,
 	onOpen,
 	onNew,
+	onPaste,
 	onDuplicate,
 	onRename,
 	onDelete,
@@ -210,6 +215,15 @@ export function FileRowMenu({
 			>
 				<Copy /> {several('Copy', actedOn(entry, root, true))}
 			</ContextMenuItem>
+			<PasteItem
+				onPaste={
+					onPaste &&
+					(() => {
+						leavesFocus.current = true;
+						onPaste();
+					})
+				}
+			/>
 			<ContextMenuItem
 				disabled={!canCopyContents}
 				onSelect={() =>
@@ -297,4 +311,27 @@ function contentsLabel(
 	if (isBinary) return 'Copy contents (binary)';
 	if (truncated) return 'Copy contents (too large)';
 	return 'Copy contents';
+}
+
+/**
+ * A component of its own so that it is there only while a menu is open. The key is
+ * the same for every row, and a row holding its query would be drawn again each
+ * time another row's menu opened (PERF-10).
+ */
+function PasteItem({ onPaste }: { onPaste?: () => void }) {
+	// Asked each time: whatever was copied last was copied somewhere else.
+	const { data, isSuccess, isFetching } = useQuery({
+		queryKey: queryKeys.clipboardOffer(),
+		queryFn: () => cmd.clipboardOffer(),
+		enabled: Boolean(onPaste),
+		staleTime: 0,
+		gcTime: 0,
+		retry: false,
+	});
+	const offer = isSuccess && !isFetching ? data : undefined;
+	return (
+		<ContextMenuItem disabled={!onPaste || offer !== 'files'} onSelect={onPaste}>
+			<ClipboardPaste /> {offer === 'unreachable' ? 'Paste (not readable in WSL)' : 'Paste'}
+		</ContextMenuItem>
+	);
 }

@@ -17,6 +17,20 @@ pub enum AppError {
 	Process(String),
 }
 
+impl AppError {
+	/// What it says without its kind, for a failure that is one line of an answer
+	/// and not the error of the call. The renderer drops the kind the same way.
+	pub fn message(&self) -> &str {
+		match self {
+			Self::Io(message)
+			| Self::Db(message)
+			| Self::NotFound(message)
+			| Self::InvalidInput(message)
+			| Self::Process(message) => message,
+		}
+	}
+}
+
 impl From<std::io::Error> for AppError {
 	fn from(value: std::io::Error) -> Self {
 		AppError::Io(value.to_string())

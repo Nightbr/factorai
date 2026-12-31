@@ -615,6 +615,17 @@ export interface IdeOpenFileEvent {
 	frontmost: boolean;
 }
 
+/** What the system clipboard has for a folder of the tree (F12). `unreachable` is a
+ *  WSL window's: files its distribution cannot open (ADR-0098). */
+export type ClipboardOffer = 'files' | 'nothing' | 'unreachable';
+
+/** What `paste_files` did with each path it was given (F12). */
+export interface PasteOutcome {
+	/** The copies, by the names they got. */
+	pasted: string[];
+	failed: { path: string; reason: string }[];
+}
+
 /** What `trash_paths` did with each path it was given (F12). */
 export interface TrashOutcome {
 	/** No longer at its path: moved to the trash, or gone before it was reached. */

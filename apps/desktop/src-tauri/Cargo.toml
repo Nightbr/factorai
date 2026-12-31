@@ -27,6 +27,7 @@ desktop = [
   "dep:cpal",
   "dep:block2",
   "dep:objc2",
+  "dep:objc2-app-kit",
   "dep:objc2-av-foundation",
 ]
 
@@ -144,6 +145,8 @@ security-framework = "3"
 # Asking for the microphone (F35). The versions tauri already builds.
 block2 = { optional = true, version = "0.6.2" }
 objc2 = { optional = true, version = "0.6.4" }
+# Whether the clipboard has files, without reading it (F12). Already under arboard.
+objc2-app-kit = { optional = true, version = "0.3.2", default-features = false, features = ["std", "NSPasteboard"] }
 objc2-av-foundation = { optional = true, version = "0.3.2", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
 
 # A rename the kernel refuses when the name is taken (F12, ADR-0126), which

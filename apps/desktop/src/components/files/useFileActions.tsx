@@ -27,6 +27,8 @@ export interface FileActions {
 	create: (creating: NewEntry, name: string) => Promise<boolean>;
 	/** Copy each thing this row stands for beside itself (`actedOn`). */
 	duplicate: (entry: DirEntry) => Promise<void>;
+	/** Copy the files on the system clipboard into this folder, or beside this file. */
+	paste: (entry: DirEntry) => Promise<void>;
 	/** Move what this row stands for to the trash, after asking (`actedOn`). */
 	remove: (entry: DirEntry) => Promise<void>;
 	/** The row to give focus to once it is drawn: a renamed row is a new one, and
@@ -121,10 +123,30 @@ export function useFileActions(
 			}
 			await land(entry, copies, selectedPaths);
 			if (failures.length > 0) {
-				const what =
-					paths.length === 1 ? basename(paths[0]) : `${failures.length} of ${paths.length} items`;
-				toastFailure(`Could not duplicate ${what}`, failures[0]);
+				toastFailure(`Could not duplicate ${whatFailed(paths, failures.length)}`, failures[0]);
 			}
+		}
+
+		async function paste(entry: DirEntry): Promise<void> {
+			if (root === null) return;
+			const into = folderOf(entry);
+			const { selectedPaths } = usePanelStore.getState();
+			let copies: string[] = [];
+			try {
+				const paths = await cmd.clipboardFiles();
+				// It had some when the menu opened. The person said no to macOS, or
+				// copied something else since.
+				if (paths.length === 0) throw new Error('The clipboard gave no files.');
+				const { pasted, failed } = await cmd.pasteFiles(paths, into);
+				copies = pasted;
+				if (failed.length > 0) {
+					toastFailure(`Could not paste ${whatFailed(paths, failed.length)}`, failed[0].reason);
+				}
+			} catch (err) {
+				toastFailure('Could not paste', err);
+			}
+			if (copies.length > 0) usePanelStore.getState().expandAll(root, [into]);
+			await land(entry, copies, selectedPaths);
 		}
 
 		/** Show the copies an action on `entry` made: selected, the first with focus.
@@ -141,7 +163,7 @@ export function useFileActions(
 			for (const copy of copies) forget(queryClient, copy);
 			if (undisturbed()) landing.current = copies[0];
 			await reread(queryClient, copies.map(parentPath));
-			if (landing.current === copies[0] && !isListed(queryClient, copies[0])) {
+			if (landing.current === copies[0] && isLeftOut(queryClient, copies[0])) {
 				landing.current = null;
 			}
 			if (undisturbed()) usePanelStore.getState().selectRange(copies);
@@ -187,7 +209,7 @@ export function useFileActions(
 
 		function startNew(entry: DirEntry, kind: NewEntry['kind']) {
 			if (root === null) return;
-			const parent = entry.isDir ? entry.path : parentPath(entry.path);
+			const parent = folderOf(entry);
 			landing.current = null;
 			usePanelStore.getState().startCreating(root, { parent, kind, from: entry.path });
 		}
@@ -220,7 +242,7 @@ export function useFileActions(
 			if (kind === 'file') open(path, { line: 1 });
 			return true;
 		}
-		return { rename, startNew, stopNew, create, duplicate, remove, landing };
+		return { rename, startNew, stopNew, create, duplicate, paste, remove, landing };
 	}, [open, follow, closeUnder, projectRoot, root, queryClient]);
 
 	/** The dialog has no trigger for Radix to give focus back to. */
@@ -252,6 +274,23 @@ export function useFileActions(
 function isListed(queryClient: QueryClient, path: string): boolean {
 	const listing = queryClient.getQueryData<DirListing>(queryKeys.dir(parentPath(path)));
 	return listing?.entries.some((entry) => entry.path === path) ?? false;
+}
+
+/** Was the folder of this path read again, and has no row for it? One that has just
+ *  been opened is read when it is drawn, so nothing is known of it yet. */
+function isLeftOut(queryClient: QueryClient, path: string): boolean {
+	const read = queryClient.getQueryState(queryKeys.dir(parentPath(path)));
+	return read?.fetchStatus === 'idle' && !read.isInvalidated && !isListed(queryClient, path);
+}
+
+/** Where something made from this row goes: inside a folder, beside a file. */
+function folderOf(entry: DirEntry): string {
+	return entry.isDir ? entry.path : parentPath(entry.path);
+}
+
+/** The one it was about, or how many of them. */
+function whatFailed(paths: string[], failures: number): string {
+	return paths.length === 1 ? basename(paths[0]) : `${failures} of ${paths.length} items`;
 }
 
 /** Read these folders again, and what git says of the checkout. Settles once the

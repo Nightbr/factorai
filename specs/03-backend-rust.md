@@ -21,7 +21,8 @@ commands/
   files.rs            # read_file, write_file, read_image, read_pdf, probe_media,
                       #   list_dir, path_kinds, watch_file, unwatch_file,
                       #   reveal_in_file_manager, copy_files, rename_path, create_path,
-                      #   duplicate_path, trash_paths
+                      #   duplicate_path, paste_files, trash_paths, clipboard_offer,
+                      #   clipboard_files
   git.rs              # git_status, git_blob, git_graph, git_commit, git_blob_at
                       #   (+ git_worktrees — F21, planned)
   ide.rs              # the IDE bridge's command surface (F20)
@@ -57,9 +58,9 @@ services/
                       #   command layer needs — today, a recorded cwd
   files.rs            # list_dir, read_file, read_image, read_pdf, probe_media,
                       #   path_kinds
-  file_ops.rs         # rename_path, create_path, duplicate_path, trash_paths:
+  clipboard.rs        # files on the system clipboard, both ways (F12)
+  file_ops.rs         # rename_path, create_path, duplicate_path, paste_files, trash_paths:
                       #   what the tree does to files (ADR-0126)
-  clipboard.rs        # copy_files: files on the system clipboard (F12)
   sops.rs             # what a SOPS-encrypted file looks like, and where the
                       #   `sops` binary is (F27)
   file_watch.rs       # FileWatch — the one watch on the file the viewer has
@@ -546,6 +547,8 @@ create_path(parent: String, name: String, is_dir: bool) -> String
 // Copy beside itself under the first free name, from the tree (F12, ADR-0126).
 // Answers with the copy's path.
 duplicate_path(path: String) -> String
+// Copy files from anywhere into a folder, from the tree (F12, ADR-0126).
+paste_files(paths: Vec<String>, into: String) -> PasteOutcome
 // Move to the OS trash, from the tree (F12, ADR-0027, ADR-0126). Per path: what
 // went, and what did not with its reason. Never deletes for good by itself: see
 // § `file_ops` for the question Windows asks.
@@ -625,6 +628,11 @@ reveal_in_file_manager(path: String) -> ()
 // (F12). Fails, and leaves the clipboard alone, if one of them is gone. The desktop
 // answers it in a WSL window, with the paths Windows opens (ADR-0098).
 copy_files(paths: Vec<String>) -> ()
+// Whether the clipboard has files, which on macOS reads none of them, and the files
+// (F12). Both answered by the desktop, like copy_files. `unreachable` is a WSL
+// window's.
+clipboard_offer() -> ClipboardOffer   // "files" | "nothing" | "unreachable"
+clipboard_files() -> Vec<String>
 // NOTE: file_diff(path, original, modified) -> DiffPayload was specced and
 // never built. Monaco's createDiffEditor (ADR-0007) diffs two strings itself,
 // so a Rust hunk list has no consumer. Dropped in ADR-0009; the diff viewer is
@@ -1491,8 +1499,8 @@ generalised rather than weakened.
 
 ### `clipboard`
 
-Files on the system clipboard (F12). Desktop only: in a WSL window `host::route`
-answers on the Windows side, with `\\wsl.localhost\<distro>\…` paths (ADR-0098).
+Files on the system clipboard, both ways (F12). Desktop only: in a WSL window
+`host::route` answers these on the Windows side (ADR-0098).
 
 - **`copy_files(paths)`** is all or nothing. `arboard` leaves out a path it cannot
   resolve and says nothing, so every path is checked first: `NotFound` for one that
@@ -1504,6 +1512,16 @@ answers on the Windows side, with `\\wsl.localhost\<distro>\…` paths (ADR-0098
   `x-special/gnome-copied-files`; `arboard` 3.6 offers only the first, and Thunar
   and Nemo paste nothing without the second.
 - A symlink is resolved, so its target is what gets pasted.
+- **`clipboard_offer()` does not read the files on macOS.** It asks the pasteboard
+  which kinds it holds, which raises no question to the person. Reading does, from
+  the release that turns that on, so `clipboard_files()` waits for the click. Windows
+  and Linux ask nobody, and there it reads the list.
+- **`clipboard_files()`** gives each name as the disk spells it: AppKit decomposes
+  accents, and a URI list on Linux ends its lines with CRLF.
+- **WSL**: a copy gives Windows `\\wsl.localhost\<distro>\…`. A paste goes the other
+  way: that share, or a drive as `/mnt/<letter>`. The distribution is asked whether
+  it can open every one, and answers `unreachable` if not, for a network share or a
+  drive mounted elsewhere.
 
 ### `file_ops`
 
@@ -1547,6 +1565,11 @@ off the main thread.
   from being moved into place.
 - A socket, a pipe or a device in a folder fails the copy and is named. Reading a
   pipe would wait for ever, and leaving it out would not be a copy.
+
+`paste_files(paths, into) -> PasteOutcome { pasted, failed: [{ path, reason }] }`
+copies each one into `into` as `duplicate_path` does, trying its own name first. One
+that fails does not stop the others. A folder is refused when `into` is that folder
+or inside it, compared as the disk resolves both.
 
 `trash_paths(paths) -> TrashOutcome { trashed, failed: [{ path, reason }] }`:
 

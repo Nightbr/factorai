@@ -73,15 +73,41 @@ pub fn duplicate_path(path: &str) -> AppResult<String> {
 	let Some(parent) = from.parent() else {
 		return Err(AppError::InvalidInput(format!("cannot duplicate {path}")));
 	};
-	copy_into(from, parent).map(|to| text(&to))
+	copy_into(from, parent, None).map(|to| text(&to))
 }
 
-/// Copy `from` into the folder `into`, under the first free name of
-/// [`copy_names`].
+/// Copy files and folders from anywhere into the folder `into`. One that fails does
+/// not stop the others.
+pub fn paste_files(paths: &[String], into: &str) -> AppResult<PasteOutcome> {
+	let sources = paths.iter().map(|path| absolute(path)).collect::<AppResult<Vec<_>>>()?;
+	let folder = absolute(into)?;
+	let real_folder = fs::canonicalize(folder).map_err(|e| copy_error(folder, &e))?;
+	let mut outcome = PasteOutcome::default();
+	for (path, from) in paths.iter().zip(sources) {
+		// A link to a folder is copied as a link, so it can go anywhere.
+		let is_dir = fs::symlink_metadata(from).is_ok_and(|m| m.is_dir());
+		let copied = if is_dir && fs::canonicalize(from).is_ok_and(|f| real_folder.starts_with(f)) {
+			// It would be copying its own copy for ever.
+			Err(AppError::InvalidInput("A folder cannot be pasted into itself.".into()))
+		} else {
+			copy_into(from, folder, from.file_name())
+		};
+		match copied {
+			Ok(copy) => outcome.pasted.push(text(&copy)),
+			Err(e) => {
+				outcome.failed.push(PathFailure { path: path.clone(), reason: e.message().into() })
+			}
+		}
+	}
+	Ok(outcome)
+}
+
+/// Copy `from` into the folder `into`, as `own_name` where one is given and free,
+/// or under the first free name of [`copy_names`].
 ///
 /// Built in a temporary folder there and renamed into place, so that half a copy
 /// never has the copy's name, and a copy that fails takes what it wrote with it.
-fn copy_into(from: &Path, into: &Path) -> AppResult<PathBuf> {
+fn copy_into(from: &Path, into: &Path, own_name: Option<&OsStr>) -> AppResult<PathBuf> {
 	let failed = |e: io::Error| copy_error(from, &e);
 	let Some(name) = from.file_name() else {
 		return Err(AppError::InvalidInput(format!("cannot copy {}", from.display())));
@@ -100,7 +126,7 @@ fn copy_into(from: &Path, into: &Path) -> AppResult<PathBuf> {
 		fs::set_permissions(folder, open_to_owner(permissions)).map_err(failed)?;
 	}
 
-	for candidate in copy_names(name, is_dir) {
+	for candidate in own_name.map(OsStr::to_owned).into_iter().chain(copy_names(name, is_dir)) {
 		let to = into.join(candidate);
 		match rename_noreplace(&built, &to) {
 			Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
@@ -273,12 +299,21 @@ pub struct TrashOutcome {
 	/// No longer at its path: moved to the trash, or gone before it was reached.
 	pub trashed: Vec<String>,
 	/// Still where it was.
-	pub failed: Vec<TrashFailure>,
+	pub failed: Vec<PathFailure>,
+}
+
+/// What became of each path [`paste_files`] was given.
+#[derive(Debug, Default, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PasteOutcome {
+	/// The copies, by the names they got.
+	pub pasted: Vec<String>,
+	pub failed: Vec<PathFailure>,
 }
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TrashFailure {
+pub struct PathFailure {
 	pub path: String,
 	pub reason: String,
 }
@@ -307,7 +342,7 @@ fn trash_each(
 		if is_gone(target) {
 			outcome.trashed.push(path.clone());
 		} else {
-			outcome.failed.push(TrashFailure {
+			outcome.failed.push(PathFailure {
 				path: path.clone(),
 				reason: refused
 					.map_or_else(|| "It was not moved to the trash.".into(), trash_reason),
@@ -829,5 +864,44 @@ mod tests {
 
 		assert!(refused.contains("agent.sock is not a file"), "{refused}");
 		assert_eq!(names(dir.path()), ["run"]);
+	}
+
+	#[test]
+	fn pasted_files_keep_their_name_or_take_the_next_one() {
+		let (from, into) = (tempdir().unwrap(), tempdir().unwrap());
+		let notes = write(from.path(), "notes.md", "new");
+		fs::create_dir(from.path().join("src")).unwrap();
+		write(&from.path().join("src"), "a.ts", "a");
+		write(into.path(), "notes.md", "here first");
+		let paths = [notes, text(&from.path().join("gone.md")), text(&from.path().join("src"))];
+
+		let outcome = paste_files(&paths, &text(into.path())).unwrap();
+
+		let copies = [into.path().join("notes copy.md"), into.path().join("src")];
+		assert_eq!(outcome.pasted, copies.map(|path| text(&path)));
+		assert_eq!(outcome.failed.len(), 1);
+		assert_eq!(outcome.failed[0].path, paths[1]);
+		assert_eq!(fs::read_to_string(into.path().join("notes.md")).unwrap(), "here first");
+		assert_eq!(names(into.path()), ["notes copy.md", "notes.md", "src"]);
+		assert_eq!(names(from.path()), ["notes.md", "src"]);
+	}
+
+	#[test]
+	fn a_folder_is_not_pasted_into_itself_or_under_itself() {
+		let dir = tempdir().unwrap();
+		let src = dir.path().join("src");
+		let deep = src.join("lib/deep");
+		fs::create_dir_all(&deep).unwrap();
+		fs::create_dir(dir.path().join("src-old")).unwrap();
+
+		for into in [&src, &deep] {
+			let outcome = paste_files(&[text(&src)], &text(into)).unwrap();
+			assert_eq!(outcome.failed[0].reason, "A folder cannot be pasted into itself.");
+		}
+		let beside = paste_files(&[text(&src)], &text(&dir.path().join("src-old"))).unwrap();
+
+		assert_eq!(beside.pasted, [text(&dir.path().join("src-old").join("src"))]);
+		assert_eq!(names(&src), ["lib"]);
+		assert_eq!(names(&deep), [""; 0]);
 	}
 }
