@@ -19,6 +19,7 @@ desktop = [
   "dep:tauri-plugin-shell",
   "dep:tauri-plugin-updater",
   "dep:tauri-plugin-clipboard-manager",
+  "dep:arboard",
   "dep:tauri-plugin-notification",
   "dep:webkit2gtk",
   "dep:gtk",
@@ -69,6 +70,10 @@ libc = "0.2.186"
 git2 = { version = "0.21", default-features = false }
 tauri-plugin-updater = { optional = true, version = "2.10.1" }
 tauri-plugin-clipboard-manager = { optional = true, version = "2.3.2" }
+# Files on the clipboard, which the plugin above has no call for (F12). It is
+# what the plugin is built on, so this adds nothing to the build. 3.6.1 is the
+# first that can put them there.
+arboard = { optional = true, version = "3.6.1", default-features = false }
 # Desktop notifications when a session wants you (F31, ADR-0079). 2.6 is the
 # first release that reports a click on a desktop notification, and it needs
 # Tauri 2.12, which is why the core moved with it.
@@ -121,6 +126,7 @@ webkit2gtk = { optional = true, version = "2.0.2" }
 # `present` on the window itself, for a click on a desktop notification (F31):
 # the one request mutter honours for a minimised window. The version tao and
 # webkit2gtk already build, since `WebviewWindow::gtk_window` hands us its type.
+# Files on the clipboard too, in the two formats file managers read (F12).
 gtk = { optional = true, version = "0.18.2" }
 # The keychain a credential goes to (ADR-0094): GNOME Keyring, KWallet or
 # anything else that speaks the Secret Service. On the zbus notifications

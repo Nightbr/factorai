@@ -8,6 +8,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import {
 	Clipboard,
+	Copy,
 	CopyPlus,
 	ExternalLink,
 	FilePlus,
@@ -46,8 +47,7 @@ function addLabel(entry: DirEntry, enabled: boolean, inChat: boolean): string {
 }
 
 /** The row's verb, with how many it is about when that is not one. */
-function several(verb: string, entry: DirEntry, root: string): string {
-	const { length } = actedOn(entry, root);
+function several(verb: string, { length }: readonly string[]): string {
 	return length > 1 ? `${verb} ${length} items` : verb;
 }
 
@@ -198,6 +198,18 @@ export function FileRowMenu({
 				<FolderOpen /> {revealLabel()}
 			</ContextMenuItem>
 			<ContextMenuSeparator />
+			{/* The files themselves, for a file manager or an email. The rows under it
+			    copy text. The checkout's own folder counts here: copying it out
+			    changes nothing in it. */}
+			<ContextMenuItem
+				onSelect={() =>
+					void run('Could not copy to the clipboard', () =>
+						cmd.copyFiles(actedOn(entry, root, true)),
+					)
+				}
+			>
+				<Copy /> {several('Copy', actedOn(entry, root, true))}
+			</ContextMenuItem>
 			<ContextMenuItem
 				disabled={!canCopyContents}
 				onSelect={() =>
@@ -248,7 +260,7 @@ export function FileRowMenu({
 					onDuplicate?.();
 				}}
 			>
-				<CopyPlus /> {several('Duplicate', entry, root)}
+				<CopyPlus /> {several('Duplicate', actedOn(entry, root))}
 			</ContextMenuItem>
 			{/* One row whatever the selection holds: a name belongs to one file. */}
 			<ContextMenuItem
@@ -262,7 +274,7 @@ export function FileRowMenu({
 				<ContextMenuShortcut>F2</ContextMenuShortcut>
 			</ContextMenuItem>
 			<ContextMenuItem variant="destructive" disabled={!onDelete} onSelect={() => onDelete?.()}>
-				<Trash2 /> {several('Delete', entry, root)}
+				<Trash2 /> {several('Delete', actedOn(entry, root))}
 				<ContextMenuShortcut>{isMacOS() ? '⌘⌫' : 'Del'}</ContextMenuShortcut>
 			</ContextMenuItem>
 		</ContextMenuContent>

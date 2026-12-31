@@ -20,7 +20,7 @@ commands/
   terminal.rs         # terminal_spawn, terminal_write, terminal_resize, terminal_kill, shell_spawn, shell_name
   files.rs            # read_file, write_file, read_image, read_pdf, probe_media,
                       #   list_dir, path_kinds, watch_file, unwatch_file,
-                      #   reveal_in_file_manager, rename_path, create_path,
+                      #   reveal_in_file_manager, copy_files, rename_path, create_path,
                       #   duplicate_path, trash_paths
   git.rs              # git_status, git_blob, git_graph, git_commit, git_blob_at
                       #   (+ git_worktrees — F21, planned)
@@ -59,6 +59,7 @@ services/
                       #   path_kinds
   file_ops.rs         # rename_path, create_path, duplicate_path, trash_paths:
                       #   what the tree does to files (ADR-0126)
+  clipboard.rs        # copy_files: files on the system clipboard (F12)
   sops.rs             # what a SOPS-encrypted file looks like, and where the
                       #   `sops` binary is (F27)
   file_watch.rs       # FileWatch — the one watch on the file the viewer has
@@ -620,6 +621,10 @@ sops_aws_context(path: String) -> Option<SopsAwsContext>
 // gone, InvalidInput on a relative one, Process when the desktop has no way to
 // be asked at all.
 reveal_in_file_manager(path: String) -> ()
+// Files and folders on the system clipboard, for another application to paste
+// (F12). Fails, and leaves the clipboard alone, if one of them is gone. The desktop
+// answers it in a WSL window, with the paths Windows opens (ADR-0098).
+copy_files(paths: Vec<String>) -> ()
 // NOTE: file_diff(path, original, modified) -> DiffPayload was specced and
 // never built. Monaco's createDiffEditor (ADR-0007) diffs two strings itself,
 // so a Rust hunk list has no consumer. Dropped in ADR-0009; the diff viewer is
@@ -1483,6 +1488,22 @@ generalised rather than weakened.
   editor held, and it decoded, so there is nothing to truncate.
 - Errors are the same shapes the reads use — `permission denied`,
   `is a directory`, `NotFound` for a missing parent.
+
+### `clipboard`
+
+Files on the system clipboard (F12). Desktop only: in a WSL window `host::route`
+answers on the Windows side, with `\\wsl.localhost\<distro>\…` paths (ADR-0098).
+
+- **`copy_files(paths)`** is all or nothing. `arboard` leaves out a path it cannot
+  resolve and says nothing, so every path is checked first: `NotFound` for one that
+  is gone, `InvalidInput` for a relative one.
+- `arboard` writes on macOS and Windows. The Windows clipboard is emptied first,
+  since 3.6 adds the files to what is there, and a text field would go on pasting
+  the text copied before them.
+- GTK writes on Linux, on the main thread. It offers `text/uri-list` and
+  `x-special/gnome-copied-files`; `arboard` 3.6 offers only the first, and Thunar
+  and Nemo paste nothing without the second.
+- A symlink is resolved, so its target is what gets pasted.
 
 ### `file_ops`
 
