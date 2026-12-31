@@ -13,7 +13,7 @@
 //! [`output_in_memory`] is for what must never be on the disk.
 
 use std::fs::File;
-use std::io::{self, PipeReader, PipeWriter, Read, Seek, Write};
+use std::io::{self, PipeReader, PipeWriter, Read, Write};
 use std::path::Path;
 use std::process::{Command, Output, Stdio};
 
@@ -118,9 +118,23 @@ fn explained(what: &str, dir: &Path, e: &io::Error) -> io::Error {
 	io::Error::new(e.kind(), message)
 }
 
-/// All that was written. For a child that has exited: this moves the position the
-/// child writes at, so one that still writes would write over the start.
+/// All that was written until now, for a child that has exited. A program it left
+/// running can still write, at a position it shares with us, so this does not move it.
+#[cfg(unix)]
+pub(crate) fn bytes(file: File) -> io::Result<Vec<u8>> {
+	use std::os::unix::fs::FileExt;
+
+	let mut bytes = vec![0; file.metadata()?.len() as usize];
+	file.read_exact_at(&mut bytes, 0)?;
+	Ok(bytes)
+}
+
+/// All that was written, for a child that has exited. Windows has no read that leaves
+/// the shared position alone, so a program that still writes can write over the start.
+#[cfg(windows)]
 pub(crate) fn bytes(mut file: File) -> io::Result<Vec<u8>> {
+	use std::io::Seek;
+
 	let mut bytes = Vec::new();
 	file.rewind()?;
 	file.read_to_end(&mut bytes)?;
@@ -167,6 +181,23 @@ mod tests {
 		);
 		assert_eq!(out.status.code(), Some(3));
 		assert!(started.elapsed() < std::time::Duration::from_secs(4), "waited for it");
+	}
+
+	/// It writes where the child stopped, and we must not move that place.
+	#[cfg(unix)]
+	#[test]
+	fn an_output_is_whole_while_a_program_left_running_goes_on_printing() {
+		// It ends by itself, soon after the last of these.
+		let noisy =
+			"echo answer; (i=0; while [ $i -lt 1000 ]; do echo noise; i=$((i+1)); done) & exit 0";
+		for _ in 0..12 {
+			let out = output(&mut sh(noisy)).expect("run");
+			assert!(
+				out.stdout.starts_with(b"answer\n"),
+				"{}",
+				String::from_utf8_lossy(&out.stdout)
+			);
+		}
 	}
 
 	/// More than a pipe holds, each way at the same time.

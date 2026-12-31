@@ -1205,10 +1205,13 @@ dropped at a deadline.
   to other children in the same step, and its name is removed before it is used.
   This also covers the input: another program that held it open would keep `sops`
   waiting for the end of the plaintext.
-- **Dictation** ends its answer with a new line and reads up to it, since what
-  somebody said does not belong in a file either.
+- **Dictation** keeps its own pipes, since what somebody said does not belong in a
+  file either. Neither side waits for the end of one: the recording starts with its
+  length, the answer is one line, and a child that ended without one is a crash
+  (ADR-0105).
 
-A program that stays and talks over its pipes line by line does not need this.
+A program that stays and talks over its pipes line by line does not need this. Nor
+does `list_wsl_hosts`, which runs on Windows only and has a deadline.
 
 ### `find_claude_binary()` — three-tier discovery
 

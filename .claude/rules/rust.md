@@ -40,7 +40,8 @@ paths:
 - What a child prints is read through `services/child_output`, never with
   `Command::output()` or `wait_with_output()`: on macOS another child can hold the
   pipe open, and the read waits for it (`specs/03-backend-rust.md` § "What a child
-  prints"). A secret goes through `output_in_memory`, not a file.
+  prints", which names the exceptions). A secret goes through `output_in_memory`,
+  not a file.
 - **`cargo test` runs `tests/*.rs`; a filtered run does not.** `--lib`, `-p`, or
   a name filter runs only the in-crate unit tests and omits the integration
   targets while still printing `ok`, so the gate is the plain command. Triage a
