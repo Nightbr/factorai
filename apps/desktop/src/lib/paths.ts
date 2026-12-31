@@ -68,6 +68,38 @@ export function isWithin(path: string, root: string): boolean {
 	return target === base || target.startsWith(`${base}/`);
 }
 
+/** The folder `path` is in. A root is its own parent. */
+export function parentPath(path: string): string {
+	const clean = trimSeparator(path);
+	const at = lastSeparator(clean);
+	const parent = clean.slice(0, at);
+	return parent === '' || /^[a-z]:$/i.test(parent) ? clean.slice(0, at + 1) : parent;
+}
+
+/** `path` after `from` became `to`: itself, something inside it, or neither, and
+ *  then it is untouched. */
+export function rebasePath(path: string, from: string, to: string): string {
+	return isWithin(path, from) ? to + path.slice(trimSeparator(from).length) : path;
+}
+
+/**
+ * A record keyed by path, after `from` became `to`.
+ *
+ * What was left under `to` goes: a rename never replaces a file, so it belonged to
+ * one that was already gone.
+ */
+export function rebaseKeys<T>(
+	record: Readonly<Record<string, T>>,
+	from: string,
+	to: string,
+): Record<string, T> {
+	return Object.fromEntries(
+		Object.entries(record)
+			.filter(([path]) => isWithin(path, from) || !isWithin(path, to))
+			.map(([path, value]) => [rebasePath(path, from, to), value]),
+	);
+}
+
 /** Collapse `.` and `..` segments and duplicate separators. Purely textual —
  *  symlinks are the filesystem's business, and `path_kinds` asks it. */
 export function normalizePosix(path: string): string {

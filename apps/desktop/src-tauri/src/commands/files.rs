@@ -7,7 +7,7 @@ use crate::commands::off_main;
 use crate::error::AppResult;
 use crate::models::{DirListing, FileContents, ImageContents, MediaProbe, PathKind, PdfContents};
 use crate::services::media_server::MediaServer;
-use crate::services::{files, reveal};
+use crate::services::{file_ops, files, reveal};
 use crate::state::AppState;
 
 /// List one directory for the project file tree. `root` is the project root,
@@ -30,12 +30,11 @@ pub fn read_file(path: String, max_bytes: Option<usize>) -> AppResult<FileConten
 
 /// Write one file from the viewer's editor (F26).
 ///
-/// The only command that writes something a human typed, and the only one that
-/// writes into a project at all. ADR-0039 draws the line it sits on: project
-/// files yes, an agent's own store never (ADR-0004 is unchanged), and this is
-/// not offered to agents over the MCP tool server (ADR-0029) — they have `Write`
-/// and `Edit`, and a second path through us would route around their own
-/// approvals.
+/// The only command that writes something a human typed. ADR-0039 draws the line
+/// it sits on: project files yes, an agent's own store never (ADR-0004 is
+/// unchanged), and this is not offered to agents over the MCP tool server
+/// (ADR-0029) — they have `Write` and `Edit`, and a second path through us would
+/// route around their own approvals.
 ///
 /// Atomic, symlink-resolving and mode-preserving; see `services::files::write_file`
 /// for each and why — including why it answers with the file it wrote rather
@@ -43,6 +42,15 @@ pub fn read_file(path: String, max_bytes: Option<usize>) -> AppResult<FileConten
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub fn write_file(path: String, contents: String) -> AppResult<FileContents> {
 	files::write_file(&path, &contents)
+}
+
+/// Rename a file or a folder in place, from the tree (F12, ADR-0126), and answer
+/// with its new path. Refuses a name that is taken.
+///
+/// For the human only, like [`write_file`] and for the same reason.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn rename_path(path: String, new_name: String) -> AppResult<String> {
+	off_main(move || file_ops::rename_path(&path, &new_name)).await
 }
 
 /// Read one image as base64 for the viewer (F7). Rejects anything whose magic

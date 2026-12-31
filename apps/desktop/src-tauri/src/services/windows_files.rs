@@ -87,6 +87,21 @@ pub(crate) fn replace(target: &Path, temp: tempfile::NamedTempFile) -> io::Resul
 	Ok(())
 }
 
+/// Rename, failing when the new name is taken. `std::fs::rename` asks for the
+/// replacement this leaves out.
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+	use std::os::windows::ffi::OsStrExt;
+	use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+
+	let wide = |path: &Path| path.as_os_str().encode_wide().chain([0]).collect::<Vec<_>>();
+	let (from, to) = (wide(from), wide(to));
+	// SAFETY: both paths are terminated, valid until the call returns.
+	if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) } == 0 {
+		return Err(io::Error::last_os_error());
+	}
+	Ok(())
+}
+
 #[cfg(test)]
 mod tests {
 	use super::*;

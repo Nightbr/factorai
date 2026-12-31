@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
 import type { DiffMode } from '@hooks/useFileViewer';
 import type { ViewerHost } from '@lib/viewerLayout';
+import { isWithin, rebasePath } from '@lib/paths';
 import { deferredLocalStorage } from '@lib/persistStorage';
 
 /**
@@ -66,6 +67,23 @@ export function withoutTab(tabs: ViewerTab[], path: string): ViewerTab[] {
 /** `tabs` with `path` pinned. */
 export function withPinnedTab(tabs: ViewerTab[], path: string): ViewerTab[] {
 	return tabs.map((t) => (t.path === path ? { ...t, preview: false } : t));
+}
+
+/**
+ * `tabs` after `from` was renamed to `to`: the file itself, or every open file
+ * under a renamed folder (F12).
+ *
+ * A moved diff becomes the file. Git still knows it by its old name, so the diff
+ * of the new one would be an addition of everything. A tab that already had the
+ * new name was showing a file that had gone, and gives way to the one that came.
+ */
+export function withMovedTabs(tabs: ViewerTab[], from: string, to: string): ViewerTab[] {
+	if (!tabs.some((t) => isWithin(t.path, from))) return tabs;
+	return tabs
+		.filter((t) => isWithin(t.path, from) || !isWithin(t.path, to))
+		.map((t) =>
+			isWithin(t.path, from) ? { ...t, path: rebasePath(t.path, from, to), diff: null } : t,
+		);
 }
 
 /**
@@ -268,6 +286,8 @@ interface ViewerState {
 	/** Drops the tab and answers what should be shown instead — null to close
 	 *  the viewer. The caller navigates, because `?file=` is the router's. */
 	closeTab: (path: string, active: string | null) => string | null;
+	/** Follow a rename, in every checkout's strip. The caller moves `?file=`. */
+	movePaths: (from: string, to: string) => void;
 }
 
 type PersistedViewerState = Pick<ViewerState, 'tabsByCheckout' | 'activeByCheckout'>;
@@ -328,6 +348,26 @@ export const useViewerStore = create<ViewerState>()(
 				});
 				return next;
 			},
+
+			movePaths: (from, to) =>
+				set((s) => ({
+					tabsByCheckout: Object.fromEntries(
+						Object.entries(s.tabsByCheckout).map(([checkout, tabs]) => [
+							checkout,
+							withMovedTabs(tabs, from, to),
+						]),
+					),
+					activeByCheckout: Object.fromEntries(
+						Object.entries(s.activeByCheckout).map(([checkout, path]) => [
+							checkout,
+							rebasePath(path, from, to),
+						]),
+					),
+					playback: Object.fromEntries(
+						Object.entries(s.playback).map(([path, at]) => [rebasePath(path, from, to), at]),
+					),
+					focusRequest: s.focusRequest && rebasePath(s.focusRequest, from, to),
+				})),
 		}),
 		{
 			name: 'factorai.viewer',

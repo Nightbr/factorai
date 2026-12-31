@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { rebaseKeys } from '@lib/paths';
 import { deferredLocalStorage } from '@lib/persistStorage';
 
 /**
@@ -19,6 +20,8 @@ import { deferredLocalStorage } from '@lib/persistStorage';
 interface SopsProfileState {
 	byPath: Record<string, string>;
 	remember: (path: string, profile: string) => void;
+	/** Follow a file or folder that was renamed (F12). */
+	movePaths: (from: string, to: string) => void;
 }
 
 export const useSopsProfileStore = create<SopsProfileState>()(
@@ -26,6 +29,7 @@ export const useSopsProfileStore = create<SopsProfileState>()(
 		(set) => ({
 			byPath: {},
 			remember: (path, profile) => set((s) => ({ byPath: { ...s.byPath, [path]: profile } })),
+			movePaths: (from, to) => set((s) => ({ byPath: rebaseKeys(s.byPath, from, to) })),
 		}),
 		{
 			name: 'factorai.sopsAwsProfiles',

@@ -2,21 +2,44 @@ import * as React from 'react';
 
 import { cn } from '../../lib/utils';
 
-interface InlineEditProps {
+interface InlineEditBaseProps {
 	/** The name as it stands. Also what Escape restores, and what a blur with an
 	 *  empty field falls back to. */
 	value: string;
-	/** Called with the trimmed value on Enter or on blur, and only when it
-	 *  actually changed — so committing an unmodified name costs no write. */
-	onCommit: (value: string) => void;
 	/** Called on Escape, and after a commit. The caller closes the editor here;
 	 *  this component owns no open/closed state of its own. */
 	onCancel: () => void;
+	/** How much of the value is selected on mount, from its start. All of it by
+	 *  default. A file's name is selected up to its extension. */
+	selectTo?: number;
+	/** The name was refused. Marks the field for a screen reader. */
+	invalid?: boolean;
+	/** The element that says why, while `invalid`. */
+	'aria-describedby'?: string;
 	placeholder?: string;
 	'aria-label'?: string;
 	className?: string;
 	'data-testid'?: string;
 }
+
+/** One of the two, by whether the name can be turned down. */
+type InlineEditProps = InlineEditBaseProps &
+	(
+		| {
+				/** Called with the trimmed value on Enter or on blur, and only when it
+				 *  actually changed — so committing an unmodified name costs no write. */
+				onCommit: (value: string) => void;
+				onSubmit?: never;
+		  }
+		| {
+				onCommit?: never;
+				/** For a name that can be refused, such as a file's. The field holds
+				 *  still until the promise settles, and `false` leaves it open with the
+				 *  text as typed. Saying why is the caller's, which has room for a
+				 *  sentence. An empty name is submitted too: it is one more to refuse. */
+				onSubmit: (value: string) => Promise<boolean>;
+		  }
+	);
 
 /**
  * Rename something in place: a text field that looks like the label it replaces.
@@ -38,6 +61,10 @@ interface InlineEditProps {
  * *destructive* confirm, and deliberately so: this one is reversible by renaming
  * again.
  *
+ * **A refused name keeps its field** (`onSubmit`). The text stays to be fixed
+ * rather than typed again, and the field takes focus back, so a blur that was
+ * refused is not lost behind whatever was clicked.
+ *
  * Built on the same `input` styling as `Input` but stripped of its border and
  * background: it stands in for a label inside a dense row, so chrome around it
  * would make the row jump by the border's width the moment editing began.
@@ -47,10 +74,14 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 		{
 			value,
 			onCommit,
+			onSubmit,
 			onCancel,
+			selectTo,
+			invalid,
 			placeholder,
 			className,
 			'aria-label': ariaLabel,
+			'aria-describedby': describedBy,
 			'data-testid': testId,
 		},
 		ref,
@@ -60,17 +91,43 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 		// resolved this edit — both of those blur the field on their way out, and
 		// without the guard a commit would be followed by a second one.
 		const settled = React.useRef(false);
+		const input = React.useRef<HTMLInputElement | null>(null);
+		const [submitting, setSubmitting] = React.useState(false);
+		/** The text that was turned down last. Leaving the field with it still there
+		 *  gives up, or there would be no way out but Escape. */
+		const refused = React.useRef<string | null>(null);
+
+		const submit = React.useCallback(
+			async (send: (value: string) => Promise<boolean>) => {
+				settled.current = true;
+				setSubmitting(true);
+				const taken = await send(draft.trim());
+				if (taken) {
+					onCancel();
+					return;
+				}
+				refused.current = draft;
+				settled.current = false;
+				setSubmitting(false);
+				input.current?.focus();
+			},
+			[draft, onCancel],
+		);
 
 		const commit = React.useCallback(() => {
 			if (settled.current) return;
+			if (onSubmit && draft !== value) {
+				void submit(onSubmit);
+				return;
+			}
 			settled.current = true;
 			const next = draft.trim();
 			// An empty field is not a name. Falling back to the previous value rather
 			// than erroring keeps the exit paths simple: there is no state where the
 			// editor refuses to close.
-			if (next && next !== value) onCommit(next);
+			if (next && next !== value) onCommit?.(next);
 			onCancel();
-		}, [draft, onCancel, onCommit, value]);
+		}, [draft, onCancel, onCommit, onSubmit, submit, value]);
 
 		const cancel = React.useCallback(() => {
 			if (settled.current) return;
@@ -91,7 +148,6 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 		//   body when `onCloseAutoFocus` is prevented. Measured: `activeElement` was
 		//   `BODY` and every keystroke went nowhere. The second pass runs after that
 		//   teardown and is a no-op in every other case.
-		const input = React.useRef<HTMLInputElement | null>(null);
 		const setRef = React.useCallback(
 			(node: HTMLInputElement | null) => {
 				input.current = node;
@@ -100,10 +156,11 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 			},
 			[ref],
 		);
+		const onMount = React.useRef(selectTo);
 		React.useEffect(() => {
 			const take = () => {
 				input.current?.focus();
-				input.current?.select();
+				input.current?.setSelectionRange(0, onMount.current ?? input.current.value.length);
 			};
 			take();
 			const frame = requestAnimationFrame(take);
@@ -117,9 +174,18 @@ const InlineEdit = React.forwardRef<HTMLInputElement, InlineEditProps>(
 				aria-label={ariaLabel}
 				data-testid={testId}
 				data-inline-edit=""
+				aria-invalid={invalid || undefined}
+				aria-describedby={invalid ? describedBy : undefined}
+				readOnly={submitting}
 				placeholder={placeholder}
 				onChange={(e) => setDraft(e.target.value)}
-				onBlur={commit}
+				onBlur={() => {
+					// Another window took the focus, and gives it back here. What is typed
+					// may be half a name, and `onSubmit` acts on more than this app.
+					if (onSubmit && !document.hasFocus()) return;
+					if (refused.current === draft) cancel();
+					else commit();
+				}}
 				onKeyDown={(e) => {
 					if (e.key === 'Enter') {
 						e.preventDefault();

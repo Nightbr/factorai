@@ -140,6 +140,11 @@ block2 = { optional = true, version = "0.6.2" }
 objc2 = { optional = true, version = "0.6.4" }
 objc2-av-foundation = { optional = true, version = "0.3.2", default-features = false, features = ["std", "block2", "AVCaptureDevice", "AVMediaFormat"] }
 
+# A rename the kernel refuses when the name is taken (F12, ADR-0126), which
+# `std::fs::rename` does not offer. Already in the tree under tempfile.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1.6", default-features = false, features = ["fs", "std"] }
+
 # ConPTY, kill-on-close jobs and private IDE lockfiles (ADR-0098).
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [

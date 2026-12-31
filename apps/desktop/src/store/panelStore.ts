@@ -2,6 +2,7 @@ import { legacyDiffInline } from '@store/diffInlineHandover';
 import { clampViewerWidth, DEFAULT_VIEWER_WIDTH } from '@lib/viewerLayout';
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { rebasePath } from '@lib/paths';
 import { deferredLocalStorage } from '@lib/persistStorage';
 
 /** Narrower than this and file names are unreadable; wider and the terminal
@@ -193,6 +194,8 @@ interface PanelState {
 	setDetailHeight: (height: number) => void;
 	setShellHeight: (height: number) => void;
 	toggleExpanded: (checkout: string, path: string) => void;
+	/** Follow a rename: what is expanded and what is selected (F12). */
+	movePaths: (from: string, to: string) => void;
 	/** Expand all of these, idempotently. Revealing a path needs this rather
 	 *  than `toggleExpanded`: most of the ancestors are usually open already,
 	 *  and toggling would close exactly the ones you needed. */
@@ -302,6 +305,22 @@ export const usePanelStore = create<PanelState>()(
 					// range afterwards should measure from where you last acted, which
 					// is here either way.
 					return { selectedPaths: next, anchorPath: path };
+				}),
+
+			movePaths: (from, to) =>
+				set((s) => {
+					const moved = (paths: ReadonlySet<string>) =>
+						new Set([...paths].map((path) => rebasePath(path, from, to)));
+					return {
+						expandedByCheckout: Object.fromEntries(
+							Object.entries(s.expandedByCheckout).map(([checkout, paths]) => [
+								checkout,
+								moved(paths),
+							]),
+						),
+						selectedPaths: moved(s.selectedPaths),
+						anchorPath: s.anchorPath && rebasePath(s.anchorPath, from, to),
+					};
 				}),
 
 			selectRange: (paths) => set({ selectedPaths: new Set(paths) }),

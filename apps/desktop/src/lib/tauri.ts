@@ -90,7 +90,7 @@ import type {
 import { createTerminalDelivery } from './terminalDelivery';
 import { noteCommandFailure } from '@lib/commandFailures';
 import { mockChatQueue } from './mockChatQueue';
-import { basename, isWindowsPath } from '@lib/paths';
+import { basename, isWindowsPath, parentPath, rebasePath } from '@lib/paths';
 import { desktopPath, distro, windowsHost, wslFolder } from '@lib/wsl';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { type Banner, type NotificationTarget, targetOf } from '@lib/notifications';
@@ -235,6 +235,9 @@ export const cmd = {
 	 *  directory that has gone. */
 	writeFile: (path: string, contents: string) =>
 		invoke<FileContents>('write_file', { path, contents }),
+	/** Rename a file or a folder in the folder it is in, and answer with its new
+	 *  path (F12, ADR-0126). Rejects a name that is taken, and never replaces. */
+	renamePath: (path: string, newName: string) => invoke<string>('rename_path', { path, newName }),
 	/** Read an image for the viewer (F7). Rejects a file whose magic bytes
 	 *  aren't a displayable format, which is the caller's cue to fall back to
 	 *  the binary card. */
@@ -1789,6 +1792,22 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			// it straight into its cache — see `services::files::write_file`.
 			return written as unknown as T;
 		}
+		case 'rename_path': {
+			const path = String(args?.path ?? '');
+			const name = String(args?.newName ?? '');
+			const to = `${parentPath(path)}/${name}`;
+			const siblings = fx?.dirListings?.[parentPath(path)]?.entries ?? [];
+			// The refusals a spec can reach, in the words of `services::file_ops`.
+			if (!name) throw { kind: 'InvalidInput', message: 'A name is required.' };
+			if (name.includes('/')) {
+				throw { kind: 'InvalidInput', message: 'A name cannot contain a path separator.' };
+			}
+			if (siblings.some((e) => e.path === to)) {
+				throw { kind: 'InvalidInput', message: `“${name}” already exists in this folder.` };
+			}
+			moveInFixture(path, to);
+			return to as unknown as T;
+		}
 		case 'read_image': {
 			const path = String(args?.path ?? '');
 			const image = fx?.images?.[path];
@@ -2522,6 +2541,35 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		default:
 			throw new Error(`mockInvoke: unknown command "${name}"`);
 	}
+}
+
+/** Move a path of the fixture, and what is under it, as a rename does on disk. */
+function moveInFixture(from: string, to: string): void {
+	const fx = testFixture();
+	if (!fx) return;
+	const moved = <V extends object>(map: Record<string, V> | undefined) =>
+		map &&
+		Object.fromEntries(
+			Object.entries(map).map(([path, value]) => [
+				rebasePath(path, from, to),
+				'path' in value && typeof value.path === 'string'
+					? { ...value, path: rebasePath(value.path, from, to) }
+					: value,
+			]),
+		);
+	fx.files = moved(fx.files);
+	fx.dirListings = Object.fromEntries(
+		Object.entries(fx.dirListings ?? {}).map(([dir, listing]) => [
+			rebasePath(dir, from, to),
+			{
+				...listing,
+				entries: listing.entries.map((entry) => {
+					const path = rebasePath(entry.path, from, to);
+					return { ...entry, path, name: basename(path) };
+				}),
+			},
+		]),
+	);
 }
 
 /** How many shells the mock bridge has "spawned", for their ids. */

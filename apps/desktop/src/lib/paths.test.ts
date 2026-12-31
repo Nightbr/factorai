@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWithin, relativeToRoot } from './paths';
+import { isWithin, parentPath, rebasePath, relativeToRoot } from './paths';
 
 describe('relativeToRoot', () => {
 	it('strips the root and its separator, with no leading ./', () => {
@@ -59,5 +59,27 @@ describe('Windows path boundaries', () => {
 		expect(isWithin(path, 'D:\\Dev\\Li')).toBe(false);
 		expect(isWithin(path, 'C:\\Dev\\Lib')).toBe(false);
 		expect(isWithin('/src/Lib', '/src/lib')).toBe(false);
+	});
+});
+
+describe('parentPath', () => {
+	it('drops the last name, and stops at a root', () => {
+		expect(parentPath('/home/a/foo.ts')).toBe('/home/a');
+		expect(parentPath('/home/a/dir/')).toBe('/home/a');
+		expect(parentPath('/home')).toBe('/');
+		expect(parentPath('C:\\code\\foo.ts')).toBe('C:\\code');
+		expect(parentPath('C:\\code')).toBe('C:\\');
+	});
+});
+
+describe('rebasePath', () => {
+	it('moves the path itself and what is under it, and nothing beside it', () => {
+		expect(rebasePath('/p/src', '/p/src', '/p/app')).toBe('/p/app');
+		expect(rebasePath('/p/src/a.ts', '/p/src', '/p/app')).toBe('/p/app/a.ts');
+		expect(rebasePath('/p/src-old/a.ts', '/p/src', '/p/app')).toBe('/p/src-old/a.ts');
+	});
+
+	it('keeps the separators of a Windows path', () => {
+		expect(rebasePath('C:\\p\\src\\a.ts', 'C:\\p\\src', 'C:\\p\\app')).toBe('C:\\p\\app\\a.ts');
 	});
 });

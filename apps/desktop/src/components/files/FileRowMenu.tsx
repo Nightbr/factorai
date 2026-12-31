@@ -1,7 +1,22 @@
 import type { DirEntry } from '@factorai/types';
-import { ContextMenuContent, ContextMenuItem, ContextMenuSeparator } from '@factorai/ui';
+import {
+	ContextMenuContent,
+	ContextMenuItem,
+	ContextMenuSeparator,
+	ContextMenuShortcut,
+} from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
-import { Clipboard, ExternalLink, FileText, FolderOpen, Link, Route, Sparkles } from 'lucide-react';
+import {
+	Clipboard,
+	ExternalLink,
+	FileText,
+	FolderOpen,
+	Link,
+	Pencil,
+	Route,
+	Sparkles,
+} from 'lucide-react';
+import { useRef } from 'react';
 import { iconKeyFor } from '@lib/fileIcon';
 import { relativeToRoot } from '@lib/paths';
 import { revealLabel } from '@lib/platform';
@@ -31,6 +46,8 @@ interface FileRowMenuProps {
 	root: string;
 	/** Open in the viewer. Undefined for a directory, which has nothing to show. */
 	onOpen?: () => void;
+	/** Turn the row's name into a field. Undefined for the checkout's own row. */
+	onRename?: () => void;
 	/** An action with nothing else to show for it worked, so the row can: the menu
 	 *  has closed by then. Named for the outcome rather than for copying, since
 	 *  "Add to agent context" reports through it too. One that failed is a toast. */
@@ -63,6 +80,7 @@ export function FileRowMenu({
 	entry,
 	root,
 	onOpen,
+	onRename,
 	onDone,
 	menuOpen,
 	activeSessionId,
@@ -85,6 +103,8 @@ export function FileRowMenu({
 	});
 
 	const file = fileQ.data;
+	/** The row is about to become a field, which takes focus itself. */
+	const leavesFocus = useRef(false);
 	const copyableText = Boolean(file && !file.isBinary && !file.truncated);
 	const canCopyContents = isImage || copyableText;
 
@@ -100,7 +120,15 @@ export function FileRowMenu({
 	}
 
 	return (
-		<ContextMenuContent className="w-56">
+		<ContextMenuContent
+			className="w-56"
+			onCloseAutoFocus={(event) => {
+				// Radix gives focus back to the row, which would take it from the field
+				// `Rename…` has just opened.
+				if (leavesFocus.current) event.preventDefault();
+				leavesFocus.current = false;
+			}}
+		>
 			{/* **Hands these to the agent as `@path` mentions** (F20). Acts on the
 			    whole selection when this row is part of one, which is what the
 			    right-click already established — so ctrl-clicking five files and
@@ -171,6 +199,18 @@ export function FileRowMenu({
 				}
 			>
 				<Link /> Copy relative path
+			</ContextMenuItem>
+			<ContextMenuSeparator />
+			{/* One row whatever the selection holds: a name belongs to one file. */}
+			<ContextMenuItem
+				disabled={!onRename}
+				onSelect={() => {
+					leavesFocus.current = true;
+					onRename?.();
+				}}
+			>
+				<Pencil /> Rename…
+				<ContextMenuShortcut>F2</ContextMenuShortcut>
 			</ContextMenuItem>
 		</ContextMenuContent>
 	);

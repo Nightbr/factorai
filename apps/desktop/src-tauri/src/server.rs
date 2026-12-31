@@ -311,6 +311,7 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		"list_dir" => to_value(files::list_dir(arg!("path"), arg!("root"))?)?,
 		"read_file" => to_value(files::read_file(arg!("path"), arg!("maxBytes"))?)?,
 		"write_file" => to_value(files::write_file(arg!("path"), arg!("contents"))?)?,
+		"rename_path" => to_value(files::rename_path(arg!("path"), arg!("newName")).await?)?,
 		"read_image" => to_value(files::read_image(arg!("path"), arg!("maxBytes")).await?)?,
 		"probe_media" => {
 			let path: String = arg!("path");
