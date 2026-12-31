@@ -6,8 +6,9 @@ use serde::Serialize;
 use crate::commands::off_main;
 use crate::error::AppResult;
 use crate::models::{DirListing, FileContents, ImageContents, MediaProbe, PathKind, PdfContents};
+use crate::services::file_ops::{self, TrashOutcome};
 use crate::services::media_server::MediaServer;
-use crate::services::{file_ops, files, reveal};
+use crate::services::{files, reveal};
 use crate::state::AppState;
 
 /// List one directory for the project file tree. `root` is the project root,
@@ -51,6 +52,15 @@ pub fn write_file(path: String, contents: String) -> AppResult<FileContents> {
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn rename_path(path: String, new_name: String) -> AppResult<String> {
 	off_main(move || file_ops::rename_path(&path, &new_name)).await
+}
+
+/// Move files and folders to the OS trash, from the tree (F12, ADR-0126), and
+/// answer with what went and what did not.
+///
+/// For the human only, like [`write_file`] and for the same reason.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn trash_paths(paths: Vec<String>) -> AppResult<TrashOutcome> {
+	off_main(move || file_ops::trash_paths(&paths)).await
 }
 
 /// Read one image as base64 for the viewer (F7). Rejects anything whose magic

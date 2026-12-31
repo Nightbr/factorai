@@ -107,6 +107,23 @@ export function nextActivePath(
 	return remaining[Math.min(at, remaining.length - 1)].path;
 }
 
+/**
+ * `tabs` without those at or under `path`, and what to show then: the first tab
+ * kept after the one in front, or the last, as for a single close.
+ */
+export function withoutTabsUnder(
+	tabs: ViewerTab[],
+	path: string,
+	active: string | null,
+): { tabs: ViewerTab[]; active: string | null } {
+	const goes = (file: string) => isWithin(file, path);
+	const kept = tabs.filter((t) => !goes(t.path));
+	if (active === null || !goes(active)) return { tabs: kept, active };
+	const at = tabs.findIndex((t) => t.path === active);
+	const next = tabs.slice(at + 1).find((t) => !goes(t.path)) ?? kept[kept.length - 1];
+	return { tabs: kept, active: next?.path ?? null };
+}
+
 /** Which checkout the viewer is showing, as the two things that identify one:
  *  the project the route is on, and the checkout that project resolved to. */
 export interface ViewerSubject {
@@ -288,6 +305,9 @@ interface ViewerState {
 	closeTab: (path: string, active: string | null) => string | null;
 	/** Follow a rename, in every checkout's strip. The caller moves `?file=`. */
 	movePaths: (from: string, to: string) => void;
+	/** Close every tab at or under a path that was deleted, in every checkout's
+	 *  strip. `active` is what the URL shows; answers with what it should. */
+	closeUnder: (path: string, active: string | null) => string | null;
 }
 
 type PersistedViewerState = Pick<ViewerState, 'tabsByCheckout' | 'activeByCheckout'>;
@@ -368,6 +388,26 @@ export const useViewerStore = create<ViewerState>()(
 					),
 					focusRequest: s.focusRequest && rebasePath(s.focusRequest, from, to),
 				})),
+
+			closeUnder: (path, active) => {
+				const s = get();
+				const tabsByCheckout: ViewerState['tabsByCheckout'] = {};
+				let { activeByCheckout } = s;
+				for (const [checkout, tabs] of Object.entries(s.tabsByCheckout)) {
+					const left = withoutTabsUnder(tabs, path, activeByCheckout[checkout] ?? null);
+					tabsByCheckout[checkout] = left.tabs;
+					activeByCheckout = nextEntry(activeByCheckout, checkout, left.active);
+				}
+				const shown = withoutTabsUnder(tabsFor(s, s.checkout), path, active).active;
+				set({
+					tabsByCheckout,
+					activeByCheckout,
+					playback: Object.fromEntries(
+						Object.entries(s.playback).filter(([file]) => !isWithin(file, path)),
+					),
+				});
+				return shown;
+			},
 		}),
 		{
 			name: 'factorai.viewer',

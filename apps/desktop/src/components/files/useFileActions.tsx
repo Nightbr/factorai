@@ -1,13 +1,16 @@
 import type { DirEntry } from '@factorai/types';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, type RefObject, useMemo, useRef, useState } from 'react';
+import { actedOn } from '@components/files/actedOn';
+import { ConfirmDelete, type DeleteRequest } from '@components/files/ConfirmDelete';
 import { RenameInUse } from '@components/files/FolderInUse';
 import { useFileViewer } from '@hooks/useFileViewer';
+import { toastFailure } from '@lib/errorToast';
 import { type FolderUse, folderUses } from '@lib/folderUses';
 import { basename, isWithin, parentPath, samePath } from '@lib/paths';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
-import { editedPlaintextUnder, moveDrafts } from '@store/draftStore';
+import { dropDrafts, editedPlaintextUnder, moveDrafts, unsavedUnder } from '@store/draftStore';
 import { usePanelStore } from '@store/panelStore';
 import { useSopsProfileStore } from '@store/sopsProfileStore';
 
@@ -15,6 +18,9 @@ export interface FileActions {
 	/** Rename in place. Answers whether it happened, and rejects with the reason
 	 *  when it was tried and refused. */
 	rename: (entry: DirEntry, newName: string) => Promise<boolean>;
+	/** Move to the trash, after asking: the whole selection when this row is part
+	 *  of one, and never the checkout's own folder. */
+	remove: (entry: DirEntry) => Promise<void>;
 	/** The row to give focus to once it is drawn: a renamed row is a new one, and
 	 *  focus would be left on nothing. */
 	landing: RefObject<string | null>;
@@ -26,6 +32,10 @@ interface AskedRename {
 	answer: (confirmed: boolean) => void;
 }
 
+interface AskedDelete extends DeleteRequest {
+	answer: (confirmed: boolean) => void;
+}
+
 /**
  * What the file tree can do to the files in it (F12, ADR-0126), and the question
  * it asks first.
@@ -33,14 +43,22 @@ interface AskedRename {
  * Called once, by `PanelBody`, and handed to the rows through their context: a
  * row must not hold a query observer or a dialog of its own (PERF-10).
  */
-export function useFileActions(projectRoot: string | null): {
+export function useFileActions(
+	projectRoot: string | null,
+	root: string | null,
+): {
 	actions: FileActions;
 	dialog: ReactNode;
 } {
 	const queryClient = useQueryClient();
-	const { follow } = useFileViewer();
+	const { follow, closeUnder } = useFileViewer();
 	const [asked, setAsked] = useState<AskedRename | null>(null);
 	const landing = useRef<string | null>(null);
+	const [askedDelete, setAskedDelete] = useState<AskedDelete | null>(null);
+	const [deleting, setDeleting] = useState(false);
+	/** The row that has focus once the dialog has gone: the one it was about, or
+	 *  the folder that one was in. */
+	const returnTo = useRef<string | null>(null);
 
 	const actions = useMemo((): FileActions => {
 		async function rename(entry: DirEntry, newName: string): Promise<boolean> {
@@ -52,7 +70,7 @@ export function useFileActions(projectRoot: string | null): {
 				);
 			}
 			if (entry.isDir) {
-				const uses = await usesOf(entry.path, projectRoot, queryClient);
+				const uses = await usesOf([entry.path], projectRoot, queryClient);
 				if (uses.length > 0) {
 					const confirmed = await new Promise<boolean>((answer) =>
 						setAsked({ name: entry.name, uses, answer }),
@@ -79,12 +97,76 @@ export function useFileActions(projectRoot: string | null): {
 			await queryClient.invalidateQueries({ queryKey: queryKeys.dir(parentPath(to)) });
 			return true;
 		}
-		return { rename, landing };
-	}, [follow, projectRoot, queryClient]);
+
+		async function remove(entry: DirEntry): Promise<void> {
+			const paths = actedOn(entry, root);
+			if (paths.length === 0) return;
+			const total = paths.length;
+			const failure =
+				total === 1 ? `Could not delete ${basename(paths[0])}` : 'Could not delete everything';
+			returnTo.current = entry.path;
+			try {
+				// A file on its own has nothing working in it.
+				const file = !entry.isDir && total === 1;
+				const uses = file ? [] : await usesOf(paths, projectRoot, queryClient);
+				const confirmed = await new Promise<boolean>((answer) =>
+					setAskedDelete({ paths, unsaved: unsavedUnder(paths), uses, answer }),
+				);
+				if (!confirmed) return;
+				setDeleting(true);
+				const { trashed, failed } = await cmd.trashPaths(paths);
+				for (const path of trashed) {
+					dropDrafts(path);
+					usePanelStore.getState().dropPaths(path);
+				}
+				closeUnder(trashed);
+				const above = trashed.find((path) => isWithin(entry.path, path));
+				if (above) returnTo.current = parentPath(above);
+				void queryClient.invalidateQueries({ queryKey: ['git-status'] });
+				void queryClient.invalidateQueries({ queryKey: ['git-worktrees'] });
+				await Promise.all(
+					[...new Set(paths.map(parentPath))].map((dir) =>
+						queryClient.invalidateQueries({ queryKey: queryKeys.dir(dir) }),
+					),
+				);
+				for (const path of trashed) forget(queryClient, path);
+				if (failed.length > 0) {
+					const count = total > 1 ? `${failed.length} of ${total} items stayed. ` : '';
+					toastFailure(failure, `${count}${failed[0].reason}`);
+				}
+			} catch (err) {
+				toastFailure(failure, err);
+			} finally {
+				setDeleting(false);
+				setAskedDelete(null);
+			}
+		}
+		return { rename, remove, landing };
+	}, [follow, closeUnder, projectRoot, root, queryClient]);
+
+	/** The dialog has no trigger for Radix to give focus back to. */
+	function landAfterDelete(event: Event) {
+		if (returnTo.current === null) return;
+		event.preventDefault();
+		const at = CSS.escape(returnTo.current);
+		returnTo.current = null;
+		document.querySelector<HTMLElement>(`[data-tree-row="${at}"]`)?.focus();
+	}
 
 	return {
 		actions,
-		dialog: <RenameInUse request={asked} onAnswer={(confirmed) => asked?.answer(confirmed)} />,
+		dialog: (
+			<>
+				<RenameInUse request={asked} onAnswer={(confirmed) => asked?.answer(confirmed)} />
+				<ConfirmDelete
+					request={askedDelete}
+					root={root}
+					deleting={deleting}
+					onAnswer={(confirmed) => askedDelete?.answer(confirmed)}
+					onClosed={landAfterDelete}
+				/>
+			</>
+		),
 	};
 }
 
@@ -103,7 +185,7 @@ function forget(queryClient: QueryClient, path: string): void {
 /** Asked at the moment of the act rather than kept current: a poll can be thirty
  *  seconds behind a worktree an agent has just made. */
 async function usesOf(
-	folder: string,
+	folders: readonly string[],
 	projectRoot: string | null,
 	queryClient: QueryClient,
 ): Promise<FolderUse[]> {
@@ -120,5 +202,5 @@ async function usesOf(
 			}),
 		),
 	);
-	return folderUses(folder, terminals, sessions.flat(), worktrees);
+	return folderUses(folders, terminals, sessions.flat(), worktrees);
 }

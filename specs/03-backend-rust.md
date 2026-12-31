@@ -20,7 +20,7 @@ commands/
   terminal.rs         # terminal_spawn, terminal_write, terminal_resize, terminal_kill, shell_spawn, shell_name
   files.rs            # read_file, write_file, read_image, read_pdf, probe_media,
                       #   list_dir, path_kinds, watch_file, unwatch_file,
-                      #   reveal_in_file_manager, rename_path
+                      #   reveal_in_file_manager, rename_path, trash_paths
   git.rs              # git_status, git_blob, git_graph, git_commit, git_blob_at
                       #   (+ git_worktrees — F21, planned)
   ide.rs              # the IDE bridge's command surface (F20)
@@ -56,7 +56,8 @@ services/
                       #   command layer needs — today, a recorded cwd
   files.rs            # list_dir, read_file, read_image, read_pdf, probe_media,
                       #   path_kinds
-  file_ops.rs         # rename_path: what the tree does to files (ADR-0126)
+  file_ops.rs         # rename_path, trash_paths: what the tree does to files
+                      #   (ADR-0126)
   sops.rs             # what a SOPS-encrypted file looks like, and where the
                       #   `sops` binary is (F27)
   file_watch.rs       # FileWatch — the one watch on the file the viewer has
@@ -537,6 +538,10 @@ write_file(path: String, contents: String) -> FileContents
 // Rename in place, from the tree (F12, ADR-0126). `new_name` is a name, not a
 // path. Answers with the new path. Never replaces: see § `file_ops`.
 rename_path(path: String, new_name: String) -> String
+// Move to the OS trash, from the tree (F12, ADR-0027, ADR-0126). Per path: what
+// went, and what did not with its reason. Never deletes for good by itself: see
+// § `file_ops` for the question Windows asks.
+trash_paths(paths: Vec<String>) -> TrashOutcome
 // Images for the viewer (F7): base64 + a mime sniffed from the magic bytes,
 // never from the extension. Refuses a non-image or an oversized file rather
 // than truncating — half a PNG is a decode error, not a smaller PNG.
@@ -1492,6 +1497,22 @@ off the main thread.
 - Nothing follows the last component, so a symlink is renamed and its target is
   not.
 - Its errors are the shapes of `write_file`: `NotFound`, `permission denied`.
+
+`trash_paths(paths) -> TrashOutcome { trashed, failed: [{ path, reason }] }`:
+
+- One path at a time, and on past a failure, so the caller knows which tabs and
+  edits to let go. A relative path is `InvalidInput` before anything moves.
+- **The disk decides, not the call**: a path is `trashed` when nothing is there
+  afterwards. The tabs and the edits that close are chosen by this answer, and a
+  file an agent removed first is one nobody needs told about.
+- The entry itself is asked about and moved, so a symlink goes and its target
+  stays.
+- On macOS through `NSFileManager`, not the `trash` crate's default. That one asks
+  the Finder through AppleScript and waits for an automation permission. The crate
+  warns that the Finder's "Put Back" can be missing this way on some systems.
+- On Windows the crate lets the system ask about a file the recycle bin cannot
+  take, too big or on a network share. Only a yes there deletes for good.
+- In WSL the trash is the distribution's own.
 
 ### `sops`
 

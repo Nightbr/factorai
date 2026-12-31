@@ -11,21 +11,37 @@ import { AlertTriangle } from 'lucide-react';
 import { useLatched } from '@hooks/useLatched';
 import type { FolderUse } from '@lib/folderUses';
 
+/** What each use loses, by what is about to happen to the folder. */
+const LOSS = {
+	rename: {
+		session: 'and its agent will keep looking for the old path.',
+		worktree: 'and git will lose track of it.',
+	},
+	delete: {
+		session: 'and its agent will be left without a folder.',
+		worktree: 'and any work in it that is not committed goes too.',
+	},
+} as const;
+
+interface FolderUsesProps {
+	uses: readonly FolderUse[];
+	act: keyof typeof LOSS;
+}
+
 /** What uses the folder, and what each of them loses. A list because one folder
  *  can hold several, and the human decides on all of them. */
-function FolderUses({ uses }: { uses: readonly FolderUse[] }) {
+export function FolderUses({ uses, act }: FolderUsesProps) {
 	return (
 		<ul className="flex flex-col gap-1 text-sm" data-testid="folder-uses">
 			{uses.map((use) => (
 				<li key={use.id}>
 					{use.kind === 'session' ? (
 						<>
-							The session <strong>{use.name}</strong> is running in it, and its agent will keep
-							looking for the old path.
+							The session <strong>{use.name}</strong> is running in it, {LOSS[act].session}
 						</>
 					) : (
 						<>
-							It holds the worktree <strong>{use.name}</strong>, and git will lose track of it.
+							It holds the worktree <strong>{use.name}</strong>, {LOSS[act].worktree}
 						</>
 					)}
 				</li>
@@ -54,7 +70,7 @@ export function RenameInUse({ request, onAnswer }: RenameInUseProps) {
 					</DialogTitle>
 					<DialogDescription>This folder is in use.</DialogDescription>
 				</DialogHeader>
-				<FolderUses uses={shown?.uses ?? []} />
+				<FolderUses uses={shown?.uses ?? []} act="rename" />
 				<DialogFooter>
 					<Button variant="outline" onClick={() => onAnswer(false)}>
 						Cancel

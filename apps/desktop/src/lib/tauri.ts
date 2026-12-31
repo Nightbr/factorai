@@ -73,6 +73,7 @@ import type {
 	UpdateCheck,
 	TerminalId,
 	TerminalStatusDto,
+	TrashOutcome,
 	TerminalStatusEvent,
 	UiSnapshot,
 	SidebarOrder,
@@ -90,7 +91,7 @@ import type {
 import { createTerminalDelivery } from './terminalDelivery';
 import { noteCommandFailure } from '@lib/commandFailures';
 import { mockChatQueue } from './mockChatQueue';
-import { basename, isWindowsPath, parentPath, rebasePath } from '@lib/paths';
+import { basename, isWindowsPath, isWithin, parentPath, rebasePath } from '@lib/paths';
 import { desktopPath, distro, windowsHost, wslFolder } from '@lib/wsl';
 import { invoke as tauriInvoke } from '@tauri-apps/api/core';
 import { type Banner, type NotificationTarget, targetOf } from '@lib/notifications';
@@ -238,6 +239,9 @@ export const cmd = {
 	/** Rename a file or a folder in the folder it is in, and answer with its new
 	 *  path (F12, ADR-0126). Rejects a name that is taken, and never replaces. */
 	renamePath: (path: string, newName: string) => invoke<string>('rename_path', { path, newName }),
+	/** Move files and folders to the OS trash (F12, ADR-0027). Resolves with what
+	 *  went and what did not, and never deletes what the trash refuses. */
+	trashPaths: (paths: string[]) => invoke<TrashOutcome>('trash_paths', { paths }),
 	/** Read an image for the viewer (F7). Rejects a file whose magic bytes
 	 *  aren't a displayable format, which is the caller's cue to fall back to
 	 *  the binary card. */
@@ -1104,6 +1108,8 @@ interface TestFixture {
 	/** Make a command reject with this `AppError`, by name. `open` stands for the
 	 *  shell plugin behind `openExternally`, which is not a command. */
 	commandFails?: Record<string, { kind: string; message: string }>;
+	/** Paths the OS trash refuses, and why (F12). */
+	trashRefuses?: Record<string, string>;
 	/** What `webview_crash_notice` answers (F17, ADR-0059). */
 	webviewCrashNotice?: string;
 	/** Make `list_routine_runs` reject, for the Runs tab's error state (F22). */
@@ -1807,6 +1813,19 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			}
 			moveInFixture(path, to);
 			return to as unknown as T;
+		}
+		case 'trash_paths': {
+			const paths = (args?.paths ?? []) as string[];
+			const refuses = (path: string) => fx?.trashRefuses?.[path];
+			const trashed = paths.filter((path) => !refuses(path));
+			trashed.forEach(removeInFixture);
+			return {
+				trashed,
+				failed: paths.flatMap((path) => {
+					const reason = refuses(path);
+					return reason ? [{ path, reason }] : [];
+				}),
+			} as unknown as T;
 		}
 		case 'read_image': {
 			const path = String(args?.path ?? '');
@@ -2541,6 +2560,22 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		default:
 			throw new Error(`mockInvoke: unknown command "${name}"`);
 	}
+}
+
+/** Take a path out of the fixture, and what is under it, as the trash does. */
+function removeInFixture(path: string): void {
+	const fx = testFixture();
+	if (!fx) return;
+	const kept = <V>(map: Record<string, V> | undefined) =>
+		Object.fromEntries(Object.entries(map ?? {}).filter(([at]) => !isWithin(at, path)));
+	fx.files = kept(fx.files);
+	fx.dirListings = Object.fromEntries(
+		Object.entries(kept(fx.dirListings)).map(([dir, listing]) => {
+			const entries = listing.entries.filter((entry) => !isWithin(entry.path, path));
+			const gone = listing.entries.length - entries.length;
+			return [dir, { ...listing, entries, total: listing.total - gone }];
+		}),
+	);
 }
 
 /** Move a path of the fixture, and what is under it, as a rename does on disk. */

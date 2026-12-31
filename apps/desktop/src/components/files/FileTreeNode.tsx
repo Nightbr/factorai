@@ -18,6 +18,7 @@ import { useFileTreeContext } from '@components/files/fileTreeContext';
 import { FileRowMenu } from '@components/files/FileRowMenu';
 import { DECORATION_CLASSES } from '@hooks/useGitDecorations';
 import { reasonOf } from '@lib/errors';
+import { isMacOS } from '@lib/platform';
 import { cmd } from '@lib/tauri';
 import { queryKeys } from '@lib/queryKeys';
 import { expandedFor, usePanelStore } from '@store/panelStore';
@@ -143,9 +144,13 @@ export const FileTreeNode = memo(function FileTreeRow({
 	/** The row's own keys (F12). Not in the keymap, whose actions are the whole
 	 *  window's (F28): these mean something only while a row has focus. */
 	function handleKeyDown(event: ReactKeyboardEvent) {
-		if (event.key === 'F2' && !isRoot) {
+		if (isRoot) return;
+		if (event.key === 'F2') {
 			event.preventDefault();
 			setRenaming(true);
+		} else if (isDeleteKey(event)) {
+			event.preventDefault();
+			void actions.remove(entry);
 		}
 	}
 
@@ -272,6 +277,7 @@ export const FileTreeNode = memo(function FileTreeRow({
 							ref={row}
 							type="button"
 							aria-keyshortcuts={rowShortcuts(isRoot, chatSession !== null)}
+							data-tree-row={entry.path}
 							title={hint}
 							aria-expanded={canExpand ? expanded : undefined}
 							style={{ paddingLeft: depth * INDENT + 6 }}
@@ -334,6 +340,7 @@ export const FileTreeNode = memo(function FileTreeRow({
 					root={root}
 					onOpen={entry.isDir ? undefined : () => openViewer(entry.path)}
 					onRename={isRoot ? undefined : () => setRenaming(true)}
+					onDelete={isRoot ? undefined : () => void actions.remove(entry)}
 					onDone={acknowledge}
 					menuOpen={menuOpen}
 					activeSessionId={activeSessionId}
@@ -376,10 +383,22 @@ function stemLength(name: string): number {
 	return dot > 0 ? dot : name.length;
 }
 
+/** `Cmd+Backspace` on macOS and `Delete` elsewhere, as in each one's file manager.
+ *  No other modifier: `Shift+Delete` means "for good" on two of them. */
+function isDeleteKey(event: ReactKeyboardEvent): boolean {
+	if (event.shiftKey || event.altKey || event.ctrlKey) return false;
+	return isMacOS()
+		? event.metaKey && event.key === 'Backspace'
+		: !event.metaKey && event.key === 'Delete';
+}
+
 /** What a screen reader says the row answers to. `Alt+Enter` attaches it to the
  *  chat, and is set by the trigger around the row, which this one replaces. */
 function rowShortcuts(isRoot: boolean, attachable: boolean): string | undefined {
-	const keys = [...(isRoot ? [] : ['F2']), ...(attachable ? ['Alt+Enter'] : [])];
+	const keys = [
+		...(isRoot ? [] : ['F2', isMacOS() ? 'Meta+Backspace' : 'Delete']),
+		...(attachable ? ['Alt+Enter'] : []),
+	];
 	return keys.length > 0 ? keys.join(' ') : undefined;
 }
 

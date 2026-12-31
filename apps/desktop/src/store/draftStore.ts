@@ -74,3 +74,18 @@ export function moveDrafts(from: string, to: string): void {
 export function editedPlaintextUnder(path: string): string | undefined {
 	return [...useDraftStore.getState().plaintexts].find((file) => isWithin(file, path));
 }
+
+/** The files at or under `paths` with unsaved edits, decrypted ones too. */
+export function unsavedUnder(paths: readonly string[]): string[] {
+	const { drafts, plaintexts } = useDraftStore.getState();
+	return [...new Set([...Object.keys(drafts), ...plaintexts])].filter((file) =>
+		paths.some((path) => isWithin(file, path)),
+	);
+}
+
+/** Forget the unsaved edits of a file or folder that was deleted (F12, F26). */
+export function dropDrafts(path: string): void {
+	useDraftStore.setState((s) => ({
+		drafts: Object.fromEntries(Object.entries(s.drafts).filter(([file]) => !isWithin(file, path))),
+	}));
+}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isWithin, parentPath, rebasePath, relativeToRoot } from './paths';
+import { isWithin, outermost, parentPath, rebasePath, relativeToRoot } from './paths';
 
 describe('relativeToRoot', () => {
 	it('strips the root and its separator, with no leading ./', () => {
@@ -81,5 +81,15 @@ describe('rebasePath', () => {
 
 	it('keeps the separators of a Windows path', () => {
 		expect(rebasePath('C:\\p\\src\\a.ts', 'C:\\p\\src', 'C:\\p\\app')).toBe('C:\\p\\app\\a.ts');
+	});
+});
+
+describe('outermost', () => {
+	it('drops what a folder in the list takes along, whatever the order', () => {
+		expect(outermost(['/p/src/a.ts', '/p/src', '/p/src-old/b.ts', '/p/c.ts'])).toEqual([
+			'/p/src',
+			'/p/src-old/b.ts',
+			'/p/c.ts',
+		]);
 	});
 });

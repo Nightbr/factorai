@@ -10,7 +10,7 @@ export interface FolderUse {
 }
 
 /**
- * What is using `folder`: the running sessions that work in it, and the linked
+ * What is using any of `folders`: the running sessions that work in it, and the linked
  * worktrees it holds.
  *
  * A session counts by where it was started and by where it last was, since an
@@ -18,12 +18,13 @@ export interface FolderUse {
  * use: the tree is rooted in it, so it is never under one of its rows.
  */
 export function folderUses(
-	folder: string,
+	folders: readonly string[],
 	terminals: readonly TerminalStatusDto[],
 	sessions: readonly SessionSummary[],
 	worktrees: readonly GitWorktree[],
 ): FolderUse[] {
-	const inside = (path: string | null | undefined) => Boolean(path && isWithin(path, folder));
+	const inside = (path: string | null | undefined) =>
+		Boolean(path && folders.some((folder) => isWithin(path, folder)));
 	const running = terminals.flatMap((terminal): FolderUse[] => {
 		if (!terminal.sessionId || terminal.status === 'stopped') return [];
 		const session = sessions.find((s) => s.id === terminal.sessionId);

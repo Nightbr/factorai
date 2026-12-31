@@ -15,11 +15,13 @@ import {
 	Pencil,
 	Route,
 	Sparkles,
+	Trash2,
 } from 'lucide-react';
 import { useRef } from 'react';
+import { actedOn } from '@components/files/actedOn';
 import { iconKeyFor } from '@lib/fileIcon';
 import { relativeToRoot } from '@lib/paths';
-import { revealLabel } from '@lib/platform';
+import { isMacOS, revealLabel } from '@lib/platform';
 import { queryKeys } from '@lib/queryKeys';
 import { toastFailure } from '@lib/errorToast';
 import { openOutside, revealFile } from '@lib/openOutside';
@@ -40,6 +42,12 @@ function addLabel(entry: DirEntry, enabled: boolean, inChat: boolean): string {
 	return entry.isDir ? `Add folder to ${target}` : `Add to ${target}`;
 }
 
+/** The number is what the dialog will say. */
+function deleteLabel(entry: DirEntry, root: string): string {
+	const { length } = actedOn(entry, root);
+	return length > 1 ? `Delete ${length} items` : 'Delete';
+}
+
 interface FileRowMenuProps {
 	entry: DirEntry;
 	/** Project root — the base "Copy relative path" measures against. */
@@ -48,6 +56,8 @@ interface FileRowMenuProps {
 	onOpen?: () => void;
 	/** Turn the row's name into a field. Undefined for the checkout's own row. */
 	onRename?: () => void;
+	/** Ask about moving it to the trash. Undefined for the checkout's own row. */
+	onDelete?: () => void;
 	/** An action with nothing else to show for it worked, so the row can: the menu
 	 *  has closed by then. Named for the outcome rather than for copying, since
 	 *  "Add to agent context" reports through it too. One that failed is a toast. */
@@ -81,6 +91,7 @@ export function FileRowMenu({
 	root,
 	onOpen,
 	onRename,
+	onDelete,
 	onDone,
 	menuOpen,
 	activeSessionId,
@@ -211,6 +222,10 @@ export function FileRowMenu({
 			>
 				<Pencil /> Rename…
 				<ContextMenuShortcut>F2</ContextMenuShortcut>
+			</ContextMenuItem>
+			<ContextMenuItem variant="destructive" disabled={!onDelete} onSelect={() => onDelete?.()}>
+				<Trash2 /> {deleteLabel(entry, root)}
+				<ContextMenuShortcut>{isMacOS() ? '⌘⌫' : 'Del'}</ContextMenuShortcut>
 			</ContextMenuItem>
 		</ContextMenuContent>
 	);

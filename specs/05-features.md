@@ -3206,6 +3206,9 @@ project it shows follows the route (`/projects/$id` or
   - **Rename…** — turns the row's name into a field, below. It names one file, so
     it acts on the row you clicked however many are selected. Disabled on the
     root row.
+  - **Delete** — moves it to the trash after asking, below. Last, and in the
+    destructive colour. On a selection it acts on all of it and says how many:
+    `Delete 3 items`. Disabled on the root row.
 
   A copy is acknowledged by a **transient tick on the row**, the pattern the
   viewer's copy-path button already uses: the menu has closed by then, so it
@@ -3240,6 +3243,26 @@ project it shows follows the route (`/projects/$id` or
     in it or has moved into it, or a linked worktree it holds (F21). The dialog
     names each and says what breaks, and `Rename anyway` goes on. Cancel goes back
     to the field.
+- **Deleting is a move to the OS trash, and it always asks** (#284, ADR-0126).
+  `Delete` in the menu, or **Cmd+Backspace** on macOS and **Delete** elsewhere
+  while the row has focus.
+  - One dialog, whatever was picked: the name, or the count and the first five
+    names, relative to the root; that it goes to the trash and can be restored from
+    there; **which files have unsaved edits**, decrypted ones too (F27), since the
+    trash does not hold those; and what a folder in use loses, as for a rename.
+  - A selection is reduced first. The root row is left out of it, and a folder
+    takes what is selected inside it along, so it is one item.
+  - **Nothing outside the checkout on screen is ever in it.** The selection is
+    dropped when the tree shows another checkout or project.
+  - A symlink goes itself, and its target stays.
+  - **Then what was open on it closes**: its tabs in every checkout, with the next
+    tab shown as for a single close, and its unsaved edits are dropped. Focus goes
+    to the folder the row was in.
+  - **A trash that refuses is a failure, never a permanent delete** (ADR-0027). The
+    rest of a selection still goes. What stayed keeps its tabs and its edits, and
+    a toast gives the reason and how many stayed. Windows asks its own question
+    about a file its recycle bin cannot take, and a yes there deletes for good.
+  - There is no undo here: the trash is the way back.
 - **The row's keys work while a row has focus**, and the menu shows them. They
   are not in the keymap (F28), whose actions are the whole window's. A click on a
   file gives focus to the viewer (ADR-0048), so after one they need the row to
@@ -3261,7 +3284,7 @@ project it shows follows the route (`/projects/$id` or
 
 **Backend.** `list_dir(path, root?)` — see specs/03-backend-rust.md
 § `files` for the sorting, `.git` exclusion, entry cap and symlink rules.
-`rename_path(path, newName)` — § `file_ops`.
+`rename_path(path, newName)` and `trash_paths(paths)` — § `file_ops`.
 
 **State.** `panelStore` (zustand). `open`, `width` and the tab persist to
 localStorage; expanded paths are per-project and deliberately **not**
@@ -7197,8 +7220,9 @@ takes its source as a prop, so this is what to pass, not a feature to build.
 
 ### What this does not do
 
-Changing which files there are is the **file tree's** (F12, ADR-0126): it renames
-them there, and an unsaved buffer goes with its file. F9's "Create CLAUDE.md"
+Changing which files there are is the **file tree's** (F12, ADR-0126). It renames
+them, and an unsaved buffer goes with its file. It deletes them, and the buffer is
+dropped, after a dialog that names it. F9's "Create CLAUDE.md"
 stub button stays where it is — one button writing one known path is not file
 management.
 

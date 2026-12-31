@@ -11,13 +11,13 @@ const worktree = (over: Partial<GitWorktree>) =>
 
 describe('folderUses', () => {
 	it('names a running session that was started in the folder, or below it', () => {
-		const uses = folderUses('/p/app', [terminal({ cwd: '/p/app/src' })], [session({})], []);
+		const uses = folderUses(['/p/app'], [terminal({ cwd: '/p/app/src' })], [session({})], []);
 		expect(uses).toMatchObject([{ kind: 'session', name: 'Fix the parser' }]);
 	});
 
 	it('names a session that moved into the folder after its start', () => {
 		const moved = session({ lastCwd: '/p/app' });
-		expect(folderUses('/p/app', [terminal({})], [moved], [])).toHaveLength(1);
+		expect(folderUses(['/p/app'], [terminal({})], [moved], [])).toHaveLength(1);
 	});
 
 	it('leaves out a session beside the folder, one that stopped, and a shell', () => {
@@ -26,17 +26,17 @@ describe('folderUses', () => {
 			terminal({ cwd: '/p/app', status: 'stopped' }),
 			terminal({ cwd: '/p/app', sessionId: null }),
 		];
-		expect(folderUses('/p/app', terminals, [session({})], [])).toEqual([]);
+		expect(folderUses(['/p/app'], terminals, [session({})], [])).toEqual([]);
 	});
 
 	it('still names a session the index has not seen', () => {
-		const uses = folderUses('/p/app', [terminal({ cwd: '/p/app' })], [], []);
+		const uses = folderUses(['/p/app'], [terminal({ cwd: '/p/app' })], [], []);
 		expect(uses).toMatchObject([{ kind: 'session', name: 'New session' }]);
 	});
 
 	it('tells two sessions with one title apart', () => {
 		const terminals = ['pty-1', 'pty-2'].map((id) => terminal({ id, cwd: '/p/app' }));
-		const uses = folderUses('/p/app', terminals, [], []);
+		const uses = folderUses(['/p/app'], terminals, [], []);
 		expect(new Set(uses.map((use) => use.id)).size).toBe(2);
 	});
 
@@ -47,6 +47,8 @@ describe('folderUses', () => {
 			worktree({ path: '/p/wt/gone', exists: false }),
 			worktree({ path: '/elsewhere/y', name: 'y' }),
 		];
-		expect(folderUses('/p/wt', [], [], worktrees)).toMatchObject([{ kind: 'worktree', name: 'x' }]);
+		expect(folderUses(['/p/wt'], [], [], worktrees)).toMatchObject([
+			{ kind: 'worktree', name: 'x' },
+		]);
 	});
 });
