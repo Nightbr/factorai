@@ -1152,10 +1152,9 @@ impl TerminalManager {
 	/// message to the running TUI and exits; a failure is the CLI's own words.
 	fn codex_queue(&self, handle: &TerminalHandle, thread: &str, message: &str) -> AppResult<()> {
 		let mut cmd = self.one_shot(codex_desc(), &handle.store_dir)?;
-		cmd.args(codex::queue_argv(thread, message))
-			.current_dir(&handle.cwd)
-			.stdin(std::process::Stdio::null());
-		let out = cmd.output().map_err(|e| AppError::Process(format!("codex queue: {e}")))?;
+		cmd.args(codex::queue_argv(thread, message)).current_dir(&handle.cwd);
+		let out = super::child_output::output(&mut cmd)
+			.map_err(|e| AppError::Process(format!("codex queue: {e}")))?;
 		if !out.status.success() {
 			let err = String::from_utf8_lossy(&out.stderr);
 			let line = err.lines().rev().find(|l| !l.trim().is_empty()).unwrap_or("").trim();

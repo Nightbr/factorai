@@ -16,14 +16,13 @@
 //! credentials are whatever the child process inherits, and factorai never
 //! looks at any of it.
 
-use std::io::Write;
 use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::process::Command;
 use std::sync::OnceLock;
 
 use crate::error::{AppError, AppResult};
 use crate::models::{FileContents, SopsAwsContext, SopsStatus};
-use crate::services::{aws_config, shell_path};
+use crate::services::{aws_config, child_output, shell_path};
 
 /// The oldest `sops` this feature can drive.
 ///
@@ -86,16 +85,13 @@ fn is_executable(path: &std::path::Path) -> bool {
 /// cannot see (PRODUCT.md — no telemetry, and nothing phones home).
 fn version_of(binary: &std::path::Path) -> Option<String> {
 	let mut cmd = Command::new(binary);
-	cmd.args(["--version", "--disable-version-check"])
-		.stdin(Stdio::null())
-		.stdout(Stdio::piped())
-		.stderr(Stdio::null());
+	cmd.args(["--version", "--disable-version-check"]);
 	// The same environment every other child gets: under an AppImage ours
 	// carries a `LD_LIBRARY_PATH` into a squashfs mount, and a Go binary that
 	// picks up our libraries is a failure that looks like a missing install.
 	crate::services::child_env::changes_for_current_env().apply_to_command(&mut cmd);
 
-	let out = cmd.output().ok()?;
+	let out = child_output::output(&mut cmd).ok()?;
 	if !out.status.success() {
 		return None;
 	}
@@ -146,12 +142,11 @@ pub fn decrypt(path: &str, aws_profile: Option<&str>) -> AppResult<String> {
 	// `decrypt` as a subcommand rather than `-d`: it is the spelling 3.9
 	// introduced and the one `MIN_VERSION` guarantees, and it leaves no room
 	// for a path that starts with a dash to be read as a flag.
-	cmd.arg("decrypt").arg(path).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+	cmd.arg("decrypt").arg(path);
 	crate::services::child_env::changes_for_current_env().apply_to_command(&mut cmd);
 	set_aws_profile(&mut cmd, aws_profile);
 
-	let out = cmd
-		.output()
+	let out = child_output::output_in_memory(cmd, b"")
 		.map_err(|e| AppError::Process(format!("could not run {}: {e}", binary.display())))?;
 
 	if !out.status.success() {
@@ -217,23 +212,11 @@ pub fn encrypt(path: &str, plaintext: &str, aws_profile: Option<&str>) -> AppRes
 	// command line is `/dev/stdin`, which tells it nothing. The original path
 	// tells it exactly what the file it is replacing was.
 	cmd.arg("--filename-override").arg(path).arg("/dev/stdin");
-	cmd.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
 	crate::services::child_env::changes_for_current_env().apply_to_command(&mut cmd);
 	set_aws_profile(&mut cmd, aws_profile);
 
-	let mut child = cmd
-		.spawn()
+	let out = child_output::output_in_memory(cmd, plaintext.as_bytes())
 		.map_err(|e| AppError::Process(format!("could not run {}: {e}", binary.display())))?;
-	{
-		let stdin =
-			child.stdin.as_mut().ok_or_else(|| AppError::Process("sops took no stdin".into()))?;
-		stdin
-			.write_all(plaintext.as_bytes())
-			.map_err(|e| AppError::Process(format!("could not send the plaintext to sops: {e}")))?;
-	}
-	let out = child
-		.wait_with_output()
-		.map_err(|e| AppError::Process(format!("sops did not finish: {e}")))?;
 
 	if !out.status.success() {
 		return Err(failure(

@@ -45,15 +45,16 @@
 //! whole; see [`super::child_env`], which is where this gets applied.
 
 use std::ffi::{OsStr, OsString};
-use std::io::Read;
 use std::os::unix::ffi::OsStringExt;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{mpsc, OnceLock};
-use std::time::Duration;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use tracing::{info, warn};
+
+use crate::services::child_output;
 
 /// Markers around the answer, so the shell's own chatter can be discarded.
 const START: &str = "__FACTORAI_PATH_START__";
@@ -159,43 +160,38 @@ fn shell_basename(shell: &Path) -> String {
 /// thing to the caller.
 fn path_from_shell(shell: &Path, timeout: Duration) -> Option<OsString> {
 	let script = format!("printf '%s' \"{START}${{PATH}}{END}\"");
+	let stdout = child_output::file().ok()?;
 	let mut child = Command::new(shell)
 		.arg("-ilc")
 		.arg(&script)
 		.stdin(Stdio::null())
-		.stdout(Stdio::piped())
+		.stdout(stdout.try_clone().ok()?)
 		// The noise is the reason for the sentinels; it is not worth reading.
 		.stderr(Stdio::null())
 		.spawn()
 		.map_err(|e| warn!(shell = %shell.display(), error = %e, "could not run the login shell"))
 		.ok()?;
 
-	// Reading on this thread would be the hang the timeout exists to prevent, so
-	// stdout is drained on its own. The thread is deliberately never joined: a
-	// backgrounded grandchild can hold the write end open after the shell itself
-	// is gone, and waiting for that is the same deadlock in a different place.
-	let mut stdout = child.stdout.take()?;
-	let (tx, rx) = mpsc::channel();
-	std::thread::spawn(move || {
-		let mut buf = Vec::new();
-		let _ = stdout.read_to_end(&mut buf);
-		let _ = tx.send(buf);
-	});
-
-	let received = rx.recv_timeout(timeout);
-	// Unconditionally, and before looking at the result: on the happy path the
-	// shell has already exited and this is a no-op that reaps it, and on the
-	// timeout it is the only thing that stops a stuck interactive shell living
-	// as long as the app does.
+	// The shell, and not the end of its output: a program that an rc file started can
+	// hold that open long after the shell is gone.
+	let deadline = Instant::now() + timeout;
+	let answered = loop {
+		match child.try_wait() {
+			Ok(Some(_)) => break true,
+			Ok(None) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(10)),
+			Ok(None) | Err(_) => break false,
+		}
+	};
+	// The only thing that stops a stuck interactive shell living as long as the app
+	// does. One that has exited is reaped already, and this does nothing.
 	let _ = child.kill();
 	let _ = child.wait();
 
-	let out = received
-		.map_err(
-			|_| warn!(shell = %shell.display(), ?timeout, "the login shell did not answer in time"),
-		)
-		.ok()?;
-	extract(&out)
+	if !answered {
+		warn!(shell = %shell.display(), ?timeout, "the login shell did not answer in time");
+		return None;
+	}
+	extract(&child_output::bytes(stdout).ok()?)
 }
 
 /// The bytes between the sentinels, sanitised. Bytes, not `str`: a `PATH` is
@@ -265,6 +261,19 @@ mod tests {
 		assert_eq!(
 			path_from_shell(&shell, Duration::from_secs(5)),
 			Some(OsString::from("/opt/homebrew/bin:/usr/bin:/bin"))
+		);
+	}
+
+	#[test]
+	fn the_path_is_read_while_a_program_the_shell_left_running_holds_the_output_open() {
+		let tmp = tempfile::TempDir::new().unwrap();
+		let shell = fake_shell(
+			tmp.path(),
+			"printf '%s' '__FACTORAI_PATH_START__/usr/bin:/bin__FACTORAI_PATH_END__'; sleep 6 & exit 0",
+		);
+		assert_eq!(
+			path_from_shell(&shell, Duration::from_secs(3)),
+			Some(OsString::from("/usr/bin:/bin"))
 		);
 	}
 

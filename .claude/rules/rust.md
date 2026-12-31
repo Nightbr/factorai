@@ -37,6 +37,11 @@ paths:
   not under `pnpm dev`" is almost always a stripped env — compare
   `/proc/<pid>/environ` against your shell before blaming the app.
   `env | grep -c .mount_` should print `0`.
+- What a child prints is read through `services/child_output`, never with
+  `Command::output()` or `wait_with_output()`: on macOS another child can hold the
+  pipe open, and the read waits for it (`specs/03-backend-rust.md` § "What a child
+  prints", which names the exceptions). A secret goes through `output_in_memory`,
+  not a file.
 - **`cargo test` runs `tests/*.rs`; a filtered run does not.** `--lib`, `-p`, or
   a name filter runs only the in-crate unit tests and omits the integration
   targets while still printing `ok`, so the gate is the plain command. Triage a

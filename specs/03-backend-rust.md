@@ -73,6 +73,7 @@ services/
                       #   file selected — `open -R` / FileManager1 (ADR-0033)
   child_env.rs        # the env diff a spawned child gets — PATH, the AppImage
                       #   strip, and CLAUDE_CODE_CHILD_SESSION
+  child_output.rs     # read what a program we start prints, whoever else holds the pipe
   shell_path.rs       # ask the login shell what the user's PATH really is
   claude_cli.rs       # find_claude_binary + the version probe
   settings.rs         # the settings table, behind the commands
@@ -944,10 +945,10 @@ machines rather than in principle:
 - **Sentinels, not raw stdout.** An interactive shell talks — MOTD,
   powerlevel10k's instant prompt, `direnv`, version-manager banners.
 - **Stdin from `/dev/null`, and a 5s timeout**, because an interactive shell may
-  block waiting to be typed at. Stdout is drained on its own thread (reading on
-  the waiting thread would be the hang the timeout exists to prevent) and the
-  child is killed unconditionally afterwards, which reaps it on the happy path
-  and is the only thing that stops a stuck shell outliving the app on the other.
+  block waiting to be typed at. The wait is for the shell and not for the end of
+  its output, which a program started from an rc file can hold open for good
+  (§ "What a child prints"). The child is killed afterwards in every case, the only
+  thing that stops a stuck shell outliving the app.
 - **`$SHELL`, not an assumption of zsh.** `/bin/zsh` is only the guess for when
   `$SHELL` is unset, and no further shells are tried after it: a `$SHELL` that
   cannot be run is pathological, and the fallback floor is a better answer than
@@ -1184,6 +1185,34 @@ session's transcript when the agent enters one of its own worktrees
 directory it left; probing only those read a messaged session as unmessaged,
 and `+` kept reopening it until a restart.
 
+### What a child prints
+
+`services/child_output.rs`. **What a program we start prints is not read to the end
+of a standard pipe**, so not with `Command::output()` or `wait_with_output()`. A
+pipe ends when the last program that holds it is gone, and that can be another one
+than ours: one that ours started and left running, or, on macOS, any program
+started at the same moment. macOS has no way to make a pipe that other children do
+not inherit; the standard library makes it and then closes it to them, and a program
+started in between keeps it. The answer then waited for that program, or was
+dropped at a deadline.
+
+- **`output`, and `file` for a caller with its own deadline**: temporary files that
+  remove themselves, read once the program has exited. For `gh` and `glab`, a CLI's
+  `--version`, the lookups of a binary, the login shell's `PATH`, `codex queue` and
+  `lsof`.
+- **`output_in_memory`**, for `sops`: pipes both ways, so that no secret is on the
+  disk (ADR-0045). On macOS each one is made as a named pipe, which opening closes
+  to other children in the same step, and its name is removed before it is used.
+  This also covers the input: another program that held it open would keep `sops`
+  waiting for the end of the plaintext.
+- **Dictation** keeps its own pipes, since what somebody said does not belong in a
+  file either. Neither side waits for the end of one: the recording starts with its
+  length, the answer is one line, and a child that ended without one is a crash
+  (ADR-0105).
+
+A program that stays and talks over its pipes line by line does not need this. Nor
+does `list_wsl_hosts`, which runs on Windows only and has a deadline.
+
 ### `find_claude_binary()` — three-tier discovery
 
 *Generalised 2026-09-22 (F30 § "Spawn"): `find_agent_binary(descriptor,
@@ -1234,7 +1263,7 @@ $HOME/.nvm/versions/node/*/bin/claude   # glob, sorted, deepest version first
 ```
 
 After resolution, validate by running `claude --version` with a 2s
-timeout. What it prints goes to a temporary file, for the reason in § `forge`.
+timeout.
 
 **Nothing is cached, and that plan is dropped.** This section used to describe
 writing `claude.binary`, `claude.version` and `claude.resolved` back to the
@@ -1610,7 +1639,7 @@ this answers exactly.
 guarantees, and it leaves no room for a path to be read as a flag. The child
 inherits the user's environment, because that is where every key lives; the
 plaintext is a `String` from stdout to the bridge, so nothing on disk holds it
-at any point. Non-UTF-8 output is refused rather than read lossily — a
+at any point (§ "What a child prints"). Non-UTF-8 output is refused rather than read lossily — a
 `binary`-format file can hold anything, and U+FFFD where a byte was would
 re-encrypt to a different file.
 
@@ -1888,11 +1917,7 @@ stores no credential.
   agents' three tiers keyed by name. The override is `SettingKey::GhBinaryPath`
   (`github.binary`), read through `settings::gh_binary_override`.
 - **Every spawn has a deadline**: 15 seconds for `gh auth status`, 20 for
-  `gh pr list`. Its output goes to two temporary files that remove themselves,
-  read once it has exited (`services/child_output.rs`). Not to pipes: on macOS a
-  program started at the same moment can inherit one and hold it open, and the
-  answer then waited for that program and was lost. `gh` runs with
-  `GH_PROMPT_DISABLED`, `GH_NO_UPDATE_NOTIFIER`,
+  `gh pr list`. `gh` runs with `GH_PROMPT_DISABLED`, `GH_NO_UPDATE_NOTIFIER`,
   `GH_NO_EXTENSION_UPDATE_NOTIFIER` and `NO_COLOR` set, after
   `child_env::changes_for_current_env()`.
 - **`gh auth status --json hosts`** gives the hosts. An older `gh` without
