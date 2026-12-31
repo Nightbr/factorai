@@ -9,7 +9,7 @@ use std::process::Stdio;
 
 use anyhow::{ensure, Context};
 use serde::{Deserialize, Serialize};
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::io::{AsyncBufReadExt as _, AsyncRead, AsyncWriteExt as _, BufReader};
 use tokio::process::{Child, Command};
 use transcribe_cpp::{Model, RunOptions};
 
@@ -56,8 +56,8 @@ impl Transcriber {
 			stdin.write_all(&input).await.map_err(|_| stopped())?;
 		}
 		let mut output = Vec::new();
-		if let Some(mut stdout) = self.0.stdout.take() {
-			stdout.read_to_end(&mut output).await.map_err(|_| stopped())?;
+		if let Some(stdout) = self.0.stdout.take() {
+			output = answer_line(stdout).await.map_err(|_| stopped())?;
 		}
 		let _ = self.0.wait().await;
 		match serde_json::from_slice(&output) {
@@ -66,6 +66,15 @@ impl Transcriber {
 			Err(_) => Err(stopped()),
 		}
 	}
+}
+
+/// The answer is one line, and not all until the pipe ends: another program can hold
+/// it open after the child is gone (03-backend § "What a child prints"). What was said
+/// does not go to a file, as other output does.
+async fn answer_line(stdout: impl AsyncRead + Unpin) -> std::io::Result<Vec<u8>> {
+	let mut line = Vec::new();
+	BufReader::new(stdout).read_until(b'\n', &mut line).await?;
+	Ok(line)
 }
 
 /// The child's side. True when this process was started as one, and is done.
@@ -80,7 +89,8 @@ pub fn ran_as_child() -> bool {
 		Ok(text) => Answer::Text(text),
 		Err(e) => Answer::Error(format!("{e:#}")),
 	};
-	if let Ok(json) = serde_json::to_vec(&answer) {
+	if let Ok(mut json) = serde_json::to_vec(&answer) {
+		json.push(b'\n');
 		let _ = std::io::stdout().write_all(&json);
 	}
 	true
@@ -135,6 +145,17 @@ mod tests {
 		assert_eq!(read_samples(&mut wire.as_slice()).expect("whole"), [0.25, -1.0]);
 		assert!(read_samples(&mut &wire[..8]).is_err());
 		assert!(read_samples(&mut [].as_slice()).is_err());
+	}
+
+	#[tokio::test]
+	async fn an_answer_is_read_while_another_program_holds_the_pipe_open() {
+		let (mut child, parent) = tokio::io::duplex(64);
+		child.write_all(b"{\"text\":\"two words\"}\n").await.expect("write");
+		let line = tokio::time::timeout(std::time::Duration::from_secs(5), answer_line(parent))
+			.await
+			.expect("it waits for the end of the pipe")
+			.expect("read");
+		assert_eq!(line, b"{\"text\":\"two words\"}\n");
 	}
 
 	#[test]

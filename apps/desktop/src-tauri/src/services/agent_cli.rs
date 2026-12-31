@@ -165,7 +165,9 @@ fn user_shell_candidates() -> Vec<PathBuf> {
 
 #[cfg(unix)]
 fn ask_shell(shell: &Path, name: &str) -> Option<PathBuf> {
-	let output = Command::new(shell).arg("-lc").arg(format!("command -v {name}")).output().ok()?;
+	let output =
+		child_output::output(Command::new(shell).arg("-lc").arg(format!("command -v {name}")))
+			.ok()?;
 	if !output.status.success() {
 		return None;
 	}
@@ -175,7 +177,7 @@ fn ask_shell(shell: &Path, name: &str) -> Option<PathBuf> {
 
 #[cfg(unix)]
 fn run_lookup(cmd: &str, args: &[&str]) -> Option<PathBuf> {
-	let output = Command::new(cmd).args(args).output().ok()?;
+	let output = child_output::output(Command::new(cmd).args(args)).ok()?;
 	if !output.status.success() {
 		return None;
 	}
@@ -370,6 +372,18 @@ mod tests {
 		let dir = tempfile::tempdir().unwrap();
 		let bin = fake_claude(dir.path(), "echo '1.2.3'; sleep 5 & exit 0");
 		assert_eq!(version_for(&bin), Some("1.2.3".to_string()));
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_lookup_does_not_wait_for_another_program_that_holds_its_output_open() {
+		let dir = tempfile::tempdir().unwrap();
+		let shell = fake_claude(dir.path(), "echo /bin/ls; sleep 6 & exit 0");
+		let found = Some(PathBuf::from("/bin/ls"));
+		let started = Instant::now();
+		assert_eq!(ask_shell(&shell, "ls"), found);
+		assert_eq!(run_lookup(&shell.to_string_lossy(), &["ls"]), found);
+		assert!(started.elapsed() < Duration::from_secs(5), "waited for the other program");
 	}
 
 	#[cfg(unix)]

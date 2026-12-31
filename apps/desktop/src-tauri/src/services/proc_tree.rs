@@ -495,8 +495,10 @@ mod mac {
 	use std::ffi::CStr;
 	use std::mem::size_of;
 	use std::ops::RangeInclusive;
-	use std::process::{Command, Stdio};
+	use std::process::Command;
 	use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+	use crate::services::child_output;
 
 	/// A [`ProcSource`] over libproc and `sysctl`, with `lsof` for sockets.
 	///
@@ -588,20 +590,16 @@ mod mac {
 			if unsafe { libc::getsid(pid as libc::pid_t) } != pid as libc::pid_t {
 				return None;
 			}
-			Command::new("/usr/sbin/lsof")
-				.args(["-nP", "-b", "-w", "-a", "-p", &pid.to_string(), "-d", "1,2", "-Fn0"])
-				.stdin(Stdio::null())
-				.stderr(Stdio::null())
-				.output()
-				.ok()
-				.and_then(|out| {
-					out.stdout.split(|b| *b == 0).find_map(|field| {
-						field.strip_prefix(b"n").and_then(|name| {
-							use std::os::unix::ffi::OsStrExt;
-							task_from_path(Path::new(std::ffi::OsStr::from_bytes(name)))
-						})
+			let pid = pid.to_string();
+			let args = ["-nP", "-b", "-w", "-a", "-p", &pid, "-d", "1,2", "-Fn0"];
+			child_output::output(Command::new("/usr/sbin/lsof").args(args)).ok().and_then(|out| {
+				out.stdout.split(|b| *b == 0).find_map(|field| {
+					field.strip_prefix(b"n").and_then(|name| {
+						use std::os::unix::ffi::OsStrExt;
+						task_from_path(Path::new(std::ffi::OsStr::from_bytes(name)))
 					})
 				})
+			})
 		}
 
 		fn age(&self, pid: u32) -> Option<Duration> {
@@ -632,11 +630,8 @@ mod mac {
 			let list = pids.iter().map(u32::to_string).collect::<Vec<_>>().join(",");
 			// `-a` ANDs the selections; `-b` and `-w` keep `lsof` from blocking
 			// on, and warning about, a network mount it would otherwise stat.
-			Command::new("/usr/sbin/lsof")
-				.args(["-nP", "-b", "-w", "-a", "-p", &list, "-iTCP", "-sTCP:LISTEN", "-Fn"])
-				.stdin(Stdio::null())
-				.stderr(Stdio::null())
-				.output()
+			let args = ["-nP", "-b", "-w", "-a", "-p", &list, "-iTCP", "-sTCP:LISTEN", "-Fn"];
+			child_output::output(Command::new("/usr/sbin/lsof").args(args))
 				.map(|out| parse_lsof_ports(&String::from_utf8_lossy(&out.stdout)))
 				.unwrap_or_default()
 		}
