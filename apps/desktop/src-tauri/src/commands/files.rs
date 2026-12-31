@@ -63,6 +63,15 @@ pub async fn create_path(parent: String, name: String, is_dir: bool) -> AppResul
 	off_main(move || file_ops::create_path(&parent, &name, is_dir)).await
 }
 
+/// Copy a file or folder beside itself, from the tree (F12, ADR-0126), and answer
+/// with the copy's path.
+///
+/// For the human only, like [`write_file`] and for the same reason.
+#[cfg_attr(feature = "desktop", tauri::command)]
+pub async fn duplicate_path(path: String) -> AppResult<String> {
+	off_main(move || file_ops::duplicate_path(&path)).await
+}
+
 /// Move files and folders to the OS trash, from the tree (F12, ADR-0126), and
 /// answer with what went and what did not.
 ///

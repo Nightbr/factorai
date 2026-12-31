@@ -306,6 +306,7 @@ export const FileTreeNode = memo(function FileTreeRow({
 					root={root}
 					onOpen={entry.isDir ? undefined : () => openViewer(entry.path)}
 					onNew={entry.isDir && !canExpand ? undefined : (kind) => actions.startNew(entry, kind)}
+					onDuplicate={isRoot ? undefined : () => void actions.duplicate(entry)}
 					onRename={isRoot ? undefined : () => setRenaming(true)}
 					onDelete={isRoot ? undefined : () => void actions.remove(entry)}
 					onDone={acknowledge}

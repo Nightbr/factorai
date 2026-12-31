@@ -3207,6 +3207,8 @@ project it shows follows the route (`/projects/$id` or
     the folder that was clicked, or beside the file. The root row has them.
     Disabled on a folder that links out of the project, which the tree does not
     show the inside of.
+  - **Duplicate** — copies it beside itself, below. On a selection it acts on all
+    of it and says how many. Disabled on the root row.
   - **Rename…** — turns the row's name into a field, below. It names one file, so
     it acts on the row you clicked however many are selected. Disabled on the
     root row.
@@ -3261,6 +3263,18 @@ project it shows follows the route (`/projects/$id` or
   - Unsaved edits left by a file of that name that has gone are kept, since they
     are the only copy. F26's banner says that the file on disk is another.
   - One name, not a path: `a/b/c.ts` does not make the folders on the way.
+- **A copy is named after the original** (#286, ADR-0126): `notes copy.md`, then
+  `notes copy 2.md`, up to the first free one. The mark goes before the extension; a
+  folder has none, whatever dots are in its name, and nor does a link to one.
+  - It is what is on disk. Unsaved edits stay with the original (F26).
+  - A folder is copied with everything in it, permission bits are kept, and a
+    symlink is copied as one.
+  - It gets its name once it is whole. While a large one is being made, the folder
+    it is built in, `.factorai-copy-…`, can show in the tree, dimmed like anything
+    git ignores. One that fails leaves nothing behind, and a toast says why; the
+    others of a selection still go on. Quitting in the middle leaves that folder.
+  - The copies are selected, and the first has focus. Not when the selection was
+    changed meanwhile, or another checkout is on screen.
 - **Deleting is a move to the OS trash, and it always asks** (#284, ADR-0126).
   `Delete` in the menu, or **Cmd+Backspace** on macOS and **Delete** elsewhere
   while the row has focus.
@@ -3302,8 +3316,8 @@ project it shows follows the route (`/projects/$id` or
 
 **Backend.** `list_dir(path, root?)` — see specs/03-backend-rust.md
 § `files` for the sorting, `.git` exclusion, entry cap and symlink rules.
-`rename_path(path, newName)`, `create_path(parent, name, isDir)` and
-`trash_paths(paths)` — § `file_ops`.
+`rename_path(path, newName)`, `create_path(parent, name, isDir)`,
+`duplicate_path(path)` and `trash_paths(paths)` — § `file_ops`.
 
 **State.** `panelStore` (zustand). `open`, `width` and the tab persist to
 localStorage; expanded paths are per-project and deliberately **not**

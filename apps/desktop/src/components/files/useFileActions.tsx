@@ -25,8 +25,9 @@ export interface FileActions {
 	stopNew: (creating: NewEntry) => void;
 	/** Answers true, or rejects with why the name was refused. */
 	create: (creating: NewEntry, name: string) => Promise<boolean>;
-	/** Move to the trash, after asking: the whole selection when this row is part
-	 *  of one, and never the checkout's own folder. */
+	/** Copy each thing this row stands for beside itself (`actedOn`). */
+	duplicate: (entry: DirEntry) => Promise<void>;
+	/** Move what this row stands for to the trash, after asking (`actedOn`). */
 	remove: (entry: DirEntry) => Promise<void>;
 	/** The row to give focus to once it is drawn: a renamed row is a new one, and
 	 *  focus would be left on nothing. */
@@ -100,12 +101,50 @@ export function useFileActions(
 			useSopsProfileStore.getState().movePaths(entry.path, to);
 			usePanelStore.getState().movePaths(entry.path, to);
 			follow(entry.path, to);
-			void queryClient.invalidateQueries({ queryKey: ['git-status'] });
-			void queryClient.invalidateQueries({ queryKey: ['git-worktrees'] });
 			// Waited for, so that the field gives way to the new name and not to a
 			// frame of the old one.
-			await queryClient.invalidateQueries({ queryKey: queryKeys.dir(parentPath(to)) });
+			await reread(queryClient, [parentPath(to)]);
 			return true;
+		}
+
+		async function duplicate(entry: DirEntry): Promise<void> {
+			const paths = actedOn(entry, root);
+			const { selectedPaths } = usePanelStore.getState();
+			const copies: string[] = [];
+			const failures: unknown[] = [];
+			for (const path of paths) {
+				try {
+					copies.push(await cmd.duplicatePath(path));
+				} catch (err) {
+					failures.push(err);
+				}
+			}
+			await land(entry, copies, selectedPaths);
+			if (failures.length > 0) {
+				const what =
+					paths.length === 1 ? basename(paths[0]) : `${failures.length} of ${paths.length} items`;
+				toastFailure(`Could not duplicate ${what}`, failures[0]);
+			}
+		}
+
+		/** Show the copies an action on `entry` made: selected, the first with focus.
+		 *
+		 *  A copy can take a while, and what was selected since is not taken away.
+		 *  `before` is the selection the action started with, and showing another
+		 *  checkout replaces it too. */
+		async function land(entry: DirEntry, copies: string[], before: ReadonlySet<string>) {
+			if (copies.length === 0) {
+				if (document.activeElement === document.body) focusRow(entry.path);
+				return;
+			}
+			const undisturbed = () => usePanelStore.getState().selectedPaths === before;
+			for (const copy of copies) forget(queryClient, copy);
+			if (undisturbed()) landing.current = copies[0];
+			await reread(queryClient, copies.map(parentPath));
+			if (landing.current === copies[0] && !isListed(queryClient, copies[0])) {
+				landing.current = null;
+			}
+			if (undisturbed()) usePanelStore.getState().selectRange(copies);
 		}
 
 		async function remove(entry: DirEntry): Promise<void> {
@@ -132,13 +171,7 @@ export function useFileActions(
 				closeUnder(trashed);
 				const above = trashed.find((path) => isWithin(entry.path, path));
 				if (above) returnTo.current = parentPath(above);
-				void queryClient.invalidateQueries({ queryKey: ['git-status'] });
-				void queryClient.invalidateQueries({ queryKey: ['git-worktrees'] });
-				await Promise.all(
-					[...new Set(paths.map(parentPath))].map((dir) =>
-						queryClient.invalidateQueries({ queryKey: queryKeys.dir(dir) }),
-					),
-				);
+				await reread(queryClient, paths.map(parentPath));
 				for (const path of trashed) forget(queryClient, path);
 				if (failed.length > 0) {
 					const count = total > 1 ? `${failed.length} of ${total} items stayed. ` : '';
@@ -176,8 +209,7 @@ export function useFileActions(
 			forget(queryClient, path);
 			// Before the listing, which is what draws the row that reads it.
 			landing.current = path;
-			void queryClient.invalidateQueries({ queryKey: ['git-status'] });
-			await queryClient.invalidateQueries({ queryKey: queryKeys.dir(parent) });
+			await reread(queryClient, [parent]);
 			// A listing stops at a number of entries, and this one may be past it.
 			if (!isListed(queryClient, path)) landing.current = null;
 			if (usePanelStore.getState().shownRoot !== root) return true;
@@ -188,7 +220,7 @@ export function useFileActions(
 			if (kind === 'file') open(path, { line: 1 });
 			return true;
 		}
-		return { rename, startNew, stopNew, create, remove, landing };
+		return { rename, startNew, stopNew, create, duplicate, remove, landing };
 	}, [open, follow, closeUnder, projectRoot, root, queryClient]);
 
 	/** The dialog has no trigger for Radix to give focus back to. */
@@ -220,6 +252,18 @@ export function useFileActions(
 function isListed(queryClient: QueryClient, path: string): boolean {
 	const listing = queryClient.getQueryData<DirListing>(queryKeys.dir(parentPath(path)));
 	return listing?.entries.some((entry) => entry.path === path) ?? false;
+}
+
+/** Read these folders again, and what git says of the checkout. Settles once the
+ *  folders are read: the rows are what the person is waiting for. */
+async function reread(queryClient: QueryClient, folders: string[]): Promise<void> {
+	void queryClient.invalidateQueries({ queryKey: ['git-status'] });
+	void queryClient.invalidateQueries({ queryKey: ['git-worktrees'] });
+	await Promise.all(
+		[...new Set(folders)].map((dir) =>
+			queryClient.invalidateQueries({ queryKey: queryKeys.dir(dir) }),
+		),
+	);
 }
 
 /** Drop every read of `path` and of what is under it. One that is on screen is

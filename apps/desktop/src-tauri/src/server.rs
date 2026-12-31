@@ -315,6 +315,7 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		"create_path" => {
 			to_value(files::create_path(arg!("parent"), arg!("name"), arg!("isDir")).await?)?
 		}
+		"duplicate_path" => to_value(files::duplicate_path(arg!("path")).await?)?,
 		"trash_paths" => to_value(files::trash_paths(arg!("paths")).await?)?,
 		"read_image" => to_value(files::read_image(arg!("path"), arg!("maxBytes")).await?)?,
 		"probe_media" => {

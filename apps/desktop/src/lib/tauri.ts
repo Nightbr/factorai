@@ -243,6 +243,9 @@ export const cmd = {
 	 *  ADR-0126). Rejects a name that is taken. */
 	createPath: (parent: string, name: string, isDir: boolean) =>
 		invoke<string>('create_path', { parent, name, isDir }),
+	/** Copy a file or folder beside itself, and answer with the copy's path (F12,
+	 *  ADR-0126). */
+	duplicatePath: (path: string) => invoke<string>('duplicate_path', { path }),
 	/** Move files and folders to the OS trash (F12, ADR-0027). Resolves with what
 	 *  went and what did not, and never deletes what the trash refuses. */
 	trashPaths: (paths: string[]) => invoke<TrashOutcome>('trash_paths', { paths }),
@@ -1114,6 +1117,10 @@ interface TestFixture {
 	commandFails?: Record<string, { kind: string; message: string }>;
 	/** Paths the OS trash refuses, and why (F12). */
 	trashRefuses?: Record<string, string>;
+	/** Paths that cannot be duplicated, and why (F12). */
+	duplicateRefuses?: Record<string, string>;
+	/** How long a duplicate takes, for what a person does meanwhile. */
+	duplicateDelayMs?: number;
 	/** What `webview_crash_notice` answers (F17, ADR-0059). */
 	webviewCrashNotice?: string;
 	/** Make `list_routine_runs` reject, for the Runs tab's error state (F22). */
@@ -1812,6 +1819,25 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			const parent = String(args?.parent ?? '');
 			const to = freePathInFixture(parent, String(args?.name ?? ''));
 			addToFixture(parent, to, args?.isDir === true);
+			return to as unknown as T;
+		}
+		case 'duplicate_path': {
+			const path = String(args?.path ?? '');
+			const refused = fx?.duplicateRefuses?.[path];
+			if (refused) throw { kind: 'Io', message: refused };
+			if (fx?.duplicateDelayMs) {
+				await new Promise((resolve) => setTimeout(resolve, fx.duplicateDelayMs));
+			}
+			const parent = parentPath(path);
+			const siblings = fx?.dirListings?.[parent]?.entries ?? [];
+			const isDir = siblings.find((e) => e.path === path)?.isDir ?? false;
+			const [, stem, extension] = /^(.+?)(\.[^.]*)?$/.exec(basename(path)) ?? [];
+			// The first two names of `services::file_ops`, which is all a spec reaches.
+			const to = ['copy', 'copy 2']
+				.map((mark) => `${parent}/${stem} ${mark}${extension ?? ''}`)
+				.find((candidate) => siblings.every((e) => e.path !== candidate));
+			if (!to) throw { kind: 'Io', message: 'the mock has no more names' };
+			addToFixture(parent, to, isDir);
 			return to as unknown as T;
 		}
 		case 'trash_paths': {
