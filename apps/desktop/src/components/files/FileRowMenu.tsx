@@ -37,8 +37,7 @@ import { type NewEntry, usePanelStore } from '@store/panelStore';
 /** What the add-to-Claude row says, which depends on how much it would send.
  *  Naming the count is the difference between a menu item you trust and one you
  *  try once to find out what it does. */
-function addLabel(entry: DirEntry, enabled: boolean, inChat: boolean): string {
-	if (!enabled) return 'Add to agent context — no session open';
+function addLabel(entry: DirEntry, inChat: boolean): string {
 	const target = inChat ? 'chat draft' : 'agent context';
 	const selected = usePanelStore.getState().selectedPaths;
 	if (selected.has(entry.path) && selected.size > 1) {
@@ -147,7 +146,7 @@ export function FileRowMenu({
 
 	return (
 		<ContextMenuContent
-			className="w-56"
+			className="min-w-56 whitespace-nowrap"
 			onCloseAutoFocus={(event) => {
 				// Radix gives focus back to the row, which would take it from there.
 				if (leavesFocus.current) event.preventDefault();
@@ -162,8 +161,11 @@ export function FileRowMenu({
 			    Disabled with no session in front rather than hidden: the row is
 			    what tells you the gesture exists, and a menu that changes shape
 			    depending on where you were last is harder to learn than one that
-			    greys out. */}
+			    greys out. The reason is a tooltip, so the row keeps its one line,
+			    and the pointer has to reach a disabled row for it to show. */}
 			<ContextMenuItem
+				className="data-[disabled]:pointer-events-auto"
+				title={activeSessionId ? undefined : 'No session open'}
 				disabled={!activeSessionId || (inChat && entry.symlinkOutsideRoot)}
 				onSelect={() => {
 					if (!activeSessionId) return;
@@ -187,7 +189,7 @@ export function FileRowMenu({
 				}}
 			>
 				<Sparkles />
-				{addLabel(entry, Boolean(activeSessionId), inChat)}
+				{addLabel(entry, inChat)}
 			</ContextMenuItem>
 			<ContextMenuSeparator />
 			<ContextMenuItem disabled={!onOpen} onSelect={() => onOpen?.()}>
@@ -296,9 +298,9 @@ export function FileRowMenu({
 }
 
 /**
- * Why the contents row is off, in the row itself. A disabled control with no
- * reason reads as a broken one, and one you cannot press never gets to explain
- * itself any other way.
+ * Why the contents row is off, in the row itself (F12). A disabled control with no
+ * reason reads as a broken one. This one is about the file you clicked, and short
+ * enough to be read without waiting for a tooltip.
  */
 function contentsLabel(
 	entry: DirEntry,

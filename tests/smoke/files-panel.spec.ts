@@ -142,6 +142,13 @@ test.describe('file tree panel', () => {
 	});
 });
 
+/** Is this menu row as high as one that cannot wrap? */
+async function isOneLine(row: Locator): Promise<boolean> {
+	const open = row.page().getByRole('menuitem', { name: 'Open', exact: true });
+	const [mine, single] = await Promise.all([row.boundingBox(), open.boundingBox()]);
+	return mine !== null && mine.height === single?.height;
+}
+
 /**
  * Handing files to the agent from the tree (specs/05-features.md F20).
  *
@@ -246,9 +253,35 @@ test.describe('add files to agent context', () => {
 
 		await panel.getByRole('button', { name: 'README.md' }).click({ button: 'right' });
 
-		const row = page.getByRole('menuitem', { name: /Add to agent context/ });
+		// The reason is a tooltip, so the row reads and measures the same as with one.
+		const row = page.getByRole('menuitem', { name: 'Add to agent context', exact: true });
 		await expect(row).toBeVisible();
 		await expect(row).toHaveAttribute('aria-disabled', 'true');
+		await expect(row).toHaveAttribute('title', 'No session open');
+		// A tooltip shows on what the pointer reaches.
+		await row.hover();
+		expect(await isOneLine(row)).toBe(true);
+		await row.click({ force: true });
+		await expect(row).toBeVisible();
+	});
+
+	test('@smoke the longest labels of the row stay on one line', async ({ page }) => {
+		await installMockBridge(page, fixtureWithFileTree());
+		await page.goto('/');
+		const panel = await openPanelOnProject(page);
+
+		await panel.getByRole('button', { name: 'apps', exact: true }).click({ button: 'right' });
+		const folder = page.getByRole('menuitem', { name: /^Add folder to/ });
+		expect(await isOneLine(folder)).toBe(true);
+		await page.keyboard.press('Escape');
+
+		const files = panel.getByRole('button', { name: /\.(md|toml|png|pdf|mp4|webm|mp3|svg)$/ });
+		for (const file of (await files.all()).slice(0, 10)) {
+			await file.click({ modifiers: ['ControlOrMeta'] });
+		}
+		await files.first().click({ button: 'right' });
+		const many = page.getByRole('menuitem', { name: /^Add \d\d items to/ });
+		expect(await isOneLine(many)).toBe(true);
 	});
 });
 

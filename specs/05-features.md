@@ -5272,9 +5272,10 @@ one
 you have to repeat.
 
 **It fails loudly**, unlike the rest of the bridge. No session in front and the
-row is disabled rather than hidden; no bridge, or Claude not attached, and the
-call errors. This is a gesture the human just made and is watching for, so
-"nothing happened" has to be visible.
+row is disabled rather than hidden, with "No session open" as its tooltip and the
+label it always has, so the menu keeps its shape; no bridge, or Claude not
+attached, and the call errors. This is a gesture the human just made and is
+watching for, so "nothing happened" has to be visible.
 
 **Lines come from the viewer**, through a control in its footer rather than its
 header: the footer is the only place that knows the selection, and the label has
