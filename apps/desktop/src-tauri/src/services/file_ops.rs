@@ -46,15 +46,36 @@ pub fn rename_path(path: &str, new_name: &str) -> AppResult<String> {
 	// Windows tells the two apart by itself, folder by folder.
 	#[cfg(windows)]
 	let renamed = rename_noreplace(from, &to);
-	renamed.map_err(|e| match e.kind() {
+	renamed.map_err(|e| refusal(&e, name, path, "renaming"))?;
+	Ok(text(&to))
+}
+
+/// Make an empty file or folder called `name` in the folder `parent`, and answer
+/// with its path. The parent is not made: a missing one is an error.
+pub fn create_path(parent: &str, name: &str, is_dir: bool) -> AppResult<String> {
+	let to = absolute(parent)?.join(valid_name(name)?);
+	let created = if is_dir {
+		fs::create_dir(&to)
+	} else {
+		fs::OpenOptions::new().write(true).create_new(true).open(&to).map(drop)
+	};
+	created.map_err(|e| match e.kind() {
+		// What Windows says of a new file where a folder has the name.
+		io::ErrorKind::PermissionDenied if fs::symlink_metadata(&to).is_ok() => taken(name),
+		_ => refusal(&e, name, parent, "writing in"),
+	})?;
+	Ok(text(&to))
+}
+
+fn refusal(e: &io::Error, name: &str, path: &str, doing: &str) -> AppError {
+	match e.kind() {
 		io::ErrorKind::AlreadyExists => taken(name),
 		io::ErrorKind::NotFound => AppError::NotFound(format!("path {path}")),
 		io::ErrorKind::PermissionDenied => {
-			AppError::Io(format!("permission denied renaming {path}"))
+			AppError::Io(format!("permission denied {doing} {path}"))
 		}
 		_ => AppError::Io(format!("{path}: {e}")),
-	})?;
-	Ok(text(&to))
+	}
 }
 
 /// What became of each path [`trash_paths`] was given.
@@ -463,5 +484,43 @@ mod tests {
 
 		assert!(outcome.failed.is_empty(), "{outcome:?}");
 		assert_eq!(names(dir.path()), ["target.txt"]);
+	}
+
+	#[test]
+	fn creates_an_empty_file_and_a_folder_and_answers_with_their_paths() {
+		let dir = tempdir().unwrap();
+		let parent = text(dir.path());
+
+		let file = create_path(&parent, "notes.md", false).unwrap();
+		let folder = create_path(&parent, "docs", true).unwrap();
+
+		assert_eq!(fs::read(&file).unwrap(), b"");
+		assert!(Path::new(&folder).is_dir());
+		assert_eq!(names(dir.path()), ["docs", "notes.md"]);
+	}
+
+	#[test]
+	fn creating_over_a_taken_name_is_refused_and_leaves_what_has_it() {
+		let dir = tempdir().unwrap();
+		let parent = text(dir.path());
+		let kept = write(dir.path(), "a.txt", "kept");
+		fs::create_dir(dir.path().join("docs")).unwrap();
+
+		for (name, is_dir) in [("a.txt", false), ("a.txt", true), ("docs", false), ("docs", true)] {
+			let refused = create_path(&parent, name, is_dir).unwrap_err();
+			assert!(refused.to_string().contains("already exists"), "{name} {is_dir}: {refused}");
+		}
+		assert_eq!(fs::read_to_string(kept).unwrap(), "kept");
+	}
+
+	#[test]
+	fn a_missing_parent_is_an_error_and_is_not_made() {
+		let dir = tempdir().unwrap();
+		let gone = text(&dir.path().join("gone"));
+
+		assert!(matches!(create_path(&gone, "a", false).unwrap_err(), AppError::NotFound(_)));
+		assert!(matches!(create_path(&gone, "a", true).unwrap_err(), AppError::NotFound(_)));
+		assert!(create_path(&text(dir.path()), "a/b.ts", false).is_err());
+		assert!(names(dir.path()).is_empty());
 	}
 }

@@ -1,9 +1,10 @@
-import type { DirEntry } from '@factorai/types';
+import type { DirEntry, DirListing } from '@factorai/types';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, type RefObject, useMemo, useRef, useState } from 'react';
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState } from 'react';
 import { actedOn } from '@components/files/actedOn';
 import { ConfirmDelete, type DeleteRequest } from '@components/files/ConfirmDelete';
 import { RenameInUse } from '@components/files/FolderInUse';
+import { focusRow } from '@components/files/focusRow';
 import { useFileViewer } from '@hooks/useFileViewer';
 import { toastFailure } from '@lib/errorToast';
 import { type FolderUse, folderUses } from '@lib/folderUses';
@@ -11,13 +12,19 @@ import { basename, isWithin, parentPath, samePath } from '@lib/paths';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
 import { dropDrafts, editedPlaintextUnder, moveDrafts, unsavedUnder } from '@store/draftStore';
-import { usePanelStore } from '@store/panelStore';
+import { type NewEntry, usePanelStore } from '@store/panelStore';
 import { useSopsProfileStore } from '@store/sopsProfileStore';
 
 export interface FileActions {
 	/** Rename in place. Answers whether it happened, and rejects with the reason
 	 *  when it was tried and refused. */
 	rename: (entry: DirEntry, newName: string) => Promise<boolean>;
+	/** Open the row a new file or folder is named in: inside a folder, beside a
+	 *  file. Nothing is written until the name is. */
+	startNew: (entry: DirEntry, kind: NewEntry['kind']) => void;
+	stopNew: (creating: NewEntry) => void;
+	/** Answers true, or rejects with why the name was refused. */
+	create: (creating: NewEntry, name: string) => Promise<boolean>;
 	/** Move to the trash, after asking: the whole selection when this row is part
 	 *  of one, and never the checkout's own folder. */
 	remove: (entry: DirEntry) => Promise<void>;
@@ -51,7 +58,7 @@ export function useFileActions(
 	dialog: ReactNode;
 } {
 	const queryClient = useQueryClient();
-	const { follow, closeUnder } = useFileViewer();
+	const { open, follow, closeUnder } = useFileViewer();
 	const [asked, setAsked] = useState<AskedRename | null>(null);
 	const landing = useRef<string | null>(null);
 	const [askedDelete, setAskedDelete] = useState<AskedDelete | null>(null);
@@ -59,6 +66,9 @@ export function useFileActions(
 	/** The row that has focus once the dialog has gone: the one it was about, or
 	 *  the folder that one was in. */
 	const returnTo = useRef<string | null>(null);
+
+	// A panel that closes takes the field with it, and must not bring it back.
+	useEffect(() => () => usePanelStore.getState().stopCreating(), []);
 
 	const actions = useMemo((): FileActions => {
 		async function rename(entry: DirEntry, newName: string): Promise<boolean> {
@@ -141,16 +151,52 @@ export function useFileActions(
 				setAskedDelete(null);
 			}
 		}
-		return { rename, remove, landing };
-	}, [follow, closeUnder, projectRoot, root, queryClient]);
+
+		function startNew(entry: DirEntry, kind: NewEntry['kind']) {
+			if (root === null) return;
+			const parent = entry.isDir ? entry.path : parentPath(entry.path);
+			landing.current = null;
+			usePanelStore.getState().startCreating(root, { parent, kind, from: entry.path });
+		}
+
+		function stopNew(creating: NewEntry) {
+			const { from } = creating;
+			// Another may have been opened while this one was being made.
+			if (usePanelStore.getState().creating === creating) usePanelStore.getState().stopCreating();
+			// After the click that ended it has given focus to what was clicked, if
+			// one did, and after a row that was made has taken it.
+			requestAnimationFrame(() => {
+				if (landing.current === null && document.activeElement === document.body) focusRow(from);
+			});
+		}
+
+		async function create({ parent, kind }: NewEntry, name: string): Promise<boolean> {
+			const path = await cmd.createPath(parent, name, kind === 'folder');
+			// A file that had this name and has gone may still be cached.
+			forget(queryClient, path);
+			// Before the listing, which is what draws the row that reads it.
+			landing.current = path;
+			void queryClient.invalidateQueries({ queryKey: ['git-status'] });
+			await queryClient.invalidateQueries({ queryKey: queryKeys.dir(parent) });
+			// A listing stops at a number of entries, and this one may be past it.
+			if (!isListed(queryClient, path)) landing.current = null;
+			if (usePanelStore.getState().shownRoot !== root) return true;
+			usePanelStore.getState().select(path);
+			// A tab that stays: making a file is not browsing (ADR-0037). At its first
+			// line, which is the editor with the caret in it: nobody makes a file to
+			// look at it.
+			if (kind === 'file') open(path, { line: 1 });
+			return true;
+		}
+		return { rename, startNew, stopNew, create, remove, landing };
+	}, [open, follow, closeUnder, projectRoot, root, queryClient]);
 
 	/** The dialog has no trigger for Radix to give focus back to. */
 	function landAfterDelete(event: Event) {
 		if (returnTo.current === null) return;
 		event.preventDefault();
-		const at = CSS.escape(returnTo.current);
+		focusRow(returnTo.current);
 		returnTo.current = null;
-		document.querySelector<HTMLElement>(`[data-tree-row="${at}"]`)?.focus();
 	}
 
 	return {
@@ -168,6 +214,12 @@ export function useFileActions(
 			</>
 		),
 	};
+}
+
+/** Is there a row for this path in the folder it is in, as last read? */
+function isListed(queryClient: QueryClient, path: string): boolean {
+	const listing = queryClient.getQueryData<DirListing>(queryKeys.dir(parentPath(path)));
+	return listing?.entries.some((entry) => entry.path === path) ?? false;
 }
 
 /** Drop every read of `path` and of what is under it. One that is on screen is

@@ -156,7 +156,9 @@ export function useFileViewer(): {
 	 * preview tab.
 	 *
 	 * In place of the current entry, so that going back does not lead to a path
-	 * with nothing at it. The diff goes for the reason `withMovedTabs` gives.
+	 * with nothing at it. The diff goes for the reason `withMovedTabs` gives, and the
+	 * position because it is a jump already made: the view of the new path would make
+	 * it again, and take focus from the tree.
 	 */
 	const follow = useCallback(
 		(from: string, to: string) => {
@@ -166,7 +168,13 @@ export function useFileViewer(): {
 				replace: true,
 				search: (prev) =>
 					prev.file && isWithin(prev.file, from)
-						? { ...prev, file: rebasePath(prev.file, from, to), diff: undefined }
+						? {
+								...prev,
+								file: rebasePath(prev.file, from, to),
+								diff: undefined,
+								line: undefined,
+								col: undefined,
+							}
 						: prev,
 			});
 		},

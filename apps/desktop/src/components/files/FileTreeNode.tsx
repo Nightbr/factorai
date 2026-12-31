@@ -1,6 +1,6 @@
 import type { DirEntry } from '@factorai/types';
 import { ChatTreeTrigger } from '@components/chat/ChatFileDrag';
-import { ContextMenu, InlineEdit } from '@factorai/ui';
+import { ContextMenu } from '@factorai/ui';
 import { useQuery } from '@tanstack/react-query';
 import { Check, ChevronRight, Link2 } from 'lucide-react';
 import {
@@ -9,15 +9,14 @@ import {
 	type MouseEvent as ReactMouseEvent,
 	type ReactNode,
 	useEffect,
-	useId,
 	useRef,
 	useState,
 } from 'react';
 import { FileIcon } from '@components/files/FileIcon';
 import { useFileTreeContext } from '@components/files/fileTreeContext';
 import { FileRowMenu } from '@components/files/FileRowMenu';
+import { NameField } from '@components/files/NameField';
 import { DECORATION_CLASSES } from '@hooks/useGitDecorations';
-import { reasonOf } from '@lib/errors';
 import { isMacOS } from '@lib/platform';
 import { cmd } from '@lib/tauri';
 import { queryKeys } from '@lib/queryKeys';
@@ -91,6 +90,8 @@ export const FileTreeNode = memo(function FileTreeRow({
 	// Keyed on `root` — the checkout the tree is rooted at, not the project (F21).
 	const expanded = usePanelStore((s) => expandedFor(s, root).has(entry.path));
 	const selected = usePanelStore((s) => s.selectedPaths.has(entry.path));
+	/** What is being created in this folder, which is a row above the others. */
+	const creating = usePanelStore((s) => (s.creating?.parent === entry.path ? s.creating : null));
 	const toggleExpanded = usePanelStore((s) => s.toggleExpanded);
 	const select = usePanelStore((s) => s.select);
 	const toggleSelected = usePanelStore((s) => s.toggleSelected);
@@ -107,9 +108,6 @@ export const FileTreeNode = memo(function FileTreeRow({
 	// The checkout's own row is not a file in it, so nothing here renames it.
 	const isRoot = entry.path === root;
 	const [renaming, setRenaming] = useState(false);
-	/** Why the last name was refused, under the field until it is given up. */
-	const [refusal, setRefusal] = useState<string | null>(null);
-	const refusalId = useId();
 	const row = useRef<HTMLButtonElement>(null);
 	const hadField = useRef(false);
 	const { landing } = actions;
@@ -124,22 +122,6 @@ export const FileTreeNode = memo(function FileTreeRow({
 		if (landed) landing.current = null;
 		if ((closed || landed) && document.activeElement === document.body) row.current?.focus();
 	}, [renaming, landing, entry.path]);
-
-	async function rename(name: string): Promise<boolean> {
-		try {
-			const renamed = await actions.rename(entry, name);
-			setRefusal(null);
-			return renamed;
-		} catch (err) {
-			setRefusal(reasonOf(err));
-			return false;
-		}
-	}
-
-	function stopRenaming() {
-		setRefusal(null);
-		setRenaming(false);
-	}
 
 	/** The row's own keys (F12). Not in the keymap, whose actions are the whole
 	 *  window's (F28): these mean something only while a row has focus. */
@@ -253,24 +235,18 @@ export const FileTreeNode = memo(function FileTreeRow({
 		<li>
 			<ContextMenu onOpenChange={setMenuOpen}>
 				{renaming ? (
-					// The same row with a field for a name. Outside the menu's trigger, so
-					// that a right-click in the field is the field's own (F12).
-					<div
-						style={{ paddingLeft: depth * INDENT + 6 }}
-						className="flex w-full items-center gap-1.5 bg-secondary py-[3px] pr-2 text-sm"
-					>
-						{icon}
-						<InlineEdit
-							value={entry.name}
-							selectTo={entry.isDir ? undefined : stemLength(entry.name)}
-							aria-label={`Rename ${entry.name}`}
-							aria-describedby={refusalId}
-							invalid={refusal !== null}
-							data-testid="rename-file"
-							onSubmit={rename}
-							onCancel={stopRenaming}
-						/>
-					</div>
+					// Outside the menu's trigger, so that a right-click in the field is the
+					// field's own (F12).
+					<NameField
+						icon={icon}
+						indent={depth * INDENT + 6}
+						label={`Rename ${entry.name}`}
+						value={entry.name}
+						selectTo={entry.isDir ? undefined : stemLength(entry.name)}
+						submit={(name) => actions.rename(entry, name)}
+						onClose={() => setRenaming(false)}
+						data-testid="rename-file"
+					/>
 				) : (
 					<ChatTreeTrigger sessionId={chatSession} path={entry.path}>
 						<button
@@ -325,20 +301,11 @@ export const FileTreeNode = memo(function FileTreeRow({
 						</button>
 					</ChatTreeTrigger>
 				)}
-				{refusal !== null && (
-					<p
-						id={refusalId}
-						role="alert"
-						style={{ paddingLeft: depth * INDENT + 6 + 20 }}
-						className="py-[3px] pr-2 text-destructive text-xs"
-					>
-						{refusal}
-					</p>
-				)}
 				<FileRowMenu
 					entry={entry}
 					root={root}
 					onOpen={entry.isDir ? undefined : () => openViewer(entry.path)}
+					onNew={entry.isDir && !canExpand ? undefined : (kind) => actions.startNew(entry, kind)}
 					onRename={isRoot ? undefined : () => setRenaming(true)}
 					onDelete={isRoot ? undefined : () => void actions.remove(entry)}
 					onDone={acknowledge}
@@ -350,13 +317,35 @@ export const FileTreeNode = memo(function FileTreeRow({
 
 			{canExpand && expanded && (
 				<ul>
+					{creating && (
+						<li>
+							<NameField
+								icon={
+									creating.kind === 'folder' ? (
+										<ChevronRight className="size-3.5 shrink-0 text-muted-foreground opacity-30" />
+									) : (
+										<FileIcon fileName="" />
+									)
+								}
+								indent={(depth + 1) * INDENT + 6}
+								label={`Name of the new ${creating.kind}`}
+								value=""
+								cancelOnBlur
+								submit={(name) => actions.create(creating, name)}
+								onClose={() => actions.stopNew(creating)}
+								data-testid="new-entry"
+							/>
+						</li>
+					)}
 					{listing.isPending && <Placeholder depth={depth + 1}>…</Placeholder>}
 					{listing.isError && (
 						<Placeholder depth={depth + 1} tone="error">
 							{errorText(listing.error)}
 						</Placeholder>
 					)}
-					{listing.data?.entries.length === 0 && <Placeholder depth={depth + 1}>empty</Placeholder>}
+					{listing.data?.entries.length === 0 && !creating && (
+						<Placeholder depth={depth + 1}>empty</Placeholder>
+					)}
 					{listing.data?.entries.map((child) => (
 						<FileTreeNode
 							key={child.path}

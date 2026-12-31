@@ -9,8 +9,10 @@ import { useQuery } from '@tanstack/react-query';
 import {
 	Clipboard,
 	ExternalLink,
+	FilePlus,
 	FileText,
 	FolderOpen,
+	FolderPlus,
 	Link,
 	Pencil,
 	Route,
@@ -27,7 +29,7 @@ import { toastFailure } from '@lib/errorToast';
 import { openOutside, revealFile } from '@lib/openOutside';
 import { cmd, copyImageFile, copyText } from '@lib/tauri';
 import { useChatStore } from '@store/chatStore';
-import { usePanelStore } from '@store/panelStore';
+import { type NewEntry, usePanelStore } from '@store/panelStore';
 
 /** What the add-to-Claude row says, which depends on how much it would send.
  *  Naming the count is the difference between a menu item you trust and one you
@@ -54,6 +56,9 @@ interface FileRowMenuProps {
 	root: string;
 	/** Open in the viewer. Undefined for a directory, which has nothing to show. */
 	onOpen?: () => void;
+	/** Name something new, in this folder or beside this file. Undefined for a folder
+	 *  that is a link out of the project. */
+	onNew?: (kind: NewEntry['kind']) => void;
 	/** Turn the row's name into a field. Undefined for the checkout's own row. */
 	onRename?: () => void;
 	/** Ask about moving it to the trash. Undefined for the checkout's own row. */
@@ -90,6 +95,7 @@ export function FileRowMenu({
 	entry,
 	root,
 	onOpen,
+	onNew,
 	onRename,
 	onDelete,
 	onDone,
@@ -135,7 +141,7 @@ export function FileRowMenu({
 			className="w-56"
 			onCloseAutoFocus={(event) => {
 				// Radix gives focus back to the row, which would take it from the field
-				// `Rename…` has just opened.
+				// that was just opened.
 				if (leavesFocus.current) event.preventDefault();
 				leavesFocus.current = false;
 			}}
@@ -210,6 +216,25 @@ export function FileRowMenu({
 				}
 			>
 				<Link /> Copy relative path
+			</ContextMenuItem>
+			<ContextMenuSeparator />
+			<ContextMenuItem
+				disabled={!onNew}
+				onSelect={() => {
+					leavesFocus.current = true;
+					onNew?.('file');
+				}}
+			>
+				<FilePlus /> New file…
+			</ContextMenuItem>
+			<ContextMenuItem
+				disabled={!onNew}
+				onSelect={() => {
+					leavesFocus.current = true;
+					onNew?.('folder');
+				}}
+			>
+				<FolderPlus /> New folder…
 			</ContextMenuItem>
 			<ContextMenuSeparator />
 			{/* One row whatever the selection holds: a name belongs to one file. */}
