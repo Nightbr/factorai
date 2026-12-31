@@ -20,10 +20,8 @@
 //! [`super::glab`]; [`pull_requests`] picks the forge from the remote's host.
 
 use std::collections::BTreeMap;
-use std::io::Read;
 use std::path::Path;
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use git2::Repository;
@@ -36,7 +34,7 @@ use crate::models::{
 	PullRequestCheck, PullRequestState, PullRequests, PullRequestsStatus, ReviewDecision,
 };
 use crate::services::agent_cli::{self, ClaudeCliStatus};
-use crate::services::{child_env, glab, pull_request_stacks};
+use crate::services::{child_env, child_output, glab, pull_request_stacks};
 
 const GH: &str = "gh";
 
@@ -876,16 +874,16 @@ pub(crate) struct Output {
 }
 
 /// Run a forge CLI (`gh` or `glab`) with a real deadline: a stalled network must not hold a
-/// blocking-pool thread forever. Both pipes are drained on their own threads,
-/// because a child that fills one while we wait on the other never exits.
+/// blocking-pool thread forever. Its output goes to files: see [`child_output`].
 pub(crate) fn run(
 	bin: &Path,
 	args: &[&str],
 	cwd: Option<&Path>,
 	timeout: Duration,
 ) -> std::io::Result<Output> {
+	let (stdout, stderr) = (child_output::file()?, child_output::file()?);
 	let mut cmd = Command::new(bin);
-	cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+	cmd.args(args).stdin(Stdio::null()).stdout(stdout.try_clone()?).stderr(stderr.try_clone()?);
 	if let Some(cwd) = cwd {
 		cmd.current_dir(cwd);
 	}
@@ -904,8 +902,6 @@ pub(crate) fn run(
 
 	debug!(bin = %bin.display(), ?args, "running a forge CLI");
 	let mut child = cmd.spawn()?;
-	let stdout = drain(child.stdout.take());
-	let stderr = drain(child.stderr.take());
 	let deadline = Instant::now() + timeout;
 
 	let status = loop {
@@ -920,28 +916,12 @@ pub(crate) fn run(
 			}
 		}
 	};
-	let read = |rx: mpsc::Receiver<Vec<u8>>| {
-		let bytes = rx.recv_timeout(Duration::from_secs(1)).unwrap_or_default();
-		String::from_utf8_lossy(&bytes).into_owned()
-	};
 	Ok(Output {
 		code: status.and_then(|s| s.code()),
-		stdout: read(stdout),
-		stderr: read(stderr),
+		stdout: child_output::read(stdout)?,
+		stderr: child_output::read(stderr)?,
 		timed_out: status.is_none(),
 	})
-}
-
-fn drain<R: Read + Send + 'static>(pipe: Option<R>) -> mpsc::Receiver<Vec<u8>> {
-	let (tx, rx) = mpsc::channel();
-	std::thread::spawn(move || {
-		let mut buf = Vec::new();
-		if let Some(mut pipe) = pipe {
-			let _ = pipe.read_to_end(&mut buf);
-		}
-		let _ = tx.send(buf);
-	});
-	rx
 }
 
 #[cfg(test)]
@@ -1017,6 +997,49 @@ mod tests {
 		assert_eq!(output.code, Some(0), "{}", output.stderr);
 		assert_eq!(output.stdout, "checkout with spaces");
 		assert_eq!(output.stderr, "1/false");
+	}
+
+	#[cfg(unix)]
+	fn sh(script: &str, timeout: Duration) -> Output {
+		run(Path::new("/bin/sh"), &["-c", script], None, timeout).expect("run sh")
+	}
+
+	/// What a program started at the same moment does by accident, `sleep` does here
+	/// on purpose: it keeps the CLI's stdout and stderr open after the CLI is done.
+	#[cfg(unix)]
+	#[test]
+	fn an_answer_is_whole_while_another_program_holds_its_output_open() {
+		let started = Instant::now();
+		let output = sh("echo answer; echo reason >&2; sleep 5 & exit 3", AUTH_TIMEOUT);
+
+		assert_eq!(output.stdout, "answer\n");
+		assert_eq!(output.stderr, "reason\n");
+		assert_eq!(output.code, Some(3));
+		assert!(started.elapsed() < Duration::from_secs(4), "waited for the other program");
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn an_answer_larger_than_a_pipe_is_read_whole() {
+		let output = sh(
+			"head -c 300000 /dev/zero | tr '\\0' o; head -c 300000 /dev/zero | tr '\\0' e >&2",
+			AUTH_TIMEOUT,
+		);
+
+		assert_eq!(output.stdout, "o".repeat(300_000));
+		assert_eq!(output.stderr, "e".repeat(300_000));
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_cli_that_does_not_answer_is_stopped_at_the_deadline() {
+		let started = Instant::now();
+		let output = sh("echo half; exec sleep 30", Duration::from_millis(500));
+
+		assert!(output.timed_out);
+		assert_eq!(output.code, None);
+		assert_eq!(output.stdout, "half\n");
+		assert!(started.elapsed() < Duration::from_secs(10));
 	}
 
 	#[test]

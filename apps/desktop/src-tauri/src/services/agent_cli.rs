@@ -21,10 +21,8 @@
 //! Windows probes native .exe files only. A .cmd shim would require passing
 //! the prompt, tool config and arguments through a command interpreter.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
 use serde::Serialize;
@@ -32,6 +30,7 @@ use tracing::{debug, warn};
 
 use crate::agents::{self, AgentDescriptor};
 use crate::error::{AppError, AppResult};
+use crate::services::child_output;
 
 /// What the Agents section shows for one agent (F11, F30). The name still says
 /// Claude because `@factorai/types` mirrors it under that name; it describes
@@ -282,35 +281,17 @@ pub(crate) fn version_for(bin: &Path) -> Option<String> {
 	let mut cmd = Command::new(bin);
 	#[cfg(windows)]
 	super::child_env::changes_for_current_env().apply_to_command(&mut cmd);
+	let stdout = child_output::file().ok()?;
 	let mut child = cmd
 		.arg("--version")
 		.stdin(Stdio::null())
-		.stdout(Stdio::piped())
+		.stdout(stdout.try_clone().ok()?)
 		.stderr(Stdio::null())
 		.spawn()
 		.map_err(|e| warn!(error = %e, bin = %bin.display(), "--version failed"))
 		.ok()?;
 	let deadline = Instant::now() + VERSION_TIMEOUT;
 
-	// Reading on this thread would be the hang the timeout exists to prevent —
-	// see `shell_path::path_from_shell`, the same pattern.
-	let mut stdout = child.stdout.take()?;
-	let (tx, rx) = mpsc::channel();
-	std::thread::spawn(move || {
-		let mut buf = Vec::new();
-		let _ = stdout.read_to_end(&mut buf);
-		let _ = tx.send(buf);
-	});
-
-	let out = match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
-		Ok(out) => out,
-		Err(_) => {
-			warn!(bin = %bin.display(), "--version did not answer in time");
-			let _ = child.kill();
-			let _ = child.wait();
-			return None;
-		}
-	};
 	// F30's version probe accepts a clean CLI exit: stdout may close before
 	// shutdown finishes, so killing it here would discard valid output.
 	loop {
@@ -329,7 +310,7 @@ pub(crate) fn version_for(bin: &Path) -> Option<String> {
 		}
 	}
 
-	let s = String::from_utf8_lossy(&out);
+	let s = child_output::read(stdout).ok()?;
 	for tok in s.split_whitespace() {
 		if is_version_like(tok) {
 			return Some(tok.to_string());
@@ -379,6 +360,15 @@ mod tests {
 	fn version_for_reads_a_well_behaved_binary() {
 		let tmp = tempfile::TempDir::new().unwrap();
 		let bin = fake_claude(tmp.path(), "printf 'claude 1.2.3 (build abc)\\n'");
+		assert_eq!(version_for(&bin), Some("1.2.3".to_string()));
+	}
+
+	/// The same as in `forge`: `sleep` keeps the output open after the CLI is done.
+	#[cfg(unix)]
+	#[test]
+	fn a_version_is_read_while_another_program_holds_the_output_open() {
+		let dir = tempfile::tempdir().unwrap();
+		let bin = fake_claude(dir.path(), "echo '1.2.3'; sleep 5 & exit 0");
 		assert_eq!(version_for(&bin), Some("1.2.3".to_string()));
 	}
 

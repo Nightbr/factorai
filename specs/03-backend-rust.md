@@ -1234,7 +1234,7 @@ $HOME/.nvm/versions/node/*/bin/claude   # glob, sorted, deepest version first
 ```
 
 After resolution, validate by running `claude --version` with a 2s
-timeout.
+timeout. What it prints goes to a temporary file, for the reason in § `forge`.
 
 **Nothing is cached, and that plan is dropped.** This section used to describe
 writing `claude.binary`, `claude.version` and `claude.resolved` back to the
@@ -1888,7 +1888,10 @@ stores no credential.
   agents' three tiers keyed by name. The override is `SettingKey::GhBinaryPath`
   (`github.binary`), read through `settings::gh_binary_override`.
 - **Every spawn has a deadline**: 15 seconds for `gh auth status`, 20 for
-  `gh pr list`. Both pipes are drained on their own threads. `gh` runs with
+  `gh pr list`. Its output goes to two temporary files that remove themselves,
+  read once it has exited (`services/child_output.rs`). Not to pipes: on macOS a
+  program started at the same moment can inherit one and hold it open, and the
+  answer then waited for that program and was lost. `gh` runs with
   `GH_PROMPT_DISABLED`, `GH_NO_UPDATE_NOTIFIER`,
   `GH_NO_EXTENSION_UPDATE_NOTIFIER` and `NO_COLOR` set, after
   `child_env::changes_for_current_env()`.
