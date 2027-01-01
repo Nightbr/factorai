@@ -5,6 +5,34 @@ release adds (ADR-0064); alphas are listed only on their GitHub prereleases.
 
 Releases before 0.49.0 are on [GitHub](https://github.com/Nightbr/factorai/releases).
 
+## 0.60.0 — 2027-01-01
+
+factorai 0.60 lets you create, rename, duplicate, copy, paste and delete files from the file tree, opens the session's menu from its tab, and shows the images that a reply in Chat names.
+
+The highlights, with pictures: [What's new in 0.60](https://factorai.build/docs/releases/v0-60).
+
+### Features
+
+- a reply in Chat shows the images it names (#282)
+- right-click a session tab for the session's menu (#289)
+- rename a file or folder from the file tree (#292)
+- delete files and folders from the file tree, to the trash (#293)
+- new file and new folder from the file tree (#294)
+- duplicate files and folders from the file tree (#295)
+- copy files from the file tree to the system clipboard (#296)
+- paste files from the system clipboard into the file tree (#297)
+
+### Fixes
+
+- reading a reply in Chat clears its unread mark (#281)
+- a long custom answer in Chat reaches the agent (#290)
+- the example pull request of a CLI's help is no longer linked to a session (#300)
+- unsaved edits survive switching tabs, and Save writes them (#291)
+- the file menu keeps its shape with no session open (#299)
+- a stack of more than 20 pull requests is drawn whole (#301)
+- an answer from gh or glab is not lost to another program (#302)
+- no command waits for a program that holds its output open (#303)
+
 ## 0.59.0 — 2026-12-28
 
 factorai 0.59 adds Chat, a second view of the same live session, shows how much of each agent's plan is used, and draws pull requests that sit on each other as one stack.
