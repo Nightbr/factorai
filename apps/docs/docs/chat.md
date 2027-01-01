@@ -44,6 +44,11 @@ Some things are only in **Terminal**: permission requests, sign-in, and the menu
   the agent's own folder.
 - Hover a message for its time and a copy button.
 
+<Shot
+  src={require('../../../assets/images/guide/chat-image@2x.png').default}
+  alt="A reply that names /tmp/billing/duplicates.png, with the plot under it: duplicate invoices per day, and none after the fix"
+/>
+
 ## Sending a message
 
 `Enter` sends, `Shift+Enter` adds a line. Type `@` to find a file of the project.

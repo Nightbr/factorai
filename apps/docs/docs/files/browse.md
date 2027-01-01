@@ -35,6 +35,9 @@ Right-click a row to change what is in the project:
 - **Copy** and **Paste** work with your file manager, both ways. Pasting copies, and never moves.
 - **Delete**, or `Cmd+Backspace` on macOS and `Delete` elsewhere, moves to the trash after asking.
 
+Renaming or deleting a folder that a running session works in, or that holds a worktree, names it and
+asks first.
+
 Nothing replaces a file that is there: a name that is taken is refused, or a copy gets the next free
 one. `Cmd`-click or `Ctrl`-click rows to duplicate, copy or delete several at once. The two keys work
 while a row has focus.
