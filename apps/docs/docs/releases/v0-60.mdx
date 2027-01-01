@@ -1,0 +1,77 @@
+---
+id: v0-60
+title: What's new in 0.60
+sidebar_label: '0.60'
+description: factorai 0.60 lets you create, rename, duplicate, copy, paste and delete files from the file tree, opens the session's menu from its tab, and shows the images that a reply in Chat names.
+---
+
+import Film from '@site/src/components/Film';
+import Shot from '@site/src/components/Shot';
+
+# What's new in 0.60
+
+*1 January 2027.* You can change a project's files from the file tree, exchange them with your file
+manager, and right-click a session's tab. Chat shows the images an agent makes.
+[Download it](/?modal=download), or click **Update ready** at the bottom of the file panel. The
+[changelog](../changelog.mdx) lists every change.
+
+## Change files from the file tree
+
+<Film
+  webm={require('../../../../assets/images/guide/release-0-60-files@2x.webm').default}
+  mp4={require('../../../../assets/images/guide/release-0-60-files@2x.mp4').default}
+  poster={require('../../../../assets/images/guide/release-0-60-files@2x.png').default}
+  label="In the file tree, New file makes tax.ts, which opens in the viewer. A line is typed, and the file is renamed to taxRates.ts with its unsaved edit. Then two other files are selected and deleted, after a question that names them."
+/>
+
+Right-click a file or a folder:
+
+- **New file…** and **New folder…** open a row to type the name in. Nothing is written before `Enter`.
+- **Rename…**, or `F2`. Open tabs and unsaved edits follow the new name.
+- **Duplicate** makes a copy beside the original.
+- **Delete** moves to the trash, and always asks first. It says which unsaved edits would be lost, and
+  whether a running session works in the folder.
+
+A name that is taken is never replaced. `Cmd`-click or `Ctrl`-click rows to duplicate, copy or delete
+several at once. See [Change files](../files/browse.md#change-files).
+
+## Copy and paste with your file manager
+
+<Shot
+  src={require('../../../../assets/images/guide/release-0-60-paste@2x.gif').default}
+  alt="Paste in the right-click menu of the docs folder. The folder opens with the two pasted files, sequence.png and stripe-retries.pdf, selected"
+/>
+
+**Copy** puts the files themselves on the clipboard, ready for your file manager or an email. **Paste**
+takes files you copied there and puts them in the folder you clicked. Pasting copies, and never moves.
+
+## Right-click a session's tab
+
+<Shot
+  src={require('../../../../assets/images/guide/release-0-60-tab-menu@2x.png').default}
+  alt="The right-click menu of a session tab: Pin session, Copy transcript path, Close session and Delete session"
+/>
+
+A tab has the menu of the session's row in the sidebar, and **Close session**. It opens without switching
+to that session, or starting one that has stopped. See [Tabs](../sessions.md#tabs).
+
+## Images in a reply
+
+<Shot
+  src={require('../../../../assets/images/guide/chat-image@2x.png').default}
+  alt="A reply in Chat that names /tmp/billing/duplicates.png, with the plot under it: duplicate invoices per day, and none after the fix"
+/>
+
+When an agent names a screenshot or a plot it made, [Chat](../chat.md#reading-a-conversation) shows it
+under the text. Click it to enlarge it.
+
+## Also in 0.60
+
+- **Unsaved edits stay when you switch tabs**, and **Save** writes them. Before, coming back to a file
+  could lose what you had typed.
+- **The file menu keeps its shape** when no session is open.
+- **A long answer of your own** to an agent's question in Chat reaches the agent.
+- **Reading a reply in Chat** clears its unread mark.
+- **A stack of more than 20 pull requests** is drawn whole, up to 100.
+- **Pull request and issue lists fail less often on macOS**, where an answer from `gh` or `glab` could be
+  lost.

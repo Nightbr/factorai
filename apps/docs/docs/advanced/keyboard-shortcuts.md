@@ -33,6 +33,16 @@ terminal**, **Add a project**, **Go to Routines**, **Switch theme** and **Switch
 command palette (`Mod + K`, then type their name), or give them one in **Settings → Keyboard**,
 where they read *Unbound*.
 
+## In the file tree
+
+These two work while a row of the [file tree](../files/browse.md#change-files) has focus, and cannot be
+rebound. A right-click, `Tab` or a `Cmd`-click or `Ctrl`-click gives a row focus.
+
+| Shortcut | Action |
+| --- | --- |
+| `F2` | Rename the file or folder |
+| `Cmd + Backspace` on macOS, `Delete` elsewhere | Move the selection to the trash, after asking |
+
 ## Rebinding
 
 <Shot

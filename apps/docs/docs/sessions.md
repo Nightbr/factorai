@@ -139,6 +139,8 @@ wrote it in Markdown, and web links open in your browser. Press Esc to
 return. Reading clears that reply’s ring and leaves any running command or
 pending request alone.
 
+In [Chat](chat.md), the ring also clears when the end of the reply is on screen.
+
 <Shot
   src={require('../../../assets/images/guide/sessions-reply@2x.png').default}
   alt="The Latest reply dialog for the closed checkout session, formatted: a bold line says the test passes in all three browsers, followed by a two-item list."
