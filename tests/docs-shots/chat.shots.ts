@@ -9,6 +9,7 @@ import {
 	PTY,
 	rest,
 	ROOT,
+	say,
 	viewSelect,
 } from './chat';
 import { around, shot, windowShot } from './capture';
@@ -177,4 +178,54 @@ test('chat: a question, the second of three', async ({ page }) => {
 	await card.getByRole('radio', { name: 'List them for review' }).click();
 	await rest(page);
 	await shot(page, 'chat-question', await around([card], 16));
+});
+
+/** The plot an agent would have drawn: duplicate invoices a day, and the fix. */
+async function plot(page: Page): Promise<string> {
+	const days = [3, 5, 2, 6, 4, 7, 5, 0, 0, 0, 0, 0, 0, 0];
+	const bars = days
+		.map((n, i) => {
+			const x = 48 + i * 40;
+			return `<rect x="${x}" y="${360 - n * 42}" width="26" height="${n * 42}" rx="2" fill="#4c78a8"/>
+			<text x="${x + 13}" y="380" text-anchor="middle">${i + 8}</text>`;
+		})
+		.join('');
+	const draw = await page.context().newPage();
+	await draw.setContent(`<body style="margin:0"><svg width="630" height="400" font-family="sans-serif"
+		font-size="12" fill="#444" style="display:block;background:#fff">
+		<text x="48" y="24" font-size="14" fill="#222">Duplicate invoices per day, December</text>
+		<line x1="40" x2="612" y1="360" y2="360" stroke="#999"/>
+		<text x="32" y="364" text-anchor="end">0</text><text x="32" y="154" text-anchor="end">5</text>
+		${bars}
+		<line x1="321" x2="321" y1="44" y2="360" stroke="#e45756" stroke-dasharray="4 4"/>
+		<text x="330" y="56" fill="#e45756">fix deployed</text>
+	</svg></body>`);
+	const png = await draw.locator('svg').screenshot();
+	await draw.close();
+	return `data:image/png;base64,${png.toString('base64')}`;
+}
+
+test('chat: an image that a reply names', async ({ page }) => {
+	await page.setViewportSize({ width: 1100, height: 900 });
+	const path = '/tmp/billing/duplicates.png';
+	const rows = [
+		say('plot', 'user', 'Plot the duplicate invoices per day, before and after the fix.', 90),
+		say(
+			'plotted',
+			'assistant',
+			`None since the fix went out on the 15th. The plot is in \`${path}\`.`,
+			40,
+			{ images: [{ index: 0, path }] },
+		),
+		say('plot-end', 'end', '', 39, { durationMs: 51_000 }),
+	];
+	await openChat(page, chatFixture(rows, { chatImages: { 'plotted:0': await plot(page) } }));
+	const chat = conversation(page);
+	const image = chat.getByRole('button', { name: 'Preview duplicates.png' });
+	await expect(image.locator('img')).toBeVisible();
+	await rest(page);
+	const column = await around([chat.locator(':scope > div')], 8);
+	const from = await around([chat.getByText('Plot the duplicate invoices')], 24);
+	const to = await around([image], 20);
+	await shot(page, 'chat-image', { ...column, y: from.y, height: to.y + to.height - from.y });
 });
