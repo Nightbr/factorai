@@ -50,6 +50,10 @@ One branch, `docs/release-X-Y`, holds steps 2 to 4.
   Compare each changed image with the old one, by eye. Keep the ones where the
   app changed, and `git checkout` the ones where only a time moved. Update the
   alt text of the ones you keep.
+- **On another system every picture changes**, because the font is the system's.
+  0.59's were shot on Linux, so on macOS all 60 came out different and none showed
+  a change in the app. Put old and new side by side, and keep only the ones where
+  the app itself changed.
 - **Never keep a re-shot `release-*` picture of an older release.** Its page is
   about the app as it was: `git checkout` those.
 - To shoot one page, name the file in full, `pnpm docs:shots chat.shots`. The
@@ -72,6 +76,10 @@ newest first. Follow the last one.
 - Use a film (the `Film` component, ADR-0124) for a flow over several steps, and
   a GIF for one gesture. Look at the frames before committing it:
   `ffmpeg -i <film>.mp4 -vf "fps=1/2,scale=900:-1,tile=2x5" -frames:v 1 sheet.png`.
+- **A film stops the page's clock**, so nothing that waits for a timer appears by
+  itself: focus, Monaco, a poll. Move the clock on while you wait, as `appears`
+  in `release-0-60.shots.ts` does. Typing in the editor also needs the stub for
+  `performance.getEntriesByName` from that file.
 
 Build the site and look at the pages: `pnpm --filter @factorai/docs build`.
 
