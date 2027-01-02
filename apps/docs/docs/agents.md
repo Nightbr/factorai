@@ -47,10 +47,12 @@ installer can change your shell's startup files, to put the agent on your `PATH`
 
 When it is done, new sessions can use the agent at once. Start one to log in.
 
-- **The button is not there**: an **Override path** is saved. Clear it and save first. In a WSL
-  window, install the agent in the distribution yourself.
+- **The button is not there**: an **Override path** is saved. Clear it and save first.
 - **The agent was not found**: the installer finished, but put it in a folder factorai does not
   search. If the output names the folder, paste the path into **Override path**.
+- **You work in WSL**: Windows and each distribution have their own agents. Install from the window of
+  the distribution, and the agent goes inside it. If the output says `curl: command not found`,
+  install `curl` in the distribution first.
 
 ## When an agent has a newer version
 
@@ -81,7 +83,10 @@ its installer does.
 
 Homebrew and Claude Code's stable channel get a version some days after the latest channel. factorai
 compares with the one your install follows. If Claude Code's settings turn updates off, factorai does
-not check. In a WSL workspace, upgrade the agents inside the distribution.
+not check.
+
+In a WSL window, all of this is about the agents inside that distribution. factorai checks them while
+the window is open, and **Update** runs there.
 
 The check asks the place your agent was installed from for its latest version. It sends nothing about
 you or your computer.
