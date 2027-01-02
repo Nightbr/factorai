@@ -239,6 +239,8 @@ export interface TestFixture {
 	installFails?: { kind: string; message: string };
 	/** `install_agent` and `update_agent` never answer. */
 	installHangs?: boolean;
+	/** `update_agent` finds a background server that no check has seen yet. */
+	newServer?: boolean;
 	/** What `terminal_kill` rejects with: the PTY has already gone. */
 	killFails?: { kind: string; message: string };
 	/** Paths that are a working `claude`, mapped to the version they report.

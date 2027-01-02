@@ -12,9 +12,9 @@ export type InstallStep =
 	| { at: 'running'; terminalId?: TerminalId }
 	/** It ended, and the agent is being looked for. */
 	| { at: 'looking' }
-	/** The agent is found, and after an update its version moved. `ended` is how the
-	 *  run did, when not cleanly. */
-	| { at: 'installed'; version: string | null; ended?: 'failed' | 'cancelled' }
+	/** The agent is found, and after an update its version moved, or `unsure` whether
+	 *  it did. `ended` is how the run did, when not cleanly. */
+	| { at: 'installed'; version: string | null; ended?: 'failed' | 'cancelled'; unsure?: boolean }
 	/** It finished, and the agent is still not found, or still at its version. */
 	| { at: 'notFound' }
 	| { at: 'failed' }

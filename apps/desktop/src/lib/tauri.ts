@@ -626,8 +626,12 @@ export const cmd = {
 	 *  `agentInstaller` gave (ADR-0127). */
 	installAgent: (opts: InstallOpts) => invoke<TerminalId>('install_agent', { opts }),
 	/** Run the updater of an agent its vendor's installer put here. Refused when the
-	 *  install is a package manager's or cannot be written (F30, ADR-0129). */
-	updateAgent: (opts: InstallOpts) => invoke<TerminalId>('update_agent', { opts }),
+	 *  install is a package manager's or cannot be written (F30, ADR-0129).
+	 *
+	 *  Null when nothing started: it would restart the agent's background server, and
+	 *  `mayRestartServer` did not allow that. */
+	updateAgent: (opts: InstallOpts, mayRestartServer: boolean) =>
+		invoke<TerminalId | null>('update_agent', { opts, mayRestartServer }),
 	/** Kill every shell in one project's footer (ADR-0032). Called by
 	 *  `Remove project` and by nothing about a session — closing one says
 	 *  nothing about the shells under it. The agent is killed by `terminalKill`
@@ -1290,6 +1294,8 @@ interface TestFixture {
 	installFails?: { kind: string; message: string };
 	/** `install_agent` and `update_agent` never answer. */
 	installHangs?: boolean;
+	/** `update_agent` finds a background server that no check has seen yet. */
+	newServer?: boolean;
 	/** What `terminal_kill` rejects with: the PTY has already gone. */
 	killFails?: { kind: string; message: string };
 	/** Paths that are a working `claude`, mapped to the version they report — a
@@ -2638,6 +2644,9 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'update_agent':
 			if (fx?.installFails) throw fx.installFails;
 			if (fx?.installHangs) return new Promise<T>(() => {});
+			if (name === 'update_agent' && fx?.newServer && !args?.mayRestartServer) {
+				return null as unknown as T;
+			}
 			return (args?.opts as InstallOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_spawn':
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;

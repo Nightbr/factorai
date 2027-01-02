@@ -70,8 +70,9 @@ No **Update** button? Copy the command on the card and run it in a terminal. The
 there for an agent from its own installer, in a folder you can write to.
 
 Codex can have a background server that its sessions connect to, for example for remote control.
-Updating Codex restarts that server if it is running. The card says so, and factorai asks first if a Codex session is
-working.
+Updating Codex restarts that server if it is running. The card says so, and factorai asks first if a
+Codex session is working. Codex's updater can also add its folder to your shell's startup file, as
+its installer does.
 
 | Installed with | factorai tells you about a new version |
 | --- | --- |

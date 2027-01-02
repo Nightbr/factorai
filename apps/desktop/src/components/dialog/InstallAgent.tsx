@@ -54,15 +54,21 @@ export function UpdateAgentButton({ agent, ...rest }: { agent: AgentId } & Butto
 	return <Button variant="outline" size="sm" onClick={update} {...rest} />;
 }
 
+function isAtWork(agent: AgentId): boolean {
+	const live = Object.values(useTerminalStore.getState().bySession);
+	return live.some((session) => session?.agent === agent && countsAsWorking(session.status));
+}
+
 /**
  * Whether an update can end work in progress. A session runs on the version it
  * started with, except one that is attached to a background server the update
  * restarts. Which ones are is the server's to know, so any at work is enough.
+ *
+ * As far as the last check knows. Rust looks for the server again before it runs.
  */
 function interruptsWork(agent: AgentId): boolean {
-	if (!useAgentUpdatesStore.getState().checks[agent]?.restartsServer) return false;
-	const live = Object.values(useTerminalStore.getState().bySession);
-	return live.some((session) => session?.agent === agent && countsAsWorking(session.status));
+	const check = useAgentUpdatesStore.getState().checks[agent];
+	return Boolean(check?.restartsServer) && isAtWork(agent);
 }
 
 /**
@@ -125,8 +131,11 @@ async function settle(queryClient: QueryClient, agent: AgentId, ended: Ended) {
 	if (task === 'update') {
 		const check = await checkAgentUpdate(queryClient, agent);
 		const version = check?.status.version ?? null;
-		const moved = from ? version !== from : check?.state === 'current' || check?.state === 'ahead';
-		if (version && moved) go({ at: 'installed', version, ended });
+		const newest = check?.state === 'current' || check?.state === 'ahead';
+		// Without the version it started from, only the feed can tell, and it may not.
+		const unsure = !from && !newest && check?.state !== 'available';
+		const moved = from ? version !== from : newest;
+		if (version && (moved || unsure)) go({ at: 'installed', version, ended, unsure });
 		else go({ at: ended ?? 'notFound' });
 		return;
 	}
@@ -209,8 +218,23 @@ function updateWords(name: string): Words {
 	};
 }
 
-function updatedText({ version, ended }: { version: string | null; ended?: Ended }) {
+function updatedText({
+	version,
+	ended,
+	unsure,
+}: {
+	version: string | null;
+	ended?: Ended;
+	unsure?: boolean;
+}) {
 	const now = `Version ${version} is installed`;
+	if (unsure) {
+		const how = {
+			failed: ' It ended with an error.',
+			cancelled: ' It was stopped before its end.',
+		};
+		return `${now}. factorai could not check whether that is the latest.${ended ? how[ended] : ''}`;
+	}
 	if (ended === 'failed') {
 		return `${now}, but the update then ended with an error. The output says what it did not finish.`;
 	}
@@ -227,12 +251,15 @@ function InstallDialog({ agent, task }: { agent: AgentId; task: AgentTask }) {
 	const queryClient = useQueryClient();
 	const [attempt, setAttempt] = useState(0);
 	const [cancelling, setCancelling] = useState(false);
+	const [confirmed, setConfirmed] = useState(false);
+	const upgrade = useAgentUpdatesStore((s) => s.checks[agent]?.command);
 	const { name, binary } = AGENTS.find((a) => a.id === agent) ?? { name: agent, binary: agent };
 	const updating = task === 'update';
-	const command = updating ? `${binary} update` : installer?.command;
+	const command = updating ? (upgrade ?? `${binary} update`) : installer?.command;
 	const busy = step.at === 'running' || step.at === 'looking';
 	const words = updating ? updateWords(name) : installWords(name, binary, installer?.site);
-	const { title } = words[step.at];
+	const title =
+		step.at === 'installed' && step.unsure ? 'The update has ended' : words[step.at].title;
 	const text =
 		step.at !== 'installed'
 			? words[step.at].text
@@ -240,8 +267,9 @@ function InstallDialog({ agent, task }: { agent: AgentId; task: AgentTask }) {
 				? updatedText(step)
 				: foundText(binary, step);
 
-	function start() {
+	function start(confirmed: boolean) {
 		disposeTerminal(runKey(task, agent));
+		setConfirmed(confirmed);
 		setCancelling(false);
 		setAttempt((n) => n + 1);
 		go({ at: 'running' });
@@ -277,18 +305,20 @@ function InstallDialog({ agent, task }: { agent: AgentId; task: AgentTask }) {
 					<DialogDescription aria-live="polite">{text}</DialogDescription>
 				</DialogHeader>
 				{command && <AgentCommand command={command} testId="install-agent-command" />}
-				{step.at !== 'confirm' && <InstallOutput key={attempt} agent={agent} task={task} />}
+				{step.at !== 'confirm' && (
+					<InstallOutput key={attempt} agent={agent} task={task} confirmed={confirmed} />
+				)}
 				<DialogFooter>
 					<Actions
 						step={step}
 						task={task}
 						ready={Boolean(command)}
 						cancelling={cancelling}
-						onStart={start}
+						onStart={() => start(true)}
 						onRetry={() => {
 							// A session can have gone to work since the first try.
 							if (updating && interruptsWork(agent)) go({ at: 'confirm' });
-							else start();
+							else start(false);
 						}}
 						onCancel={cancel}
 						onClose={close}
@@ -394,7 +424,16 @@ function tabPast(output: HTMLElement, back: boolean) {
  * the command answers no to what an installer would ask, so a key typed here
  * could only go somewhere nobody meant it to.
  */
-function InstallOutput({ agent, task }: { agent: AgentId; task: AgentTask }) {
+function InstallOutput({
+	agent,
+	task,
+	confirmed,
+}: {
+	agent: AgentId;
+	task: AgentTask;
+	/** The human was asked about the sessions at work. */
+	confirmed: boolean;
+}) {
 	const ref = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
@@ -410,22 +449,28 @@ function InstallOutput({ agent, task }: { agent: AgentId; task: AgentTask }) {
 		entry.term.options.cursorBlink = false;
 		showOnly(container, entry);
 		fitToHost(entry);
+		let asks = false;
 		attachStream(
 			entry,
 			'installer',
 			task === 'update' ? 'Could not start the update' : 'Could not start the installer',
 			async (terminalId, cols, rows) => {
 				const opts = { terminalId, agent, cols, rows };
-				await (task === 'update' ? cmd.updateAgent(opts) : cmd.installAgent(opts));
+				if (task === 'install') await cmd.installAgent(opts);
+				else if (!(await cmd.updateAgent(opts, confirmed || !isAtWork(agent)))) {
+					// A background server that the last check did not see.
+					asks = true;
+					throw new Error('It restarts a background server, and a session is working.');
+				}
 				return () => go({ at: 'running', terminalId });
 			},
 			undefined,
-			() => go({ at: 'failed' }),
+			() => go({ at: asks ? 'confirm' : 'failed' }),
 		);
 		const ro = new ResizeObserver(() => fitToHost(entry));
 		ro.observe(container);
 		return () => ro.disconnect();
-	}, [agent, task]);
+	}, [agent, task, confirmed]);
 
 	return (
 		<div

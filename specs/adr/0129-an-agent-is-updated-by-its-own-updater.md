@@ -31,23 +31,33 @@ files are its own. Its card keeps the command to copy.
 **It runs under the store that it needs.** Claude Code reads its release channel in
 the default profile, which is where the check read it. Codex recognises its install
 only under the `CODEX_HOME` that holds it, so that is the one it gets, whichever
-profile is the default.
+profile is the default. When that is not `~/.codex`, the command to copy names it too.
+
+**It asks nothing.** `codex update` runs the vendor's installer, and before 0.135.0 it does
+not tell it that nobody is there to answer. The run has `CODEX_NON_INTERACTIVE=1` in its
+environment, for the reason ADR-0127 has it in the command of an install.
 
 **What would fail is said before, not after.** An install whose folders cannot be
 written, and a Codex older than 0.126.0, have no Update. The card gives the reason and
 the command. For that Codex it is the installer's command, because `codex update` would
-start a session with the word as its prompt.
+start a session with the word as its prompt. A Codex that does not say its version when
+the update is about to run is refused as well.
 
 **The button is the confirmation.** It is beside the command it runs, and an update
-changes only the agent's own files. There is one question, for the one case that can
-lose work: the update restarts a background server while a session of that agent is
-working. Which sessions are attached is known only to the server, so any at work is
-enough to ask.
+replaces what the vendor's installer put there. Codex's can also put its folder on the
+`PATH` in a shell's startup file, when it is not there and the line that the install added
+is gone. There is one question, for the one case that can lose work: the update restarts a
+background server while a session of that agent is working. Which sessions are attached is
+known only to the server, so any at work is enough to ask. A server can be newer than the
+last check, so Rust looks for it again at the click and starts nothing when the question
+has not been asked.
 
 **The version decides whether it worked.** The finder cannot, since the agent was
 found before the run as well. When the version has not moved, a clean exit is *not
 updated*. When it has moved, an error after it is said as what it is: Codex reports a
-server that could not be updated in that way.
+server that could not be updated in that way. A window that reloaded no longer knows the
+version the run started from. There the feed decides, and without its answer the dialog
+gives the version and says that it could not check.
 
 The run is a PTY of the kind ADR-0127 added, with its output, **Cancel** and
 kill-on-quit. It is in the same dialog, and a key of its own tells the two apart after a

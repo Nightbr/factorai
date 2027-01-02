@@ -113,13 +113,18 @@ pub async fn install_agent(state: State<'_, AppState>, opts: InstallOpts) -> App
 ///
 /// What runs is decided here, from the disk as it is now and not from the check the
 /// human clicked on. It is a PTY like `install_agent`'s, with a key of its own.
+///
+/// `None` starts nothing: the update would restart the agent's background server, and
+/// the caller did not say that it may. The server can be newer than the last check, so
+/// only the disk at this moment says whether there is something to ask.
 #[cfg(feature = "desktop")]
 #[tauri::command]
 pub async fn update_agent(
 	state: State<'_, AppState>,
 	app: AppHandle,
 	opts: InstallOpts,
-) -> AppResult<String> {
+	may_restart_server: bool,
+) -> AppResult<Option<String>> {
 	let terminals = state.terminals.clone();
 	let inspected = super::settings::inspect_agent(state, app, opts.agent.clone()).await?;
 	let update = inspected.update().ok_or_else(|| {
@@ -127,7 +132,10 @@ pub async fn update_agent(
 			"factorai cannot update this install. Upgrade it as its card in Settings says.".into(),
 		)
 	})?;
-	off_main(move || terminals.spawn_updater(opts, update)).await
+	if update.restarts_server && !may_restart_server {
+		return Ok(None);
+	}
+	off_main(move || terminals.spawn_updater(opts, update).map(Some)).await
 }
 
 /// Kill every shell in one project's footer (ADR-0032).

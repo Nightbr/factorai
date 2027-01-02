@@ -8589,10 +8589,13 @@ version has **Update** beside its command when the vendor's installer put the ag
 there. It runs that command, in the dialog of an install.
 
 - **It starts at once.** The command is beside the button, so there is nothing to confirm.
+  It asks nothing while it runs, since its output takes no typing. Codex's can add its
+  folder to a shell's startup file, as its install does.
 - **Running sessions are unaffected**, and the card says so. When Codex has a background
   server, the card says instead that Update restarts it if it is running, and that the
   sessions attached to it can be interrupted. Update then asks first if a Codex session
-  is working or waits on its own background process.
+  is working or waits on its own background process. It also asks when the server was set
+  up after the last check, which the card does not know yet.
 - **The output and the command stay** until the dialog is closed. **Cancel** stops the
   update and everything it started, and so does quitting. A window that reloads finds
   the run again.
@@ -8602,13 +8605,19 @@ there. It runs that command, in the dialog of an install.
   - *Not updated*: it ended with an error, could not start, or finished at the same
     version. **Try again** runs it again.
   - *Cancelled*: the version that was there still is.
+  - *Ended*: the window reloaded during the run and the feed does not answer, so nothing
+    says whether the version moved. The dialog gives the version installed.
 - **No Update, and the reason**, on the card of an install that factorai cannot
-  update: its folder cannot be written, or the agent is a Codex before 0.126.0, which
-  has no update command.
+  update: a folder of it cannot be written, or the agent is a Codex before 0.126.0,
+  which has no update command.
+- **The command names Codex's home** when its install is not in `~/.codex`:
+  `CODEX_HOME='<home>' codex update`, or PowerShell's form on Windows. Without it Codex
+  does not find its own install.
 - **No Update for a package manager's install.** Its command is to copy.
 
-**Backend.** `update_agent(opts)` takes the agent, as `install_agent` does, and decides
-again from the disk what runs.
+**Backend.** `update_agent(opts, mayRestartServer)` takes the agent, as `install_agent`
+does, and decides again from the disk what runs. It answers `null` and starts nothing when
+the update would restart a background server and `mayRestartServer` is false.
 
 ### An agent that is not installed
 

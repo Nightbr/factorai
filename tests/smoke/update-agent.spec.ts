@@ -157,6 +157,10 @@ test.describe('updating an agent', () => {
 		await expect(dialog.getByRole('heading', { name: 'Update cancelled' })).toBeVisible();
 	});
 
+	const question = 'Update Codex while a session is working?';
+	const codexAt = (status: TerminalStatus) =>
+		terminal({ sessionId: 'sess-codex', projectId: 'proj-1', status, agent: 'codex' });
+
 	for (const [status, asks] of [
 		['working', true],
 		['waiting_input', false],
@@ -166,9 +170,7 @@ test.describe('updating an agent', () => {
 		}) => {
 			await openSettings(page, {
 				agentUpdates: { claude, codex: { ...codex, restartsServer: true } },
-				liveTerminals: [
-					terminal({ sessionId: 'sess-codex', projectId: 'proj-1', status, agent: 'codex' }),
-				],
+				liveTerminals: [codexAt(status)],
 			});
 			const card = page.getByTestId('settings-agent-codex');
 			await expect(card).toContainText("It also restarts Codex's background server");
@@ -176,7 +178,6 @@ test.describe('updating an agent', () => {
 			await page.getByRole('button', { name: 'Update Codex' }).click();
 			const dialog = page.getByTestId('install-agent');
 			if (asks) {
-				const question = 'Update Codex while a session is working?';
 				await expect(dialog.getByRole('heading', { name: question })).toBeVisible();
 				expect(await runs(page)).toHaveLength(0);
 				await dialog.getByRole('button', { name: 'Update', exact: true }).click();
@@ -185,6 +186,51 @@ test.describe('updating an agent', () => {
 			await expect.poll(() => runs(page)).toHaveLength(1);
 		});
 	}
+
+	/** The check behind the card can be hours old. Rust reads the disk at the click. */
+	test('@smoke a server set up since the check is asked about as well', async ({ page }) => {
+		await openSettings(page, { newServer: true, liveTerminals: [codexAt('working')] });
+		await expect(page.getByTestId('settings-agent-codex')).toContainText(
+			'Running sessions are unaffected.',
+		);
+		await page.getByRole('button', { name: 'Update Codex' }).click();
+		const dialog = page.getByTestId('install-agent');
+		await expect(dialog.getByRole('heading', { name: question })).toBeVisible();
+		await dialog.getByRole('button', { name: 'Update', exact: true }).click();
+		await expect(dialog.getByRole('heading', { name: 'Updating Codex…' })).toBeVisible();
+		await expect
+			.poll(async () => (await runs(page)).map((run) => run.args?.mayRestartServer))
+			.toEqual([false, true]);
+	});
+
+	test('@smoke Try again asks when a session went to work since', async ({ page }) => {
+		await openSettings(page, {
+			agentUpdates: { claude, codex: { ...codex, restartsServer: true } },
+			liveTerminals: [codexAt('waiting_input')],
+		});
+		await page.getByRole('button', { name: 'Update Codex' }).click();
+		await expect.poll(() => runs(page)).toHaveLength(1);
+		await ends(page, 'Error: no space left on device', { code: 1 });
+		await emit(page, 'terminal:status', {
+			id: 'pty-1',
+			status: 'working',
+			attention: null,
+			signal: null,
+			promptReady: false,
+		});
+		const dialog = page.getByTestId('install-agent');
+		await dialog.getByRole('button', { name: 'Try again' }).click();
+		await expect(dialog.getByRole('heading', { name: question })).toBeVisible();
+		expect(await runs(page)).toHaveLength(1);
+	});
+
+	/** Codex in another home: a bare `codex update` typed in a terminal does not find it. */
+	test('@smoke the dialog shows the command of the card', async ({ page }) => {
+		const command = "CODEX_HOME='/home/sam/work' codex update";
+		await openSettings(page, { agentUpdates: { claude, codex: { ...codex, command } } });
+		await page.getByRole('button', { name: 'Update Codex' }).click();
+		await expect(page.getByTestId('install-agent-command')).toHaveText(command);
+	});
 
 	test('@smoke an install factorai cannot update says why, with the command', async ({ page }) => {
 		const installer =
@@ -217,5 +263,31 @@ test.describe('updating an agent', () => {
 		expect(await runs(page)).toHaveLength(0);
 		await ends(page, 'Successfully updated', { code: 0 }, claudeUpdated);
 		await expect(dialog.getByRole('heading', { name: 'Claude Code was updated' })).toBeVisible();
+	});
+
+	/** The version it started from went with the old window, so without the feed
+	 *  nothing says whether the one that is there now is new. */
+	test('@smoke a reload and no answer from the feed is not called a failure', async ({ page }) => {
+		await installMockBridge(page, {
+			claudeCli,
+			codexCli,
+			agentUpdates: { claude, codex },
+			liveTerminals: [terminal({ id, kind: 'installer', clientKey: 'update:claude' })],
+		});
+		await page.goto('/');
+		const dialog = page.getByTestId('install-agent');
+		await expect(dialog.getByRole('heading', { name: 'Updating Claude Code…' })).toBeVisible();
+		await ends(
+			page,
+			'Successfully updated',
+			{ code: 0 },
+			{
+				...claudeUpdated,
+				agentUpdates: { claude: { ...claude, ...current, state: 'unanswered' }, codex },
+			},
+		);
+		await expect(dialog.getByRole('heading', { name: 'The update has ended' })).toBeVisible();
+		await expect(dialog).toContainText('Version 2.3.0 is installed.');
+		await expect(dialog).toContainText('could not check whether that is the latest');
 	});
 });

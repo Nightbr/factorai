@@ -507,8 +507,9 @@ install_agent(opts: InstallOpts) -> TerminalId   // terminal_id, agent, cols, ro
 agent_installer(agent: String) -> Option<AgentInstaller>
 // F30 § "Updating an agent", ADR-0129. Runs `<binary> update` in a PTY of kind
 // `installer`, for an install that the vendor's installer made. Reads the disk again
-// and refuses any other. Not in the WSL server.
-update_agent(opts: InstallOpts) -> TerminalId
+// and refuses any other. `None`, with nothing started, when it would restart the agent's
+// background server and the caller did not say that it may. Not in the WSL server.
+update_agent(opts: InstallOpts, may_restart_server: bool) -> Option<TerminalId>
 // Probes for the claude binary so the UI can explain a missing CLI rather than
 // failing at spawn time. Honours the F11 override, so this and the spawn path
 // can never name different binaries — which is why it lives in `settings.rs`
@@ -911,7 +912,8 @@ group's id cannot belong to another process yet.
 `spawn_updater` runs the binary itself, with no shell, and sets the store that
 `agent_updates` named for it. Only `~/.claude` and `~/.codex` are left unsaid: unlike a
 session, it also names a store that factorai itself was started with. Its `client_key`
-is `update:<agent>`.
+is `update:<agent>`. Both kinds of run have `CODEX_NON_INTERACTIVE=1`: Codex before 0.135.0
+runs its installer without it, and a question in this output has nobody to answer it.
 
 5. **Status comes from the live PTY reader** (F10, F30, ADR-0082). The
    descriptor selects Claude reports with title fallback, Codex reports with
