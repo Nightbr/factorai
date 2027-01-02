@@ -13,11 +13,13 @@ import { useQueries } from '@tanstack/react-query';
 import { Check, ChevronRight, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
 import { AgentMark } from '@components/layout/AgentMark';
+import { AgentUpdateRow } from '@components/settings/AgentUpdateRow';
 import { AGENTS } from '@lib/agents';
 import { queryKeys } from '@lib/queryKeys';
 import { binaryOverride } from '@lib/settingsDraft';
 import { cmd } from '@lib/tauri';
 import { binaryPathExample } from '@lib/wsl';
+import { useAgentUpdatesStore } from '@store/agentUpdatesStore';
 import type { Prefs } from '@store/prefsStore';
 
 /** One probed path and what came back, so a stale answer can never be shown
@@ -159,9 +161,13 @@ function AgentCard({
 	onProbed: (probe: BinaryProbe | null) => void;
 }) {
 	const [checking, setChecking] = useState(false);
+	const update = useAgentUpdatesStore((s) => s.checks[agent]);
 	// Open when an override is set: a card hiding the one field somebody edited
-	// would read as the setting being gone.
-	const [open, setOpen] = useState(() => binaryOverride(value) !== null);
+	// would read as the setting being gone. And when there is a newer release,
+	// which is what the update list leads here for.
+	const [open, setOpen] = useState(
+		() => binaryOverride(value) !== null || update?.state === 'available',
+	);
 
 	async function probeOnBlur() {
 		const path = binaryOverride(value);
@@ -215,6 +221,9 @@ function AgentCard({
 				{!pending && detected?.installed && (
 					<span className="font-mono text-muted-foreground text-xs">
 						{detected.version ?? 'version unknown'}
+						{update?.state === 'available' && (
+							<span className="text-secondary-foreground"> → {update.latest}</span>
+						)}
 					</span>
 				)}
 				{!pending && (
@@ -260,6 +269,8 @@ function AgentCard({
 						)
 					)}
 				</SettingRow>
+
+				{update && <AgentUpdateRow name={name} check={update} />}
 
 				<SettingRow
 					label="Override path"

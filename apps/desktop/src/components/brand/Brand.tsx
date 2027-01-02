@@ -53,7 +53,7 @@ function Ports({ id }: { id: string }) {
  * Decorative by default — every place we use it, the wordmark beside it already
  * says "factorai", and a screen reader announcing it twice helps nobody.
  */
-function BrandMark({ className }: { className?: string }) {
+export function BrandMark({ className }: { className?: string }) {
 	const maskId = usePortsMaskId();
 	return (
 		<svg

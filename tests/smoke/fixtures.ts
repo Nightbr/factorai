@@ -8,6 +8,8 @@
  */
 
 import type {
+	AgentId,
+	AgentUpdateCheck,
 	AgentUsage,
 	ChatPage,
 	ChatRow,
@@ -225,6 +227,9 @@ export interface TestFixture {
 	claudeCli?: ClaudeCliStatus;
 	/** The same for `codex` (F30). Omit for the single-agent UI. */
 	codexCli?: ClaudeCliStatus;
+	/** What the update check answers for each agent, beside the probe's status (F30).
+	 *  Omit for an install with no feed to ask. */
+	agentUpdates?: Partial<Record<AgentId, Omit<AgentUpdateCheck, 'status'>>>;
 	/** Paths that are a working `claude`, mapped to the version they report.
 	 *  Anything not listed validates as not installed — which is how a spec
 	 *  reaches the override field's inline error. */

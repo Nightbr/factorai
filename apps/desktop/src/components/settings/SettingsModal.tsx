@@ -52,6 +52,7 @@ import { cmd } from '@lib/tauri';
 import { distro } from '@lib/wsl';
 import { THEME_PREFS, themePrefOf } from '@lib/theme';
 import { currentPrefs, usePrefsStore } from '@store/prefsStore';
+import { checkAgentUpdate } from '@hooks/useAgentUpdates';
 import { useUpdater } from '@hooks/useUpdater';
 import type { AgentId, ClaudeCliStatus, UpdateChannel } from '@factorai/types';
 import { AGENTS } from '@lib/agents';
@@ -263,7 +264,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 	const [failure, setFailure] = useState<string | null>(null);
 	const applyPrefs = usePrefsStore((s) => s.applyPrefs);
 	const queryClient = useQueryClient();
-	const { checkNow } = useUpdater();
+	const { checkApp } = useUpdater();
 
 	const dirty = dirtySections(saved, draft);
 	dirtyRef.current = dirty.length > 0;
@@ -340,6 +341,8 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 					await cmd.setSetting(SETTING_KEY[id], path);
 					// What the binary resolves to now depends on it.
 					await queryClient.invalidateQueries({ queryKey: queryKeys.agentCli(id) });
+					// And what installed it, and so where its latest version is asked for.
+					void checkAgentUpdate(queryClient, id);
 				}
 			}
 			// The two the routine runner reads (F22). Written the same way and in
@@ -396,7 +399,7 @@ function SettingsForm({ section, onSection, onClose, savedSqlite, dirtyRef }: Se
 				defaultTracker: draft.defaultTracker,
 			});
 			applyPrefs(prefsToSave(saved, draft, currentPrefs()));
-			if (channelChanged && !import.meta.env.DEV) checkNow();
+			if (channelChanged && !import.meta.env.DEV) checkApp();
 			onClose();
 		} catch (e) {
 			setFailure(formatError(e));

@@ -82,6 +82,7 @@ import type {
 	SidebarRow,
 	Skill,
 	AgentId,
+	AgentUpdateCheck,
 	SessionAdoptedEvent,
 	Spawned,
 	Tracker,
@@ -494,6 +495,9 @@ export const cmd = {
 	 *  override** — so this and the spawn path can never name different binaries
 	 *  (F11, F30). */
 	checkAgentCli: (agent: AgentId) => invoke<ClaudeCliStatus>('check_agent_cli', { agent }),
+	/** Whether an agent has a newer release, and how this install is upgraded
+	 *  (F30, ADR-0128). Makes one request to the feed of whatever installed it. */
+	checkAgentUpdate: (agent: AgentId) => invoke<AgentUpdateCheck>('check_agent_update', { agent }),
 	/** Probe one path as if it were the override, without saving it — what the
 	 *  settings page's override field validates with on blur. No fallback to the
 	 *  probe, so a typo comes back `installed: false` instead of showing a tick
@@ -1261,6 +1265,9 @@ interface TestFixture {
 	/** The same for `codex` (F30). Absent means not installed, which hides the
 	 *  launch menu and the default-agent choice — the single-agent UI. */
 	codexCli?: ClaudeCliStatus;
+	/** What `check_agent_update` answers, beside the probe's status. An agent not
+	 *  listed answers as an install with no feed. */
+	agentUpdates?: Partial<Record<AgentId, Omit<AgentUpdateCheck, 'status'>>>;
 	/** Paths that are a working `claude`, mapped to the version they report — a
 	 *  null version being the "found it, couldn't run --version" state. Anything
 	 *  not listed validates as not installed, which is how a test reaches the
@@ -2311,6 +2318,12 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				binaryPath: null,
 				version: null,
 			}) as unknown as T;
+		}
+		case 'check_agent_update': {
+			const agent = args?.agent === 'codex' ? 'codex' : 'claude';
+			const status = await mockInvoke<ClaudeCliStatus>('check_agent_cli', { agent });
+			const unchecked = { owner: null, command: null, state: 'unchecked', latest: null };
+			return { ...(fx?.agentUpdates?.[agent] ?? unchecked), status } as unknown as T;
 		}
 		case 'check_gh_cli':
 			return (fx?.ghStatus ?? {
