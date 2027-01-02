@@ -7,19 +7,21 @@ test('agents: the Agents section of Settings', async ({ page }) => {
 	await installMockBridge(page, {
 		...world(),
 		agentUpdates: {
-			claude: { owner: 'native', command: 'claude update', state: 'current', latest: null },
+			claude: {
+				owner: 'native',
+				command: 'claude update',
+				state: 'available',
+				latest: '2.3.0',
+				updater: 'ready',
+			},
 		},
 	});
 	await page.goto('/?settings=agents');
 	const modal = page.getByTestId('settings-modal');
 	await expect(modal).toBeVisible();
 	await expect(modal).toContainText('2.1.4');
-	// The card open, so the picture shows the fields the page names.
-	await modal
-		.getByRole('button', { name: /Claude Code/ })
-		.first()
-		.click();
-	await expect(modal).toContainText('Override path');
+	// An agent with an update has its card open: the fields the page names.
+	await expect(modal.getByRole('button', { name: 'Update Claude Code' })).toBeVisible();
 	await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
 	await shot(page, 'agents-settings', (await modal.boundingBox()) ?? undefined);
 });

@@ -64,6 +64,11 @@ type FixturePullRequest = Omit<PullRequest, 'mergeStatus'> & {
 	mergeStatus?: PullRequest['mergeStatus'];
 };
 
+/** An update check without the status, which the mock takes from the probe. An update
+ *  that factorai cannot run is the default. */
+type MockAgentUpdate = Omit<AgentUpdateCheck, 'status' | 'updater' | 'restartsServer'> &
+	Partial<Pick<AgentUpdateCheck, 'updater' | 'restartsServer'>>;
+
 export interface TestFixture {
 	/** Dictation (F35). A model that is absent is not downloaded. The
 	 *  download and delete mocks change `models`; `words` is what is heard. */
@@ -229,11 +234,13 @@ export interface TestFixture {
 	codexCli?: ClaudeCliStatus;
 	/** What the update check answers for each agent, beside the probe's status (F30).
 	 *  Omit for an install with no feed to ask. */
-	agentUpdates?: Partial<Record<AgentId, Omit<AgentUpdateCheck, 'status'>>>;
-	/** What `install_agent` rejects with: the installer never started. */
+	agentUpdates?: Partial<Record<AgentId, MockAgentUpdate>>;
+	/** What `install_agent` and `update_agent` reject with: it never started. */
 	installFails?: { kind: string; message: string };
-	/** `install_agent` never answers. */
+	/** `install_agent` and `update_agent` never answer. */
 	installHangs?: boolean;
+	/** `update_agent` finds a background server that no check has seen yet. */
+	newServer?: boolean;
 	/** What `terminal_kill` rejects with: the PTY has already gone. */
 	killFails?: { kind: string; message: string };
 	/** Paths that are a working `claude`, mapped to the version they report.

@@ -7,12 +7,11 @@ import {
 	DialogFooter,
 	DialogHeader,
 	DialogTitle,
-	IconButton,
 } from '@factorai/ui';
 import type { AgentId, TerminalExitEvent } from '@factorai/types';
 import { type QueryClient, useQueryClient } from '@tanstack/react-query';
-import { Check, Copy } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
+import { AgentCommand } from '@components/settings/AgentCommand';
 import {
 	attachStream,
 	disposeTerminal,
@@ -21,13 +20,21 @@ import {
 	showOnly,
 } from '@components/terminal/Terminal';
 import { useAgentInstallers } from '@hooks/useAgentInstallers';
+import { checkAgentUpdate } from '@hooks/useAgentUpdates';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { AGENTS } from '@lib/agents';
-import { toastFailure } from '@lib/errorToast';
 import { isWindows } from '@lib/platform';
 import { queryKeys } from '@lib/queryKeys';
-import { cmd, copyText, events } from '@lib/tauri';
-import { installKey, type InstallStep, useInstallAgentStore } from '@store/installAgentStore';
+import { countsAsWorking } from '@lib/quitConfirm';
+import { cmd, events } from '@lib/tauri';
+import { useAgentUpdatesStore } from '@store/agentUpdatesStore';
+import {
+	type AgentTask,
+	type InstallStep,
+	runKey,
+	useInstallAgentStore,
+} from '@store/installAgentStore';
+import { useTerminalStore } from '@store/terminalStore';
 
 /** The door onto the dialog, wherever an agent is said to be missing. */
 export function InstallAgentButton({ agent, ...rest }: { agent: AgentId } & ButtonProps) {
@@ -35,8 +42,38 @@ export function InstallAgentButton({ agent, ...rest }: { agent: AgentId } & Butt
 	return <Button variant="outline" size="sm" onClick={() => open(agent)} {...rest} />;
 }
 
+/** Updates an agent with its own updater, from its card (F30 § "Updating an agent"). */
+export function UpdateAgentButton({ agent, ...rest }: { agent: AgentId } & ButtonProps) {
+	const openUpdate = useInstallAgentStore((s) => s.openUpdate);
+
+	function update() {
+		const from = useAgentUpdatesStore.getState().checks[agent]?.status.version ?? null;
+		openUpdate(agent, from, interruptsWork(agent));
+	}
+
+	return <Button variant="outline" size="sm" onClick={update} {...rest} />;
+}
+
+function isAtWork(agent: AgentId): boolean {
+	const live = Object.values(useTerminalStore.getState().bySession);
+	return live.some((session) => session?.agent === agent && countsAsWorking(session.status));
+}
+
 /**
- * Installing an agent that is not found (F30 § "Installing an agent", ADR-0127).
+ * Whether an update can end work in progress. A session runs on the version it
+ * started with, except one that is attached to a background server the update
+ * restarts. Which ones are is the server's to know, so any at work is enough.
+ *
+ * As far as the last check knows. Rust looks for the server again before it runs.
+ */
+function interruptsWork(agent: AgentId): boolean {
+	const check = useAgentUpdatesStore.getState().checks[agent];
+	return Boolean(check?.restartsServer) && isAtWork(agent);
+}
+
+/**
+ * Installing an agent that is not found (F30 § "Installing an agent", ADR-0127), or
+ * updating one that is (§ "Updating an agent", ADR-0129).
  *
  * **One dialog from the question to the answer.** It shows the command and asks,
  * then shows what the command prints, then says whether the agent is there. It
@@ -45,6 +82,7 @@ export function InstallAgentButton({ agent, ...rest }: { agent: AgentId } & Butt
  */
 export function InstallAgent() {
 	const agent = useInstallAgentStore((s) => s.agent);
+	const task = useInstallAgentStore((s) => s.task);
 	const queryClient = useQueryClient();
 
 	// Here and not in the dialog: an installer that fails at once has ended before
@@ -68,7 +106,7 @@ export function InstallAgent() {
 		};
 	}, [queryClient]);
 
-	return agent && <InstallDialog key={agent} agent={agent} />;
+	return agent && <InstallDialog key={runKey(task, agent)} agent={agent} task={task} />;
 }
 
 type Ended = 'failed' | 'cancelled' | undefined;
@@ -83,10 +121,24 @@ function endOf({ killed, code }: TerminalExitEvent): Ended {
  * could start. It is asked however the installer ended, since one that was
  * cancelled late, or that could not edit a shell's startup file after it put the
  * agent in place, left a working agent.
+ *
+ * An updated agent was found before as well, so there its version answers. The check
+ * that reads it also clears the card and the badge.
  */
 async function settle(queryClient: QueryClient, agent: AgentId, ended: Ended) {
-	const { go } = useInstallAgentStore.getState();
+	const { task, from, go } = useInstallAgentStore.getState();
 	go({ at: 'looking' });
+	if (task === 'update') {
+		const check = await checkAgentUpdate(queryClient, agent);
+		const version = check?.status.version ?? null;
+		const newest = check?.state === 'current' || check?.state === 'ahead';
+		// Without the version it started from, only the feed can tell, and it may not.
+		const unsure = !from && !newest && check?.state !== 'available';
+		const moved = from ? version !== from : newest;
+		if (version && (moved || unsure)) go({ at: 'installed', version, ended, unsure });
+		else go({ at: ended ?? 'notFound' });
+		return;
+	}
 	const status = await queryClient
 		.fetchQuery({
 			queryKey: queryKeys.agentCli(agent),
@@ -116,28 +168,17 @@ function foundText(binary: string, { version, ended }: { version: string | null;
 	return `${found}. New sessions can use it now.`;
 }
 
-function InstallDialog({ agent }: { agent: AgentId }) {
-	const step = useInstallAgentStore((s) => s.step);
-	const go = useInstallAgentStore((s) => s.go);
-	const closeDialog = useInstallAgentStore((s) => s.close);
-	const installer = useAgentInstallers()[agent];
-	const settings = useSettingsModal();
-	const queryClient = useQueryClient();
-	const [attempt, setAttempt] = useState(0);
-	const [cancelling, setCancelling] = useState(false);
-	const { name, binary } = AGENTS.find((a) => a.id === agent) ?? { name: agent, binary: agent };
-	const busy = step.at === 'running' || step.at === 'looking';
-	const copy = {
+type Words = Record<InstallStep['at'], { title: string; text: string }>;
+
+function installWords(name: string, binary: string, site: string | undefined): Words {
+	return {
 		confirm: {
 			title: `Install ${name}?`,
-			text: `This downloads the official ${name} installer${installer ? ` from ${installer.site}` : ''} and runs it on this computer. ${pathChange(binary)}`,
+			text: `This downloads the official ${name} installer${site ? ` from ${site}` : ''} and runs it on this computer. ${pathChange(binary)}`,
 		},
 		running: { title: `Installing ${name}…`, text: 'Quitting factorai also stops it.' },
 		looking: { title: `Installing ${name}…`, text: `Looking for ${binary}…` },
-		installed: {
-			title: `${name} is installed`,
-			text: step.at === 'installed' ? foundText(binary, step) : '',
-		},
+		installed: { title: `${name} is installed`, text: '' },
 		notFound: {
 			title: `${name} was not found`,
 			text: `The installer finished, but ${binary} is in none of the places factorai looks. If the output names a folder, set the path in Settings → Agents.`,
@@ -150,10 +191,85 @@ function InstallDialog({ agent }: { agent: AgentId }) {
 			title: 'Installation cancelled',
 			text: `The installer was stopped. Part of ${name} can already be on this computer.`,
 		},
-	}[step.at] satisfies { title: string; text: string };
+	};
+}
 
-	function start() {
-		disposeTerminal(installKey(agent));
+function updateWords(name: string): Words {
+	return {
+		confirm: {
+			title: `Update ${name} while a session is working?`,
+			text: `The update restarts ${name}'s background server if it is running. A session attached to it can lose the work it is doing.`,
+		},
+		running: { title: `Updating ${name}…`, text: 'Quitting factorai also stops it.' },
+		looking: { title: `Updating ${name}…`, text: 'Reading the version installed…' },
+		installed: { title: `${name} was updated`, text: '' },
+		notFound: {
+			title: `${name} was not updated`,
+			text: 'The update finished, but factorai finds no newer version. The output can say why.',
+		},
+		failed: {
+			title: `${name} was not updated`,
+			text: 'The update stopped with an error. You can copy the command and run it in a terminal.',
+		},
+		cancelled: {
+			title: 'Update cancelled',
+			text: 'The update was stopped before the new version was in place.',
+		},
+	};
+}
+
+function updatedText({
+	version,
+	ended,
+	unsure,
+}: {
+	version: string | null;
+	ended?: Ended;
+	unsure?: boolean;
+}) {
+	const now = `Version ${version} is installed`;
+	if (unsure) {
+		const how = {
+			failed: ' It ended with an error.',
+			cancelled: ' It was stopped before its end.',
+		};
+		return `${now}. factorai could not check whether that is the latest.${ended ? how[ended] : ''}`;
+	}
+	if (ended === 'failed') {
+		return `${now}, but the update then ended with an error. The output says what it did not finish.`;
+	}
+	if (ended === 'cancelled') return `${now}, but the update was stopped before its end.`;
+	return `${now}. New sessions use it.`;
+}
+
+function InstallDialog({ agent, task }: { agent: AgentId; task: AgentTask }) {
+	const step = useInstallAgentStore((s) => s.step);
+	const go = useInstallAgentStore((s) => s.go);
+	const closeDialog = useInstallAgentStore((s) => s.close);
+	const installer = useAgentInstallers()[agent];
+	const settings = useSettingsModal();
+	const queryClient = useQueryClient();
+	const [attempt, setAttempt] = useState(0);
+	const [cancelling, setCancelling] = useState(false);
+	const [confirmed, setConfirmed] = useState(false);
+	const upgrade = useAgentUpdatesStore((s) => s.checks[agent]?.command);
+	const { name, binary } = AGENTS.find((a) => a.id === agent) ?? { name: agent, binary: agent };
+	const updating = task === 'update';
+	const command = updating ? (upgrade ?? `${binary} update`) : installer?.command;
+	const busy = step.at === 'running' || step.at === 'looking';
+	const words = updating ? updateWords(name) : installWords(name, binary, installer?.site);
+	const title =
+		step.at === 'installed' && step.unsure ? 'The update has ended' : words[step.at].title;
+	const text =
+		step.at !== 'installed'
+			? words[step.at].text
+			: updating
+				? updatedText(step)
+				: foundText(binary, step);
+
+	function start(confirmed: boolean) {
+		disposeTerminal(runKey(task, agent));
+		setConfirmed(confirmed);
 		setCancelling(false);
 		setAttempt((n) => n + 1);
 		go({ at: 'running' });
@@ -172,12 +288,12 @@ function InstallDialog({ agent }: { agent: AgentId }) {
 			return;
 		}
 		// Not started yet: giving up its xterm kills it as soon as it is.
-		disposeTerminal(installKey(agent));
+		disposeTerminal(runKey(task, agent));
 		go({ at: 'cancelled' });
 	}
 
 	function close() {
-		disposeTerminal(installKey(agent));
+		disposeTerminal(runKey(task, agent));
 		closeDialog();
 	}
 
@@ -185,17 +301,25 @@ function InstallDialog({ agent }: { agent: AgentId }) {
 		<Dialog open onOpenChange={(open) => !open && !busy && close()}>
 			<DialogContent hideClose className="max-w-2xl" data-testid="install-agent">
 				<DialogHeader>
-					<DialogTitle>{copy.title}</DialogTitle>
-					<DialogDescription aria-live="polite">{copy.text}</DialogDescription>
+					<DialogTitle>{title}</DialogTitle>
+					<DialogDescription aria-live="polite">{text}</DialogDescription>
 				</DialogHeader>
-				{installer && <Command text={installer.command} />}
-				{step.at !== 'confirm' && <InstallOutput key={attempt} agent={agent} />}
+				{command && <AgentCommand command={command} testId="install-agent-command" />}
+				{step.at !== 'confirm' && (
+					<InstallOutput key={attempt} agent={agent} task={task} confirmed={confirmed} />
+				)}
 				<DialogFooter>
 					<Actions
 						step={step}
-						ready={Boolean(installer)}
+						task={task}
+						ready={Boolean(command)}
 						cancelling={cancelling}
-						onStart={start}
+						onStart={() => start(true)}
+						onRetry={() => {
+							// A session can have gone to work since the first try.
+							if (updating && interruptsWork(agent)) go({ at: 'confirm' });
+							else start(false);
+						}}
 						onCancel={cancel}
 						onClose={close}
 						onSetPath={() => {
@@ -211,18 +335,22 @@ function InstallDialog({ agent }: { agent: AgentId }) {
 
 function Actions({
 	step,
+	task,
 	ready,
 	cancelling,
 	onStart,
+	onRetry,
 	onCancel,
 	onClose,
 	onSetPath,
 }: {
 	step: InstallStep;
+	task: AgentTask;
 	/** The command is on screen, so there is something to confirm. */
 	ready: boolean;
 	cancelling: boolean;
 	onStart: () => void;
+	onRetry: () => void;
 	onCancel: () => void;
 	onClose: () => void;
 	onSetPath: () => void;
@@ -232,13 +360,21 @@ function Actions({
 			{step.at === 'confirm' ? 'Cancel' : 'Close'}
 		</Button>
 	);
+	const retry = (
+		<>
+			{close}
+			<Button disabled={!ready} onClick={onRetry}>
+				Try again
+			</Button>
+		</>
+	);
 	switch (step.at) {
 		case 'confirm':
 			return (
 				<>
 					{close}
 					<Button disabled={!ready} onClick={onStart}>
-						Install
+						{task === 'update' ? 'Update' : 'Install'}
 					</Button>
 				</>
 			);
@@ -252,6 +388,7 @@ function Actions({
 		case 'installed':
 			return <Button onClick={onClose}>Done</Button>;
 		case 'notFound':
+			if (task === 'update') return retry;
 			return (
 				<>
 					{close}
@@ -260,46 +397,8 @@ function Actions({
 			);
 		case 'failed':
 		case 'cancelled':
-			return (
-				<>
-					{close}
-					<Button disabled={!ready} onClick={onStart}>
-						Try again
-					</Button>
-				</>
-			);
+			return retry;
 	}
-}
-
-/** The command, whole, from the question to the end: it is what was agreed to,
- *  and after a failure it is what to run by hand. */
-function Command({ text }: { text: string }) {
-	const [copied, setCopied] = useState(false);
-
-	async function copy() {
-		try {
-			await copyText(text);
-			setCopied(true);
-			window.setTimeout(() => setCopied(false), 1600);
-		} catch (err) {
-			// A clipboard write can be refused by the platform.
-			toastFailure('Could not copy the command', err);
-		}
-	}
-
-	return (
-		<div className="flex items-center gap-2 rounded-md bg-secondary px-3 py-2">
-			<code
-				className="min-w-0 flex-1 select-text break-all font-mono text-secondary-foreground text-xs"
-				data-testid="install-agent-command"
-			>
-				{text}
-			</code>
-			<IconButton aria-label="Copy the command" title="Copy the command" onClick={copy}>
-				{copied ? <Check className="text-primary" /> : <Copy />}
-			</IconButton>
-		</div>
-	);
 }
 
 /**
@@ -321,18 +420,27 @@ function tabPast(output: HTMLElement, back: boolean) {
 }
 
 /**
- * What the installer prints, in a pooled xterm like every other PTY's. Read-only:
+ * What the installer or the updater prints, in a pooled xterm like every other PTY's. Read-only:
  * the command answers no to what an installer would ask, so a key typed here
  * could only go somewhere nobody meant it to.
  */
-function InstallOutput({ agent }: { agent: AgentId }) {
+function InstallOutput({
+	agent,
+	task,
+	confirmed,
+}: {
+	agent: AgentId;
+	task: AgentTask;
+	/** The human was asked about the sessions at work. */
+	confirmed: boolean;
+}) {
 	const ref = useRef<HTMLDivElement>(null);
 
 	useEffect(() => {
 		const container = ref.current;
 		if (!container) return;
 		const { go } = useInstallAgentStore.getState();
-		const entry = getOrCreateTerm(installKey(agent), container, () => {
+		const entry = getOrCreateTerm(runKey(task, agent), container, () => {
 			const { step } = useInstallAgentStore.getState();
 			return step.at === 'running' ? step.terminalId : undefined;
 		});
@@ -341,21 +449,28 @@ function InstallOutput({ agent }: { agent: AgentId }) {
 		entry.term.options.cursorBlink = false;
 		showOnly(container, entry);
 		fitToHost(entry);
+		let asks = false;
 		attachStream(
 			entry,
 			'installer',
-			'Could not start the installer',
+			task === 'update' ? 'Could not start the update' : 'Could not start the installer',
 			async (terminalId, cols, rows) => {
-				await cmd.installAgent({ terminalId, agent, cols, rows });
+				const opts = { terminalId, agent, cols, rows };
+				if (task === 'install') await cmd.installAgent(opts);
+				else if (!(await cmd.updateAgent(opts, confirmed || !isAtWork(agent)))) {
+					// A background server that the last check did not see.
+					asks = true;
+					throw new Error('It restarts a background server, and a session is working.');
+				}
 				return () => go({ at: 'running', terminalId });
 			},
 			undefined,
-			() => go({ at: 'failed' }),
+			() => go({ at: asks ? 'confirm' : 'failed' }),
 		);
 		const ro = new ResizeObserver(() => fitToHost(entry));
 		ro.observe(container);
 		return () => ro.disconnect();
-	}, [agent]);
+	}, [agent, task, confirmed]);
 
 	return (
 		<div

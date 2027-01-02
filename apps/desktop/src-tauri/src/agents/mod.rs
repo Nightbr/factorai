@@ -157,13 +157,16 @@ pub fn default_id() -> &'static str {
 /// directory. For Claude that is `CLAUDE_CONFIG_DIR`, then `CLAUDE_HOME`, then
 /// `~/.claude` (Q3); for Codex `CODEX_HOME`, then `~/.codex`.
 pub fn ambient_dir(agent: &AgentDescriptor) -> PathBuf {
-	ambient_override(agent, |key| std::env::var_os(key)).unwrap_or_else(|| {
-		let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
-		match agent.id {
-			CODEX => home.join(".codex"),
-			_ => home.join(".claude"),
-		}
-	})
+	ambient_override(agent, |key| std::env::var_os(key)).unwrap_or_else(|| home_store(agent))
+}
+
+/// The directory an agent reads when nothing names another one.
+pub fn home_store(agent: &AgentDescriptor) -> PathBuf {
+	let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/"));
+	match agent.id {
+		CODEX => home.join(".codex"),
+		_ => home.join(".claude"),
+	}
 }
 
 fn ambient_override(

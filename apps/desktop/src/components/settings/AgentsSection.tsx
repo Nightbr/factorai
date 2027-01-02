@@ -289,7 +289,7 @@ function AgentCard({
 					)}
 				</SettingRow>
 
-				{update && <AgentUpdateRow name={name} check={update} />}
+				{update && <AgentUpdateRow agent={agent} name={name} check={update} />}
 
 				<SettingRow
 					label="Override path"

@@ -6,7 +6,8 @@
 //! install from, so factorai never announces a version the upgrade cannot reach. An
 //! install whose owner has no such feed is not asked about.
 //!
-//! Nothing here changes an install.
+//! Nothing here changes an install. [`Inspected::update`] says what would: the
+//! updater the vendor ships in the agent itself (ADR-0129).
 
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
@@ -65,6 +66,18 @@ pub enum UpdateState {
 	Unchecked,
 }
 
+/// Whether factorai can run the agent's own updater. Mirrors `@factorai/types`
+/// `AgentUpdater`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Updater {
+	Ready,
+	/// The installed version has no update command.
+	TooOld,
+	/// Its files are in a folder this user cannot write to.
+	NotWritable,
+}
+
 /// Mirrors `@factorai/types` `AgentUpdateCheck`.
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -78,6 +91,22 @@ pub struct AgentUpdateCheck {
 	pub state: UpdateState,
 	/// The newer version. `None` in every state but `Available`.
 	pub latest: Option<String>,
+	/// `None` when there is nothing to update to, or when the files are a package
+	/// manager's.
+	pub updater: Option<Updater>,
+	/// The update also restarts the agent's background server.
+	pub restarts_server: bool,
+}
+
+/// How to run an agent's own updater.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Update {
+	pub agent: &'static AgentDescriptor,
+	pub argv: Vec<String>,
+	/// The store it runs under.
+	pub config_dir: PathBuf,
+	/// It also restarts the agent's background server.
+	pub restarts_server: bool,
 }
 
 /// Claude Code's release channel. Its npm tags have the same names.
@@ -353,13 +382,116 @@ fn named(path: &Path, name: &str) -> bool {
 	path.file_name().is_some_and(|last| last.eq_ignore_ascii_case(name))
 }
 
+/// Where in `parts` a path goes through these folders.
+fn through(parts: &[String], folders: &[&str]) -> Option<usize> {
+	parts.windows(folders.len()).position(|window| {
+		window.iter().zip(folders).all(|(part, folder)| part.eq_ignore_ascii_case(folder))
+	})
+}
+
 /// The part of `path` that follows these folders, when it goes through them.
 fn after(path: &Path, folders: &[&str]) -> Option<String> {
 	let parts = parts(path);
-	let at = parts.windows(folders.len()).position(|window| {
-		window.iter().zip(folders).all(|(part, folder)| part.eq_ignore_ascii_case(folder))
-	})?;
-	parts.get(at + folders.len()).cloned()
+	parts.get(through(&parts, folders)? + folders.len()).cloned()
+}
+
+/// The folder that these folders are in, when `path` goes through them.
+fn holder(path: &Path, folders: &[&str]) -> Option<PathBuf> {
+	let at = through(&parts(path), folders)?;
+	Some(path.components().take(at).collect())
+}
+
+/// The first Codex with `codex update`. An older one takes the word for a prompt.
+const CODEX_UPDATE: Version = Version::new(0, 126, 0);
+
+/// An install that the agent's own updater replaces.
+#[derive(Debug)]
+struct Native {
+	updater: Updater,
+	config_dir: PathBuf,
+	restarts_server: bool,
+}
+
+impl Native {
+	fn of(
+		agent: &AgentDescriptor,
+		bin: &Path,
+		version: Option<&Version>,
+		places: &Places,
+	) -> Option<Self> {
+		let real = dunce::canonicalize(bin).ok()?;
+		let codex = agent.id == agents::CODEX;
+		// Codex knows its install only under the home that holds it, which is not
+		// always the default profile's.
+		let config_dir =
+			if codex { holder(&real, CODEX.versions)? } else { places.config_dir.clone() };
+		// The folder of the versions, and the one with the command that leads to them.
+		// Codex also has a link to the version in use, which it switches first.
+		let mut written = vec![places.home.join(".local").join("bin")];
+		if codex {
+			let standalone = config_dir.join("packages").join("standalone");
+			written.extend([standalone.join("releases"), standalone]);
+		} else {
+			written.push(real.parent()?.to_owned());
+		}
+		Some(Native {
+			// One that does not say its version can be that old.
+			updater: if codex && version.is_none_or(|version| *version < CODEX_UPDATE) {
+				Updater::TooOld
+			} else if written.iter().all(|dir| !dir.exists() || can_write(dir)) {
+				Updater::Ready
+			} else {
+				Updater::NotWritable
+			},
+			restarts_server: codex && has_background_server(&config_dir),
+			config_dir,
+		})
+	}
+}
+
+/// `codex update` as a terminal needs it: with the home that holds the install, unless
+/// that is the one Codex looks in by itself.
+fn codex_update_in(home: &Path, places: &Places) -> String {
+	let own = places.home.join(".codex");
+	if dunce::canonicalize(&own).unwrap_or(own) == home {
+		return "codex update".into();
+	}
+	let home = home.to_string_lossy();
+	if cfg!(windows) {
+		format!("$env:CODEX_HOME='{}'; codex update", home.replace('\'', "''"))
+	} else {
+		format!("CODEX_HOME='{}' codex update", home.replace('\'', r"'\''"))
+	}
+}
+
+/// Whether this user may put a file in `dir`, as far as the system says without one.
+#[cfg(unix)]
+fn can_write(dir: &Path) -> bool {
+	use std::os::unix::ffi::OsStrExt as _;
+	let Ok(path) = std::ffi::CString::new(dir.as_os_str().as_bytes()) else { return false };
+	// SAFETY: `path` is a C string that lives through the call, which only reads it.
+	unsafe { libc::access(path.as_ptr(), libc::W_OK) == 0 }
+}
+
+/// Windows has no such question that is not answered by writing. An update that is
+/// refused there says so in its output.
+#[cfg(windows)]
+fn can_write(_dir: &Path) -> bool {
+	true
+}
+
+/// Whether `codex update` also updates a background server in this home, which
+/// restarts one that runs. Codex leaves it alone when its automatic updates are off.
+fn has_background_server(home: &Path) -> bool {
+	let state = home.join("app-server-daemon");
+	let package = home.join("packages").join("app-server-daemon").join("current");
+	if !state.is_dir() && !package.exists() {
+		return false;
+	}
+	let settings = std::fs::read(state.join("settings.json")).ok();
+	let settings = settings.and_then(|text| serde_json::from_slice::<Value>(&text).ok());
+	let automatic = settings.as_ref().and_then(|json| json.pointer("/updater/autoUpdateEnabled"));
+	automatic != Some(&Value::Bool(false))
 }
 
 /// What Claude Code's settings say about updates.
@@ -516,6 +648,8 @@ pub struct Inspected {
 	status: ClaudeCliStatus,
 	/// `None` when the agent is not installed.
 	install: Option<Install>,
+	/// `None` when a package manager or nobody known owns the files.
+	native: Option<Native>,
 	off: bool,
 	ceiling: Option<Version>,
 }
@@ -531,9 +665,24 @@ pub fn inspect(
 		.then(|| ClaudeSettings::read(places, std::env::var("DISABLE_UPDATES").ok()));
 	let channel = settings.as_ref().map_or(Channel::Latest, |s| s.channel);
 	let bin = status.binary_path.as_deref().map(Path::new);
+	let mut install = bin.map(|bin| install_of(agent, bin, channel, places));
+	let native = bin
+		.filter(|_| install.as_ref().is_some_and(|install| install.owner == Owner::Native))
+		.and_then(|bin| {
+			let version = status.version.as_deref().and_then(version_of);
+			Native::of(agent, bin, version.as_ref(), places)
+		});
+	if let (agents::CODEX, Some(install), Some(native)) = (agent.id, &mut install, &native) {
+		install.command = Some(match native.updater {
+			// What its later versions run for `update`.
+			Updater::TooOld => agent.installer.command().into(),
+			_ => codex_update_in(&native.config_dir, places),
+		});
+	}
 	Inspected {
 		agent,
-		install: bin.map(|bin| install_of(agent, bin, channel, places)),
+		install,
+		native,
 		off: settings.as_ref().is_some_and(|s| s.off),
 		ceiling: settings.and_then(|s| s.ceiling),
 		status,
@@ -541,13 +690,33 @@ pub fn inspect(
 }
 
 impl Inspected {
+	/// The run that updates this install. `None` when factorai must not run one: the
+	/// files are not the agent's own to replace, or its settings turn updates off.
+	pub fn update(&self) -> Option<Update> {
+		let native = self.native.as_ref().filter(|native| native.updater == Updater::Ready)?;
+		let bin = self.status.binary_path.clone().filter(|_| !self.off)?;
+		Some(Update {
+			agent: self.agent,
+			argv: vec![bin, "update".into()],
+			config_dir: native.config_dir.clone(),
+			restarts_server: native.restarts_server,
+		})
+	}
+
 	/// Ask whether there is a newer release. A feed that fails is a state of the answer:
 	/// nobody is told that a background check went wrong.
 	pub async fn ask(self, feeds: &Feeds) -> AgentUpdateCheck {
-		let Inspected { agent, status, install, off, ceiling } = self;
+		let Inspected { agent, status, install, native, off, ceiling } = self;
 		let Some(install) = install else {
-			let state = UpdateState::Unchecked;
-			return AgentUpdateCheck { status, owner: None, command: None, state, latest: None };
+			return AgentUpdateCheck {
+				status,
+				owner: None,
+				command: None,
+				state: UpdateState::Unchecked,
+				latest: None,
+				updater: None,
+				restarts_server: false,
+			};
 		};
 		let installed = status.version.as_deref().and_then(version_of);
 		let (state, latest) = match (&install.feed, installed) {
@@ -568,8 +737,11 @@ impl Inspected {
 			UpdateState::Available | UpdateState::Current => true,
 			UpdateState::Unanswered | UpdateState::Unchecked => ceiling.is_none(),
 		};
+		let native = native.filter(|_| state == UpdateState::Available);
 		AgentUpdateCheck {
 			status,
+			updater: native.as_ref().map(|native| native.updater),
+			restarts_server: native.is_some_and(|native| native.restarts_server),
 			owner: Some(install.owner),
 			command: install.command.filter(|_| wanted),
 			state,
@@ -954,5 +1126,149 @@ mod tests {
 			read(Feed::Cask("codex"), r#"{"version":"0.180.0,1"}"#).as_deref(),
 			Some("0.180.0")
 		);
+	}
+
+	/// What the probe says of a program at `bin`.
+	#[cfg(unix)]
+	fn found(bin: &Path, version: &str) -> ClaudeCliStatus {
+		ClaudeCliStatus {
+			installed: true,
+			binary_path: Some(bin.to_string_lossy().into_owned()),
+			version: Some(version.into()),
+		}
+	}
+
+	#[cfg(unix)]
+	impl Machine {
+		fn native_claude(&self) -> PathBuf {
+			self.link("home/.local/bin/claude", "home/.local/share/claude/versions/2.1.0")
+		}
+
+		/// Codex as its installer leaves it, in a home that is not the default profile's.
+		fn native_codex(&self) -> (PathBuf, PathBuf) {
+			let release = "work/packages/standalone/releases/0.180.0-x/bin/codex";
+			(self.link("home/.local/bin/codex", release), self.places.root.join("work"))
+		}
+
+		fn inspect(&self, agent: &str, bin: &Path, version: &str) -> Inspected {
+			inspect(agents::descriptor(agent).expect("agent"), found(bin, version), &self.places)
+		}
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn an_update_runs_the_binary_that_was_found_under_the_store_it_needs() {
+		let m = Machine::new();
+		let claude = m.native_claude();
+		let update = m.inspect(agents::CLAUDE, &claude, "2.1.0").update().expect("claude");
+		assert_eq!(update.argv, [claude.to_string_lossy().as_ref(), "update"]);
+		assert_eq!(update.config_dir, m.places.config_dir);
+		// Codex does not recognise its install under any other home.
+		let (codex, home) = m.native_codex();
+		let update = m.inspect(agents::CODEX, &codex, "0.180.0").update().expect("codex");
+		assert_eq!(update.argv, [codex.to_string_lossy().as_ref(), "update"]);
+		assert_eq!(update.config_dir, home);
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_package_managers_files_are_its_own_to_update() {
+		let m = Machine::new();
+		let brew = m.link("opt/bin/claude", "opt/Caskroom/claude-code/2.1.0/claude");
+		let brew = m.inspect(agents::CLAUDE, &brew, "2.1.0");
+		assert!(brew.native.is_none());
+		assert_eq!(brew.update(), None);
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn updates_turned_off_are_not_run_either() {
+		let m = Machine::new();
+		let claude = m.native_claude();
+		m.file("etc/managed-settings.json", r#"{"env":{"DISABLE_UPDATES":"1"}}"#);
+		assert_eq!(m.inspect(agents::CLAUDE, &claude, "2.1.0").update(), None);
+	}
+
+	/// It would start a session with the prompt "update".
+	#[cfg(unix)]
+	#[test]
+	fn a_codex_without_an_update_command_gets_the_installers() {
+		let m = Machine::new();
+		let (codex, _) = m.native_codex();
+		let old = m.inspect(agents::CODEX, &codex, "0.125.0");
+		assert_eq!(old.native.as_ref().map(|native| native.updater), Some(Updater::TooOld));
+		assert_eq!(old.update(), None);
+		let installer = agents::descriptor(agents::CODEX).expect("agent").installer;
+		let command = old.install.and_then(|install| install.command);
+		assert_eq!(command.as_deref(), Some(installer.command()));
+
+		assert!(m.inspect(agents::CODEX, &codex, "0.126.0").update().is_some());
+		// One that did not say its version in time can be that old.
+		assert_eq!(m.inspect(agents::CODEX, &codex, "").update(), None);
+	}
+
+	/// Typed without its home, Codex's command does not find the install.
+	#[cfg(unix)]
+	#[test]
+	fn the_command_to_copy_names_a_home_that_is_not_codexs_own() {
+		let m = Machine::new();
+		let command = |bin: &Path| {
+			m.inspect(agents::CODEX, bin, "0.180.0").install.and_then(|install| install.command)
+		};
+		let (elsewhere, home) = m.native_codex();
+		let named = format!("CODEX_HOME='{}' codex update", home.display());
+		assert_eq!(command(&elsewhere), Some(named));
+		// Its own home, also when that is a link to where it is kept.
+		let release = "dotfiles/codex/packages/standalone/releases/0.180.0-x/bin/codex";
+		m.file(m.places.root.join(release), "");
+		let kept = m.places.root.join("dotfiles/codex");
+		std::os::unix::fs::symlink(kept, m.places.home.join(".codex")).expect("link");
+		let own = m.places.home.join(".local/bin/own");
+		std::os::unix::fs::symlink(m.places.root.join(release), &own).expect("link");
+		assert_eq!(command(&own).as_deref(), Some("codex update"));
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_folder_that_cannot_be_written_is_said_before_the_run() {
+		use std::os::unix::fs::PermissionsExt as _;
+		let m = Machine::new();
+		let claude = m.native_claude();
+		let (codex, home) = m.native_codex();
+		for (agent, bin, version, dir) in [
+			(agents::CLAUDE, &claude, "2.1.0", m.places.home.join(".local/share/claude/versions")),
+			(agents::CLAUDE, &claude, "2.1.0", m.places.home.join(".local/bin")),
+			(agents::CODEX, &codex, "0.180.0", home.join("packages/standalone/releases")),
+			(agents::CODEX, &codex, "0.180.0", home.join("packages/standalone")),
+			(agents::CODEX, &codex, "0.180.0", m.places.home.join(".local/bin")),
+		] {
+			let allow = |mode| {
+				let mode = std::fs::Permissions::from_mode(mode);
+				std::fs::set_permissions(&dir, mode).expect("permissions");
+			};
+			allow(0o555);
+			let found = m.inspect(agent, bin, version);
+			allow(0o755);
+			let updater = found.native.as_ref().map(|native| native.updater);
+			assert_eq!(updater, Some(Updater::NotWritable), "{}", dir.display());
+			assert_eq!(found.update(), None);
+		}
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_background_server_restarts_unless_its_own_updates_are_off() {
+		let m = Machine::new();
+		let (codex, _) = m.native_codex();
+		let restarts = || {
+			let update = m.inspect(agents::CODEX, &codex, "0.180.0").update();
+			update.expect("update").restarts_server
+		};
+		assert!(!restarts());
+		let settings = "work/app-server-daemon/settings.json";
+		m.file(settings, r#"{"remoteControlEnabled":true}"#);
+		assert!(restarts());
+		m.file(settings, r#"{"updater":{"autoUpdateEnabled":false}}"#);
+		assert!(!restarts());
 	}
 }

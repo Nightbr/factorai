@@ -1,9 +1,7 @@
-import type { AgentOwner, AgentUpdateCheck } from '@factorai/types';
-import { IconButton, SettingRow } from '@factorai/ui';
-import { Check, Copy } from 'lucide-react';
-import { useState } from 'react';
-import { toastFailure } from '@lib/errorToast';
-import { copyText } from '@lib/tauri';
+import type { AgentId, AgentOwner, AgentUpdateCheck } from '@factorai/types';
+import { SettingRow } from '@factorai/ui';
+import { UpdateAgentButton } from '@components/dialog/InstallAgent';
+import { AgentCommand } from '@components/settings/AgentCommand';
 
 /** What the card calls each owner, and whether it says what its latest version is. */
 const OWNERS: Record<
@@ -23,10 +21,18 @@ const OWNERS: Record<
 };
 
 /**
- * What installed this agent, and how to upgrade it
- * (specs/05-features.md F30, ADR-0128).
+ * What installed this agent, and how to upgrade it: here when the agent can do it
+ * itself, in a terminal otherwise (specs/05-features.md F30, ADR-0128, ADR-0129).
  */
-export function AgentUpdateRow({ name, check }: { name: string; check: AgentUpdateCheck }) {
+export function AgentUpdateRow({
+	agent,
+	name,
+	check,
+}: {
+	agent: AgentId;
+	name: string;
+	check: AgentUpdateCheck;
+}) {
 	if (!check.owner) return null;
 	return (
 		<SettingRow
@@ -34,7 +40,16 @@ export function AgentUpdateRow({ name, check }: { name: string; check: AgentUpda
 			description={describe(name, check.owner, check)}
 			stacked
 		>
-			{check.command && <Command command={check.command} />}
+			{check.command && (
+				<div className="flex items-center gap-2">
+					<AgentCommand command={check.command} />
+					{check.updater === 'ready' && (
+						<UpdateAgentButton agent={agent} aria-label={`Update ${name}`}>
+							Update
+						</UpdateAgentButton>
+					)}
+				</div>
+			)}
 		</SettingRow>
 	);
 }
@@ -43,7 +58,13 @@ export function AgentUpdateRow({ name, check }: { name: string; check: AgentUpda
 export function describe(
 	name: string,
 	owner: AgentOwner,
-	{ state, command }: Pick<AgentUpdateCheck, 'state' | 'command'>,
+	{
+		state,
+		command,
+		updater,
+		restartsServer,
+	}: Pick<AgentUpdateCheck, 'state' | 'command'> &
+		Partial<Pick<AgentUpdateCheck, 'updater' | 'restartsServer'>>,
 ): string {
 	if (state === 'off') return `Updates are turned off in ${name}'s settings.`;
 	if (state === 'held') {
@@ -63,38 +84,21 @@ export function describe(
 		const by = OWNERS[owner].name;
 		said.push(`Installed with ${by}. factorai cannot ask ${by} for a newer version.`);
 	}
+	if (updater === 'ready') {
+		said.push(
+			restartsServer
+				? `Update runs this command. It also restarts ${name}'s background server if that is running, which can interrupt the sessions attached to it.`
+				: 'Update runs this command. Running sessions are unaffected.',
+		);
+		return said.join(' ');
+	}
+	if (updater === 'tooOld') said.push('This version cannot update itself.');
+	if (updater === 'notWritable') {
+		said.push('You cannot write to its folder, so factorai cannot update it.');
+	}
 	if (!command) {
 		if (state === 'unchecked') said.push('Upgrade it there.');
 	} else if (state === 'current') said.push('Its upgrade command is:');
 	else said.push('To upgrade, run this in a terminal:');
 	return said.join(' ');
-}
-
-function Command({ command }: { command: string }) {
-	const [copied, setCopied] = useState(false);
-
-	async function copy() {
-		// A clipboard write can be refused by the platform. Unsaid, the next paste
-		// into a terminal is whatever was there before.
-		try {
-			await copyText(command);
-			setCopied(true);
-			window.setTimeout(() => setCopied(false), 1600);
-		} catch (error) {
-			toastFailure('Could not copy the command', error);
-		}
-	}
-
-	return (
-		<div className="flex items-center gap-2 rounded border border-border bg-secondary/40 py-1 pr-1 pl-2">
-			<code className="min-w-0 flex-1 break-all font-mono text-xs">{command}</code>
-			<IconButton
-				aria-label={copied ? 'Copied' : 'Copy the command'}
-				title={copied ? 'Copied' : 'Copy the command'}
-				onClick={() => void copy()}
-			>
-				{copied ? <Check /> : <Copy />}
-			</IconButton>
-		</div>
-	);
 }

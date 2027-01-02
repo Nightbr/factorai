@@ -625,6 +625,13 @@ export const cmd = {
 	/** Run the vendor's installer. Only once the human has confirmed the command
 	 *  `agentInstaller` gave (ADR-0127). */
 	installAgent: (opts: InstallOpts) => invoke<TerminalId>('install_agent', { opts }),
+	/** Run the updater of an agent its vendor's installer put here. Refused when the
+	 *  install is a package manager's or cannot be written (F30, ADR-0129).
+	 *
+	 *  Null when nothing started: it would restart the agent's background server, and
+	 *  `mayRestartServer` did not allow that. */
+	updateAgent: (opts: InstallOpts, mayRestartServer: boolean) =>
+		invoke<TerminalId | null>('update_agent', { opts, mayRestartServer }),
 	/** Kill every shell in one project's footer (ADR-0032). Called by
 	 *  `Remove project` and by nothing about a session — closing one says
 	 *  nothing about the shells under it. The agent is killed by `terminalKill`
@@ -1106,6 +1113,11 @@ interface FixtureDictation {
 	downloadMs?: number;
 }
 
+/** An update check without the status, which the mock takes from the probe. An update
+ *  that factorai cannot run is the default. */
+type MockAgentUpdate = Omit<AgentUpdateCheck, 'status' | 'updater' | 'restartsServer'> &
+	Partial<Pick<AgentUpdateCheck, 'updater' | 'restartsServer'>>;
+
 interface TestFixture {
 	wslHosts?: string[];
 	hostError?: string;
@@ -1277,11 +1289,13 @@ interface TestFixture {
 	codexCli?: ClaudeCliStatus;
 	/** What `check_agent_update` answers, beside the probe's status. An agent not
 	 *  listed answers as an install with no feed. */
-	agentUpdates?: Partial<Record<AgentId, Omit<AgentUpdateCheck, 'status'>>>;
-	/** What `install_agent` rejects with: the installer never started. */
+	agentUpdates?: Partial<Record<AgentId, MockAgentUpdate>>;
+	/** What `install_agent` and `update_agent` reject with: it never started. */
 	installFails?: { kind: string; message: string };
-	/** `install_agent` never answers. */
+	/** `install_agent` and `update_agent` never answer. */
 	installHangs?: boolean;
+	/** `update_agent` finds a background server that no check has seen yet. */
+	newServer?: boolean;
 	/** What `terminal_kill` rejects with: the PTY has already gone. */
 	killFails?: { kind: string; message: string };
 	/** Paths that are a working `claude`, mapped to the version they report — a
@@ -2339,7 +2353,12 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			const agent = args?.agent === 'codex' ? 'codex' : 'claude';
 			const status = await mockInvoke<ClaudeCliStatus>('check_agent_cli', { agent });
 			const unchecked = { owner: null, command: null, state: 'unchecked', latest: null };
-			return { ...(fx?.agentUpdates?.[agent] ?? unchecked), status } as unknown as T;
+			return {
+				updater: null,
+				restartsServer: false,
+				...(fx?.agentUpdates?.[agent] ?? unchecked),
+				status,
+			} as unknown as T;
 		}
 		case 'agent_installer': {
 			const codex = args?.agent === 'codex';
@@ -2622,8 +2641,12 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		// Nothing runs: a test says what the installer printed and how it ended
 		// through `__FACTORAI_EMIT__`.
 		case 'install_agent':
+		case 'update_agent':
 			if (fx?.installFails) throw fx.installFails;
 			if (fx?.installHangs) return new Promise<T>(() => {});
+			if (name === 'update_agent' && fx?.newServer && !args?.mayRestartServer) {
+				return null as unknown as T;
+			}
 			return (args?.opts as InstallOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_spawn':
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;

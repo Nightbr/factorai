@@ -24,6 +24,8 @@ function check(version: string | null, latest: string | null = '2.3.0'): AgentUp
 		command: 'claude update',
 		state: latest ? 'available' : 'unchecked',
 		latest,
+		updater: latest ? 'ready' : null,
+		restartsServer: false,
 	};
 }
 

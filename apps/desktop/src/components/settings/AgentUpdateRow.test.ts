@@ -24,6 +24,26 @@ suite("what an agent's card says about updates", () => {
 		);
 	});
 
+	it('says what Update does to the sessions that run', () => {
+		const ready = { state: 'available', command, updater: 'ready' } as const;
+		expect(describe('Claude Code', 'native', { ...ready, restartsServer: false })).toBe(
+			"Installed with Claude Code's own installer. Update runs this command. Running sessions are unaffected.",
+		);
+		const restarts = describe('Codex', 'native', { ...ready, restartsServer: true });
+		expect(restarts).toContain("It also restarts Codex's background server");
+		expect(restarts).not.toContain('unaffected');
+	});
+
+	it('says why factorai cannot run it, before the command', () => {
+		const found = { state: 'available', command } as const;
+		expect(describe('Codex', 'native', { ...found, updater: 'tooOld' })).toMatch(
+			/This version cannot update itself\. To upgrade, run this in a terminal:$/,
+		);
+		expect(describe('Codex', 'native', { ...found, updater: 'notWritable' })).toMatch(
+			/cannot write to its folder.* To upgrade, run this in a terminal:$/,
+		);
+	});
+
 	it('gives the reason when there is nothing to run', () => {
 		expect(describe('Claude Code', 'npm', { state: 'ahead', command: null })).toBe(
 			'This is newer than the latest version of its release channel. Installed with npm.',
