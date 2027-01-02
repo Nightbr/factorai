@@ -905,8 +905,9 @@ project, so none of the passes above count, reap or resume it, and it runs in
 factorai's own environment with no profile's store set. Its `client_key` is
 `install:<agent>`, for a renderer that reloads. On Linux and macOS, ending one,
 by `terminal_kill` or by quitting, signals its **process group**: `SIGTERM`, then
-`SIGKILL` 300 ms later. The waiter does it before it reaps the leader, so the
-group's id cannot belong to another process yet.
+`SIGKILL` 300 ms later, also when the leader itself ignores the hangup. The waiter
+does it before it reaps the leader, so the group's id cannot belong to another
+process yet.
 
 **An agent's updater is of the same kind** (F30 § "Updating an agent", ADR-0129).
 `spawn_updater` runs the binary itself, with no shell, and sets the store that
