@@ -1976,8 +1976,17 @@ impl TerminalManager {
 		//
 		// A shell opened to sign in to a profile has that profile's store as
 		// well, last, so it wins over the project's for the same agent (F36).
+		//
+		// An updater has to find the store that was named for it, also when that is the
+		// one factorai was started with. Only the agent's own default is left out
+		// (ADR-0129).
 		for (agent, dir) in &stores {
-			if dir == self.ambient_dir_for(agent) {
+			let unnamed = if installing {
+				agents::home_store(agent)
+			} else {
+				self.ambient_dir_for(agent).to_owned()
+			};
+			if *dir == unnamed {
 				cmd.env_remove(agent.config_dir_env);
 			} else {
 				cmd.env(agent.config_dir_env, dir);
@@ -5827,34 +5836,39 @@ cat"#;
 		assert!(!seen.contains("a-profile"), "{seen}");
 	}
 
-	/// Codex finds its own install only in the home it is given.
+	/// Codex finds its own install only in the home it is given. The second store is the
+	/// one factorai was itself started with, which a session gets by leaving it out.
 	#[test]
 	#[cfg(unix)]
 	fn an_updater_runs_under_the_store_it_was_given() {
-		let (mgr, data, exit) = make_manager();
-		let home = tempfile::tempdir().unwrap();
-		let update = Update {
-			agent: codex_desc(),
-			argv: ["/bin/sh", "-c", "echo \"[$CODEX_HOME]\"; sleep 0.3"].map(String::from).into(),
-			config_dir: home.path().to_owned(),
-		};
-		mgr.spawn_updater(install_opts(agents::CODEX), update).expect("spawn");
-		let listed = mgr.list().pop().expect("listed for a renderer that reloads");
-		assert_eq!(listed.kind, TerminalKind::Installer);
-		assert_eq!(listed.client_key.as_deref(), Some("update:codex"));
-		let deadline = Instant::now() + Duration::from_secs(10);
-		while exit.lock().unwrap().is_empty() {
-			assert!(Instant::now() < deadline);
-			std::thread::sleep(Duration::from_millis(20));
+		let tmp = tempfile::tempdir().unwrap();
+		let (codex, claude) = (tmp.path().join("codex"), tmp.path().join("claude"));
+		for (agent, store) in [(codex_desc(), codex), (claude_desc(), claude.clone())] {
+			let (mgr, data, exit) = make_manager_in(claude.clone());
+			let print = format!("echo \"[${}]\"; sleep 0.3", agent.config_dir_env);
+			let update = Update {
+				agent,
+				argv: ["/bin/sh", "-c", &print].map(String::from).into(),
+				config_dir: store.clone(),
+			};
+			mgr.spawn_updater(install_opts(agent.id), update).expect("spawn");
+			let listed = mgr.list().pop().expect("listed for a renderer that reloads");
+			assert_eq!(listed.kind, TerminalKind::Installer);
+			assert_eq!(listed.client_key, Some(format!("update:{}", agent.id)));
+			let deadline = Instant::now() + Duration::from_secs(10);
+			while exit.lock().unwrap().is_empty() {
+				assert!(Instant::now() < deadline);
+				std::thread::sleep(Duration::from_millis(20));
+			}
+			let seen: Vec<u8> = data
+				.lock()
+				.unwrap()
+				.iter()
+				.flat_map(|e| B64.decode(&e.bytes_b64).expect("base64"))
+				.collect();
+			let seen = String::from_utf8_lossy(&seen);
+			assert!(seen.contains(&format!("[{}]", store.display())), "{}: {seen}", agent.id);
 		}
-		let seen: Vec<u8> = data
-			.lock()
-			.unwrap()
-			.iter()
-			.flat_map(|e| B64.decode(&e.bytes_b64).expect("base64"))
-			.collect();
-		let seen = String::from_utf8_lossy(&seen);
-		assert!(seen.contains(&format!("[{}]", home.path().display())), "{seen}");
 	}
 
 	#[test]

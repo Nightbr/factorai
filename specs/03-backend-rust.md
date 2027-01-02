@@ -909,7 +909,9 @@ group's id cannot belong to another process yet.
 
 **An agent's updater is of the same kind** (F30 § "Updating an agent", ADR-0129).
 `spawn_updater` runs the binary itself, with no shell, and sets the store that
-`agent_updates` named for it. Its `client_key` is `update:<agent>`.
+`agent_updates` named for it. Only `~/.claude` and `~/.codex` are left unsaid: unlike a
+session, it also names a store that factorai itself was started with. Its `client_key`
+is `update:<agent>`.
 
 5. **Status comes from the live PTY reader** (F10, F30, ADR-0082). The
    descriptor selects Claude reports with title fallback, Codex reports with
