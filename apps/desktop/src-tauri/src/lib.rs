@@ -451,6 +451,7 @@ pub fn run() {
 		commands::settings::check_claude_cli,
 		commands::settings::validate_claude_binary,
 		commands::settings::check_agent_cli,
+		commands::settings::check_agent_update,
 		commands::settings::agent_installer,
 		commands::settings::validate_agent_binary,
 		commands::terminal::start_session,

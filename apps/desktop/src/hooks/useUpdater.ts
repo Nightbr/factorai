@@ -1,4 +1,6 @@
-import { useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect } from 'react';
+import { checkAgentUpdates } from '@hooks/useAgentUpdates';
 import { formatError } from '@lib/errors';
 import { toastFailure } from '@lib/errorToast';
 import {
@@ -80,7 +82,12 @@ async function check(manual = false): Promise<void> {
 	// code they are editing. Checked *after* the browser-only branch above:
 	// the Playwright lane is also a dev build, and its fixture-driven badge
 	// must keep working.
-	if (import.meta.env.DEV) return;
+	if (import.meta.env.DEV) {
+		// Or a check by hand, which the list of agent updates offers in a dev build
+		// too, would say `Checking…` for good.
+		if (manual) setState({ phase: 'idle' });
+		return;
+	}
 	/** Whether the failure below was the lookup or the install — see the toast. */
 	let found: string | null = null;
 	try {
@@ -128,10 +135,8 @@ function reportFailure(message: string, manual: boolean, found: string | null): 
 	}
 }
 
-/** Check now rather than waiting for the poll. Surfaced in the footer and in
- *  About so the updater is observable at all — otherwise its only visible state
- *  is the badge that appears hours later. */
-function checkNow(): void {
+/** Check for factorai's own update now rather than waiting for the poll. */
+function checkApp(): void {
 	void check(true);
 }
 
@@ -161,18 +166,24 @@ export function restart(): void {
 
 /**
  * The updater itself: the launch check, the six-hour poll and the "Up to date"
- * fade. **Mounted once, by `AppShell`** — mounting a second one would double the
+ * fade. The agents' versions are asked for on the same clock (F30, ADR-0128).
+ * **Mounted once, by `AppShell`** — mounting a second one would double the
  * poll, which is the bug ADR-0050 exists to end.
  */
 export function useUpdaterRuntime(): void {
 	const phase = useUpdaterStore((s) => s.state.phase);
+	const client = useQueryClient();
 
 	useEffect(() => {
 		if (distro) return;
-		void check();
-		const timer = setInterval(() => void check(), UPDATE_CHECK_INTERVAL_MS);
+		const checkAll = () => {
+			void check();
+			void checkAgentUpdates(client);
+		};
+		checkAll();
+		const timer = setInterval(checkAll, UPDATE_CHECK_INTERVAL_MS);
 		return () => clearInterval(timer);
-	}, []);
+	}, [client]);
 
 	// "Up to date" is an acknowledgement, not a state worth keeping: let it fade
 	// so the control settles back to its quiet label.
@@ -211,9 +222,19 @@ export function updateLabel(phase: UpdatePhase['phase']): string {
  *  human can do about it. Subscribing costs nothing and starts nothing. */
 export function useUpdater(): {
 	state: UpdatePhase;
+	/** Check for every update, factorai's and the agents'. Surfaced in the footer and
+	 *  in About so the updater is observable at all — otherwise its only visible
+	 *  state is the badge that appears hours later. */
 	checkNow: () => void;
+	/** Only factorai's, for a change of its channel. */
+	checkApp: () => void;
 	restart: () => void;
 } {
 	const state = useUpdaterStore((s) => s.state);
-	return { state, checkNow, restart };
+	const client = useQueryClient();
+	const checkNow = useCallback(() => {
+		checkApp();
+		void checkAgentUpdates(client);
+	}, [client]);
+	return { state, checkNow, checkApp, restart };
 }

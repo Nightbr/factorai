@@ -464,6 +464,49 @@ export interface ClaudeCliStatus {
 	version: string | null;
 }
 
+/** What put an agent's binary where it is (F30, ADR-0128). `native` is the
+ *  vendor's own installer. */
+export type AgentOwner =
+	| 'native'
+	| 'npm'
+	| 'pnpm'
+	| 'bun'
+	| 'homebrew'
+	| 'winget'
+	| 'apt'
+	| 'dnf'
+	| 'apk'
+	| 'mise'
+	| 'asdf'
+	| 'unknown';
+
+/** What a check for a newer agent found. `ahead` is an install newer than its
+ *  feed, `held` a newer version the organization does not allow, `unanswered` a
+ *  feed that gave no version, `off` the agent's own settings turning updates off,
+ *  and `unchecked` an install with no feed to ask. */
+export type AgentUpdateState =
+	| 'available'
+	| 'current'
+	| 'ahead'
+	| 'held'
+	| 'unanswered'
+	| 'off'
+	| 'unchecked';
+
+/** One agent's update check (F30, ADR-0128). */
+export interface AgentUpdateCheck {
+	/** The binary and its version, read for this check. */
+	status: ClaudeCliStatus;
+	/** Null when the agent is not installed. */
+	owner: AgentOwner | null;
+	/** What to type in a terminal to upgrade this install. Null when it is not known,
+	 *  or when it would lead to a version that is not wanted. */
+	command: string | null;
+	state: AgentUpdateState;
+	/** The newer version. Null in every state but `available`. */
+	latest: string | null;
+}
+
 /**
  * A setting **Rust** reads, written through `get_setting` / `set_setting`
  * (F11, ADR-0013). Mirrors the Rust enum of the same name.

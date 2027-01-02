@@ -3092,6 +3092,9 @@ one inconsistency this section must not ship with.
   exists for.
 - **An override pointing at something that is not Claude** → rejected on blur, Save
   disabled. It cannot be persisted.
+- **A saved override** is checked for a newer release at once, as another install can have
+  another owner (F30 § "An agent with a newer release"). It is one request, and Save
+  does not wait for it.
 - **An override that was valid and later stops being** → sessions fail to spawn with
   the existing error. The section shows the probe failing next time it is opened;
   clearing the field restores auto-detection.
@@ -3583,6 +3586,15 @@ shifting under you to announce something the badge was already announcing, and a
 second, wordless way of saying the same thing that the width work above went to
 some trouble to keep quiet.
 
+**With a newer agent, the badge opens a list** (F30 § "An agent with a newer
+release"). Alone, factorai's own update keeps the badge above and its one click. When
+an agent has a newer release the badge is the button of a popover, with one row each:
+`factorai 0.62.0` with **Restart**, which confirms as below, and
+`Claude Code 2.1.0 → 2.3.0` with **View**, which opens the agent's card. Its label is
+`Update ready` while factorai's is staged, in the accent, and `Agent update` in the
+footer's quiet tone otherwise: nothing waits on an agent's release. The list's foot has
+**Check again**.
+
 Checking and downloading are silent by design. An announcement you can't act on
 yet ("downloading 43%…") is noise beside a running agent, and the useful moment
 is the one where a restart would actually gain you something.
@@ -3611,7 +3623,8 @@ run first: `relaunch()` ends the process and takes the PTYs with it.
 **Cadence.** On launch, then every 6 hours. factorai is meant to sit open for
 days beside running agents, so launch-only would rarely fire. One install per
 run: once a version is staged, further checks would re-download the same
-release.
+release. The agents' versions are asked for at the same times, and by every control
+that says "Check for updates".
 
 **Channels** ([ADR-0064](adr/0064-alpha-builds-itself-and-stable-is-a-promoted-alpha.md),
 2026-09-23). Two, and one build serves either — the channel is a preference, not a
@@ -7952,7 +7965,7 @@ a file rather than three more Vite defines.
   `/repos/Nightbr/factorai/contributors` with the workflow's own token, sorted
   by commits descending, with `type: Bot` and the repository author removed —
   the licence line already names him, and a list repeating him is a duplicate.
-  The app itself never talks to github.com.
+  This section asks github.com for nothing while the app runs.
 - **A missing or unparseable file is the dev state**, not an error. The version
   falls back to `__APP_VERSION__` — which already says `0.49.0-dev` (the next
   stable, plus `-dev`) when no release workflow built it — Build reads *Built locally — no release
@@ -7970,7 +7983,9 @@ The Updates row carries the same control as the file panel's footer, and the two
 one updater — [ADR-0050](adr/0050-the-updaters-state-is-a-store-not-a-hook.md)
 lifts `useUpdater`'s state into `updaterStore` so that a phase seen in one place
 is the phase seen in the other. F14 still owns the behaviour; this section adds
-no cadence, no new check and no second install.
+no cadence, no new check and no second install. The row is about factorai: a newer
+agent is in the footer's list and on its card (F30), and a check from here asks for
+both.
 
 **Restarting from here confirms in a dialog nested over the settings modal.**
 Radix stacks it, Esc unwinds the confirm first and the modal second, and
@@ -8467,7 +8482,7 @@ for `?settings=agents` so existing links do not fall back to the first section.
   default**: the header carries the agent's mark and name, the version and an
   `ACTIVE` / `NOT DETECTED` badge, which is the answer you opened the section
   for. Expanded (click, or Enter on the focused header; open by default when an
-  override is set) it shows *Detected: `<path>` — `<version>`*, or *Not found*,
+  override is set or a newer release is known) it shows *Detected: `<path>` — `<version>`*, or *Not found*,
   or *Found, but it reported no version*; the override field with the detected
   path as placeholder (never prefilled — F11's trap, unchanged); the F11
   blur/Save rules verbatim, parameterised on the agent. `check_agent_cli(agent)`
@@ -8517,6 +8532,53 @@ every end, since an install that was cancelled late can have worked.
 
 Signing in is the agent's own, in its first session. Updating an agent and
 installing one in a WSL distribution are not here.
+
+### An agent with a newer release
+
+**Issue #306, first slice, 2027-01-02.** The decisions are in
+[ADR-0128](adr/0128-an-agents-latest-version-is-asked-of-what-installed-it.md).
+
+factorai checks each installed agent on launch, every six hours and on *Check again*
+(F14), and again when its override is saved. A check reads the installed version anew,
+finds what owns the install, and asks that owner's feed for its latest version.
+
+| Owner | How it is told | Upgrade command |
+|---|---|---|
+| The vendor's installer | the folder it keeps versions in | `claude update`, `codex update` |
+| npm, pnpm, Bun | the package's folder under `node_modules` | the manager's global install of the tag that is followed |
+| Homebrew | the `Caskroom` folder, which names the cask | `brew upgrade --cask <cask>` |
+| WinGet, apt, dnf, apk | its package folder, or its record of the package | its upgrade of that package |
+| mise | its `installs` folder | `mise upgrade <tool>`, or none for a shim that does not say which tool |
+| asdf | its folder | none |
+| Unknown | anything else, and a path that names one version | none |
+
+- **The card** has the newer version beside the installed one in its header,
+  `2.1.0 → 2.3.0`. Expanded, it says what the agent was installed with and shows the
+  upgrade command with **Copy**.
+- **An owner that is not asked** is named with its command, and the card says that
+  factorai cannot ask it. **An unknown owner** says so and has no command.
+- **Updates turned off** in Claude Code's settings (`DISABLE_UPDATES`): nothing is
+  asked, and the card says they are off.
+- **A version the organization does not allow** (`requiredMaximumVersion`) is not
+  announced. Claude Code would not update to it, and would not start above it. The card
+  says so and has no command.
+- **Offline, or a feed that answers something else**: nothing is said, the card still
+  has the command, and an update found before stays. It goes when the installed version
+  or its owner changes.
+- **A binary that is missing or mute for one check** is most likely being upgraded at
+  that moment. What was known of it stays, for the card and for the launch menu.
+- **Claude Code updates itself** in the background. Opening the list reads the
+  installed versions again, without the network, and checks an agent whose version
+  moved.
+- **An older version is never offered**, which a move from the latest channel to
+  stable would otherwise do. The card then says that the install is ahead of its
+  channel and has no command, because the command would go back.
+- **The list stays open when its last row goes**, and says *Nothing to update.*
+- **A WSL window does not check.** Its agents are in the distribution (#307).
+
+**Backend.** `check_agent_update(agent)` returns an `AgentUpdateCheck`: the probe's
+status, the owner, the command, one of `available`, `current`, `ahead`, `held`,
+`unanswered`, `off` or `unchecked`, and the newer version.
 
 ### An agent that is not installed
 

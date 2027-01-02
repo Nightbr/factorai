@@ -55,6 +55,8 @@ factorai waits until a stable release is newer than your installed version.
 
 You choose when to restart. Click **Update ready** at the bottom of the file panel or
 **Update ready — restart** in **Settings → About**. Restarting ends live sessions.
+If an agent has a new version too, **Update ready** opens a list: click **Restart** beside factorai.
+See [Agents](agents#when-an-agent-has-a-newer-version) for theirs.
 If an agent is working, factorai asks for confirmation.
 
 **On Windows**, manage updates in the Windows workspace. Finish your work and
