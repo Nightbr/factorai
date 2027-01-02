@@ -76,6 +76,7 @@ services/
   child_output.rs     # read what a program we start prints, whoever else holds the pipe
   shell_path.rs       # ask the login shell what the user's PATH really is
   claude_cli.rs       # find_claude_binary + the version probe
+  agent_updates.rs    # what installed an agent, and its latest version (ADR-0128)
   settings.rs         # the settings table, behind the commands
   secrets.rs          # SecretStore — the system keychain, or a private file
                       #   where there is none (ADR-0094)
@@ -2051,6 +2052,23 @@ names (`lib/pullRequests.ts`).
 - **The real keychain** has one ignored test. Windows CI runs it with a
   disposable credential. To run it by hand, use
   `cargo test --lib system_keychain -- --ignored`.
+
+### `agent_updates`
+
+`services/agent_updates.rs`, F30 § "An agent with a newer release" and
+[ADR-0128](adr/0128-an-agents-latest-version-is-asked-of-what-installed-it.md). It reads
+the disk and makes at most one request. It changes nothing.
+
+- **The path that is read is the real one**, behind every link. A shim of mise or asdf
+  leads to the version manager and not to the agent, so the link is read too.
+- **`check_agent_update(agent)`** takes its status from `check_agent_cli`, so an
+  override is honoured. Its settings are those of the agent's default profile.
+- **A version is compared as semver.** An answer that is not a version is no answer.
+- **10 seconds to connect, 15 in all.** A failure is logged at debug level and returned
+  as `unanswered`, not as an error.
+- **`FACTORAI_AGENT_FEEDS`** points a dev build at a stub that serves every feed. A
+  release build does not read it.
+- **Tests** (`tests/agent_updates.rs`) run against a stub server on loopback.
 
 ### `linear`
 

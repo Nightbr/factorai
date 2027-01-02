@@ -112,6 +112,9 @@ tempfile = "3"
 # implementation of the same thing.
 reqwest = { version = "0.13.4", default-features = false, features = ["json", "rustls-no-provider"] }
 rustls = { version = "0.23", default-features = false, features = ["ring"] }
+# Whether an agent's latest release is newer than the one installed (ADR-0128).
+# The version the updater already builds.
+semver = "1"
 # Dictation (F35, ADR-0105): the speech engine, C++ built with CMake, and the
 # microphone. `.cargo/config.toml` holds the engine's CPU floor.
 transcribe-cpp = { optional = true, version = "0.6.0" }
