@@ -97,8 +97,8 @@ function NoAgentFound() {
 	const offered = AGENTS.filter(({ id }) => installers[id]);
 
 	return (
-		<div className="mt-6 max-w-md text-muted-foreground text-xs" data-testid="first-run-no-agent">
-			<p>
+		<div className="mt-6 max-w-md text-xs" data-testid="first-run-no-agent">
+			<p className="text-muted-foreground">
 				{offered.length > 0
 					? 'No agent found. Install one, or set its path in '
 					: 'No agent found. Install Claude Code or Codex, or set its path in '}
