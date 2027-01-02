@@ -251,7 +251,7 @@ export function AboutSection() {
 					label="Updates"
 					description={
 						distro
-							? 'Manage updates in the Windows workspace.'
+							? "Manage factorai's own updates in the Windows workspace."
 							: 'Checked on launch and every six hours. The right panel shows the same state.'
 					}
 				>
