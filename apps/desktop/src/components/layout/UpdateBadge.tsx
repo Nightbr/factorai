@@ -84,7 +84,11 @@ export function UpdateBadge() {
 					>
 						{ready && <RefreshCw className="size-3 shrink-0" />}
 						<span className={ready ? 'truncate font-medium' : 'truncate'}>
-							{ready ? 'Update ready' : updates.length > 0 ? 'Agent update' : updateLabel('idle')}
+							{ready
+								? 'Update ready'
+								: updates.length > 0 || distro
+									? 'Agent update'
+									: updateLabel('idle')}
 						</span>
 					</Button>
 				</PopoverTrigger>

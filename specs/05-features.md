@@ -3599,7 +3599,8 @@ footer's quiet tone otherwise: nothing waits on an agent's release. The list's f
 
 **In a WSL window only that list is here.** factorai's own update belongs to the Windows
 window, so there is nothing in this place until an agent of the distribution has a newer
-release, and nothing again once it is updated.
+release, and nothing again once it is updated. A list that empties while it is open keeps
+`Agent update` on its button.
 
 Checking and downloading are silent by design. An announcement you can't act on
 yet ("downloading 43%…") is noise beside a running agent, and the useful moment

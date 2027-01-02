@@ -45,6 +45,20 @@ async function ends(page: Page, exit: { code: number | null; killed: boolean }) 
 	await emit(page, 'terminal:exit', { id: 'mock-installer-id', ...exit });
 }
 
+/** What the distribution answers once Claude Code has its newer version. */
+async function claudeIsUpdated(page: Page) {
+	await page.evaluate(
+		([cli, check]) => {
+			const fx = window.__FACTORAI_TEST__;
+			if (fx) Object.assign(fx, { claudeCli: cli, agentUpdates: { claude: check } });
+		},
+		[
+			{ ...CLAUDE, version: '2.3.0' },
+			{ ...claudeUpdate, state: 'current', latest: null },
+		],
+	);
+}
+
 test.describe('agents in a WSL window', () => {
 	test('@smoke an agent is installed in the distribution', async ({ page }) => {
 		await open(page, '/', { projects: [], sidebar: [] });
@@ -94,20 +108,27 @@ test.describe('agents in a WSL window', () => {
 		const card = page.getByTestId('settings-agent-claude');
 		await card.getByRole('button', { name: 'Update Claude Code' }).click();
 		await expect.poll(() => calls(page, 'update_agent')).toHaveLength(1);
-		await page.evaluate(
-			([cli, check]) => {
-				const fx = window.__FACTORAI_TEST__;
-				if (fx) Object.assign(fx, { claudeCli: cli, agentUpdates: { claude: check } });
-			},
-			[
-				{ ...CLAUDE, version: '2.3.0' },
-				{ ...claudeUpdate, state: 'current', latest: null },
-			],
-		);
+		await claudeIsUpdated(page);
 		await ends(page, { code: 0, killed: false });
 		const dialog = page.getByTestId('install-agent');
 		await expect(dialog).toContainText('Version 2.3.0 is installed.');
 		await dialog.getByRole('button', { name: 'Done' }).click();
+		await page.keyboard.press('Escape');
+		await expect(badge).toHaveCount(0);
+	});
+
+	/** Claude Code updates itself in the background. */
+	test('@smoke an open list that empties does not offer to check for factorai', async ({
+		page,
+	}) => {
+		await open(page, '/', { claudeCli: CLAUDE, agentUpdates: { claude: claudeUpdate } });
+		await openPanelFooter(page);
+		const badge = page.getByTestId('update-list-trigger');
+		await expect(badge).toHaveText('Agent update');
+		await claudeIsUpdated(page);
+		await badge.click();
+		await expect(page.getByTestId('update-list')).toContainText('Nothing to update.');
+		await expect(badge).toHaveText('Agent update');
 		await page.keyboard.press('Escape');
 		await expect(badge).toHaveCount(0);
 	});
