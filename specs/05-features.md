@@ -8530,12 +8530,12 @@ question to the answer.
 The command stays on screen throughout, with Copy. The agent is looked for after
 every end, since an install that was cancelled late can have worked.
 
-Signing in is the agent's own, in its first session. Updating an agent and
-installing one in a WSL distribution are not here.
+Signing in is the agent's own, in its first session. Installing one in a WSL
+distribution is not here.
 
 ### An agent with a newer release
 
-**Issue #306, first slice, 2027-01-02.** The decisions are in
+**Issue #306, 2027-01-02.** The decisions are in
 [ADR-0128](adr/0128-an-agents-latest-version-is-asked-of-what-installed-it.md).
 
 factorai checks each installed agent on launch, every six hours and on *Check again*
@@ -8544,7 +8544,7 @@ finds what owns the install, and asks that owner's feed for its latest version.
 
 | Owner | How it is told | Upgrade command |
 |---|---|---|
-| The vendor's installer | the folder it keeps versions in | `claude update`, `codex update` |
+| The vendor's installer | the folder it keeps versions in | `claude update`, `codex update`, or the installer's for a Codex before 0.126.0 |
 | npm, pnpm, Bun | the package's folder under `node_modules` | the manager's global install of the tag that is followed |
 | Homebrew | the `Caskroom` folder, which names the cask | `brew upgrade --cask <cask>` |
 | WinGet, apt, dnf, apk | its package folder, or its record of the package | its upgrade of that package |
@@ -8578,7 +8578,37 @@ finds what owns the install, and asks that owner's feed for its latest version.
 
 **Backend.** `check_agent_update(agent)` returns an `AgentUpdateCheck`: the probe's
 status, the owner, the command, one of `available`, `current`, `ahead`, `held`,
-`unanswered`, `off` or `unchecked`, and the newer version.
+`unanswered`, `off` or `unchecked`, and the newer version. Also whether factorai can
+run the update (`ready`, `tooOld`, `notWritable`, or null), and whether that restarts a
+background server.
+
+### Updating an agent
+
+[ADR-0129](adr/0129-an-agent-is-updated-by-its-own-updater.md). A card with a newer
+version has **Update** beside its command when the vendor's installer put the agent
+there. It runs that command, in the dialog of an install.
+
+- **It starts at once.** The command is beside the button, so there is nothing to confirm.
+- **Running sessions are unaffected**, and the card says so. When Codex has a background
+  server, the card says instead that Update restarts it if it is running, and that the
+  sessions attached to it can be interrupted. Update then asks first if a Codex session
+  is working or waits on its own background process.
+- **The output and the command stay** until the dialog is closed. **Cancel** stops the
+  update and everything it started, and so does quitting. A window that reloads finds
+  the run again.
+- **The answer is the version**, read again when the run ends:
+  - *Updated*: the version moved. The card and the badge are clear at once. When the
+    run ended with an error or was cancelled after that, the text says so.
+  - *Not updated*: it ended with an error, could not start, or finished at the same
+    version. **Try again** runs it again.
+  - *Cancelled*: the version that was there still is.
+- **No Update, and the reason**, on the card of an install that factorai cannot
+  update: its folder cannot be written, or the agent is a Codex before 0.126.0, which
+  has no update command.
+- **No Update for a package manager's install.** Its command is to copy.
+
+**Backend.** `update_agent(opts)` takes the agent, as `install_agent` does, and decides
+again from the disk what runs.
 
 ### An agent that is not installed
 
@@ -8663,7 +8693,8 @@ New: `agents::registry()`, `agents::codex`, `find_agent_binary`,
 `check_agent_cli(agent)`, `validate_agent_binary(agent, path)`, `session:adopted`
 event, `SettingKey::{AgentDefault, CodexBinaryPath}`, `routines.agent`,
 `sessions.transcript_path`, migration 0022; later `agent_installer(agent)` and
-`install_agent(opts)` (§ "Installing an agent"). Changed: `SpawnOpts` gains `agent:
+`install_agent(opts)` (§ "Installing an agent"), and `update_agent(opts)`
+(§ "Updating an agent"). Changed: `SpawnOpts` gains `agent:
 Option<AgentId>` (the launch override; `None` resolves per § "Which agent a
 project runs"); `start_session` returns `{ id, provisional: bool }`;
 `for_spawn` returns the profile *and* the agent. `03-backend-rust.md` §

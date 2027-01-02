@@ -415,7 +415,7 @@ export interface AgentInstaller {
 	site: string;
 }
 
-/** What the install dialog needs to start an installer. Mirrors
+/** What the dialog needs to start an installer or an agent's updater. Mirrors
  *  `services::terminal::InstallOpts`: the agent and never a command, which Rust
  *  has (ADR-0127). */
 export interface InstallOpts {
@@ -493,6 +493,10 @@ export type AgentUpdateState =
 	| 'off'
 	| 'unchecked';
 
+/** Whether factorai can run an agent's own updater (F30, ADR-0129). Mirrors
+ *  `services::agent_updates::Updater`. */
+export type AgentUpdater = 'ready' | 'tooOld' | 'notWritable';
+
 /** One agent's update check (F30, ADR-0128). */
 export interface AgentUpdateCheck {
 	/** The binary and its version, read for this check. */
@@ -505,6 +509,11 @@ export interface AgentUpdateCheck {
 	state: AgentUpdateState;
 	/** The newer version. Null in every state but `available`. */
 	latest: string | null;
+	/** Null when there is nothing to update to, or when the files are a package
+	 *  manager's. */
+	updater: AgentUpdater | null;
+	/** The update also restarts the agent's background server. */
+	restartsServer: boolean;
 }
 
 /**

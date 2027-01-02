@@ -9,14 +9,16 @@ function check(over: Partial<AgentUpdateCheck> = {}, version = '2.1.0'): AgentUp
 		command: 'claude update',
 		state: 'unanswered',
 		latest: null,
+		updater: null,
+		restartsServer: false,
 		...over,
 	};
 }
 
 describe('an update check that gets no answer', () => {
-	const found = check({ state: 'available', latest: '2.3.0' });
+	const found = check({ state: 'available', latest: '2.3.0', updater: 'ready' });
 
-	it('keeps the version found before', () => {
+	it('keeps the version found before, and that it can be updated to', () => {
 		expect(withLastAnswer(found, check())).toEqual(found);
 	});
 

@@ -37,5 +37,5 @@ export function withLastAnswer(
 ): AgentUpdateCheck {
 	if (next.state !== 'unanswered' || last?.state !== 'available') return next;
 	if (last.status.version !== next.status.version || last.owner !== next.owner) return next;
-	return { ...next, state: last.state, latest: last.latest };
+	return { ...last, status: next.status };
 }

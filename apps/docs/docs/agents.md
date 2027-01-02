@@ -16,7 +16,7 @@ each in yourself.
 
 <Shot
   src={require('../../../assets/images/guide/agents-settings@2x.png').default}
-  alt="Settings → Agents with the Claude Code card open: its detected binary, its upgrade command and the Override path field. Under the cards, Show usage and Show usage as"
+  alt="Settings → Agents with the Claude Code card open: its detected binary, version 2.3.0 is available with its upgrade command and an Update button, and the Override path field. Under it, the Codex card"
 />
 
 
@@ -24,7 +24,8 @@ each in yourself.
 Expand it for:
 
 - **Detected binary**: the path factorai found.
-- **Updates**: what installed the agent, and the command that upgrades it.
+- **Updates**: what installed the agent, the command that upgrades it, and **Update** when factorai
+  can run it for you.
 - **Override path**: use a different binary. Applies from the next session; leave empty to
   auto-detect.
 
@@ -60,8 +61,17 @@ When it is done, new sessions can use the agent at once. Start one to log in.
 
 factorai looks for new versions of your agents when it starts and every six hours. When there is
 one, **Agent update** appears at the bottom of the file panel. Click it for the list, then **View**
-to open the agent's card. The card shows the command that upgrades your install: copy it and run it
-in a terminal. Running sessions keep the version they started with.
+to open the agent's card.
+
+Click **Update** on the card. You see what the agent's own updater prints, and **Cancel** stops it.
+New sessions use the new version at once, and running sessions keep the one they started with.
+
+No **Update** button? Copy the command on the card and run it in a terminal. The button is only
+there for an agent from its own installer, in a folder you can write to.
+
+Codex can have a background server that its sessions connect to, for example for remote control.
+Updating Codex restarts that server if it is running. The card says so, and factorai asks first if a Codex session is
+working.
 
 | Installed with | factorai tells you about a new version |
 | --- | --- |

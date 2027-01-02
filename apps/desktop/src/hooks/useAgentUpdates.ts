@@ -24,23 +24,30 @@ const newest = new Map<AgentId, number>();
  *
  * Silent when it fails, as the app's own background check is (F14). Not in a WSL
  * window, whose agents are in the distribution (ADR-0098).
+ *
+ * Returns what this check found, or null without an answer.
  */
-export async function checkAgentUpdate(client: QueryClient, agent: AgentId): Promise<void> {
-	if (distro) return;
+export async function checkAgentUpdate(
+	client: QueryClient,
+	agent: AgentId,
+): Promise<AgentUpdateCheck | null> {
+	if (distro) return null;
 	const turn = (newest.get(agent) ?? 0) + 1;
 	newest.set(agent, turn);
 	try {
 		const check = await cmd.checkAgentUpdate(agent);
-		if (newest.get(agent) !== turn) return;
+		if (newest.get(agent) !== turn) return check;
 		const key = queryKeys.agentCli(agent);
 		// An agent that is there for the rest of the app, and is missing or mute for
 		// this check, is most likely being upgraded at this moment.
-		if (client.getQueryData<ClaudeCliStatus>(key)?.version && !check.status.version) return;
+		if (client.getQueryData<ClaudeCliStatus>(key)?.version && !check.status.version) return check;
 		useAgentUpdatesStore.getState().record(agent, check);
 		// The check read the version again, so every surface that shows it has it.
 		client.setQueryData(key, check.status);
+		return check;
 	} catch (error) {
 		console.error(`update check of ${agent} failed`, error);
+		return null;
 	}
 }
 
