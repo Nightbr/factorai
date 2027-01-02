@@ -1679,7 +1679,7 @@ impl TerminalManager {
 	/// Under a store, which an install has none of: Claude Code reads its release
 	/// channel there, and Codex finds its own install there.
 	pub fn spawn_updater(&self, opts: InstallOpts, update: Update) -> AppResult<TerminalId> {
-		let Update { agent, argv, config_dir } = update;
+		let Update { agent, argv, config_dir, .. } = update;
 		self.run_vendors("update", opts, argv, Some((agent, config_dir)))
 	}
 
@@ -1991,6 +1991,13 @@ impl TerminalManager {
 			} else {
 				cmd.env(agent.config_dir_env, dir);
 			}
+		}
+
+		// Nobody can answer what a vendor's program asks: its output takes no typing.
+		// Codex before 0.135.0 does not tell its installer so when it updates itself
+		// (ADR-0129).
+		if installing {
+			cmd.env("CODEX_NON_INTERACTIVE", "1");
 		}
 
 		// **The IDE bridge (F20), and it must never be able to break a session.**
@@ -5845,11 +5852,15 @@ cat"#;
 		let (codex, claude) = (tmp.path().join("codex"), tmp.path().join("claude"));
 		for (agent, store) in [(codex_desc(), codex), (claude_desc(), claude.clone())] {
 			let (mgr, data, exit) = make_manager_in(claude.clone());
-			let print = format!("echo \"[${}]\"; sleep 0.3", agent.config_dir_env);
+			let print = format!(
+				"echo \"[${}]\" \"asks nothing: $CODEX_NON_INTERACTIVE\"; sleep 0.3",
+				agent.config_dir_env
+			);
 			let update = Update {
 				agent,
 				argv: ["/bin/sh", "-c", &print].map(String::from).into(),
 				config_dir: store.clone(),
+				restarts_server: false,
 			};
 			mgr.spawn_updater(install_opts(agent.id), update).expect("spawn");
 			let listed = mgr.list().pop().expect("listed for a renderer that reloads");
@@ -5868,6 +5879,7 @@ cat"#;
 				.collect();
 			let seen = String::from_utf8_lossy(&seen);
 			assert!(seen.contains(&format!("[{}]", store.display())), "{}: {seen}", agent.id);
+			assert!(seen.contains("asks nothing: 1"), "{}: {seen}", agent.id);
 		}
 	}
 

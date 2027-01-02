@@ -105,6 +105,8 @@ pub struct Update {
 	pub argv: Vec<String>,
 	/// The store it runs under.
 	pub config_dir: PathBuf,
+	/// It also restarts the agent's background server.
+	pub restarts_server: bool,
 }
 
 /// Claude Code's release channel. Its npm tags have the same names.
@@ -423,15 +425,18 @@ impl Native {
 		// always the default profile's.
 		let config_dir =
 			if codex { holder(&real, CODEX.versions)? } else { places.config_dir.clone() };
-		// The folder of the versions, and the one with the link to the version in use.
-		let written = if codex {
+		// The folder of the versions, and the one with the command that leads to them.
+		// Codex also has a link to the version in use, which it switches first.
+		let mut written = vec![places.home.join(".local").join("bin")];
+		if codex {
 			let standalone = config_dir.join("packages").join("standalone");
-			[standalone.join("releases"), standalone]
+			written.extend([standalone.join("releases"), standalone]);
 		} else {
-			[real.parent()?.to_owned(), places.home.join(".local").join("bin")]
-		};
+			written.push(real.parent()?.to_owned());
+		}
 		Some(Native {
-			updater: if codex && version.is_some_and(|version| *version < CODEX_UPDATE) {
+			// One that does not say its version can be that old.
+			updater: if codex && version.is_none_or(|version| *version < CODEX_UPDATE) {
 				Updater::TooOld
 			} else if written.iter().all(|dir| !dir.exists() || can_write(dir)) {
 				Updater::Ready
@@ -441,6 +446,21 @@ impl Native {
 			restarts_server: codex && has_background_server(&config_dir),
 			config_dir,
 		})
+	}
+}
+
+/// `codex update` as a terminal needs it: with the home that holds the install, unless
+/// that is the one Codex looks in by itself.
+fn codex_update_in(home: &Path, places: &Places) -> String {
+	let own = places.home.join(".codex");
+	if dunce::canonicalize(&own).unwrap_or(own) == home {
+		return "codex update".into();
+	}
+	let home = home.to_string_lossy();
+	if cfg!(windows) {
+		format!("$env:CODEX_HOME='{}'; codex update", home.replace('\'', "''"))
+	} else {
+		format!("CODEX_HOME='{}' codex update", home.replace('\'', r"'\''"))
 	}
 }
 
@@ -652,10 +672,12 @@ pub fn inspect(
 			let version = status.version.as_deref().and_then(version_of);
 			Native::of(agent, bin, version.as_ref(), places)
 		});
-	if let (Some(install), Some(Native { updater: Updater::TooOld, .. })) = (&mut install, &native)
-	{
-		// What its later versions run for `update`.
-		install.command = Some(agent.installer.command().into());
+	if let (agents::CODEX, Some(install), Some(native)) = (agent.id, &mut install, &native) {
+		install.command = Some(match native.updater {
+			// What its later versions run for `update`.
+			Updater::TooOld => agent.installer.command().into(),
+			_ => codex_update_in(&native.config_dir, places),
+		});
 	}
 	Inspected {
 		agent,
@@ -677,6 +699,7 @@ impl Inspected {
 			agent: self.agent,
 			argv: vec![bin, "update".into()],
 			config_dir: native.config_dir.clone(),
+			restarts_server: native.restarts_server,
 		})
 	}
 
@@ -1179,9 +1202,30 @@ mod tests {
 		let command = old.install.and_then(|install| install.command);
 		assert_eq!(command.as_deref(), Some(installer.command()));
 
-		let first = m.inspect(agents::CODEX, &codex, "0.126.0");
-		assert!(first.update().is_some());
-		assert_eq!(first.install.and_then(|i| i.command).as_deref(), Some("codex update"));
+		assert!(m.inspect(agents::CODEX, &codex, "0.126.0").update().is_some());
+		// One that did not say its version in time can be that old.
+		assert_eq!(m.inspect(agents::CODEX, &codex, "").update(), None);
+	}
+
+	/// Typed without its home, Codex's command does not find the install.
+	#[cfg(unix)]
+	#[test]
+	fn the_command_to_copy_names_a_home_that_is_not_codexs_own() {
+		let m = Machine::new();
+		let command = |bin: &Path| {
+			m.inspect(agents::CODEX, bin, "0.180.0").install.and_then(|install| install.command)
+		};
+		let (elsewhere, home) = m.native_codex();
+		let named = format!("CODEX_HOME='{}' codex update", home.display());
+		assert_eq!(command(&elsewhere), Some(named));
+		// Its own home, also when that is a link to where it is kept.
+		let release = "dotfiles/codex/packages/standalone/releases/0.180.0-x/bin/codex";
+		m.file(m.places.root.join(release), "");
+		let kept = m.places.root.join("dotfiles/codex");
+		std::os::unix::fs::symlink(kept, m.places.home.join(".codex")).expect("link");
+		let own = m.places.home.join(".local/bin/own");
+		std::os::unix::fs::symlink(m.places.root.join(release), &own).expect("link");
+		assert_eq!(command(&own).as_deref(), Some("codex update"));
 	}
 
 	#[cfg(unix)]
@@ -1196,6 +1240,7 @@ mod tests {
 			(agents::CLAUDE, &claude, "2.1.0", m.places.home.join(".local/bin")),
 			(agents::CODEX, &codex, "0.180.0", home.join("packages/standalone/releases")),
 			(agents::CODEX, &codex, "0.180.0", home.join("packages/standalone")),
+			(agents::CODEX, &codex, "0.180.0", m.places.home.join(".local/bin")),
 		] {
 			let allow = |mode| {
 				let mode = std::fs::Permissions::from_mode(mode);
@@ -1216,8 +1261,8 @@ mod tests {
 		let m = Machine::new();
 		let (codex, _) = m.native_codex();
 		let restarts = || {
-			let native = m.inspect(agents::CODEX, &codex, "0.180.0").native;
-			native.expect("native").restarts_server
+			let update = m.inspect(agents::CODEX, &codex, "0.180.0").update();
+			update.expect("update").restarts_server
 		};
 		assert!(!restarts());
 		let settings = "work/app-server-daemon/settings.json";
