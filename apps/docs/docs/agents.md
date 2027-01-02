@@ -16,7 +16,7 @@ yourself.
 
 <Shot
   src={require('../../../assets/images/guide/agents-settings@2x.png').default}
-  alt="Settings → Agents with the Claude Code card open: its detected binary and the Override path field. Under the cards, Show usage and Show usage as"
+  alt="Settings → Agents with the Claude Code card open: its detected binary, its upgrade command and the Override path field. Under the cards, Show usage and Show usage as"
 />
 
 
@@ -24,10 +24,35 @@ yourself.
 Expand it for:
 
 - **Detected binary**: the path factorai found.
+- **Updates**: what installed the agent, and the command that upgrades it.
 - **Override path**: use a different binary. Applies from the next session; leave empty to
   auto-detect.
 
 Nothing found? See [Troubleshooting](troubleshooting#claude-not-found).
+
+## When an agent has a newer version
+
+<Shot
+  src={require('../../../assets/images/guide/agents-update@2x.png').default}
+  alt="The list above Agent update at the foot of the file panel: Claude Code 2.1.4 to 2.3.0 and Codex 0.44.0 to 0.45.0, each with a View button, and Check again under them"
+/>
+
+factorai looks for new versions of your agents when it starts and every six hours. When there is
+one, **Agent update** appears at the bottom of the file panel. Click it for the list, then **View**
+to open the agent's card. The card shows the command that upgrades your install: copy it and run it
+in a terminal. Running sessions keep the version they started with.
+
+| Installed with | factorai tells you about a new version |
+| --- | --- |
+| The agent's own installer, npm, pnpm, Bun, Homebrew | yes |
+| WinGet, apt, dnf, apk, mise, asdf | no, upgrade it there |
+
+Homebrew and Claude Code's stable channel get a version some days after the latest channel. factorai
+compares with the one your install follows. If Claude Code's settings turn updates off, factorai does
+not check. In a WSL workspace, upgrade the agents inside the distribution.
+
+The check asks the place your agent was installed from for its latest version. It sends nothing about
+you or your computer.
 
 ## How much of the plan is used
 
