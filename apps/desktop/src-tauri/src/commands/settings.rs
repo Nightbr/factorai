@@ -70,6 +70,34 @@ pub async fn check_agent_cli(
 	.await
 }
 
+/// What would install an agent, for the human to read before it runs (ADR-0127).
+#[cfg(feature = "desktop")]
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentInstaller {
+	/// Exactly what `install_agent` runs.
+	pub command: &'static str,
+	/// The site it downloads from: `claude.ai`.
+	pub site: &'static str,
+}
+
+/// The installer to offer for an agent, or `null` when an install could not make
+/// it found: an override is the answer with no fallback (F11), so a path that
+/// leads nowhere still would after the install.
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub fn agent_installer(
+	state: State<'_, AppState>,
+	agent: String,
+) -> AppResult<Option<AgentInstaller>> {
+	let desc = descriptor(&agent)?;
+	if settings::binary_override(&state.db, desc.id).is_some() {
+		return Ok(None);
+	}
+	let installer = desc.installer;
+	Ok(Some(AgentInstaller { command: installer.command(), site: installer.site }))
+}
+
 /// `check_agent_cli` for Claude — kept one release for the renderer that
 /// predates F30.
 #[cfg_attr(feature = "desktop", tauri::command)]

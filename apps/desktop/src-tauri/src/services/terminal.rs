@@ -84,6 +84,10 @@ pub enum TerminalKind {
 	/// with the project, the app, its own `exit`, a `×`, or its cwd going
 	/// missing (ADR-0032).
 	Shell,
+	/// A vendor's installer for an agent that is not found (ADR-0127). It has
+	/// neither a session nor a project: it belongs to the dialog that started it,
+	/// and ends with its own exit, **Cancel** or the app.
+	Installer,
 }
 
 /// Execution determines the work guards (F10, ADR-0077, ADR-0082).
@@ -179,6 +183,20 @@ pub struct ShellSpawnOpts {
 	pub profile_id: Option<String>,
 }
 
+/// What the install dialog needs to start an installer (ADR-0127).
+///
+/// The agent and not a command: what runs is the one its descriptor holds, so
+/// nothing a renderer sends can become a command line.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InstallOpts {
+	/// The renderer binds its route before launching (ADR-0085).
+	pub terminal_id: TerminalId,
+	pub agent: String,
+	pub cols: u16,
+	pub rows: u16,
+}
+
 #[derive(Debug, Clone, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TerminalStatusDto {
@@ -193,11 +211,11 @@ pub struct TerminalStatusDto {
 	/// Whether Chat may send a prompt now (F3, ADR-0110).
 	pub prompt_ready: bool,
 	pub last_activity: i64,
-	/// Agent or shell (F23).
+	/// Agent, shell (F23) or installer (ADR-0127).
 	pub kind: TerminalKind,
 	/// The renderer's pane key for a shell, so a reloaded renderer can re-bind
-	/// this PTY to the chip it belongs to (ADR-0032). `None` for an agent, which
-	/// is found by its session id instead.
+	/// this PTY to the chip it belongs to (ADR-0032), and `install:<agent>` for an
+	/// installer. `None` for an agent, which is found by its session id instead.
 	pub client_key: Option<String>,
 	/// Where this terminal is running. A shell chip that outlives its process
 	/// respawns here (F23).
@@ -1640,6 +1658,34 @@ impl TerminalManager {
 		Ok(id)
 	}
 
+	/// Run the vendor's installer for an agent (F30 § "Installing an agent").
+	pub fn spawn_installer(&self, opts: InstallOpts) -> AppResult<TerminalId> {
+		let agent = agents::descriptor(&opts.agent)
+			.ok_or_else(|| AppError::InvalidInput(format!("unknown agent {}", opts.agent)))?;
+		self.run_installer(opts, agent.installer.command())
+	}
+
+	/// Split from [`Self::spawn_installer`] so that a test runs a command of its
+	/// own and never a vendor's.
+	fn run_installer(&self, opts: InstallOpts, command: &str) -> AppResult<TerminalId> {
+		self.spawn_inner(
+			PtyRequest {
+				terminal_id: opts.terminal_id,
+				session_id: None,
+				client_key: Some(format!("install:{}", opts.agent)),
+				project_id: String::new(),
+				cwd: None,
+				cols: opts.cols,
+				rows: opts.rows,
+				initial_prompt: None,
+				kind: TerminalKind::Installer,
+				agent: None,
+				identity: None,
+			},
+			Some(installer_argv(command)),
+		)
+	}
+
 	/// The command line for a session: the binary, the flag the transcript probe
 	/// chose, the id, and — for a routine fire — the prompt.
 	///
@@ -1758,11 +1804,14 @@ impl TerminalManager {
 		// the CLI itself reads. Resolved from the project, so it is the same answer
 		// for the agent and for the shell in its footer.
 		let claude_dir = self.config_dir_for(env_agent, &req.project_id, req.session_id.as_deref());
+		// An installer is no agent's identity. It runs in the environment factorai
+		// has, as the same command typed in a terminal would (ADR-0127).
+		let installing = kind == TerminalKind::Installer;
 		// **Codex refuses to start when `CODEX_HOME` does not exist** (F30 §
 		// "Spawn"), where Claude creates its directory on demand. An empty
 		// directory is what Codex expects on a first run; the login prompt it
 		// then shows is the correct outcome.
-		let mut stores = vec![(env_agent, claude_dir.clone())];
+		let mut stores = if installing { vec![] } else { vec![(env_agent, claude_dir.clone())] };
 		stores.extend(req.identity);
 		for (agent, dir) in &stores {
 			if agent.config_dir_must_exist {
@@ -2869,6 +2918,10 @@ fn spawn_waiter(
 	std::thread::Builder::new()
 		.name(format!("term-wait-{id}"))
 		.spawn(move || {
+			#[cfg(unix)]
+			if let (TerminalKind::Installer, Some(pid)) = (handle.kind, handle.pid) {
+				end_installer(pid, &handle.killed);
+			}
 			// This thread exclusively owns `child`; nothing else can touch it,
 			// so blocking here for the process's whole life holds no shared lock.
 			let exit_code = child.wait().ok().and_then(|s| s.exit_code().try_into().ok());
@@ -2899,6 +2952,65 @@ fn spawn_waiter(
 			(on_exit)(TerminalExitEvent { id, code: exit_code, killed });
 		})
 		.expect("spawn term-wait thread");
+}
+
+/// How a platform runs an installer's command line (ADR-0127).
+///
+/// The command is a pipe from a download into a shell, and a pipe reports its
+/// last program. A download that fails gives that shell nothing to run, which
+/// succeeds: without `pipefail` an install with no network would end as a success
+/// that installed nothing. `Stop` is the same for PowerShell.
+#[cfg(unix)]
+fn installer_argv(command: &str) -> Vec<String> {
+	["bash", "-o", "pipefail", "-c", command].map(String::from).into()
+}
+
+#[cfg(windows)]
+fn installer_argv(command: &str) -> Vec<String> {
+	vec![
+		crate::services::shell_path::user_shell().to_string_lossy().into_owned(),
+		"-NoLogo".into(),
+		"-NoProfile".into(),
+		"-ExecutionPolicy".into(),
+		"Bypass".into(),
+		"-Command".into(),
+		format!("$ErrorActionPreference='Stop'; {command}"),
+	]
+}
+
+/// How long what an installer started has to clean up after **Cancel**. Shorter
+/// than the grace `kill_all` gives the whole app, which quits after it.
+#[cfg(unix)]
+const INSTALLER_GRACE: Duration = Duration::from_millis(300);
+
+/// Wait for an installer to end, and after a kill end everything it started.
+///
+/// `kill` reaches the shell that runs the pipe. What the pipe runs only gets the
+/// hangup of its terminal, which a program may ignore, and half an installer that
+/// goes on after **Cancel** is the one thing Cancel must not leave (ADR-0127).
+///
+/// The shell is not reaped here, so its id, which names the group, cannot be given
+/// to another process while this signals it. Windows has a job for all of this.
+#[cfg(unix)]
+fn end_installer(pid: u32, killed: &AtomicBool) {
+	let Ok(pid) = libc::pid_t::try_from(pid) else { return };
+	// SAFETY: plain calls on an id this process owns. `info` is written by the
+	// call and never read.
+	unsafe {
+		let mut info: libc::siginfo_t = std::mem::zeroed();
+		while libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT)
+			!= 0
+		{
+			if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+				return;
+			}
+		}
+		if killed.load(Ordering::Relaxed) {
+			libc::killpg(pid, libc::SIGTERM);
+			std::thread::sleep(INSTALLER_GRACE);
+			libc::killpg(pid, libc::SIGKILL);
+		}
+	}
 }
 
 /// The flag that carries a session id into `claude`.
@@ -5552,6 +5664,150 @@ cat"#;
 		// It has real content, so "new session" must not hijack it.
 		assert_ne!(mgr.next_session_id("proj", Path::new("/tmp/proj"), None).unwrap(), session);
 		mgr.kill_all();
+	}
+
+	fn install_opts(agent: &str) -> InstallOpts {
+		InstallOpts {
+			terminal_id: Uuid::new_v4().to_string(),
+			agent: agent.into(),
+			cols: 80,
+			rows: 24,
+		}
+	}
+
+	/// Run a command as an installer and wait for its exit.
+	fn install(command: &str) -> (String, TerminalExitEvent) {
+		let (mgr, data, exit) = make_manager();
+		let id = mgr.run_installer(install_opts(agents::CODEX), command).expect("spawn");
+		let deadline = Instant::now() + Duration::from_secs(30);
+		let ended = loop {
+			if let Some(e) = exit.lock().unwrap().iter().find(|e| e.id == id) {
+				break e.clone();
+			}
+			assert!(Instant::now() < deadline, "the installer did not exit");
+			std::thread::sleep(Duration::from_millis(20));
+		};
+		let output = data
+			.lock()
+			.unwrap()
+			.iter()
+			.flat_map(|e| B64.decode(&e.bytes_b64).expect("base64"))
+			.collect::<Vec<u8>>();
+		(String::from_utf8_lossy(&output).into_owned(), ended)
+	}
+
+	#[test]
+	#[cfg(unix)]
+	fn an_installer_streams_what_it_prints_and_reports_how_it_ended() {
+		let (output, exit) = install("echo 'echo from the script; exit 3' | sh");
+		assert!(output.contains("from the script"), "{output:?}");
+		assert_eq!((exit.code, exit.killed), (Some(3), false));
+	}
+
+	/// No network: the download fails, and the shell after it has nothing to run,
+	/// which is a success of its own.
+	#[test]
+	#[cfg(unix)]
+	fn a_download_that_fails_fails_the_install() {
+		let (_, exit) = install("(echo 'could not resolve host' >&2; exit 6) | sh");
+		assert_eq!(exit.code, Some(6));
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_installers_stream_and_a_failed_download_fails_them() {
+		let (output, exit) = install("'Write-Host from the script; exit 3' | iex");
+		assert!(output.contains("from the script"), "{output:?}");
+		assert_eq!(exit.code, Some(3));
+		// Port 9 on this machine: refused at once, and no name to look up.
+		let (_, exit) = install("irm http://127.0.0.1:9/install.ps1 | iex");
+		assert!(exit.code.is_some_and(|code| code != 0), "{exit:?}");
+	}
+
+	/// Both ways one is ended: the dialog's Cancel, and quitting.
+	#[test]
+	#[cfg(unix)]
+	fn ending_an_installer_ends_what_it_started_even_what_ignores_a_hangup() {
+		use crate::services::ide::lockfile::pid_is_alive;
+		for quit in [false, true] {
+			let dir = tempfile::tempdir().unwrap();
+			let file = dir.path().join("pid");
+			let (mgr, _data, exit) = make_manager();
+			let command = format!(
+				"echo | sh -c 'trap \"\" HUP TERM; echo $$ > {}; while :; do sleep 1; done'",
+				file.display()
+			);
+			let id = mgr.run_installer(install_opts(agents::CLAUDE), &command).expect("spawn");
+			let deadline = Instant::now() + Duration::from_secs(10);
+			let descendant: u32 = loop {
+				if let Some(pid) =
+					std::fs::read_to_string(&file).ok().and_then(|s| s.trim().parse().ok())
+				{
+					break pid;
+				}
+				assert!(Instant::now() < deadline, "the script did not start");
+				std::thread::sleep(Duration::from_millis(20));
+			};
+			if quit {
+				mgr.kill_all();
+			} else {
+				mgr.kill(&id).expect("cancel");
+			}
+			let deadline = Instant::now() + Duration::from_secs(5);
+			while pid_is_alive(descendant) || exit.lock().unwrap().is_empty() {
+				assert!(Instant::now() < deadline, "the script outlived the installer");
+				std::thread::sleep(Duration::from_millis(20));
+			}
+			assert!(exit.lock().unwrap()[0].killed);
+		}
+	}
+
+	#[test]
+	#[cfg(unix)]
+	fn an_installer_is_no_session_and_no_projects_shell() {
+		let (mgr, _data, _exit) = make_manager();
+		mgr.run_installer(install_opts(agents::CODEX), "sleep 30").expect("spawn");
+		let listed = mgr.list().pop().expect("listed for a renderer that reloads");
+		assert_eq!(listed.kind, TerminalKind::Installer);
+		assert_eq!(listed.client_key.as_deref(), Some("install:codex"));
+		assert_eq!((listed.session_id, listed.agent), (None, None));
+		assert!(mgr.live_session_ids().is_empty());
+		assert_eq!(mgr.working_count(), 0);
+		mgr.kill_shells_for_project("");
+		mgr.reap_shells_with_missing_cwd();
+		assert!(!mgr.terminals.iter().any(|t| t.killed.load(Ordering::Relaxed)));
+		mgr.kill_all();
+	}
+
+	/// The project's default profile is an identity to run an agent under, not
+	/// where to install one.
+	#[test]
+	#[cfg(unix)]
+	fn an_installer_runs_in_factorais_own_environment() {
+		let (mgr, data, exit) = make_manager();
+		let mgr = mgr.with_profile_dir(Arc::new(|_, _, _| Some(PathBuf::from("/tmp/a-profile"))));
+		mgr.run_installer(install_opts(agents::CODEX), "echo \"[$CLAUDE_CONFIG_DIR$CODEX_HOME]\"")
+			.expect("spawn");
+		let deadline = Instant::now() + Duration::from_secs(10);
+		while exit.lock().unwrap().is_empty() {
+			assert!(Instant::now() < deadline);
+			std::thread::sleep(Duration::from_millis(20));
+		}
+		let seen: Vec<u8> = data
+			.lock()
+			.unwrap()
+			.iter()
+			.flat_map(|e| B64.decode(&e.bytes_b64).expect("base64"))
+			.collect();
+		let seen = String::from_utf8_lossy(&seen);
+		assert!(!seen.contains("a-profile"), "{seen}");
+	}
+
+	#[test]
+	fn an_unknown_agent_has_no_installer() {
+		let (mgr, _data, _exit) = make_manager();
+		let refused = mgr.spawn_installer(install_opts("gemini"));
+		assert!(matches!(refused, Err(AppError::InvalidInput(_))));
 	}
 
 	#[test]

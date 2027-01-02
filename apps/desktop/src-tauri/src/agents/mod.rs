@@ -47,6 +47,33 @@ pub struct AgentDescriptor {
 	pub status: Option<Status>,
 	/// How to ask how much of the plan is used (F36, ADR-0112).
 	pub usage: Option<Usage>,
+	/// The vendor's own installer, for an agent that is not found (ADR-0127).
+	pub installer: Installer,
+}
+
+/// The one command that installs an agent (F30 § "Installing an agent").
+///
+/// Fixed here and nowhere else: the dialog shows the string this holds and the
+/// terminal manager runs the same one, so what the human confirmed is what runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Installer {
+	/// For `bash`, on macOS and Linux.
+	pub unix: &'static str,
+	/// For Windows PowerShell.
+	pub windows: &'static str,
+	/// The site both come from, as the dialog names it.
+	pub site: &'static str,
+}
+
+impl Installer {
+	/// The command for the platform this was built for.
+	pub fn command(&self) -> &'static str {
+		if cfg!(windows) {
+			self.windows
+		} else {
+			self.unix
+		}
+	}
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,6 +108,11 @@ const REGISTRY: [AgentDescriptor; 2] = [
 		id_source: IdSource::Ours,
 		status: Some(Status::Claude),
 		usage: Some(Usage::Claude),
+		installer: Installer {
+			unix: "curl -fsSL https://claude.ai/install.sh | bash",
+			windows: "irm https://claude.ai/install.ps1 | iex",
+			site: "claude.ai",
+		},
 	},
 	AgentDescriptor {
 		id: CODEX,
@@ -91,6 +123,14 @@ const REGISTRY: [AgentDescriptor; 2] = [
 		id_source: IdSource::Agent,
 		status: Some(Status::Codex),
 		usage: Some(Usage::Codex),
+		// In a terminal this installer asks whether to remove another Codex and
+		// whether to start Codex now. Its own variable answers no to both.
+		installer: Installer {
+			unix: "curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh",
+			windows:
+				"$env:CODEX_NON_INTERACTIVE=1; irm https://chatgpt.com/codex/install.ps1 | iex",
+			site: "chatgpt.com",
+		},
 	},
 ];
 
@@ -231,6 +271,25 @@ mod tests {
 		assert_eq!(ids, vec![CLAUDE, CODEX]);
 		assert_eq!(descriptor(CODEX).unwrap().binary_name, "codex");
 		assert_eq!(descriptor("gemini"), None);
+	}
+
+	#[test]
+	fn every_installer_is_the_vendors_own_over_https() {
+		for agent in registry() {
+			let Installer { unix, windows, site } = agent.installer;
+			assert!(unix.starts_with(&format!("curl -fsSL https://{site}/")), "{unix}");
+			assert!(unix.contains("/install.sh | "), "{unix}");
+			assert!(windows.contains(&format!("irm https://{site}/")), "{windows}");
+			assert!(windows.ends_with("/install.ps1 | iex"), "{windows}");
+		}
+	}
+
+	#[test]
+	fn the_codex_installer_never_stops_to_ask() {
+		let Installer { unix, windows, .. } = descriptor(CODEX).unwrap().installer;
+		// On the side of the pipe that runs the script, or `curl` gets it.
+		assert!(unix.ends_with("| CODEX_NON_INTERACTIVE=1 sh"), "{unix}");
+		assert!(windows.starts_with("$env:CODEX_NON_INTERACTIVE=1;"), "{windows}");
 	}
 
 	#[test]

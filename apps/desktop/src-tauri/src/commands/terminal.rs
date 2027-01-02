@@ -6,6 +6,8 @@ use crate::commands::off_main;
 use crate::commands::projects::project_path;
 use crate::error::AppResult;
 use crate::services::profiles;
+#[cfg(feature = "desktop")]
+use crate::services::terminal::InstallOpts;
 use crate::services::terminal::{ShellSpawnOpts, SpawnOpts, TerminalOutputAck, TerminalStatusDto};
 use crate::state::AppState;
 
@@ -91,6 +93,18 @@ pub async fn shell_spawn(state: State<'_, AppState>, opts: ShellSpawnOpts) -> Ap
 		None => None,
 	};
 	off_main(move || terminals.spawn_shell(opts, profile.as_ref())).await
+}
+
+/// Run the vendor's installer for an agent that is not found (ADR-0127).
+///
+/// **Only after the human confirmed the command `agent_installer` gave.** It
+/// streams, exits and is killed like any other PTY: `terminal:data`,
+/// `terminal:exit` and `terminal_kill`, which is the dialog's Cancel.
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn install_agent(state: State<'_, AppState>, opts: InstallOpts) -> AppResult<String> {
+	let terminals = state.terminals.clone();
+	off_main(move || terminals.spawn_installer(opts)).await
 }
 
 /// Kill every shell in one project's footer (ADR-0032).
