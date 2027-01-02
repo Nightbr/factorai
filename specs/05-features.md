@@ -379,10 +379,13 @@ projects yet", not with what `~/.claude` contains: an empty workspace has
 nothing to do with what an agent has.
 
 **No agent found** — neither probe finds a CLI — adds one muted line under the
-tiles: *No agent found. Install Claude Code or Codex, or set its path in
-Settings → Agents.*, the last words a link to that section. Adding stays
+tiles: *No agent found. Install one, or set its path in Settings → Agents.*, the
+last words a link to that section, and under it **Install Claude Code** and
+**Install Codex** (F30 § "Installing an agent"). Only an agent that can be
+installed has a button. With none, as in a WSL window, the line reads *Install
+Claude Code or Codex, or set its path in…*. Adding stays
 enabled: a folder is a folder, and this is where the missing agent is
-cheapest to learn about. A failed add shows its error under the tiles here,
+cheapest to learn about, and to put right. A failed add shows its error under the tiles here,
 and in the sidebar header once there is a list to put it over.
 
 The collapsed rail keeps its single `FolderPlus` (the picker) at zero
@@ -2834,6 +2837,9 @@ parameterised on the agent. `?settings=claude` stays as an alias of
   at spawn, so there is nothing to restart, and offering to kill live Claude
   sessions as a side effect of editing a text field would be a strange place to put
   that question.
+- **A saved override rules out an install** (F30 § "Installing an agent"). It is
+  the answer with no fallback, so the agent would be installed and still not
+  found. The card says to clear it and save first.
 
 **Editor.** The diff-mode default (inline vs side-by-side), arriving out of
 `panelStore`. **The diff footer's own toggle writes the same value**, which it
@@ -8471,7 +8477,43 @@ for `?settings=agents` so existing links do not fall back to the first section.
   field live — pointing factorai at a binary the probe missed is the reason the
   field exists. Its profiles stay listed in Profiles with *agent not found*
   beside them.
+- **Its header also has Install**, beside the toggle and not in the body, so that
+  it shows with the card collapsed. Not while an override is saved: the card then
+  says that nowhere else is searched, and to clear it and save to install from
+  here.
 - **Running sessions are unaffected**, said on every card as F11 said it once.
+
+### Installing an agent
+
+[ADR-0127](adr/0127-an-agent-is-installed-by-its-vendors-own-installer.md). Two
+doors, the agent's card and the first-run hero (F1), and one dialog from the
+question to the answer.
+
+| | Claude Code | Codex |
+|---|---|---|
+| Linux, macOS | `curl -fsSL https://claude.ai/install.sh \| bash` | `curl -fsSL https://chatgpt.com/codex/install.sh \| CODEX_NON_INTERACTIVE=1 sh` |
+| Windows | `irm https://claude.ai/install.ps1 \| iex` | `$env:CODEX_NON_INTERACTIVE=1; irm https://chatgpt.com/codex/install.ps1 \| iex` |
+
+1. **Confirm.** The exact command, the site it downloads from, and that it can
+   change the shell's startup files. Nothing runs before **Install**.
+2. **Running.** What the installer prints, in a read-only terminal. Escape, a
+   click outside and a close button do nothing here: the only way out is
+   **Cancel**, which stops the installer and everything it started. So does
+   quitting. A window that reloads finds the run again.
+3. **The answer**, with the output still there:
+   - *Installed*: the finder sees the agent. The card, the hero, the `+` menu and
+     the routine form have it at once, with no restart.
+   - *Not found*: the installer finished, and the finder still sees nothing.
+     **Set its path** opens Settings → Agents.
+   - *Not installed*: it ended with an error, a failed download included, or
+     could not start. **Try again** runs it again.
+   - *Cancelled*: part of it can be on the computer already.
+
+The command stays on screen throughout, with Copy. The agent is looked for after
+every end, since an install that was cancelled late can have worked.
+
+Signing in is the agent's own, in its first session. Updating an agent and
+installing one in a WSL distribution are not here.
 
 ### An agent that is not installed
 
@@ -8555,7 +8597,8 @@ follow, about a second late). The `/ide` status badge stays Claude-only.
 New: `agents::registry()`, `agents::codex`, `find_agent_binary`,
 `check_agent_cli(agent)`, `validate_agent_binary(agent, path)`, `session:adopted`
 event, `SettingKey::{AgentDefault, CodexBinaryPath}`, `routines.agent`,
-`sessions.transcript_path`, migration 0022. Changed: `SpawnOpts` gains `agent:
+`sessions.transcript_path`, migration 0022; later `agent_installer(agent)` and
+`install_agent(opts)` (§ "Installing an agent"). Changed: `SpawnOpts` gains `agent:
 Option<AgentId>` (the launch override; `None` resolves per § "Which agent a
 project runs"); `start_session` returns `{ id, provisional: bool }`;
 `for_spawn` returns the profile *and* the agent. `03-backend-rust.md` §

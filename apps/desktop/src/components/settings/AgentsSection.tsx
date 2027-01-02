@@ -1,4 +1,4 @@
-import type { AgentId, ClaudeCliStatus, SettingKey } from '@factorai/types';
+import type { AgentId, AgentInstaller, ClaudeCliStatus, SettingKey } from '@factorai/types';
 import {
 	Input,
 	Select,
@@ -12,7 +12,9 @@ import {
 import { useQueries } from '@tanstack/react-query';
 import { Check, ChevronRight, TriangleAlert } from 'lucide-react';
 import { useState } from 'react';
+import { InstallAgentButton } from '@components/dialog/InstallAgent';
 import { AgentMark } from '@components/layout/AgentMark';
+import { useAgentInstallers } from '@hooks/useAgentInstallers';
 import { AGENTS } from '@lib/agents';
 import { queryKeys } from '@lib/queryKeys';
 import { binaryOverride } from '@lib/settingsDraft';
@@ -85,6 +87,7 @@ export function AgentsSection({
 			retry: false,
 		})),
 	});
+	const installers = useAgentInstallers();
 
 	return (
 		<div className="space-y-2">
@@ -96,6 +99,7 @@ export function AgentsSection({
 					binary={binary}
 					detected={detected[i]?.data}
 					pending={detected[i]?.isPending ?? true}
+					installer={installers[id]}
 					value={values[id]}
 					onChange={(next) => onChange(id, next)}
 					probe={probes[id] ?? null}
@@ -143,6 +147,7 @@ function AgentCard({
 	binary,
 	detected,
 	pending,
+	installer,
 	value,
 	onChange,
 	probe,
@@ -153,6 +158,9 @@ function AgentCard({
 	binary: string;
 	detected: ClaudeCliStatus | undefined;
 	pending: boolean;
+	/** What would install it; null while a saved override rules that out, and
+	 *  undefined where factorai does not install (F30). */
+	installer: AgentInstaller | null | undefined;
 	value: string;
 	onChange: (next: string) => void;
 	probe: BinaryProbe | null;
@@ -189,47 +197,56 @@ function AgentCard({
 	// rather than leaving an answer about something else on screen.
 	const answer = probe && probe.path === current ? probe.status : null;
 	const inputId = `settings-${agent}-binary`;
+	const missing = !pending && !detected?.installed;
 
 	return (
 		<section data-testid={`settings-agent-${agent}`} className="rounded-md border border-border">
 			{/* **Collapsed by default.** The header alone answers the question you
 			    open this section with — is it here — and the override field is for the
 			    one time the probe is wrong. A native button, so the header is
-			    focusable and Enter/Space toggle it. */}
-			<button
-				type="button"
-				aria-expanded={open}
-				aria-controls={`${inputId}-body`}
-				data-testid={`settings-agent-${agent}-toggle`}
-				onClick={() => setOpen((v) => !v)}
-				className={`flex w-full items-center gap-2 px-3 py-2 text-left ${open ? 'border-b border-border' : ''} ${
-					detected?.installed || pending ? '' : 'text-muted-foreground'
-				}`}
-			>
-				<ChevronRight
-					className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
-					aria-hidden
-				/>
-				<AgentMark agent={agent} aria-hidden />
-				<h3 className="min-w-0 flex-1 truncate text-sm">{name}</h3>
-				{!pending && detected?.installed && (
-					<span className="font-mono text-muted-foreground text-xs">
-						{detected.version ?? 'version unknown'}
-					</span>
+			    focusable and Enter/Space toggle it. Install is beside it and not in
+			    the body: it is what to do about "not detected", so it shows with it. */}
+			<div className={`flex items-center ${open ? 'border-b border-border' : ''}`}>
+				<button
+					type="button"
+					aria-expanded={open}
+					aria-controls={`${inputId}-body`}
+					data-testid={`settings-agent-${agent}-toggle`}
+					onClick={() => setOpen((v) => !v)}
+					className={`flex min-w-0 flex-1 items-center gap-2 px-3 py-2 text-left ${
+						missing ? 'text-muted-foreground' : ''
+					}`}
+				>
+					<ChevronRight
+						className={`size-3.5 shrink-0 text-muted-foreground transition-transform ${open ? 'rotate-90' : ''}`}
+						aria-hidden
+					/>
+					<AgentMark agent={agent} aria-hidden />
+					<h3 className="min-w-0 flex-1 truncate text-sm">{name}</h3>
+					{!pending && detected?.installed && (
+						<span className="font-mono text-muted-foreground text-xs">
+							{detected.version ?? 'version unknown'}
+						</span>
+					)}
+					{!pending && (
+						<span
+							data-testid={`settings-agent-${agent}-badge`}
+							className={`rounded px-1 py-px text-xs uppercase tracking-wide ${
+								detected?.installed
+									? 'bg-status-working/15 text-status-working'
+									: 'bg-secondary text-muted-foreground'
+							}`}
+						>
+							{detected?.installed ? 'Active' : 'Not detected'}
+						</span>
+					)}
+				</button>
+				{missing && installer && (
+					<InstallAgentButton agent={agent} className="mr-3" aria-label={`Install ${name}`}>
+						Install
+					</InstallAgentButton>
 				)}
-				{!pending && (
-					<span
-						data-testid={`settings-agent-${agent}-badge`}
-						className={`rounded px-1 py-px text-xs uppercase tracking-wide ${
-							detected?.installed
-								? 'bg-status-working/15 text-status-working'
-								: 'bg-secondary text-muted-foreground'
-						}`}
-					>
-						{detected?.installed ? 'Active' : 'Not detected'}
-					</span>
-				)}
-			</button>
+			</div>
 			<div id={`${inputId}-body`} hidden={!open} className="divide-y divide-border px-3">
 				<SettingRow
 					label="Detected binary"
@@ -238,7 +255,9 @@ function AgentCard({
 							? 'Looking…'
 							: detected?.installed
 								? 'Resolved when a session starts, so running sessions are unaffected.'
-								: `No ${binary} binary found. Sessions with ${name} cannot start until there is one.`
+								: installer === null
+									? `There is no ${binary} at the override path, and nowhere else is searched while one is set. Clear it and save to install ${name} from here.`
+									: `No ${binary} binary found. Sessions with ${name} cannot start until there is one.`
 					}
 					stacked
 				>

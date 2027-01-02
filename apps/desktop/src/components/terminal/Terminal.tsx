@@ -16,7 +16,12 @@ import {
 import { documentXtermTheme } from '@components/terminal/themes';
 import { activateFileLink, fileLinkContext } from '@components/terminal/fileLinkWiring';
 import { useFileLinks } from '@hooks/useFileLinks';
-import type { RoutineFireEvent, TerminalStatusDto, UnreadSession } from '@factorai/types';
+import type {
+	RoutineFireEvent,
+	TerminalKind,
+	TerminalStatusDto,
+	UnreadSession,
+} from '@factorai/types';
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys';
 import { formatError } from '@lib/errors';
 import { isPanelDragging, onPanelDragEnd } from '@lib/panelDrag';
@@ -606,7 +611,7 @@ function attachPty(
  * routines and footer panes (ADR-0085). The host is fitted before launch. */
 export function attachStream(
 	entry: PooledTerm,
-	kind: 'agent' | 'shell',
+	kind: TerminalKind,
 	failLabel: string,
 	launch?: (id: string, cols: number, rows: number) => Promise<() => void>,
 	prompt?: { start: (id: string) => void; output: () => void; cancel: () => void },
