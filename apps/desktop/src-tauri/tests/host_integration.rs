@@ -433,7 +433,8 @@ fn forge_issues_follow_the_host_remote_and_keep_links_per_tracker() {
 	host.quit();
 }
 
-/// Claude Code as its installer leaves it, whose `update` runs `update`.
+/// Claude Code as its installer leaves it, whose `update` runs `update`. It takes a
+/// second to say its version when there is a file `slow` in the home.
 fn native_claude(home: &Path, version: &str, update: &str) {
 	let versions = home.join(".local/share/claude/versions");
 	let bin = home.join(".local/bin");
@@ -442,7 +443,7 @@ fn native_claude(home: &Path, version: &str, update: &str) {
 	}
 	let program = versions.join(version);
 	let script = format!(
-		"#!/bin/sh\ncase \"$1\" in\n--version) echo '{version} (Claude Code)';;\nupdate) {update};;\nesac\n"
+		"#!/bin/sh\ncase \"$1\" in\n--version) [ ! -e ~/slow ] || sleep 1; echo '{version} (Claude Code)';;\nupdate) {update};;\nesac\n"
 	);
 	write_script(&program, &script);
 	let link = bin.join("claude");
@@ -475,8 +476,11 @@ fn run_of(agent: &str) -> (String, Value) {
 	(id, opts)
 }
 
+/// A process that has ended, also one whose parent does not ask how: a container can
+/// have a first process that never does.
 fn is_gone(pid: &str) -> bool {
-	!Path::new("/proc").join(pid).exists()
+	let stat = std::fs::read_to_string(Path::new("/proc").join(pid).join("stat"));
+	stat.map_or(true, |stat| stat.rsplit(')').next().unwrap_or("").trim().starts_with('Z'))
 }
 
 /// F30 § "Installing an agent", in the distribution. The vendor's command runs with a
@@ -563,13 +567,17 @@ fn an_update_leaves_nothing_behind_however_it_is_stopped() {
 	host.quit();
 	assert!(running.split_whitespace().all(is_gone), "left one of {running}");
 
+	// The input ends while the version is read, before there is a run to end.
 	let _ = std::fs::remove_file(&pids);
+	std::fs::write(home.path().join("slow"), "").expect("slow");
 	let mut host = Host::start(home.path());
-	let (_, opts) = run_of("claude");
+	let (id, opts) = run_of("claude");
 	let request =
 		json!({"id":1,"command":"update_agent","args":{"opts":opts,"mayRestartServer":true}});
 	writeln!(host.child.stdin.as_mut().expect("stdin"), "{request}").expect("request");
 	host.quit();
+	let exit = host.event("terminal:exit");
+	assert_eq!((&exit["id"], &exit["killed"]), (&json!(id), &json!(true)));
 	let started = std::fs::read_to_string(&pids).unwrap_or_default();
 	assert!(started.split_whitespace().all(is_gone), "left one of {started}");
 }
