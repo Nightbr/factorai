@@ -3,9 +3,12 @@
 
 #![cfg(unix)]
 
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::TcpListener;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::{channel, Receiver};
 
 use factorai_lib::agents;
@@ -14,6 +17,7 @@ use factorai_lib::services::agent_updates::{
 	inspect, AgentUpdateCheck, Feeds, Owner, Places, UpdateState,
 };
 use tempfile::TempDir;
+use test_support::write_script;
 
 /// Gives every request the same answer. Returns what each one sent, line by line.
 fn feeds(status: u16, body: &'static str) -> (Feeds, Receiver<Vec<String>>) {
@@ -56,15 +60,9 @@ fn machine(link: &str, program: &str, prints: &str) -> Machine {
 	for path in [&bin, &program] {
 		std::fs::create_dir_all(path.parent().expect("parent")).expect("folder");
 	}
-	write_program(&program, prints);
+	write_script(&program, &format!("#!/bin/sh\necho '{prints}'\n"));
 	std::os::unix::fs::symlink(&program, &bin).expect("link");
 	Machine { tmp, bin }
-}
-
-fn write_program(path: &Path, prints: &str) {
-	use std::os::unix::fs::PermissionsExt as _;
-	std::fs::write(path, format!("#!/bin/sh\necho '{prints}'\n")).expect("write");
-	std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).expect("mode");
 }
 
 fn native_claude(version: &str) -> Machine {

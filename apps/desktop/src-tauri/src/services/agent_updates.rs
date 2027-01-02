@@ -868,7 +868,6 @@ mod tests {
 	#[cfg(unix)]
 	#[test]
 	fn dnf_owns_what_rpm_says_came_with_the_package() {
-		use std::os::unix::fs::PermissionsExt as _;
 		let m = Machine::new();
 		let bin = m.file("usr/bin/claude", "");
 		m.file("usr/bin/dnf", "");
@@ -877,9 +876,8 @@ mod tests {
 			("printf another-package", None),
 			("echo 'file is not owned by any package'; exit 1", None),
 		] {
-			let program = m.file("usr/bin/rpm", &format!("#!/bin/sh\n{rpm}\n"));
-			std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
-				.expect("mode");
+			let program = m.places.root.join("usr/bin/rpm");
+			crate::test_support::write_script(&program, &format!("#!/bin/sh\n{rpm}\n"));
 			assert_eq!(m.claude(&bin).command.as_deref(), expected, "{rpm}");
 		}
 	}
