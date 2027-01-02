@@ -1,4 +1,4 @@
-import type { AgentId, AgentUpdateCheck } from '@factorai/types';
+import type { AgentId, AgentUpdateCheck, ClaudeCliStatus } from '@factorai/types';
 import type { QueryClient } from '@tanstack/react-query';
 import { useMemo } from 'react';
 import { AGENTS } from '@lib/agents';
@@ -32,16 +32,24 @@ export async function checkAgentUpdate(client: QueryClient, agent: AgentId): Pro
 	try {
 		const check = await cmd.checkAgentUpdate(agent);
 		if (newest.get(agent) !== turn) return;
+		const key = queryKeys.agentCli(agent);
+		// An agent that is there for the rest of the app, and is missing or mute for
+		// this check, is most likely being upgraded at this moment.
+		if (client.getQueryData<ClaudeCliStatus>(key)?.version && !check.status.version) return;
 		useAgentUpdatesStore.getState().record(agent, check);
 		// The check read the version again, so every surface that shows it has it.
-		client.setQueryData(queryKeys.agentCli(agent), check.status);
+		client.setQueryData(key, check.status);
 	} catch (error) {
 		console.error(`update check of ${agent} failed`, error);
 	}
 }
 
 export async function checkAgentUpdates(client: QueryClient): Promise<void> {
+	if (distro) return;
+	const { setChecking } = useAgentUpdatesStore.getState();
+	setChecking(true);
 	await Promise.all(AGENTS.map(({ id }) => checkAgentUpdate(client, id)));
+	setChecking(false);
 }
 
 /**
@@ -52,7 +60,7 @@ export async function reviewAgentUpdates(client: QueryClient, updates: AgentUpda
 	await Promise.all(
 		updates.map(async ({ id, from }) => {
 			const status = await cmd.checkAgentCli(id).catch(() => null);
-			if (status && status.version !== from) await checkAgentUpdate(client, id);
+			if (status?.version && status.version !== from) await checkAgentUpdate(client, id);
 		}),
 	);
 }

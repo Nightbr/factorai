@@ -5,6 +5,7 @@ import { AgentMark } from '@components/layout/AgentMark';
 import type { AgentUpdate } from '@hooks/useAgentUpdates';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { useUpdater } from '@hooks/useUpdater';
+import { useAgentUpdatesStore } from '@store/agentUpdatesStore';
 
 /**
  * Every update there is, factorai's and the agents' (specs/05-features.md F14, F30).
@@ -23,13 +24,18 @@ export function UpdateList({
 }) {
 	const { state, checkNow } = useUpdater();
 	const settings = useSettingsModal();
-	const busy = state.phase === 'checking' || state.phase === 'downloading';
+	// Not while factorai downloads its own: that can take minutes, and the agents can
+	// be asked about meanwhile.
+	const checking = useAgentUpdatesStore((s) => s.checking) || state.phase === 'checking';
 
 	return (
 		<div data-testid="update-list">
 			<header className="flex h-9 items-center border-b border-border px-3">
 				<h2 className="font-medium text-sm">Updates</h2>
 			</header>
+			{updates.length === 0 && state.phase !== 'ready' && (
+				<p className="px-3 py-2.5 text-muted-foreground text-sm">Nothing to update.</p>
+			)}
 			<ul className="divide-y divide-border px-3">
 				{state.phase === 'ready' && (
 					<Row
@@ -78,14 +84,10 @@ export function UpdateList({
 					size="sm"
 					className="h-5 px-1.5 text-xs"
 					data-testid="update-check-again"
-					disabled={busy}
+					disabled={checking}
 					onClick={checkNow}
 				>
-					{state.phase === 'checking'
-						? 'Checking…'
-						: state.phase === 'downloading'
-							? 'Downloading update…'
-							: 'Check again'}
+					{checking ? 'Checking…' : 'Check again'}
 				</Button>
 			</footer>
 		</div>

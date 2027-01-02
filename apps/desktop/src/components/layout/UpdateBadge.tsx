@@ -1,7 +1,7 @@
-import { Popover, PopoverContent, PopoverTrigger } from '@factorai/ui';
+import { Button, cn, Popover, PopoverContent, PopoverTrigger } from '@factorai/ui';
 import { useQueryClient } from '@tanstack/react-query';
 import { RefreshCw } from 'lucide-react';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { requestRestart } from '@components/layout/RestartConfirm';
 import { UpdateList } from '@components/layout/UpdateList';
 import { reviewAgentUpdates, useAgentUpdates } from '@hooks/useAgentUpdates';
@@ -38,6 +38,8 @@ export function UpdateBadge() {
 	const updates = useAgentUpdates();
 	const client = useQueryClient();
 	const [open, setOpen] = useState(false);
+	// Closed to go somewhere else, which takes focus itself: a dialog, or the settings.
+	const left = useRef(false);
 	// Two primitive selectors rather than one derived object: each is a number,
 	// so neither re-renders the footer on an unrelated store write.
 	const live = useTerminalStore((s) => Object.keys(s.bySession).length);
@@ -49,7 +51,9 @@ export function UpdateBadge() {
 
 	const restart = () => requestRestart(needsQuitConfirm({ live, working }));
 
-	if (updates.length > 0) {
+	// An open list stays when its last row goes, and is closed by whoever opened it.
+	// Taken away open, it would come back open with the next update.
+	if (updates.length > 0 || open) {
 		const ready = state.phase === 'ready';
 		const versions = updates.map(({ name, from, to }) => `${name} ${from} → ${to}`);
 		if (ready) versions.unshift(`factorai ${state.version}`);
@@ -62,20 +66,43 @@ export function UpdateBadge() {
 				}}
 			>
 				<PopoverTrigger asChild>
-					<button
-						type="button"
+					<Button
+						variant="quiet"
 						data-testid="update-list-trigger"
-						title={versions.join(' · ')}
-						className={ready ? READY : QUIET}
+						title={versions.join(' · ') || undefined}
+						className={cn(
+							'h-auto justify-start p-0 font-normal',
+							// No ring, as on the usage button: closing the list gives this one focus
+							// back, and a box in the strip would stay (DESIGN.md, Usage).
+							'focus-visible:ring-0 focus-visible:ring-offset-0',
+							ready
+								? [READY, 'focus-visible:bg-primary/20']
+								: [QUIET, 'focus-visible:text-foreground'],
+						)}
 					>
 						{ready && <RefreshCw className="size-3 shrink-0" />}
-						<span className={ready ? 'truncate font-medium' : undefined}>
-							{ready ? 'Update ready' : 'Agent update'}
+						<span className={ready ? 'truncate font-medium' : 'truncate'}>
+							{ready ? 'Update ready' : updates.length > 0 ? 'Agent update' : updateLabel('idle')}
 						</span>
-					</button>
+					</Button>
 				</PopoverTrigger>
-				<PopoverContent side="top" className="w-80">
-					<UpdateList updates={updates} onRestart={restart} onLeave={() => setOpen(false)} />
+				<PopoverContent
+					side="top"
+					aria-label="Updates"
+					className="w-80"
+					onCloseAutoFocus={(e) => {
+						if (left.current) e.preventDefault();
+						left.current = false;
+					}}
+				>
+					<UpdateList
+						updates={updates}
+						onRestart={restart}
+						onLeave={() => {
+							left.current = true;
+							setOpen(false);
+						}}
+					/>
 				</PopoverContent>
 			</Popover>
 		);

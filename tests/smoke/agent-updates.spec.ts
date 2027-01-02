@@ -62,6 +62,8 @@ test.describe('agent updates', () => {
 		await list.getByRole('button', { name: 'View Claude Code' }).click();
 		await expect(list).toHaveCount(0);
 
+		// Settings has the keyboard, and not the badge that led there.
+		await expect(page.getByTestId('settings-modal').locator(':focus')).toHaveCount(1);
 		// Its card is open, and the one with nothing newer is not.
 		const card = page.getByTestId('settings-agent-claude');
 		await expect(card.getByText('Version 2.3.0 is available')).toBeVisible();
@@ -125,6 +127,60 @@ test.describe('agent updates', () => {
 		await page.getByTestId('update-list-trigger').click();
 		await expect(page.getByTestId('update-row-claude')).toHaveCount(0);
 		await expect(page.getByTestId('update-row-codex')).toBeVisible();
+	});
+
+	test('@smoke the list stays when its last row goes, and does not open by itself', async ({
+		page,
+	}) => {
+		await installMockBridge(page, fixture());
+		await page.goto('/');
+		await openPanelFooter(page);
+		await expect(page.getByTestId('update-list-trigger')).toHaveText('Agent update');
+
+		const upToDate = { ...claudeUpdate, state: 'current', latest: null } as const;
+		await answer(page, {
+			claudeCli: { ...CLAUDE, version: '2.3.0' },
+			agentUpdates: { claude: upToDate, codex: codexCurrent },
+		});
+		await page.getByTestId('update-list-trigger').click();
+		const list = page.getByTestId('update-list');
+		await expect(list).toContainText('Nothing to update.');
+		await page.keyboard.press('Escape');
+		await expect(list).toHaveCount(0);
+
+		await answer(page, {
+			agentUpdates: { claude: { ...claudeUpdate, latest: '2.4.0' }, codex: codexCurrent },
+		});
+		await page.getByTestId('update-check').click();
+		await expect(page.getByTestId('update-list-trigger')).toHaveText('Agent update');
+		await expect(list).toHaveCount(0);
+	});
+
+	test('@smoke a saved override is checked for an update', async ({ page }) => {
+		const path = '/opt/claude/bin/claude';
+		await installMockBridge(
+			page,
+			fixture({
+				claudeBinaries: { [path]: '2.2.0' },
+				agentUpdates: {
+					claude: { ...claudeUpdate, state: 'current', latest: null },
+					codex: codexCurrent,
+				},
+			}),
+		);
+		await page.goto('/?settings=agents');
+		await page.getByTestId('settings-agent-claude-toggle').click();
+		const card = page.getByTestId('settings-agent-claude');
+		await expect(card).toContainText('This is the latest version.');
+		await answer(page, { agentUpdates: { claude: claudeUpdate, codex: codexCurrent } });
+		await card.getByRole('textbox').fill(path);
+		await page.getByRole('button', { name: 'Save', exact: true }).click();
+		await expect(page.getByTestId('settings-modal')).toHaveCount(0);
+		await openPanelFooter(page);
+		await expect(page.getByTestId('update-list-trigger')).toHaveAttribute(
+			'title',
+			'Claude Code 2.2.0 → 2.3.0',
+		);
 	});
 
 	test('@smoke no answer says nothing, and an unknown install says why', async ({ page }) => {

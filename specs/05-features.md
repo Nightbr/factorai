@@ -3086,6 +3086,9 @@ one inconsistency this section must not ship with.
   exists for.
 - **An override pointing at something that is not Claude** → rejected on blur, Save
   disabled. It cannot be persisted.
+- **A saved override** is checked for a newer release at once, as another install can have
+  another owner (F30 § "An agent with a newer release"). It is one request, and Save
+  does not wait for it.
 - **An override that was valid and later stops being** → sessions fail to spawn with
   the existing error. The section shows the probe failing next time it is opened;
   clearing the field restores auto-detection.
@@ -7956,7 +7959,7 @@ a file rather than three more Vite defines.
   `/repos/Nightbr/factorai/contributors` with the workflow's own token, sorted
   by commits descending, with `type: Bot` and the repository author removed —
   the licence line already names him, and a list repeating him is a duplicate.
-  The app itself never talks to github.com.
+  This section asks github.com for nothing while the app runs.
 - **A missing or unparseable file is the dev state**, not an error. The version
   falls back to `__APP_VERSION__` — which already says `0.49.0-dev` (the next
   stable, plus `-dev`) when no release workflow built it — Build reads *Built locally — no release
@@ -8499,7 +8502,7 @@ finds what owns the install, and asks that owner's feed for its latest version.
 | The vendor's installer | the folder it keeps versions in | `claude update`, `codex update` |
 | npm, pnpm, Bun | the package's folder under `node_modules` | the manager's global install of the tag that is followed |
 | Homebrew | the `Caskroom` folder, which names the cask | `brew upgrade --cask <cask>` |
-| WinGet, apt, dnf, apk | its package folder, or its record of the file | its upgrade of that package |
+| WinGet, apt, dnf, apk | its package folder, or its record of the package | its upgrade of that package |
 | mise | its `installs` folder | `mise upgrade <tool>`, or none for a shim that does not say which tool |
 | asdf | its folder | none |
 | Unknown | anything else, and a path that names one version | none |
@@ -8511,19 +8514,26 @@ finds what owns the install, and asks that owner's feed for its latest version.
   factorai cannot ask it. **An unknown owner** says so and has no command.
 - **Updates turned off** in Claude Code's settings (`DISABLE_UPDATES`): nothing is
   asked, and the card says they are off.
+- **A version the organization does not allow** (`requiredMaximumVersion`) is not
+  announced. Claude Code would not update to it, and would not start above it. The card
+  says so and has no command.
 - **Offline, or a feed that answers something else**: nothing is said, the card still
   has the command, and an update found before stays. It goes when the installed version
   or its owner changes.
+- **A binary that is missing or mute for one check** is most likely being upgraded at
+  that moment. What was known of it stays, for the card and for the launch menu.
 - **Claude Code updates itself** in the background. Opening the list reads the
   installed versions again, without the network, and checks an agent whose version
   moved.
 - **An older version is never offered**, which a move from the latest channel to
-  stable would otherwise do.
+  stable would otherwise do. The card then says that the install is ahead of its
+  channel and has no command, because the command would go back.
+- **The list stays open when its last row goes**, and says *Nothing to update.*
 - **A WSL window does not check.** Its agents are in the distribution (#307).
 
 **Backend.** `check_agent_update(agent)` returns an `AgentUpdateCheck`: the probe's
-status, the owner, the command, one of `available`, `current`, `unanswered`, `off` or
-`unchecked`, and the newer version.
+status, the owner, the command, one of `available`, `current`, `ahead`, `held`,
+`unanswered`, `off` or `unchecked`, and the newer version.
 
 ### An agent that is not installed
 

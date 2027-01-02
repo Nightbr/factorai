@@ -46,11 +46,15 @@ export function describe(
 	{ state, command }: Pick<AgentUpdateCheck, 'state' | 'command'>,
 ): string {
 	if (state === 'off') return `Updates are turned off in ${name}'s settings.`;
+	if (state === 'held') {
+		return 'There is a newer version, and your organization does not allow it yet.';
+	}
 	if (owner === 'unknown') {
 		return 'factorai cannot tell what installed this, so it does not look for a newer version.';
 	}
 	const said: string[] = [];
 	if (state === 'current') said.push('This is the latest version.');
+	if (state === 'ahead') said.push('This is newer than the latest version of its release channel.');
 	if (owner === 'native') {
 		said.push(`Installed with ${name}'s own installer.`);
 	} else if (OWNERS[owner].asked) {
@@ -59,8 +63,9 @@ export function describe(
 		const by = OWNERS[owner].name;
 		said.push(`Installed with ${by}. factorai cannot ask ${by} for a newer version.`);
 	}
-	if (!command) said.push('Upgrade it there.');
-	else if (state === 'current') said.push('Its upgrade command is:');
+	if (!command) {
+		if (state === 'unchecked') said.push('Upgrade it there.');
+	} else if (state === 'current') said.push('Its upgrade command is:');
 	else said.push('To upgrade, run this in a terminal:');
 	return said.join(' ');
 }

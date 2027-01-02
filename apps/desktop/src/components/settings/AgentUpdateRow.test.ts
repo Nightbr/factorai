@@ -25,6 +25,12 @@ suite("what an agent's card says about updates", () => {
 	});
 
 	it('gives the reason when there is nothing to run', () => {
+		expect(describe('Claude Code', 'npm', { state: 'ahead', command: null })).toBe(
+			'This is newer than the latest version of its release channel. Installed with npm.',
+		);
+		expect(describe('Claude Code', 'native', { state: 'held', command: null })).toBe(
+			'There is a newer version, and your organization does not allow it yet.',
+		);
 		expect(describe('Claude Code', 'native', { state: 'off', command: null })).toBe(
 			"Updates are turned off in Claude Code's settings.",
 		);

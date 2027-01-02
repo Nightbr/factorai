@@ -12,11 +12,16 @@ import { create } from 'zustand';
  */
 interface AgentUpdatesState {
 	checks: Partial<Record<AgentId, AgentUpdateCheck>>;
+	/** A check of every agent is out. */
+	checking: boolean;
+	setChecking: (checking: boolean) => void;
 	record: (agent: AgentId, check: AgentUpdateCheck) => void;
 }
 
 export const useAgentUpdatesStore = create<AgentUpdatesState>((set) => ({
 	checks: {},
+	checking: false,
+	setChecking: (checking) => set({ checking }),
 	record: (agent, check) =>
 		set(({ checks }) => ({ checks: { ...checks, [agent]: withLastAnswer(checks[agent], check) } })),
 }));
