@@ -15,14 +15,16 @@ For first-launch warnings, see
 
 <Shot
   src={require('../../../assets/images/guide/troubleshooting-override@2x.png').default}
-  alt="Settings → Agents with Claude Code NOT DETECTED: the card is open, Detected binary says Not found, and an Override path of /home/ada/.npm/bin/claude shows Nothing runnable at that path"
+  alt="Settings → Agents with Claude Code NOT DETECTED and an Install button: the card is open, Detected binary says Not found, and an Override path of /home/ada/.npm/bin/claude shows Nothing runnable at that path"
 />
 
 **Settings → Agents** shows `NOT DETECTED`, and a new session prints a red line beginning
 *Could not start the session:* (for example `NotFound: claude CLI not found`).
 Same for `codex`.
 
-Find the agent in the same workspace as your project.
+Not installed yet? Press **Install** on its card; see
+[Installing an agent](agents#installing-an-agent). If it is installed, find it in the same workspace
+as your project.
 
 - On **Windows**, open PowerShell and run `(Get-Command claude.exe).Source` or
   `(Get-Command codex.exe).Source`. If the executable is outside your `PATH`,

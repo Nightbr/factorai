@@ -1,8 +1,11 @@
 import { BrandWordmark } from '@components/brand/Brand';
 import { Button, cn, DropdownMenu, DropdownMenuContent, DropdownMenuTrigger } from '@factorai/ui';
+import { InstallAgentButton } from '@components/dialog/InstallAgent';
 import { useAddProject } from '@hooks/useAddProject';
+import { useAgentInstallers } from '@hooks/useAgentInstallers';
 import { useInstalledAgents } from '@hooks/useInstalledAgents';
 import { useSettingsModal } from '@hooks/useSettingsModal';
+import { AGENTS } from '@lib/agents';
 import { useAddProjectStore } from '@store/addProjectStore';
 import { ChevronDown, FolderPlus } from 'lucide-react';
 import { type ComponentProps, forwardRef, type ReactNode } from 'react';
@@ -24,7 +27,6 @@ export function FirstRunHero() {
 	const adding = useAddProjectStore((s) => s.adding);
 	const error = useAddProjectStore((s) => s.error);
 	const installed = useInstalledAgents();
-	const settings = useSettingsModal();
 
 	return (
 		// Two spacers, 2 : 3, rather than `justify-center`: the geometric middle
@@ -76,23 +78,50 @@ export function FirstRunHero() {
 					{error}
 				</p>
 			)}
-			{/* Adding still works — a folder is a folder — but nothing could be
-			    started in it, and this is where that is cheapest to learn (F1). */}
-			{installed.length === 0 && (
-				<p className="mt-4 max-w-md text-muted-foreground text-xs" data-testid="first-run-no-agent">
-					No agent found. Install Claude Code or Codex, or set its path in{' '}
-					<Button
-						variant="link"
-						className="h-auto p-0 text-xs"
-						onClick={() => settings.open('agents')}
-					>
-						Settings → Agents
-					</Button>
-					.
-				</p>
-			)}
+			{installed.length === 0 && <NoAgentFound />}
 			<div aria-hidden className="flex-[3]" />
 		</main>
+	);
+}
+
+/**
+ * Adding still works — a folder is a folder — but nothing could be started in
+ * it, and this is where that is cheapest to learn, and to put right (F1).
+ *
+ * The sentence says what the buttons do only where there are none: in a WSL
+ * window, and when an override rules an install out (F30).
+ */
+function NoAgentFound() {
+	const settings = useSettingsModal();
+	const installers = useAgentInstallers();
+	const offered = AGENTS.filter(({ id }) => installers[id]);
+
+	return (
+		<div className="mt-6 max-w-md text-xs" data-testid="first-run-no-agent">
+			<p className="text-muted-foreground">
+				{offered.length > 0
+					? 'No agent found. Install one, or set its path in '
+					: 'No agent found. Install Claude Code or Codex, or set its path in '}
+				<Button
+					variant="link"
+					className="h-auto p-0 text-xs"
+					onClick={() => settings.open('agents')}
+				>
+					Settings → Agents
+				</Button>
+				.
+			</p>
+			{offered.length > 0 && (
+				<div className="mt-3 flex justify-center gap-2">
+					{offered.map(({ id, name }) => (
+						<InstallAgentButton key={id} agent={id}>
+							<AgentMark agent={id} aria-hidden />
+							Install {name}
+						</InstallAgentButton>
+					))}
+				</div>
+			)}
+		</div>
 	);
 }
 

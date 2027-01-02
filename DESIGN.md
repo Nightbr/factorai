@@ -993,6 +993,11 @@ of the glyph, **No projects yet**, one line, and two Door Tiles side by side,
 same tile. It sits at the optical centre, not the geometric one: spacers of 2 : 3
 above and below, because a block at the true middle of a pane reads low.
 
+With no agent found, one `text-xs` muted line sits 24px under the tiles, and
+12px under it an outline `sm` button for each agent that can be installed, with
+the agent's mark (F30). Buttons and not tiles: installing is a command, and
+which project to start with is still the choice the tiles ask for.
+
 ### Door Tile
 
 A choice between ways to start, where a button would be a command (ADR-0068).

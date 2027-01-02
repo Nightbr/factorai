@@ -225,6 +225,12 @@ export interface TestFixture {
 	claudeCli?: ClaudeCliStatus;
 	/** The same for `codex` (F30). Omit for the single-agent UI. */
 	codexCli?: ClaudeCliStatus;
+	/** What `install_agent` rejects with: the installer never started. */
+	installFails?: { kind: string; message: string };
+	/** `install_agent` never answers. */
+	installHangs?: boolean;
+	/** What `terminal_kill` rejects with: the PTY has already gone. */
+	killFails?: { kind: string; message: string };
 	/** Paths that are a working `claude`, mapped to the version they report.
 	 *  Anything not listed validates as not installed — which is how a spec
 	 *  reaches the override field's inline error. */

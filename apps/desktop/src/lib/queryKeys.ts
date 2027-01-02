@@ -121,6 +121,9 @@ export const queryKeys = {
 	/** Where an agent's binary is and what version it reports (F11, F30).
 	 *  Invalidated when its override is saved, since the answer depends on it. */
 	agentCli: (agent: AgentId) => ['agent-cli', agent] as const,
+	/** What would install an agent (F30). Under `agentCli`, because saving an
+	 *  override changes this answer as well. */
+	agentInstaller: (agent: AgentId) => ['agent-cli', agent, 'installer'] as const,
 	/** `check_gh_cli` (F33). One key: there is one `gh`. */
 	ghCli: () => ['gh-cli'] as const,
 	/** `check_glab_cli` (F11, F33). One key: there is one `glab`. */

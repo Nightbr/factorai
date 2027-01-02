@@ -216,6 +216,13 @@ fn candidate_paths(name: &str) -> Vec<PathBuf> {
 	if let Some(local) = dirs::data_local_dir() {
 		out.push(local.join(r"Microsoft\WinGet\Links").join(&exe));
 	}
+	// Where Codex's own installer puts it. It adds the folder to the user's
+	// `PATH`, which a process that is already running does not see (ADR-0127).
+	if name == "codex" {
+		if let Some(local) = dirs::data_local_dir() {
+			out.push(local.join(r"Programs\OpenAI\Codex\bin").join(&exe));
+		}
+	}
 	// npm places the actual native Codex binary behind a script shim.
 	if name == "codex" {
 		if let Some(roaming) = dirs::data_dir() {
@@ -461,6 +468,14 @@ mod tests {
 		assert!(matches!(find_claude_binary(Some(remote)), Err(AppError::InvalidInput(_))));
 		assert!(find_claude_binary(Some(&super::super::shell_path::user_shell())).is_ok());
 		assert!(candidate_paths("claude").iter().all(|p| p.ends_with("claude.exe")));
+	}
+
+	#[test]
+	#[cfg(windows)]
+	fn windows_looks_where_the_codex_installer_puts_it() {
+		let installed = Path::new(r"Programs\OpenAI\Codex\bin\codex.exe");
+		assert!(candidate_paths("codex").iter().any(|p| p.ends_with(installed)));
+		assert!(!candidate_paths("claude").iter().any(|p| p.to_string_lossy().contains("OpenAI")));
 	}
 
 	#[test]
