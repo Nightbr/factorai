@@ -24,6 +24,7 @@ import { useAgentInstallers } from '@hooks/useAgentInstallers';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { AGENTS } from '@lib/agents';
 import { toastFailure } from '@lib/errorToast';
+import { isWindows } from '@lib/platform';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd, copyText, events } from '@lib/tauri';
 import { installKey, type InstallStep, useInstallAgentStore } from '@store/installAgentStore';
@@ -55,7 +56,7 @@ export function InstallAgent() {
 			.onTerminalExit((exit) => {
 				const { agent, step } = useInstallAgentStore.getState();
 				if (!agent || step.at !== 'running' || step.terminalId !== exit.id) return;
-				void settle(queryClient, agent, exit);
+				void settle(queryClient, agent, endOf(exit));
 			})
 			.then((fn) => {
 				if (gone) fn();
@@ -70,16 +71,22 @@ export function InstallAgent() {
 	return agent && <InstallDialog key={agent} agent={agent} />;
 }
 
+type Ended = 'failed' | 'cancelled' | undefined;
+
+function endOf({ killed, code }: TerminalExitEvent): Ended {
+	return killed ? 'cancelled' : code === 0 ? undefined : 'failed';
+}
+
 /**
- * What an exit means. **The probe answers, not the exit code**: a clean exit
- * says the script was satisfied, and only the finder sessions use can say that
- * one could start. It is asked however the installer ended, since one that was
- * cancelled late may have left a working agent.
+ * What an end means. **The probe answers, not the exit code**: a clean exit says
+ * the script was satisfied, and only the finder sessions use can say that one
+ * could start. It is asked however the installer ended, since one that was
+ * cancelled late, or that could not edit a shell's startup file after it put the
+ * agent in place, left a working agent.
  */
-async function settle(queryClient: QueryClient, agent: AgentId, exit: TerminalExitEvent) {
+async function settle(queryClient: QueryClient, agent: AgentId, ended: Ended) {
 	const { go } = useInstallAgentStore.getState();
-	const ended = exit.killed ? 'cancelled' : exit.code !== 0 ? 'failed' : null;
-	go({ at: ended ?? 'looking' });
+	go({ at: 'looking' });
 	const status = await queryClient
 		.fetchQuery({
 			queryKey: queryKeys.agentCli(agent),
@@ -87,8 +94,26 @@ async function settle(queryClient: QueryClient, agent: AgentId, exit: TerminalEx
 			staleTime: 0,
 		})
 		.catch(() => null);
-	if (ended) return;
-	go(status?.installed ? { at: 'installed', version: status.version } : { at: 'notFound' });
+	if (status?.installed) go({ at: 'installed', version: status.version, ended });
+	else go({ at: ended ?? 'notFound' });
+}
+
+/** What the vendors' installers change beside their own files. */
+function pathChange(binary: string): string {
+	return isWindows()
+		? `It can also add a folder to your user PATH, so that terminals find ${binary}.`
+		: `It can also change your shell's startup files, to put ${binary} on your PATH.`;
+}
+
+function foundText(binary: string, { version, ended }: { version: string | null; ended?: Ended }) {
+	const found = `Found ${binary}${version ? ` ${version}` : ''}`;
+	if (ended === 'failed') {
+		return `${found}, so new sessions can use it, but the installer then ended with an error. The output says what it did not finish.`;
+	}
+	if (ended === 'cancelled') {
+		return `${found}, so new sessions can use it, but the installer was stopped before its end.`;
+	}
+	return `${found}. New sessions can use it now.`;
 }
 
 function InstallDialog({ agent }: { agent: AgentId }) {
@@ -97,6 +122,7 @@ function InstallDialog({ agent }: { agent: AgentId }) {
 	const closeDialog = useInstallAgentStore((s) => s.close);
 	const installer = useAgentInstallers()[agent];
 	const settings = useSettingsModal();
+	const queryClient = useQueryClient();
 	const [attempt, setAttempt] = useState(0);
 	const [cancelling, setCancelling] = useState(false);
 	const { name, binary } = AGENTS.find((a) => a.id === agent) ?? { name: agent, binary: agent };
@@ -104,13 +130,13 @@ function InstallDialog({ agent }: { agent: AgentId }) {
 	const copy = {
 		confirm: {
 			title: `Install ${name}?`,
-			text: `This downloads the official ${name} installer${installer ? ` from ${installer.site}` : ''} and runs it on this computer. It can also change your shell's startup files, to put ${binary} on your PATH.`,
+			text: `This downloads the official ${name} installer${installer ? ` from ${installer.site}` : ''} and runs it on this computer. ${pathChange(binary)}`,
 		},
 		running: { title: `Installing ${name}…`, text: 'Quitting factorai also stops it.' },
 		looking: { title: `Installing ${name}…`, text: `Looking for ${binary}…` },
 		installed: {
 			title: `${name} is installed`,
-			text: `Found ${binary}${step.at === 'installed' && step.version ? ` ${step.version}` : ''}. New sessions can use it now.`,
+			text: step.at === 'installed' ? foundText(binary, step) : '',
 		},
 		notFound: {
 			title: `${name} was not found`,
@@ -136,8 +162,13 @@ function InstallDialog({ agent }: { agent: AgentId }) {
 	function cancel() {
 		if (step.at === 'running' && step.terminalId) {
 			setCancelling(true);
-			// One that has just ended has its exit on the way.
-			void cmd.terminalKill(step.terminalId).catch(() => undefined);
+			// Refused, it has gone already. Its exit can have come and gone as well,
+			// while the window reloaded, so what it left is looked for without one.
+			void cmd.terminalKill(step.terminalId).catch(() => {
+				if (useInstallAgentStore.getState().step === step) {
+					void settle(queryClient, agent, undefined);
+				}
+			});
 			return;
 		}
 		// Not started yet: giving up its xterm kills it as soon as it is.
@@ -272,6 +303,24 @@ function Command({ text }: { text: string }) {
 }
 
 /**
+ * Tab out of the output. xterm keeps Tab for the program it runs. Left to the
+ * browser it fails as well: xterm redraws its rows as it loses the focus, and the
+ * dialog's focus trap takes rows going away, with nothing focused yet, for the
+ * focused element going away.
+ */
+function tabPast(output: HTMLElement, back: boolean) {
+	const buttons = [
+		...(output.closest('[role=dialog]')?.querySelectorAll<HTMLElement>('button:enabled') ?? []),
+	];
+	const isAfter = (button: HTMLElement) =>
+		Boolean(output.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING);
+	const next = back
+		? buttons.filter((button) => !isAfter(button)).at(-1)
+		: (buttons.find(isAfter) ?? buttons[0]);
+	next?.focus();
+}
+
+/**
  * What the installer prints, in a pooled xterm like every other PTY's. Read-only:
  * the command answers no to what an installer would ask, so a key typed here
  * could only go somewhere nobody meant it to.
@@ -297,14 +346,11 @@ function InstallOutput({ agent }: { agent: AgentId }) {
 			'installer',
 			'Could not start the installer',
 			async (terminalId, cols, rows) => {
-				try {
-					await cmd.installAgent({ terminalId, agent, cols, rows });
-				} catch (error) {
-					go({ at: 'failed' });
-					throw error;
-				}
+				await cmd.installAgent({ terminalId, agent, cols, rows });
 				return () => go({ at: 'running', terminalId });
 			},
+			undefined,
+			() => go({ at: 'failed' }),
 		);
 		const ro = new ResizeObserver(() => fitToHost(entry));
 		ro.observe(container);
@@ -313,8 +359,14 @@ function InstallOutput({ agent }: { agent: AgentId }) {
 
 	return (
 		<div
-			className="h-64 overflow-hidden rounded-md border border-border bg-terminal p-2"
+			className="h-64 overflow-hidden rounded-md border border-border bg-terminal p-2 focus-within:ring-1 focus-within:ring-ring"
 			data-testid="install-agent-output"
+			onKeyDownCapture={(event) => {
+				if (event.key !== 'Tab') return;
+				event.preventDefault();
+				event.stopPropagation();
+				tabPast(event.currentTarget, event.shiftKey);
+			}}
 		>
 			<div ref={ref} className="relative h-full w-full" />
 		</div>

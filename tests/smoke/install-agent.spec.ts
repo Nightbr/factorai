@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { installMockBridge, type TestFixture } from './fixtures';
+import { fixtureOneProjectOneSession, installMockBridge, type TestFixture } from './fixtures';
 
 /**
  * Installing an agent that is not found (specs/05-features.md F30 § "Installing
@@ -74,7 +74,8 @@ test.describe('installing an agent', () => {
 	});
 
 	test('@smoke the output streams, and the agent is there without a restart', async ({ page }) => {
-		const dialog = await start(page);
+		const dialog = await start(page, fixtureOneProjectOneSession());
+		await expect(page.locator('[data-testid^="new-session-agent-"]')).toHaveCount(0);
 		await emit(page, 'terminal:data', {
 			id,
 			bytesB64: Buffer.from('==> Downloading Codex').toString('base64'),
@@ -88,7 +89,72 @@ test.describe('installing an agent', () => {
 
 		await dialog.getByRole('button', { name: 'Done' }).click();
 		await expect(page.getByTestId('settings-agent-codex-badge')).toHaveText('Active');
+		// The `+` has an agent to choose now (F30).
+		await expect(page.locator('[data-testid^="new-session-agent-"]').first()).toBeAttached();
 		await expect(page.getByRole('button', { name: 'Install Codex' })).toHaveCount(0);
+	});
+
+	/** xterm keeps Tab for the program it runs, and this one is not typed to. */
+	test('@smoke the output takes no typing, and Tab goes past it', async ({ page }) => {
+		const dialog = await start(page);
+		await ends(page, 'Downloading', { code: 1 });
+		await dialog.getByTestId('install-agent-output').click();
+		await page.keyboard.type('y');
+		await page.keyboard.press('Enter');
+		const copy = dialog.getByRole('button', { name: 'Copy the command' });
+		const output = dialog.getByRole('textbox', { name: 'Terminal input' });
+		await page.keyboard.press('Shift+Tab');
+		await expect(copy).toBeFocused();
+		await page.keyboard.press('Tab');
+		await expect(output).toBeFocused();
+		await page.keyboard.press('Tab');
+		await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused();
+		expect(await calls(page, 'terminal_write')).toHaveLength(0);
+	});
+
+	/** Codex's installer edits the shell's startup files last, and ends with an
+	 *  error when it cannot. */
+	for (const [how, exit, says] of [
+		['an error', { code: 1 }, 'the installer then ended with an error'],
+		['a cancel', { code: null, killed: true }, 'the installer was stopped before its end'],
+	] as const) {
+		test(`@smoke ${how} after the agent is in place says both`, async ({ page }) => {
+			const dialog = await start(page);
+			await putCodexOnDisk(page);
+			await ends(page, 'install.sh: cannot write .zshrc', exit);
+			await expect(dialog.getByRole('heading', { name: 'Codex is installed' })).toBeVisible();
+			await expect(dialog).toContainText(says);
+			await expect(dialog.getByTestId('install-agent-output')).toContainText('cannot write .zshrc');
+			await expect(dialog.getByRole('button', { name: 'Done' })).toBeVisible();
+		});
+	}
+
+	/** An installer that ended while the window reloaded: no exit is coming. */
+	test('@smoke Cancel on an installer that has gone still ends', async ({ page }) => {
+		const dialog = await start(page, { killFails: { kind: 'NotFound', message: 'terminal' } });
+		await dialog.getByRole('button', { name: 'Cancel' }).click();
+		await expect(dialog.getByRole('heading', { name: 'Codex was not found' })).toBeVisible();
+		await dialog.getByRole('button', { name: 'Close' }).click();
+		await expect(dialog).toHaveCount(0);
+	});
+
+	test('@smoke a start that never answers is a failure', async ({ page }) => {
+		await page.clock.install();
+		const dialog = await openFromSettings(page, { installHangs: true });
+		await dialog.getByRole('button', { name: 'Install', exact: true }).click();
+		await expect.poll(() => calls(page, 'install_agent')).toHaveLength(1);
+		await page.clock.runFor(31_000);
+		await expect(dialog.getByRole('heading', { name: 'Codex was not installed' })).toBeVisible();
+		await expect(dialog.getByTestId('install-agent-output')).toContainText('timed out');
+	});
+
+	test.describe('on Windows', () => {
+		test.use({ userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36' });
+		test('@smoke the question names what the installer changes there', async ({ page }) => {
+			const dialog = await openFromSettings(page);
+			await expect(dialog).toContainText('It can also add a folder to your user PATH');
+			await expect(dialog).not.toContainText('startup files');
+		});
 	});
 
 	test('@smoke a run cannot be dismissed, and Cancel stops it', async ({ page }) => {

@@ -7,9 +7,10 @@ export type InstallStep =
 	| { at: 'confirm' }
 	/** No terminal yet while it is starting. */
 	| { at: 'running'; terminalId?: TerminalId }
-	/** It finished, and the agent is being looked for. */
+	/** It ended, and the agent is being looked for. */
 	| { at: 'looking' }
-	| { at: 'installed'; version: string | null }
+	/** The agent is found. `ended` is how the installer did, when not cleanly. */
+	| { at: 'installed'; version: string | null; ended?: 'failed' | 'cancelled' }
 	/** It finished, and the agent is still not found. */
 	| { at: 'notFound' }
 	| { at: 'failed' }

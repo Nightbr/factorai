@@ -615,6 +615,9 @@ export function attachStream(
 	failLabel: string,
 	launch?: (id: string, cols: number, rows: number) => Promise<() => void>,
 	prompt?: { start: (id: string) => void; output: () => void; cancel: () => void },
+	/** It never started, and the reason is in the terminal. Not called for a
+	 *  launch that was given up first. */
+	onFailed?: () => void,
 ): void {
 	if (entry.ptyAttached) return;
 	entry.ptyAttached = true;
@@ -659,6 +662,7 @@ export function attachStream(
 				entry.host.removeEventListener('focusin', focus);
 				entry.ptyAttached = false;
 				term.write(`\r\n\x1b[31m${failLabel}: ${formatError(error)}\x1b[0m\r\n`);
+				onFailed?.();
 			},
 		},
 		existing || !launch

@@ -1273,6 +1273,10 @@ interface TestFixture {
 	codexCli?: ClaudeCliStatus;
 	/** What `install_agent` rejects with: the installer never started. */
 	installFails?: { kind: string; message: string };
+	/** `install_agent` never answers. */
+	installHangs?: boolean;
+	/** What `terminal_kill` rejects with: the PTY has already gone. */
+	killFails?: { kind: string; message: string };
 	/** Paths that are a working `claude`, mapped to the version they report — a
 	 *  null version being the "found it, couldn't run --version" state. Anything
 	 *  not listed validates as not installed, which is how a test reaches the
@@ -2606,6 +2610,7 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		// through `__FACTORAI_EMIT__`.
 		case 'install_agent':
 			if (fx?.installFails) throw fx.installFails;
+			if (fx?.installHangs) return new Promise<T>(() => {});
 			return (args?.opts as InstallOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_spawn':
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;
@@ -2632,6 +2637,8 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'terminal_write':
 		case 'terminal_resize':
 		case 'terminal_kill':
+			if (fx?.killFails) throw fx.killFails;
+			return undefined as unknown as T;
 		case 'shell_kill_for_project':
 		case 'app_quit_confirmed':
 			return undefined as unknown as T;

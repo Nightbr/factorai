@@ -8495,14 +8495,17 @@ question to the answer.
 | Windows | `irm https://claude.ai/install.ps1 \| iex` | `$env:CODEX_NON_INTERACTIVE=1; irm https://chatgpt.com/codex/install.ps1 \| iex` |
 
 1. **Confirm.** The exact command, the site it downloads from, and that it can
-   change the shell's startup files. Nothing runs before **Install**.
-2. **Running.** What the installer prints, in a read-only terminal. Escape, a
+   change the shell's startup files, or the user's `PATH` on Windows. Nothing
+   runs before **Install**.
+2. **Running.** What the installer prints, in a read-only terminal that Tab goes
+   past. Escape, a
    click outside and a close button do nothing here: the only way out is
    **Cancel**, which stops the installer and everything it started. So does
    quitting. A window that reloads finds the run again.
 3. **The answer**, with the output still there:
-   - *Installed*: the finder sees the agent. The card, the hero, the `+` menu and
-     the routine form have it at once, with no restart.
+   - *Installed*: the finder sees the agent. The card, the hero and the `+` menu
+     have it at once, with no restart. When the installer ended with an error or
+     was cancelled after the agent was in place, the text says so.
    - *Not found*: the installer finished, and the finder still sees nothing.
      **Set its path** opens Settings → Agents.
    - *Not installed*: it ended with an error, a failed download included, or
