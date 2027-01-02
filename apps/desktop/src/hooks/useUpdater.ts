@@ -166,7 +166,8 @@ export function restart(): void {
 
 /**
  * The updater itself: the launch check, the six-hour poll and the "Up to date"
- * fade. The agents' versions are asked for on the same clock (F30, ADR-0128).
+ * fade. The agents' versions are asked for on the same clock (F30, ADR-0128), in a
+ * WSL window as well, where factorai's own is not.
  * **Mounted once, by `AppShell`** — mounting a second one would double the
  * poll, which is the bug ADR-0050 exists to end.
  */
@@ -175,7 +176,6 @@ export function useUpdaterRuntime(): void {
 	const client = useQueryClient();
 
 	useEffect(() => {
-		if (distro) return;
 		const checkAll = () => {
 			void check();
 			void checkAgentUpdates(client);

@@ -209,14 +209,4 @@ test.describe('agent updates', () => {
 		await expect(page.getByTestId('update-check')).toBeVisible();
 		await expect(page.getByTestId('update-list-trigger')).toHaveCount(0);
 	});
-
-	test('@smoke a WSL window does not check its agents', async ({ page }) => {
-		await page.addInitScript(() => Object.assign(window, { __FACTORAI_DISTRO__: 'Debian' }));
-		await installMockBridge(page, fixture());
-		await page.goto('/?settings=agents');
-		await page.getByTestId('settings-agent-claude-toggle').click();
-		const card = page.getByTestId('settings-agent-claude');
-		await expect(card.getByText(CLAUDE.binaryPath)).toBeVisible();
-		await expect(card).not.toContainText('2.3.0');
-	});
 });

@@ -382,7 +382,7 @@ nothing to do with what an agent has.
 tiles: *No agent found. Install one, or set its path in Settings → Agents.*, the
 last words a link to that section, and under it **Install Claude Code** and
 **Install Codex** (F30 § "Installing an agent"). Only an agent that can be
-installed has a button. With none, as in a WSL window, the line reads *Install
+installed has a button. With none, the line reads *Install
 Claude Code or Codex, or set its path in…*. Adding stays
 enabled: a folder is a folder, and this is where the missing agent is
 cheapest to learn about, and to put right. A failed add shows its error under the tiles here,
@@ -3594,6 +3594,10 @@ an agent has a newer release the badge is the button of a popover, with one row 
 `Update ready` while factorai's is staged, in the accent, and `Agent update` in the
 footer's quiet tone otherwise: nothing waits on an agent's release. The list's foot has
 **Check again**.
+
+**In a WSL window only that list is here.** factorai's own update belongs to the Windows
+window, so there is nothing in this place until an agent of the distribution has a newer
+release, and nothing again once it is updated.
 
 Checking and downloading are silent by design. An announcement you can't act on
 yet ("downloading 43%…") is noise beside a running agent, and the useful moment
@@ -8511,7 +8515,8 @@ question to the answer.
 
 1. **Confirm.** The exact command, the site it downloads from, and that it can
    change the shell's startup files, or the user's `PATH` on Windows. Nothing
-   runs before **Install**.
+   runs before **Install**. In a WSL window it says that it runs in that
+   distribution, by name.
 2. **Running.** What the installer prints, in a read-only terminal that Tab goes
    past. Escape, a
    click outside and a close button do nothing here: the only way out is
@@ -8530,8 +8535,15 @@ question to the answer.
 The command stays on screen throughout, with Copy. The agent is looked for after
 every end, since an install that was cancelled late can have worked.
 
-Signing in is the agent's own, in its first session. Installing one in a WSL
-distribution is not here.
+Signing in is the agent's own, in its first session.
+
+**In a WSL window all of this is about the distribution** (#307, ADR-0098), and so are
+the two sections below. The distribution's backend finds, installs, checks and updates
+its own agents, with the commands and the feeds of Linux. The installers need `curl`
+there, and a distribution without it gets the shell's error. Closing the window ends a
+run, as quitting does. A run also ends when WSL disconnects, and the dialog then says
+that it failed, so that **Reconnect** can be reached. Windows and each distribution have
+their own agents: one is not offered, checked or updated from another's window.
 
 ### An agent with a newer release
 
@@ -8574,7 +8586,7 @@ finds what owns the install, and asks that owner's feed for its latest version.
   stable would otherwise do. The card then says that the install is ahead of its
   channel and has no command, because the command would go back.
 - **The list stays open when its last row goes**, and says *Nothing to update.*
-- **A WSL window does not check.** Its agents are in the distribution (#307).
+- **A WSL window checks the agents of its distribution**, while it is open.
 
 **Backend.** `check_agent_update(agent)` returns an `AgentUpdateCheck`: the probe's
 status, the owner, the command, one of `available`, `current`, `ahead`, `held`,
