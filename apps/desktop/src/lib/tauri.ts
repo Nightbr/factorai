@@ -1,4 +1,5 @@
 import type {
+	AgentInstaller,
 	AgentUsage,
 	ChatImageBatch,
 	ChatPage,
@@ -32,6 +33,7 @@ import type {
 	IdeOpenFileEvent,
 	IdeStatusEvent,
 	IndexerProgressEvent,
+	InstallOpts,
 	MediaProbe,
 	Mention,
 	PaletteItems,
@@ -72,6 +74,7 @@ import type {
 	TerminalExitEvent,
 	UpdateCheck,
 	TerminalId,
+	TerminalKind,
 	TerminalStatusDto,
 	TrashOutcome,
 	ClipboardOffer,
@@ -498,6 +501,9 @@ export const cmd = {
 	/** Whether an agent has a newer release, and how this install is upgraded
 	 *  (F30, ADR-0128). Makes one request to the feed of whatever installed it. */
 	checkAgentUpdate: (agent: AgentId) => invoke<AgentUpdateCheck>('check_agent_update', { agent }),
+	/** What would install an agent, or null when an override is set: it has no
+	 *  fallback, so an install could not make the agent found (F30, ADR-0127). */
+	agentInstaller: (agent: AgentId) => invoke<AgentInstaller | null>('agent_installer', { agent }),
 	/** Probe one path as if it were the override, without saving it — what the
 	 *  settings page's override field validates with on blur. No fallback to the
 	 *  probe, so a typo comes back `installed: false` instead of showing a tick
@@ -616,6 +622,9 @@ export const cmd = {
 	 *  `terminalSpawn` because a shell runs no transcript probe, stands up no
 	 *  IDE bridge and no tool server, and starts no routine. */
 	shellSpawn: (opts: ShellSpawnOpts) => invoke<TerminalId>('shell_spawn', { opts }),
+	/** Run the vendor's installer. Only once the human has confirmed the command
+	 *  `agentInstaller` gave (ADR-0127). */
+	installAgent: (opts: InstallOpts) => invoke<TerminalId>('install_agent', { opts }),
 	/** Kill every shell in one project's footer (ADR-0032). Called by
 	 *  `Remove project` and by nothing about a session — closing one says
 	 *  nothing about the shells under it. The agent is killed by `terminalKill`
@@ -957,9 +966,10 @@ export const terminalDelivery = createTerminalDelivery({
 });
 
 /** Choose the ID before spawning, including the browser fixtures' pinned IDs. */
-export function newTerminalId(kind: 'agent' | 'shell'): TerminalId {
+export function newTerminalId(kind: TerminalKind): TerminalId {
 	if (isTauri()) return crypto.randomUUID();
 	const fx = testFixture();
+	if (kind === 'installer') return 'mock-installer-id';
 	if (kind === 'shell') return fx?.shellSpawnId ?? `mock-shell-id-${++mockShellSpawns}`;
 	return (
 		fx?.terminalSpawnId ??
@@ -1268,6 +1278,12 @@ interface TestFixture {
 	/** What `check_agent_update` answers, beside the probe's status. An agent not
 	 *  listed answers as an install with no feed. */
 	agentUpdates?: Partial<Record<AgentId, Omit<AgentUpdateCheck, 'status'>>>;
+	/** What `install_agent` rejects with: the installer never started. */
+	installFails?: { kind: string; message: string };
+	/** `install_agent` never answers. */
+	installHangs?: boolean;
+	/** What `terminal_kill` rejects with: the PTY has already gone. */
+	killFails?: { kind: string; message: string };
 	/** Paths that are a working `claude`, mapped to the version they report — a
 	 *  null version being the "found it, couldn't run --version" state. Anything
 	 *  not listed validates as not installed, which is how a test reaches the
@@ -2325,6 +2341,21 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 			const unchecked = { owner: null, command: null, state: 'unchecked', latest: null };
 			return { ...(fx?.agentUpdates?.[agent] ?? unchecked), status } as unknown as T;
 		}
+		case 'agent_installer': {
+			const codex = args?.agent === 'codex';
+			if (codex ? fx?.settings?.codexBinaryPath : fx?.settings?.claudeBinaryPath) {
+				return null as unknown as T;
+			}
+			return (codex
+				? {
+						command: 'curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh',
+						site: 'chatgpt.com',
+					}
+				: {
+						command: 'curl -fsSL https://claude.ai/install.sh | bash',
+						site: 'claude.ai',
+					}) as unknown as T;
+		}
 		case 'check_gh_cli':
 			return (fx?.ghStatus ?? {
 				state: 'notInstalled',
@@ -2588,6 +2619,12 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 				(fx.agentSessions ??= {})[opts.terminalId] = opts.sessionId;
 			return { id: opts?.terminalId, agent } as unknown as T;
 		}
+		// Nothing runs: a test says what the installer printed and how it ended
+		// through `__FACTORAI_EMIT__`.
+		case 'install_agent':
+			if (fx?.installFails) throw fx.installFails;
+			if (fx?.installHangs) return new Promise<T>(() => {});
+			return (args?.opts as InstallOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_spawn':
 			return (args?.opts as ShellSpawnOpts | undefined)?.terminalId as unknown as T;
 		case 'shell_name':
@@ -2613,6 +2650,8 @@ async function mockInvoke<T>(name: string, args?: Record<string, unknown>): Prom
 		case 'terminal_write':
 		case 'terminal_resize':
 		case 'terminal_kill':
+			if (fx?.killFails) throw fx.killFails;
+			return undefined as unknown as T;
 		case 'shell_kill_for_project':
 		case 'app_quit_confirmed':
 			return undefined as unknown as T;

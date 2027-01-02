@@ -22,6 +22,7 @@ import { toastNotice } from '@lib/errorToast';
 import { settingsSectionOf, type SettingsSection } from '@lib/settingsDraft';
 import { cmd, events, terminalDelivery } from '@lib/tauri';
 import { useIndexerStore } from '@store/indexerStore';
+import { useInstallAgentStore } from '@store/installAgentStore';
 import { useShellStore } from '@store/shellStore';
 import { rebindTerminal, restoreTerminalOutput } from '@components/terminal/Terminal';
 import { ChatFileDragProvider } from '@components/chat/ChatFileDrag';
@@ -100,6 +101,9 @@ function RootLayout() {
 			// beside it.
 			useShellStore.getState().adoptLive(live);
 			useTerminalStore.getState().adoptLive(live);
+			// An installer belongs to its dialog, which the reload closed: without
+			// this it would run on with no way to see or stop it (ADR-0127).
+			useInstallAgentStore.getState().adoptLive(live);
 		});
 		// What every shell chip is labelled (F23 as amended by F24). Asked once
 		// and persisted, so on every launch but the first the chips already have

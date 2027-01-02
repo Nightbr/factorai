@@ -16,7 +16,12 @@ import {
 import { documentXtermTheme } from '@components/terminal/themes';
 import { activateFileLink, fileLinkContext } from '@components/terminal/fileLinkWiring';
 import { useFileLinks } from '@hooks/useFileLinks';
-import type { RoutineFireEvent, TerminalStatusDto, UnreadSession } from '@factorai/types';
+import type {
+	RoutineFireEvent,
+	TerminalKind,
+	TerminalStatusDto,
+	UnreadSession,
+} from '@factorai/types';
 import { matchesKeyboardEvent } from '@tanstack/react-hotkeys';
 import { formatError } from '@lib/errors';
 import { isPanelDragging, onPanelDragEnd } from '@lib/panelDrag';
@@ -606,10 +611,13 @@ function attachPty(
  * routines and footer panes (ADR-0085). The host is fitted before launch. */
 export function attachStream(
 	entry: PooledTerm,
-	kind: 'agent' | 'shell',
+	kind: TerminalKind,
 	failLabel: string,
 	launch?: (id: string, cols: number, rows: number) => Promise<() => void>,
 	prompt?: { start: (id: string) => void; output: () => void; cancel: () => void },
+	/** It never started, and the reason is in the terminal. Not called for a
+	 *  launch that was given up first. */
+	onFailed?: () => void,
 ): void {
 	if (entry.ptyAttached) return;
 	entry.ptyAttached = true;
@@ -654,6 +662,7 @@ export function attachStream(
 				entry.host.removeEventListener('focusin', focus);
 				entry.ptyAttached = false;
 				term.write(`\r\n\x1b[31m${failLabel}: ${formatError(error)}\x1b[0m\r\n`);
+				onFailed?.();
 			},
 		},
 		existing || !launch

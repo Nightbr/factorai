@@ -9,8 +9,8 @@ import Shot from '@site/src/components/Shot';
 # Agents
 
 factorai runs [Claude Code](https://claude.com/claude-code) and
-[Codex](https://developers.openai.com/codex/cli). Install either or both and log each in
-yourself.
+[Codex](https://developers.openai.com/codex/cli). Install either or both, here or yourself, and log
+each in yourself.
 
 ## What factorai knows about each
 
@@ -28,7 +28,28 @@ Expand it for:
 - **Override path**: use a different binary. Applies from the next session; leave empty to
   auto-detect.
 
-Nothing found? See [Troubleshooting](troubleshooting#claude-not-found).
+Nothing found? Install it, or see [Troubleshooting](troubleshooting#claude-not-found).
+
+## Installing an agent
+
+<Shot
+  src={require('../../../assets/images/guide/agents-install@2x.png').default}
+  alt="The dialog Installing Codex: the command curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh with a copy button, what the installer prints while it downloads, and Cancel"
+/>
+
+An agent that is `NOT DETECTED` has an **Install** button on its card. With no agent at all, the
+buttons are also on the empty workspace's first screen.
+
+factorai shows the command of the agent's official installer and the site it downloads from. Nothing
+runs until you press **Install**. You then see what the installer prints, and **Cancel** stops it. The
+installer can change your shell's startup files, to put the agent on your `PATH`.
+
+When it is done, new sessions can use the agent at once. Start one to log in.
+
+- **The button is not there**: an **Override path** is saved. Clear it and save first. In a WSL
+  window, install the agent in the distribution yourself.
+- **The agent was not found**: the installer finished, but put it in a folder factorai does not
+  search. If the output names the folder, paste the path into **Override path**.
 
 ## When an agent has a newer version
 

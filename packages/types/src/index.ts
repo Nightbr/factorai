@@ -343,8 +343,11 @@ export interface SessionAdoptedEvent {
  * and **no session id at all** (ADR-0032): it outlives every session of that
  * project, and `bySession` — keyed by session id, meaning "the agent" — would
  * otherwise have filed one over the agent it happened to be drawn under.
+ *
+ * `installer` is a vendor's installer for an agent that is not found (ADR-0127).
+ * It has neither a session nor a project.
  */
-export type TerminalKind = 'agent' | 'shell';
+export type TerminalKind = 'agent' | 'shell' | 'installer';
 
 export type TerminalSignal = 'idle' | 'done' | 'error' | 'action_required';
 
@@ -362,7 +365,8 @@ export interface TerminalStatusDto {
 	kind: TerminalKind;
 	/** The renderer's own pane key for a shell, handed straight back so a
 	 *  reloaded renderer can re-bind this PTY to the pane it belongs to
-	 *  (ADR-0032). Null for an agent, which is found by its session id. */
+	 *  (ADR-0032), and `install:<agent>` for an installer. Null for an agent,
+	 *  which is found by its session id. */
 	clientKey: string | null;
 	/** Where this terminal is running. A shell chip that outlives its process
 	 *  respawns here (F23). */
@@ -400,6 +404,26 @@ export interface ShellSpawnOpts {
 	rows: number;
 	/** Run under this profile instead of the project's, to sign in to it (F36). */
 	profileId?: string;
+}
+
+/** What would install an agent, for the human to read before it runs. Mirrors
+ *  `commands::settings::AgentInstaller` (ADR-0127). */
+export interface AgentInstaller {
+	/** Exactly what `install_agent` runs. */
+	command: string;
+	/** The site it downloads from: `claude.ai`. */
+	site: string;
+}
+
+/** What the install dialog needs to start an installer. Mirrors
+ *  `services::terminal::InstallOpts`: the agent and never a command, which Rust
+ *  has (ADR-0127). */
+export interface InstallOpts {
+	/** Fresh UUID already bound to this PTY's xterm (ADR-0085). */
+	terminalId: TerminalId;
+	agent: AgentId;
+	cols: number;
+	rows: number;
 }
 
 export interface SpawnOpts {

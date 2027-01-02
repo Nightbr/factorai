@@ -15,9 +15,10 @@ window, **Add a folder** and **Import history**.
   alt="factorai on first launch: the sidebar reads No projects yet, and the main pane shows the wordmark, No projects yet, and two amber-edged tiles, Add a folder and Import history"
 />
 
-If neither Claude Code nor Codex is found, a line under them links to **Settings → Agents**
-(`Mod+,`), where each agent reads `ACTIVE` with a version, or `NOT DETECTED`. An undetected agent
-cannot start sessions; see [Troubleshooting](troubleshooting#claude-not-found).
+If neither Claude Code nor Codex is found, **Install Claude Code** and **Install Codex** are under
+them; see [Installing an agent](agents#installing-an-agent). If you have one already, set its path in
+**Settings → Agents** (`Mod+,`), where each agent reads `ACTIVE` with a version, or `NOT DETECTED`.
+An undetected agent cannot start sessions; see [Troubleshooting](troubleshooting#claude-not-found).
 
 ## Adding your first projects
 

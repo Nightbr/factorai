@@ -6,6 +6,7 @@ import { useMatches } from '@tanstack/react-router';
 import type { ReactNode } from 'react';
 import { useEffect, useRef } from 'react';
 import { ImportProjects } from '@components/dialog/ImportProjects';
+import { InstallAgent } from '@components/dialog/InstallAgent';
 import { FileTreePanel } from '@components/files/FileTreePanel';
 import { ShellDock } from '@components/terminal/ShellDock';
 import { ViewerPane } from '@components/viewer/ViewerPane';
@@ -322,6 +323,7 @@ export function AppShell({ children }: AppShellProps) {
 			{/* Portalled, so it stacks over whatever asked for it — including the
 			    settings modal, when About is the door (F29). */}
 			<RestartConfirm />
+			<InstallAgent />
 			<ImportDialog />
 			{/* The one place a toast appears (ADR-0065). Here rather than at the
 			    root so it is only ever mounted with the app around it. */}

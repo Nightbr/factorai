@@ -17,7 +17,7 @@ commands/
                       #   session_transcript_path, set_session_pinned,
                       #   delete_session
   palette.rs          # list_palette_items
-  terminal.rs         # terminal_spawn, terminal_write, terminal_resize, terminal_kill, shell_spawn, shell_name
+  terminal.rs         # terminal_spawn, terminal_write, terminal_resize, terminal_kill, shell_spawn, shell_name, install_agent
   files.rs            # read_file, write_file, read_image, read_pdf, probe_media,
                       #   list_dir, path_kinds, watch_file, unwatch_file,
                       #   reveal_in_file_manager, copy_files, rename_path, create_path,
@@ -32,7 +32,7 @@ commands/
   memory.rs           # list_plans, read_plan — PLANNED, roadmap item 2 (#14).
                       #   read_claude_md/write_claude_md dropped: F26 makes
                       #   every text file editable through write_file
-  settings.rs         # get_setting, set_setting, check_claude_cli, validate_claude_binary
+  settings.rs         # get_setting, set_setting, check_claude_cli, validate_claude_binary, agent_installer
   sops.rs             # sops_status — is there a `sops` we can drive (F27);
                       #   sops_decrypt, sops_encrypt, sops_aws_context
   updates.rs          # check_update — the channel's manifest (F14, ADR-0064)
@@ -183,7 +183,7 @@ mark it, because which side of the line a command is on is a property of what
 it does rather than of its contract; the ones that are, as of 2026-09-20:
 
 - **Spawns a process, or waits on one**: `terminal_spawn`, `shell_spawn`,
-  `profile_usage`,
+  `install_agent`, `profile_usage`,
   `sops_decrypt`, `sops_encrypt`, `sops_aws_context`, `check_claude_cli`, `validate_claude_binary`,
   `reveal_in_file_manager`.
 - **Walks the filesystem, or reads something large**: `list_import_candidates`,
@@ -479,7 +479,7 @@ terminal_output_resume(ids: Vec<TerminalId>, epoch: String) -> ()
 terminal_output_focus(id: TerminalId) -> ()
 terminal_resize(id: TerminalId, cols: u16, rows: u16) -> ()
 terminal_kill(id: TerminalId) -> ()
-terminal_list() -> Vec<TerminalStatusDto>       // both kinds; `kind` says which
+terminal_list() -> Vec<TerminalStatusDto>       // every kind; `kind` says which
 // The footer shell (F23, ADR-0031, ADR-0032). Separate from `terminal_spawn`
 // because it shares only the PTY: no transcript probe, no IDE bridge, no tool
 // server, no routine to mark started. `cwd` is required — there is no transcript
@@ -497,6 +497,14 @@ shell_kill_for_project(project_id: String) -> ()
 // chip can be labelled before its process exists and after it is gone (F23 as
 // amended by F24). One value per app: `$SHELL`, else `/bin/zsh`.
 shell_name() -> String
+// F30 § "Installing an agent", ADR-0127. Runs the vendor's installer in a PTY of
+// kind `installer`, once the human has confirmed the command `agent_installer`
+// gave. Takes the agent and never a command. Streams, exits and is killed like
+// every other PTY. Not in the WSL server.
+install_agent(opts: InstallOpts) -> TerminalId   // terminal_id, agent, cols, rows
+// What `install_agent` would run, and the site it downloads from: { command,
+// site }. Null while the agent's path is overridden. Not in the WSL server.
+agent_installer(agent: String) -> Option<AgentInstaller>
 // Probes for the claude binary so the UI can explain a missing CLI rather than
 // failing at spawn time. Honours the F11 override, so this and the spawn path
 // can never name different binaries — which is why it lives in `settings.rs`
@@ -884,6 +892,17 @@ the chip is labelled with the shell's basename from `shell_name`.
 `shell_kill_for_project` is the whole of a shell's lifetime rule, alongside the
 reap that kills a pane whose own cwd has gone.
 
+**A third kind: the installer** (F30 § "Installing an agent", ADR-0127).
+`spawn_installer` runs the command of the agent's descriptor in the human's home,
+through `bash -o pipefail -c`, or PowerShell with `$ErrorActionPreference =
+'Stop'`, so that a failed download is a failed install. It has no session and no
+project, so none of the passes above count, reap or resume it, and it runs in
+factorai's own environment with no profile's store set. Its `client_key` is
+`install:<agent>`, for a renderer that reloads. On Linux and macOS, ending one,
+by `terminal_kill` or by quitting, signals its **process group**: `SIGTERM`, then
+`SIGKILL` 300 ms later. The waiter does it before it reaps the leader, so the
+group's id cannot belong to another process yet.
+
 5. **Status comes from the live PTY reader** (F10, F30, ADR-0082). The
    descriptor selects Claude reports with title fallback, Codex reports with
    titles for ID adoption and fallback (ADR-0099), or no status capability. The reader runs before buffering for
@@ -1246,7 +1265,9 @@ pub fn find_claude_binary() -> Result<PathBuf, AppError> {
 }
 ```
 
-Windows searches for native executables on PATH and in the user install directory.
+Windows searches for native executables on PATH and in the user install
+directory, and for Codex also in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`,
+where its installer puts it.
 Known candidates on Linux and macOS:
 
 ```

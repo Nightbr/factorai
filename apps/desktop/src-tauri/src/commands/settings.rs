@@ -93,6 +93,39 @@ pub async fn check_agent_update(
 	Ok(inspected.ask(&Feeds::from_env()).await)
 }
 
+/// What would install an agent, for the human to read before it runs (ADR-0127).
+#[cfg(feature = "desktop")]
+#[derive(Debug, Clone, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AgentInstaller {
+	/// Exactly what `install_agent` runs.
+	pub command: &'static str,
+	/// The site it downloads from: `claude.ai`.
+	pub site: &'static str,
+}
+
+/// The installer to offer for an agent, or `null` when an install could not make
+/// it found: an override is the answer with no fallback (F11), so a path that
+/// leads nowhere still would after the install.
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub fn agent_installer(
+	state: State<'_, AppState>,
+	agent: String,
+) -> AppResult<Option<AgentInstaller>> {
+	offered_installer(&state.db, &agent)
+}
+
+#[cfg(feature = "desktop")]
+fn offered_installer(db: &crate::db::Db, agent: &str) -> AppResult<Option<AgentInstaller>> {
+	let desc = descriptor(agent)?;
+	if settings::binary_override(db, desc.id).is_some() {
+		return Ok(None);
+	}
+	let installer = desc.installer;
+	Ok(Some(AgentInstaller { command: installer.command(), site: installer.site }))
+}
+
 /// `check_agent_cli` for Claude — kept one release for the renderer that
 /// predates F30.
 #[cfg_attr(feature = "desktop", tauri::command)]
@@ -129,4 +162,27 @@ pub async fn validate_agent_binary(agent: String, path: String) -> AppResult<Cla
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn validate_claude_binary(path: String) -> AppResult<ClaudeCliStatus> {
 	validate_agent_binary(agents::CLAUDE.into(), path).await
+}
+
+#[cfg(all(test, feature = "desktop"))]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn an_override_rules_out_the_install_of_its_own_agent_only() {
+		let tmp = tempfile::tempdir().unwrap();
+		let db = crate::db::Db::open(&tmp.path().join("data")).unwrap();
+		let offered = |agent| offered_installer(&db, agent).unwrap();
+		let codex = offered(agents::CODEX).expect("offered without an override");
+		assert!(codex.command.contains(codex.site), "{codex:?}");
+
+		db.with(|conn| settings::set(conn, SettingKey::CodexBinaryPath, Some("/nowhere/codex")))
+			.unwrap();
+		assert!(offered(agents::CODEX).is_none());
+		assert!(offered(agents::CLAUDE).is_some());
+
+		db.with(|conn| settings::set(conn, SettingKey::CodexBinaryPath, None)).unwrap();
+		assert!(offered(agents::CODEX).is_some());
+		assert!(offered_installer(&db, "gemini").is_err());
+	}
 }
