@@ -456,10 +456,18 @@ export type AgentOwner =
 	| 'asdf'
 	| 'unknown';
 
-/** What a check for a newer agent found. `unanswered` is a feed that gave no
- *  version, `off` is the agent's own settings turning updates off, and
- *  `unchecked` is an install with no feed to ask. */
-export type AgentUpdateState = 'available' | 'current' | 'unanswered' | 'off' | 'unchecked';
+/** What a check for a newer agent found. `ahead` is an install newer than its
+ *  feed, `held` a newer version the organization does not allow, `unanswered` a
+ *  feed that gave no version, `off` the agent's own settings turning updates off,
+ *  and `unchecked` an install with no feed to ask. */
+export type AgentUpdateState =
+	| 'available'
+	| 'current'
+	| 'ahead'
+	| 'held'
+	| 'unanswered'
+	| 'off'
+	| 'unchecked';
 
 /** One agent's update check (F30, ADR-0128). */
 export interface AgentUpdateCheck {
@@ -467,7 +475,8 @@ export interface AgentUpdateCheck {
 	status: ClaudeCliStatus;
 	/** Null when the agent is not installed. */
 	owner: AgentOwner | null;
-	/** What to type in a terminal to upgrade this install, when it is known. */
+	/** What to type in a terminal to upgrade this install. Null when it is not known,
+	 *  or when it would lead to a version that is not wanted. */
 	command: string | null;
 	state: AgentUpdateState;
 	/** The newer version. Null in every state but `available`. */

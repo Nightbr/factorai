@@ -11,7 +11,7 @@ use std::sync::mpsc::{channel, Receiver};
 use factorai_lib::agents;
 use factorai_lib::services::agent_cli::check_agent_cli;
 use factorai_lib::services::agent_updates::{
-	check, AgentUpdateCheck, Feeds, Owner, Places, UpdateState,
+	inspect, AgentUpdateCheck, Feeds, Owner, Places, UpdateState,
 };
 use tempfile::TempDir;
 
@@ -81,13 +81,13 @@ impl Machine {
 		let agent = agents::descriptor(agent).expect("agent");
 		let places = Places {
 			config_dir: self.tmp.path().to_owned(),
-			managed_settings: self.tmp.path().join("none.json"),
+			managed_settings: self.tmp.path().join("managed-settings.json"),
 			home: self.tmp.path().to_owned(),
 			root: self.tmp.path().to_owned(),
 		};
 		let status = check_agent_cli(agent, Some(&self.bin));
 		let runtime = tokio::runtime::Runtime::new().expect("runtime");
-		runtime.block_on(check(agent, status, places, feeds))
+		runtime.block_on(inspect(agent, status, &places).ask(feeds))
 	}
 }
 
@@ -128,12 +128,36 @@ fn a_request_says_nothing_about_this_machine() {
 }
 
 #[test]
-fn the_same_version_and_an_older_one_are_no_update() {
-	for installed in ["2.3.0", "2.4.0"] {
-		let (feeds, _requests) = feeds(200, "2.3.0");
-		let found = native_claude(installed).check("claude", &feeds);
-		assert_eq!((found.state, found.latest), (UpdateState::Current, None), "{installed}");
-	}
+fn the_same_version_is_no_update_and_an_older_one_has_no_command() {
+	let (feeds, _requests) = feeds(200, "2.3.0");
+	let same = native_claude("2.3.0").check("claude", &feeds);
+	assert_eq!((same.state, same.latest), (UpdateState::Current, None));
+	assert_eq!(same.command.as_deref(), Some("claude update"));
+
+	// A move from the latest channel to stable. The command would go back to 2.3.0.
+	let newer = native_claude("2.4.0").check("claude", &feeds);
+	assert_eq!((newer.state, newer.latest, newer.command), (UpdateState::Ahead, None, None));
+}
+
+/// Claude Code does not update past it, and does not start above it.
+#[test]
+fn a_version_the_organization_does_not_allow_is_not_announced() {
+	let (feeds, _requests) = feeds(200, "2.3.0");
+	let claude = native_claude("2.1.0");
+	let policy = |version: &str| {
+		let json = format!(r#"{{"requiredMaximumVersion":"{version}"}}"#);
+		std::fs::write(claude.tmp.path().join("managed-settings.json"), json).expect("policy");
+	};
+	policy("2.2.0");
+	let held = claude.check("claude", &feeds);
+	assert_eq!((held.state, held.latest, held.command), (UpdateState::Held, None, None));
+	// Nor is a command that may lead above it.
+	assert_eq!(claude.check("claude", &offline()).command, None);
+
+	policy("2.3.0");
+	let allowed = claude.check("claude", &feeds);
+	assert_eq!(allowed.state, UpdateState::Available);
+	assert_eq!(allowed.command.as_deref(), Some("claude update"));
 }
 
 #[test]

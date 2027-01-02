@@ -40,8 +40,11 @@ says so, and gives the upgrade command when there is one.
   only thing that moves.
 - **The agent's own settings win.** `autoUpdatesChannel` picks Claude Code's channel
   and `DISABLE_UPDATES` stops the check, as they do for `claude update`. Both are
-  read from the default profile, and from the machine's managed settings.
-- **An older version is never offered**, as in ADR-0010.
+  read from the default profile, and from the machine's managed settings files. So is
+  the organization's `requiredMaximumVersion`: above it Claude Code neither updates nor
+  starts, so nothing above it is announced.
+- **An older version is never offered**, as in ADR-0010. An install that is ahead of its
+  channel gets no command either, because the command would go back.
 - **No answer is silent.** It is asked again in six hours, and a version found before
   stays known.
 - **factorai only shows the command.** Installing from the app is the next step of
@@ -64,6 +67,11 @@ use it, and breaks nothing else.
 
 GitHub allows 60 requests an hour from one address without an account. An office
 behind one address can use them up, and Codex's update then shows up later.
+
+An organization can also send its policy from a server, in a macOS profile or in the
+Windows registry. factorai does not read those. There, an update that the policy turns
+off is announced, and Claude Code refuses the command that the card gives. Reading them
+is for when somebody meets this.
 
 A new way to install an agent is unknown until it is added to
 `services/agent_updates.rs`. Until then its card says that factorai cannot tell, which

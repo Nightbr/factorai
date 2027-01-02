@@ -89,7 +89,8 @@ pub async fn check_agent_update(
 	let profile = db.with(|conn| profiles::default_for(conn, desc.id))?;
 	let config_dir = profile.map_or_else(|| agents::ambient_dir(desc), |p| p.config_dir.into());
 	let places = Places::on_this_machine(config_dir);
-	Ok(agent_updates::check(desc, status, places, &Feeds::from_env()).await)
+	let inspected = off_main(move || Ok(agent_updates::inspect(desc, status, &places))).await?;
+	Ok(inspected.ask(&Feeds::from_env()).await)
 }
 
 /// `check_agent_cli` for Claude — kept one release for the renderer that

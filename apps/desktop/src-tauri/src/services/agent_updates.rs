@@ -8,7 +8,9 @@
 //!
 //! Nothing here changes an install.
 
+use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
 use anyhow::Context as _;
@@ -19,6 +21,7 @@ use tracing::debug;
 
 use crate::agents::{self, AgentDescriptor};
 use crate::services::agent_cli::ClaudeCliStatus;
+use crate::services::{child_env, child_output};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 const TIMEOUT: Duration = Duration::from_secs(15);
@@ -48,8 +51,12 @@ pub enum Owner {
 pub enum UpdateState {
 	/// `latest` names a newer version.
 	Available,
-	/// The feed has nothing newer.
+	/// The installed version is the feed's.
 	Current,
+	/// The installed version is newer than the feed's: an upgrade would go back.
+	Ahead,
+	/// The organization does not allow the feed's version to start.
+	Held,
 	/// The feed did not answer, or not with a version.
 	Unanswered,
 	/// The agent's own settings turn updates off.
@@ -320,11 +327,22 @@ fn by_system_packages(agent: &AgentDescriptor, real: &Path, root: &Path) -> Opti
 		Some(Install::of(Owner::Apt, command, None))
 	} else if apk().is_ok_and(|db| db.lines().any(|line| line == "P:claude-code")) {
 		Some(Install::of(Owner::Apk, "apk update && apk upgrade claude-code", None))
-	} else if root.join("usr/bin/dnf").exists() {
+	} else if root.join("usr/bin/dnf").exists()
+		&& rpm_package(real, root).is_some_and(|name| name == "claude-code")
+	{
 		Some(Install::of(Owner::Dnf, "sudo dnf upgrade claude-code", None))
 	} else {
 		None
 	}
+}
+
+/// The package rpm says a file came with.
+fn rpm_package(file: &Path, root: &Path) -> Option<String> {
+	let mut rpm = Command::new(root.join("usr/bin/rpm"));
+	rpm.args(["-qf", "--queryformat", "%{NAME}"]).arg(file);
+	child_env::changes_for_current_env().apply_to_command(&mut rpm);
+	let out = child_output::output(&mut rpm).ok()?;
+	out.status.success().then(|| String::from_utf8_lossy(&out.stdout).trim().to_owned())
 }
 
 fn parts(path: &Path) -> Vec<String> {
@@ -349,19 +367,23 @@ fn after(path: &Path, folders: &[&str]) -> Option<String> {
 struct ClaudeSettings {
 	channel: Channel,
 	off: bool,
+	/// The newest version the organization allows to start.
+	ceiling: Option<Version>,
 }
 
 impl ClaudeSettings {
 	/// The machine's settings first, then the profile's, then the environment the CLI
-	/// would inherit: the order Claude Code itself uses.
+	/// would inherit: the order Claude Code itself uses. A policy it gets from a server,
+	/// a macOS profile or the Windows registry is not seen (ADR-0128).
 	fn read(places: &Places, inherited: Option<String>) -> Self {
-		let files: Vec<Value> =
-			[places.managed_settings.clone(), places.config_dir.join("settings.json")]
-				.iter()
-				.filter_map(|path| std::fs::read(path).ok())
-				.filter_map(|bytes| serde_json::from_slice(&bytes).ok())
-				.collect();
-		let first = |pointer: &str| files.iter().find_map(|file| file.pointer(pointer));
+		let read = |path: &PathBuf| -> Option<Value> {
+			serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+		};
+		let managed: Vec<Value> =
+			managed_files(&places.managed_settings).iter().filter_map(read).collect();
+		let profile = read(&places.config_dir.join("settings.json"));
+		let first =
+			|pointer: &str| managed.iter().chain(&profile).find_map(|file| file.pointer(pointer));
 		ClaudeSettings {
 			channel: match first("/autoUpdatesChannel").and_then(Value::as_str) {
 				Some("stable") => Channel::Stable,
@@ -373,8 +395,29 @@ impl ClaudeSettings {
 				Some(Value::Number(number)) => number.as_f64() != Some(0.0),
 				_ => inherited.is_some_and(|text| is_on(&text)),
 			},
+			// Claude Code reads it nowhere else, and ignores one that is not a version.
+			ceiling: managed
+				.iter()
+				.find_map(|file| file.pointer("/requiredMaximumVersion"))
+				.and_then(Value::as_str)
+				.and_then(version_of),
 		}
 	}
+}
+
+/// `managed-settings.json` and the parts in the folder beside it, the one that wins
+/// first. Claude Code merges the parts over the file, in the order of their names.
+fn managed_files(base: &Path) -> Vec<PathBuf> {
+	let mut files: Vec<PathBuf> = std::fs::read_dir(base.with_extension("d"))
+		.into_iter()
+		.flatten()
+		.filter_map(|entry| Some(entry.ok()?.path()))
+		.filter(|path| path.extension().is_some_and(|extension| extension == "json"))
+		.collect();
+	files.sort();
+	files.reverse();
+	files.push(base.to_owned());
+	files
 }
 
 fn is_on(text: &str) -> bool {
@@ -467,51 +510,86 @@ fn version_in(feed: &Feed, body: &str) -> anyhow::Result<Version> {
 	Version::parse(&text).with_context(|| format!("{text:?} is not a version"))
 }
 
-/// Ask whether `status`, an agent just probed, has a newer release. A feed that fails
-/// is a state of the answer: nobody is told that a background check went wrong.
-pub async fn check(
+/// An install as the disk describes it. What is left is to ask its feed.
+pub struct Inspected {
 	agent: &'static AgentDescriptor,
 	status: ClaudeCliStatus,
-	places: Places,
-	feeds: &Feeds,
-) -> AgentUpdateCheck {
-	let Some(bin) = status.binary_path.clone().map(PathBuf::from) else {
-		return AgentUpdateCheck {
-			status,
-			owner: None,
-			command: None,
-			state: UpdateState::Unchecked,
-			latest: None,
-		};
-	};
-	let inherited = std::env::var("DISABLE_UPDATES").ok();
-	let (off, install) = {
-		let settings =
-			(agent.id == agents::CLAUDE).then(|| ClaudeSettings::read(&places, inherited));
-		let channel = settings.as_ref().map_or(Channel::Latest, |s| s.channel);
-		(settings.is_some_and(|s| s.off), install_of(agent, &bin, channel, &places))
-	};
-	let installed = status.version.as_deref().and_then(version_of);
-	let (state, latest) = match (&install.feed, installed) {
-		_ if off => (UpdateState::Off, None),
-		(Some(feed), Some(installed)) => match feeds.latest(feed).await {
-			Ok(latest) if latest > installed => (UpdateState::Available, Some(latest.to_string())),
-			Ok(_) => (UpdateState::Current, None),
-			Err(error) => {
-				debug!(agent = agent.id, %error, "no answer about the latest version");
-				(UpdateState::Unanswered, None)
-			}
-		},
-		_ => (UpdateState::Unchecked, None),
-	};
-	AgentUpdateCheck {
+	/// `None` when the agent is not installed.
+	install: Option<Install>,
+	off: bool,
+	ceiling: Option<Version>,
+}
+
+/// Find what owns `status`, an agent just probed, and what its settings say about
+/// updates. Reads files and can start a program, so it is for a blocking thread.
+pub fn inspect(
+	agent: &'static AgentDescriptor,
+	status: ClaudeCliStatus,
+	places: &Places,
+) -> Inspected {
+	let settings = (agent.id == agents::CLAUDE)
+		.then(|| ClaudeSettings::read(places, std::env::var("DISABLE_UPDATES").ok()));
+	let channel = settings.as_ref().map_or(Channel::Latest, |s| s.channel);
+	let bin = status.binary_path.as_deref().map(Path::new);
+	Inspected {
+		agent,
+		install: bin.map(|bin| install_of(agent, bin, channel, places)),
+		off: settings.as_ref().is_some_and(|s| s.off),
+		ceiling: settings.and_then(|s| s.ceiling),
 		status,
-		owner: Some(install.owner),
-		// Claude Code refuses its own update, and whoever turned updates off did so to
-		// keep this version.
-		command: install.command.filter(|_| !off),
-		state,
-		latest,
+	}
+}
+
+impl Inspected {
+	/// Ask whether there is a newer release. A feed that fails is a state of the answer:
+	/// nobody is told that a background check went wrong.
+	pub async fn ask(self, feeds: &Feeds) -> AgentUpdateCheck {
+		let Inspected { agent, status, install, off, ceiling } = self;
+		let Some(install) = install else {
+			let state = UpdateState::Unchecked;
+			return AgentUpdateCheck { status, owner: None, command: None, state, latest: None };
+		};
+		let installed = status.version.as_deref().and_then(version_of);
+		let (state, latest) = match (&install.feed, installed) {
+			_ if off => (UpdateState::Off, None),
+			(Some(feed), Some(installed)) => match feeds.latest(feed).await {
+				Ok(latest) => compare(&installed, latest, ceiling.as_ref()),
+				Err(error) => {
+					debug!(agent = agent.id, %error, "no answer about the latest version");
+					(UpdateState::Unanswered, None)
+				}
+			},
+			_ => (UpdateState::Unchecked, None),
+		};
+		// A command is shown only when it leads to a version that is wanted. Under a
+		// ceiling that takes an answer, since it installs whatever is the latest.
+		let wanted = match state {
+			UpdateState::Off | UpdateState::Ahead | UpdateState::Held => false,
+			UpdateState::Available | UpdateState::Current => true,
+			UpdateState::Unanswered | UpdateState::Unchecked => ceiling.is_none(),
+		};
+		AgentUpdateCheck {
+			status,
+			owner: Some(install.owner),
+			command: install.command.filter(|_| wanted),
+			state,
+			latest,
+		}
+	}
+}
+
+fn compare(
+	installed: &Version,
+	latest: Version,
+	ceiling: Option<&Version>,
+) -> (UpdateState, Option<String>) {
+	match latest.cmp_precedence(installed) {
+		Ordering::Less => (UpdateState::Ahead, None),
+		Ordering::Equal => (UpdateState::Current, None),
+		Ordering::Greater if ceiling.is_some_and(|ceiling| latest > *ceiling) => {
+			(UpdateState::Held, None)
+		}
+		Ordering::Greater => (UpdateState::Available, Some(latest.to_string())),
 	}
 }
 
@@ -528,7 +606,6 @@ mod tests {
 	/// has its temp folder behind a link.
 	struct Machine {
 		_tmp: TempDir,
-		home: PathBuf,
 		places: Places,
 	}
 
@@ -541,10 +618,10 @@ mod tests {
 			let places = Places {
 				config_dir: home.join(".claude"),
 				managed_settings: root.join("etc/managed-settings.json"),
-				home: home.clone(),
+				home,
 				root,
 			};
-			Machine { _tmp: tmp, home, places }
+			Machine { _tmp: tmp, places }
 		}
 
 		fn file(&self, path: impl AsRef<Path>, text: &str) -> PathBuf {
@@ -584,6 +661,7 @@ mod tests {
 		Install::without_command(Owner::Unknown)
 	}
 
+	#[cfg(unix)]
 	fn npm(package: &'static str, tag: &'static str) -> Option<Feed> {
 		Some(Feed::NpmTag { package, tag })
 	}
@@ -745,7 +823,7 @@ mod tests {
 		assert_eq!(m.claude(&shim), Install::without_command(Owner::Mise));
 
 		std::fs::create_dir_all(
-			m.home.join(".local/share/mise/installs/npm-anthropic-ai-claude-code"),
+			m.places.home.join(".local/share/mise/installs/npm-anthropic-ai-claude-code"),
 		)
 		.expect("install");
 		assert_eq!(
@@ -776,9 +854,6 @@ mod tests {
 		let bin = m.file("usr/bin/claude", "");
 		assert_eq!(m.claude(&bin), unknown());
 
-		m.file("usr/bin/dnf", "");
-		assert_eq!(m.claude(&bin).command.as_deref(), Some("sudo dnf upgrade claude-code"));
-
 		m.file("lib/apk/db/installed", "P:bash\nV:5\n\nP:claude-code\nV:2\n");
 		assert_eq!(m.claude(&bin).owner, Owner::Apk);
 
@@ -789,10 +864,57 @@ mod tests {
 		assert_eq!(m.codex(&m.file("usr/bin/codex", "")), unknown());
 	}
 
+	/// A file put there by hand has no package, and rpm says so by failing.
+	#[cfg(unix)]
+	#[test]
+	fn dnf_owns_what_rpm_says_came_with_the_package() {
+		use std::os::unix::fs::PermissionsExt as _;
+		let m = Machine::new();
+		let bin = m.file("usr/bin/claude", "");
+		m.file("usr/bin/dnf", "");
+		for (rpm, expected) in [
+			("printf claude-code", Some("sudo dnf upgrade claude-code")),
+			("printf another-package", None),
+			("echo 'file is not owned by any package'; exit 1", None),
+		] {
+			let program = m.file("usr/bin/rpm", &format!("#!/bin/sh\n{rpm}\n"));
+			std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))
+				.expect("mode");
+			assert_eq!(m.claude(&bin).command.as_deref(), expected, "{rpm}");
+		}
+	}
+
+	#[test]
+	fn the_parts_of_a_policy_win_over_its_file_and_the_last_one_over_the_others() {
+		let m = Machine::new();
+		m.file("etc/managed-settings.json", r#"{"autoUpdatesChannel":"latest"}"#);
+		m.file("etc/managed-settings.d/10-channel.json", r#"{"autoUpdatesChannel":"stable"}"#);
+		m.file("etc/managed-settings.d/20-pin.json", r#"{"env":{"DISABLE_UPDATES":"1"}}"#);
+		m.file("etc/managed-settings.d/notes.txt", r#"{"autoUpdatesChannel":"latest"}"#);
+		let settings = m.settings(None);
+		assert_eq!((settings.channel, settings.off), (Channel::Stable, true));
+		m.file("etc/managed-settings.d/30-again.json", r#"{"env":{"DISABLE_UPDATES":"0"}}"#);
+		assert!(!m.settings(None).off);
+	}
+
+	#[test]
+	fn only_the_organization_sets_a_ceiling() {
+		let m = Machine::new();
+		m.file("home/.claude/settings.json", r#"{"requiredMaximumVersion":"2.1.150"}"#);
+		assert_eq!(m.settings(None).ceiling, None);
+		m.file("etc/managed-settings.json", r#"{"requiredMaximumVersion":"2.1.150"}"#);
+		assert_eq!(m.settings(None).ceiling, version_of("2.1.150"));
+		m.file("etc/managed-settings.json", r#"{"requiredMaximumVersion":"the newest"}"#);
+		assert_eq!(m.settings(None).ceiling, None);
+	}
+
 	#[test]
 	fn the_channel_is_the_profiles_and_latest_when_unset() {
 		let m = Machine::new();
-		assert_eq!(m.settings(None), ClaudeSettings { channel: Channel::Latest, off: false });
+		assert_eq!(
+			m.settings(None),
+			ClaudeSettings { channel: Channel::Latest, off: false, ceiling: None }
+		);
 		m.file("home/.claude/settings.json", r#"{"autoUpdatesChannel":"stable"}"#);
 		assert_eq!(m.settings(None).channel, Channel::Stable);
 		m.file("etc/managed-settings.json", r#"{"autoUpdatesChannel":"latest"}"#);

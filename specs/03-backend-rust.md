@@ -2061,6 +2061,12 @@ the disk and makes at most one request. It changes nothing.
 
 - **The path that is read is the real one**, behind every link. A shim of mise or asdf
   leads to the version manager and not to the agent, so the link is read too.
+- **`inspect` is the disk and `ask` is the network.** The first runs on a blocking
+  thread: it reads files, and on a system with dnf it asks `rpm` which package the binary
+  came with.
+- **Claude Code's managed settings** are `managed-settings.json` and the parts in
+  `managed-settings.d`, the last part first. Policies from a server, a macOS profile or
+  the Windows registry are not read.
 - **`check_agent_update(agent)`** takes its status from `check_agent_cli`, so an
   override is honoured. Its settings are those of the agent's default profile.
 - **A version is compared as semver.** An answer that is not a version is no answer.
