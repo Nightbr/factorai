@@ -31,6 +31,11 @@ Nothing found? Install it, or see [Troubleshooting](troubleshooting#claude-not-f
 
 ## Installing an agent
 
+<Shot
+  src={require('../../../assets/images/guide/agents-install@2x.png').default}
+  alt="The dialog Installing Codex: the command curl -fsSL https://chatgpt.com/codex/install.sh | CODEX_NON_INTERACTIVE=1 sh with a copy button, what the installer prints while it downloads, and Cancel"
+/>
+
 An agent that is `NOT DETECTED` has an **Install** button on its card. With no agent at all, the
 buttons are also on the empty workspace's first screen.
 

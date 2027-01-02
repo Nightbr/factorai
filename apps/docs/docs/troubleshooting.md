@@ -15,7 +15,7 @@ For first-launch warnings, see
 
 <Shot
   src={require('../../../assets/images/guide/troubleshooting-override@2x.png').default}
-  alt="Settings → Agents with Claude Code NOT DETECTED: the card is open, Detected binary says Not found, and an Override path of /home/ada/.npm/bin/claude shows Nothing runnable at that path"
+  alt="Settings → Agents with Claude Code NOT DETECTED and an Install button: the card is open, Detected binary says Not found, and an Override path of /home/ada/.npm/bin/claude shows Nothing runnable at that path"
 />
 
 **Settings → Agents** shows `NOT DETECTED`, and a new session prints a red line beginning
