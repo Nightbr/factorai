@@ -103,7 +103,6 @@ pub(super) async fn inspect_agent(
 }
 
 /// What would install an agent, for the human to read before it runs (ADR-0127).
-#[cfg(feature = "desktop")]
 #[derive(Debug, Clone, serde::Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentInstaller {
@@ -116,8 +115,7 @@ pub struct AgentInstaller {
 /// The installer to offer for an agent, or `null` when an install could not make
 /// it found: an override is the answer with no fallback (F11), so a path that
 /// leads nowhere still would after the install.
-#[cfg(feature = "desktop")]
-#[tauri::command]
+#[cfg_attr(feature = "desktop", tauri::command)]
 pub fn agent_installer(
 	state: State<'_, AppState>,
 	agent: String,
@@ -125,7 +123,6 @@ pub fn agent_installer(
 	offered_installer(&state.db, &agent)
 }
 
-#[cfg(feature = "desktop")]
 fn offered_installer(db: &crate::db::Db, agent: &str) -> AppResult<Option<AgentInstaller>> {
 	let desc = descriptor(agent)?;
 	if settings::binary_override(db, desc.id).is_some() {

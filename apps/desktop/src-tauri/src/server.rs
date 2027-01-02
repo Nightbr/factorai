@@ -120,7 +120,7 @@ async fn serve() -> anyhow::Result<()> {
 				| "watch_file"
 				| "unwatch_file"
 				| "ide_report_ui" => reply(state, request).await?,
-				"terminal_spawn" | "shell_spawn" => {
+				"terminal_spawn" | "shell_spawn" | "install_agent" | "update_agent" => {
 					spawns.spawn(reply(state, request));
 				}
 				_ => {
@@ -401,6 +401,14 @@ async fn dispatch(s: &AppState, request: &Request) -> AppResult<Value> {
 		"check_agent_cli" => to_value(settings::check_agent_cli(s, app, arg!("agent")).await?)?,
 		"validate_agent_binary" => {
 			to_value(settings::validate_agent_binary(arg!("agent"), arg!("path")).await?)?
+		}
+		"check_agent_update" => {
+			to_value(settings::check_agent_update(s, app, arg!("agent")).await?)?
+		}
+		"agent_installer" => to_value(settings::agent_installer(s, arg!("agent"))?)?,
+		"install_agent" => to_value(terminal::install_agent(s, arg!("opts")).await?)?,
+		"update_agent" => {
+			to_value(terminal::update_agent(s, app, arg!("opts"), arg!("mayRestartServer")).await?)?
 		}
 		"start_session" => to_value(terminal::start_session(s, arg!("projectId"), arg!("agent"))?)?,
 		"terminal_spawn" => to_value(terminal::terminal_spawn(s, arg!("opts")).await?)?,
