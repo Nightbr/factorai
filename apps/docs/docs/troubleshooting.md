@@ -22,7 +22,9 @@ For first-launch warnings, see
 *Could not start the session:* (for example `NotFound: claude CLI not found`).
 Same for `codex`.
 
-Find the agent in the same workspace as your project.
+Not installed yet? Press **Install** on its card; see
+[Installing an agent](agents#installing-an-agent). If it is installed, find it in the same workspace
+as your project.
 
 - On **Windows**, open PowerShell and run `(Get-Command claude.exe).Source` or
   `(Get-Command codex.exe).Source`. If the executable is outside your `PATH`,
