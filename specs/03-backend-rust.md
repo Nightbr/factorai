@@ -1284,6 +1284,9 @@ pub fn find_claude_binary() -> Result<PathBuf, AppError> {
 Windows searches for native executables on PATH and in the user install
 directory, and for Codex also in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`,
 where its installer puts it.
+In the WSL server, the first two tiers pass over a path on a Windows drive
+(`/mnt/<letter>/`), which is on the `PATH` because WSL adds Windows' own (F30).
+
 Known candidates on Linux and macOS:
 
 ```

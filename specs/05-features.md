@@ -1372,7 +1372,9 @@ F10, which owns the rule.
   candidate probe) per `03-backend-rust.md`. Only fail if all three miss;
   surface the error with a "Set claude path" override hint. Native Windows
   looks for an executable (`.exe`) on `PATH` and in known install folders,
-  skipping the login shell. WSL uses Linux discovery.
+  skipping the login shell. WSL uses Linux discovery, and passes over what it finds on
+  a Windows drive (`/mnt/<letter>/`). WSL puts Windows' `PATH` after the distribution's,
+  and the script that npm leaves there starts nothing in Linux. An override can name one.
 - **`claude` found but nothing *it* runs is** → the session's own `PATH` is
   resolved from the login shell, not inherited from this GUI process, because a
   GUI process has never sourced an rc file and so has neither Homebrew nor any
