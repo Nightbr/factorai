@@ -4,7 +4,6 @@ import { useMemo } from 'react';
 import { AGENTS } from '@lib/agents';
 import { queryKeys } from '@lib/queryKeys';
 import { cmd } from '@lib/tauri';
-import { distro } from '@lib/wsl';
 import { useAgentUpdatesStore } from '@store/agentUpdatesStore';
 
 /** An agent with a newer release than the one installed. */
@@ -22,8 +21,8 @@ const newest = new Map<AgentId, number>();
 /**
  * Ask whether one agent has a newer release (F30, ADR-0128).
  *
- * Silent when it fails, as the app's own background check is (F14). Not in a WSL
- * window, whose agents are in the distribution (ADR-0098).
+ * Silent when it fails, as the app's own background check is (F14). In a WSL window
+ * it is about the agents of the distribution, whose backend answers (ADR-0098).
  *
  * Returns what this check found, or null without an answer.
  */
@@ -31,7 +30,6 @@ export async function checkAgentUpdate(
 	client: QueryClient,
 	agent: AgentId,
 ): Promise<AgentUpdateCheck | null> {
-	if (distro) return null;
 	const turn = (newest.get(agent) ?? 0) + 1;
 	newest.set(agent, turn);
 	try {
@@ -52,7 +50,6 @@ export async function checkAgentUpdate(
 }
 
 export async function checkAgentUpdates(client: QueryClient): Promise<void> {
-	if (distro) return;
 	const { setChecking } = useAgentUpdatesStore.getState();
 	setChecking(true);
 	await Promise.all(AGENTS.map(({ id }) => checkAgentUpdate(client, id)));

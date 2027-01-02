@@ -4,16 +4,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryKeys } from '@lib/queryKeys';
 import { useAgentUpdatesStore } from '@store/agentUpdatesStore';
 
-const { checkUpdate, wsl } = vi.hoisted(() => ({
-	checkUpdate: vi.fn(),
-	wsl: { distro: null as string | null },
-}));
+const checkUpdate = vi.hoisted(() => vi.fn());
 vi.mock('@lib/tauri', () => ({ cmd: { checkAgentUpdate: checkUpdate } }));
-vi.mock('@lib/wsl', () => ({
-	get distro() {
-		return wsl.distro;
-	},
-}));
 
 const { checkAgentUpdate, checkAgentUpdates } = await import('./useAgentUpdates');
 
@@ -38,7 +30,6 @@ describe('a check of one agent', () => {
 		client = new QueryClient();
 		useAgentUpdatesStore.setState({ checks: {}, checking: false });
 		checkUpdate.mockReset();
-		wsl.distro = null;
 	});
 
 	it('gives every surface the version it read', async () => {
@@ -67,13 +58,6 @@ describe('a check of one agent', () => {
 		answer(check('2.1.0'));
 		await older;
 		expect(stored()?.status.version).toBe('2.2.0');
-	});
-
-	it('is not made in a WSL window', async () => {
-		wsl.distro = 'Debian';
-		await checkAgentUpdate(client, 'claude');
-		await checkAgentUpdates(client);
-		expect(checkUpdate).not.toHaveBeenCalled();
 	});
 
 	it('of all of them is said to be out until the last one ends, failed or not', async () => {

@@ -88,8 +88,8 @@ export function FirstRunHero() {
  * Adding still works — a folder is a folder — but nothing could be started in
  * it, and this is where that is cheapest to learn, and to put right (F1).
  *
- * The sentence says what the buttons do only where there are none: in a WSL
- * window, and when an override rules an install out (F30).
+ * The sentence says what the buttons do only where there are none: when an
+ * override rules an install out (F30).
  */
 function NoAgentFound() {
 	const settings = useSettingsModal();

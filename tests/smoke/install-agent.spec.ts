@@ -243,19 +243,6 @@ test.describe('installing an agent', () => {
 		await expect(hint).toHaveCount(0);
 	});
 
-	test('@smoke a WSL window offers no install', async ({ page }) => {
-		await page.addInitScript(() => Object.assign(window, { __FACTORAI_DISTRO__: 'Debian' }));
-		await installMockBridge(page, { projects: [], sidebar: [] });
-		await page.goto('/');
-		const hint = page.getByTestId('first-run-no-agent');
-		await expect(hint).toContainText('Install Claude Code or Codex, or set its path in');
-		await expect(hint.getByRole('button')).toHaveText(['Settings → Agents']);
-		await hint.getByRole('button').click();
-		await expect(page.getByTestId('settings-agent-codex-badge')).toHaveText('Not detected');
-		await expect(page.getByRole('button', { name: 'Install Codex' })).toHaveCount(0);
-		expect(await calls(page, 'agent_installer')).toHaveLength(0);
-	});
-
 	/** A reload throws the dialog away and leaves the installer running. */
 	test('@smoke a reload finds a running installer again', async ({ page }) => {
 		await installMockBridge(page, {

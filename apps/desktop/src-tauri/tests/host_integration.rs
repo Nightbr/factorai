@@ -1,13 +1,19 @@
 //! Exercise the real distribution binary with neither a display nor Tauri (ADR-0098).
 #![cfg(all(target_os = "linux", not(feature = "desktop")))]
 
+#[path = "../src/test_support.rs"]
+mod test_support;
+
 use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{channel, Receiver};
 use std::time::Duration;
 
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
+use test_support::write_script;
 
 struct Host {
 	child: Child,
@@ -18,11 +24,16 @@ struct Host {
 
 impl Host {
 	fn start(home: &std::path::Path) -> Self {
+		Self::start_with(home, &[])
+	}
+
+	fn start_with(home: &std::path::Path, env: &[(&str, &str)]) -> Self {
 		let mut child = Command::new(env!("CARGO_BIN_EXE_factorai"))
 			.env_clear()
 			.env("HOME", home)
 			.env("SHELL", "/bin/sh")
 			.env("PATH", "/usr/bin:/bin")
+			.envs(env.iter().copied())
 			.stdin(Stdio::piped())
 			.stdout(Stdio::piped())
 			.spawn()
@@ -92,6 +103,25 @@ impl Host {
 				return self.events.remove(i)["payload"].take();
 			}
 			self.events.push(self.next());
+		}
+	}
+
+	/// Reads the output of `id` to its end, as the renderer does. The exit waits for the
+	/// receipts of what was printed (ADR-0086).
+	fn ended(&mut self, id: &str) -> Value {
+		loop {
+			let frame = if self.events.is_empty() { self.next() } else { self.events.remove(0) };
+			let payload = &frame["payload"];
+			if payload["id"] != id {
+				continue;
+			}
+			if frame["name"] == "terminal:exit" {
+				return payload.clone();
+			}
+			if frame["name"] == "terminal:data" {
+				let ack = json!({"id":id,"epoch":payload["epoch"],"through":payload["through"]});
+				self.call("terminal_output_ack", json!({"acks":[ack]}));
+			}
 		}
 	}
 
@@ -401,4 +431,153 @@ fn forge_issues_follow_the_host_remote_and_keep_links_per_tracker() {
 		assert_eq!(host.call("linked_issues", args), json!([]));
 	}
 	host.quit();
+}
+
+/// Claude Code as its installer leaves it, whose `update` runs `update`. It takes a
+/// second to say its version when there is a file `slow` in the home.
+fn native_claude(home: &Path, version: &str, update: &str) {
+	let versions = home.join(".local/share/claude/versions");
+	let bin = home.join(".local/bin");
+	for dir in [&versions, &bin] {
+		std::fs::create_dir_all(dir).expect("folder");
+	}
+	let program = versions.join(version);
+	let script = format!(
+		"#!/bin/sh\ncase \"$1\" in\n--version) [ ! -e ~/slow ] || sleep 1; echo '{version} (Claude Code)';;\nupdate) {update};;\nesac\n"
+	);
+	write_script(&program, &script);
+	let link = bin.join("claude");
+	let _ = std::fs::remove_file(&link);
+	std::os::unix::fs::symlink(program, link).expect("link");
+}
+
+/// Says that the latest version is 2.3.0, whoever asks.
+fn feeds() -> String {
+	let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+	let server = format!("http://{}", listener.local_addr().expect("address"));
+	std::thread::spawn(move || {
+		for stream in listener.incoming() {
+			let mut stream = stream.expect("accept");
+			let request = BufReader::new(stream.try_clone().expect("clone"));
+			let _ =
+				request.lines().map_while(Result::ok).take_while(|line| !line.is_empty()).count();
+			let _ = write!(
+				stream,
+				"HTTP/1.1 200 OK\r\ncontent-length: 5\r\nconnection: close\r\n\r\n2.3.0"
+			);
+		}
+	});
+	server
+}
+
+fn run_of(agent: &str) -> (String, Value) {
+	let id = uuid::Uuid::new_v4().to_string();
+	let opts = json!({"terminalId":id,"agent":agent,"cols":80,"rows":24});
+	(id, opts)
+}
+
+/// A process that has ended, also one whose parent does not ask how: a container can
+/// have a first process that never does.
+fn is_gone(pid: &str) -> bool {
+	let stat = std::fs::read_to_string(Path::new("/proc").join(pid).join("stat"));
+	stat.map_or(true, |stat| stat.rsplit(')').next().unwrap_or("").trim().starts_with('Z'))
+}
+
+/// F30 § "Installing an agent", in the distribution. The vendor's command runs with a
+/// `curl` of the test's own, and the real one could not get out through the proxy.
+#[test]
+fn an_agent_is_installed_in_the_distribution() {
+	let home = tempfile::tempdir().expect("home");
+	let tools = home.path().join("tools");
+	std::fs::create_dir(&tools).expect("tools");
+	let installer = "mkdir -p ~/.local/bin; printf '#!/bin/sh\\necho 2.3.0\\n' > ~/.local/bin/claude; chmod 755 ~/.local/bin/claude; echo installed";
+	write_script(&tools.join("curl"), &format!("#!/bin/sh\ncat <<'END'\n{installer}\nEND\n"));
+	let path = format!("{}:/usr/bin:/bin", tools.display());
+	let env = [("PATH", path.as_str()), ("https_proxy", "http://127.0.0.1:1")];
+	let mut host = Host::start_with(home.path(), &env);
+
+	let offer = host.call("agent_installer", json!({"agent":"claude"}));
+	assert_eq!(offer["command"], "curl -fsSL https://claude.ai/install.sh | bash");
+	assert_eq!(offer["site"], "claude.ai");
+	assert_eq!(host.call("check_agent_cli", json!({"agent":"claude"}))["installed"], false);
+
+	let (id, opts) = run_of("claude");
+	assert_eq!(host.call("install_agent", json!({"opts":opts})), id);
+	assert_eq!(host.ended(&id)["code"], 0);
+	let found = host.call("check_agent_cli", json!({"agent":"claude"}));
+	assert_eq!(found["binaryPath"], json!(home.path().join(".local/bin/claude")));
+	assert_eq!(found["version"], "2.3.0");
+	host.quit();
+}
+
+/// F30 § "An agent with a newer release" and § "Updating an agent", in the distribution.
+#[test]
+fn an_agent_is_checked_and_updated_in_the_distribution() {
+	let home = tempfile::tempdir().expect("home");
+	native_claude(home.path(), "2.3.0", "exit 1");
+	let latest = home.path().join(".local/share/claude/versions/2.3.0");
+	let update = format!("ln -sfn {} ~/.local/bin/claude; echo updated", latest.display());
+	native_claude(home.path(), "2.1.0", &update);
+	let mut host = Host::start_with(home.path(), &[("FACTORAI_AGENT_FEEDS", &feeds())]);
+
+	let check = host.call("check_agent_update", json!({"agent":"claude"}));
+	assert_eq!(check["status"]["version"], "2.1.0");
+	assert_eq!(check["owner"], "native");
+	assert_eq!((&check["state"], &check["latest"]), (&json!("available"), &json!("2.3.0")));
+	assert_eq!((&check["command"], &check["updater"]), (&json!("claude update"), &json!("ready")));
+
+	let (id, opts) = run_of("claude");
+	assert_eq!(host.call("update_agent", json!({"opts":opts,"mayRestartServer":false})), id);
+	assert_eq!(host.ended(&id)["code"], 0);
+	let check = host.call("check_agent_update", json!({"agent":"claude"}));
+	assert_eq!(
+		(&check["status"]["version"], &check["state"]),
+		(&json!("2.3.0"), &json!("current"))
+	);
+	host.quit();
+}
+
+/// Cancel, and a window that closes during a run or while one is starting (ADR-0005).
+/// The updater and its child both ignore a hangup.
+#[test]
+fn an_update_leaves_nothing_behind_however_it_is_stopped() {
+	let home = tempfile::tempdir().expect("home");
+	let pids = home.path().join("pids");
+	native_claude(home.path(), "2.1.0", "trap '' HUP; sleep 20 & echo $$ $! > ~/pids; wait");
+	let mut host = Host::start(home.path());
+	let run = |host: &mut Host| {
+		let _ = std::fs::remove_file(&pids);
+		let (id, opts) = run_of("claude");
+		assert_eq!(host.call("update_agent", json!({"opts":opts,"mayRestartServer":true})), id);
+		(id, line_in(&pids))
+	};
+
+	let (id, cancelled) = run(&mut host);
+	host.call("terminal_kill", json!({"id":id}));
+	assert_eq!(host.ended(&id)["killed"], true);
+	for pid in cancelled.split_whitespace() {
+		let until = std::time::Instant::now() + Duration::from_secs(5);
+		while !is_gone(pid) {
+			assert!(std::time::Instant::now() < until, "Cancel left {pid}");
+			std::thread::sleep(Duration::from_millis(20));
+		}
+	}
+
+	let (_, running) = run(&mut host);
+	host.quit();
+	assert!(running.split_whitespace().all(is_gone), "left one of {running}");
+
+	// The input ends while the version is read, before there is a run to end.
+	let _ = std::fs::remove_file(&pids);
+	std::fs::write(home.path().join("slow"), "").expect("slow");
+	let mut host = Host::start(home.path());
+	let (id, opts) = run_of("claude");
+	let request =
+		json!({"id":1,"command":"update_agent","args":{"opts":opts,"mayRestartServer":true}});
+	writeln!(host.child.stdin.as_mut().expect("stdin"), "{request}").expect("request");
+	host.quit();
+	let exit = host.event("terminal:exit");
+	assert_eq!((&exit["id"], &exit["killed"]), (&json!(id), &json!(true)));
+	let started = std::fs::read_to_string(&pids).unwrap_or_default();
+	assert!(started.split_whitespace().all(is_gone), "left one of {started}");
 }

@@ -187,17 +187,29 @@ fn run_lookup(cmd: &str, args: &[&str]) -> Option<PathBuf> {
 
 #[cfg(unix)]
 fn first_existing(stdout: &str) -> Option<PathBuf> {
-	for line in stdout.lines() {
-		let trimmed = line.trim();
-		if trimmed.is_empty() {
-			continue;
-		}
-		let p = PathBuf::from(trimmed);
-		if p.exists() {
-			return Some(p);
-		}
-	}
-	None
+	// The build without a desktop is the server of a WSL distribution (ADR-0098).
+	first_usable(stdout, cfg!(not(feature = "desktop")), Path::exists)
+}
+
+#[cfg(unix)]
+fn first_usable(stdout: &str, in_wsl: bool, exists: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+	stdout
+		.lines()
+		.map(str::trim)
+		.filter(|line| !line.is_empty())
+		.map(PathBuf::from)
+		.find(|p| exists(p) && !(in_wsl && is_on_a_windows_drive(p)))
+}
+
+/// WSL puts Windows' `PATH` after the distribution's. npm on Windows leaves a shell
+/// script there beside its `codex.cmd`, and that one starts nothing in Linux. Taken for
+/// an agent of the distribution, it would hide that there is none (F30).
+#[cfg(unix)]
+fn is_on_a_windows_drive(path: &Path) -> bool {
+	let Ok(rest) = path.strip_prefix("/mnt") else { return false };
+	rest.iter()
+		.next()
+		.is_some_and(|drive| drive.len() == 1 && drive.as_encoded_bytes()[0].is_ascii_alphabetic())
 }
 
 #[cfg(windows)]
@@ -379,6 +391,20 @@ mod tests {
 		let dir = tempfile::tempdir().unwrap();
 		let bin = fake_claude(dir.path(), "echo '1.2.3'; sleep 5 & exit 0");
 		assert_eq!(version_for(&bin), Some("1.2.3".to_string()));
+	}
+
+	#[cfg(unix)]
+	#[test]
+	fn a_distribution_does_not_take_windows_programs_for_its_own() {
+		let found = |stdout, in_wsl| first_usable(stdout, in_wsl, |_| true);
+		let shim = "/mnt/c/Users/ada/AppData/Roaming/npm/codex\n";
+		assert_eq!(found(shim, true), None);
+		assert_eq!(found(shim, false), Some(shim.trim().into()));
+		let both = format!("{shim}/usr/local/bin/codex\n");
+		assert_eq!(found(&both, true), Some("/usr/local/bin/codex".into()));
+		for linux in ["/mnt/data/bin/codex", "/mnt/codex", "/home/ada/mnt/c/codex"] {
+			assert_eq!(found(linux, true), Some(linux.into()));
+		}
 	}
 
 	#[cfg(unix)]

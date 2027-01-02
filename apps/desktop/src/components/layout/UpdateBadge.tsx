@@ -47,7 +47,9 @@ export function UpdateBadge() {
 		(s) => Object.values(s.bySession).filter((t) => countsAsWorking(t.status)).length,
 	);
 
-	if (distro) return null;
+	// factorai's own update is the Windows window's. Here only a newer agent has
+	// something to say (F14).
+	if (distro && updates.length === 0 && !open) return null;
 
 	const restart = () => requestRestart(needsQuitConfirm({ live, working }));
 
@@ -82,7 +84,11 @@ export function UpdateBadge() {
 					>
 						{ready && <RefreshCw className="size-3 shrink-0" />}
 						<span className={ready ? 'truncate font-medium' : 'truncate'}>
-							{ready ? 'Update ready' : updates.length > 0 ? 'Agent update' : updateLabel('idle')}
+							{ready
+								? 'Update ready'
+								: updates.length > 0 || distro
+									? 'Agent update'
+									: updateLabel('idle')}
 						</span>
 					</Button>
 				</PopoverTrigger>

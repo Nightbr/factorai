@@ -23,10 +23,10 @@ import { useAgentInstallers } from '@hooks/useAgentInstallers';
 import { checkAgentUpdate } from '@hooks/useAgentUpdates';
 import { useSettingsModal } from '@hooks/useSettingsModal';
 import { AGENTS } from '@lib/agents';
-import { isWindows } from '@lib/platform';
 import { queryKeys } from '@lib/queryKeys';
 import { countsAsWorking } from '@lib/quitConfirm';
 import { cmd, events } from '@lib/tauri';
+import { distro, windowsHost } from '@lib/wsl';
 import { useAgentUpdatesStore } from '@store/agentUpdatesStore';
 import {
 	type AgentTask,
@@ -106,6 +106,17 @@ export function InstallAgent() {
 		};
 	}, [queryClient]);
 
+	// A distribution's backend ends its runs with its connection, and the exit does not
+	// come any more (ADR-0098). The dialog would stay over the way to reconnect.
+	useEffect(() => {
+		if (!distro) return;
+		const subscription = events.onHostDisconnected(() => {
+			const { step, go } = useInstallAgentStore.getState();
+			if (step.at === 'running') go({ at: 'failed' });
+		});
+		return () => void subscription.then((off) => off());
+	}, []);
+
 	return agent && <InstallDialog key={runKey(task, agent)} agent={agent} task={task} />;
 }
 
@@ -152,7 +163,7 @@ async function settle(queryClient: QueryClient, agent: AgentId, ended: Ended) {
 
 /** What the vendors' installers change beside their own files. */
 function pathChange(binary: string): string {
-	return isWindows()
+	return windowsHost
 		? `It can also add a folder to your user PATH, so that terminals find ${binary}.`
 		: `It can also change your shell's startup files, to put ${binary} on your PATH.`;
 }
@@ -168,15 +179,21 @@ function foundText(binary: string, { version, ended }: { version: string | null;
 	return `${found}. New sessions can use it now.`;
 }
 
+/** Where the run is, which in a WSL window is not where the human looks at it. */
+const PLACE = distro ? `in ${distro}` : 'on this computer';
+const ALSO_STOPS = distro
+	? 'Closing this window also stops it.'
+	: 'Quitting factorai also stops it.';
+
 type Words = Record<InstallStep['at'], { title: string; text: string }>;
 
 function installWords(name: string, binary: string, site: string | undefined): Words {
 	return {
 		confirm: {
 			title: `Install ${name}?`,
-			text: `This downloads the official ${name} installer${site ? ` from ${site}` : ''} and runs it on this computer. ${pathChange(binary)}`,
+			text: `This downloads the official ${name} installer${site ? ` from ${site}` : ''} and runs it ${PLACE}. ${pathChange(binary)}`,
 		},
-		running: { title: `Installing ${name}…`, text: 'Quitting factorai also stops it.' },
+		running: { title: `Installing ${name}…`, text: ALSO_STOPS },
 		looking: { title: `Installing ${name}…`, text: `Looking for ${binary}…` },
 		installed: { title: `${name} is installed`, text: '' },
 		notFound: {
@@ -189,7 +206,7 @@ function installWords(name: string, binary: string, site: string | undefined): W
 		},
 		cancelled: {
 			title: 'Installation cancelled',
-			text: `The installer was stopped. Part of ${name} can already be on this computer.`,
+			text: `The installer was stopped. Part of ${name} can already be ${PLACE}.`,
 		},
 	};
 }
@@ -200,7 +217,7 @@ function updateWords(name: string): Words {
 			title: `Update ${name} while a session is working?`,
 			text: `The update restarts ${name}'s background server if it is running. A session attached to it can lose the work it is doing.`,
 		},
-		running: { title: `Updating ${name}…`, text: 'Quitting factorai also stops it.' },
+		running: { title: `Updating ${name}…`, text: ALSO_STOPS },
 		looking: { title: `Updating ${name}…`, text: 'Reading the version installed…' },
 		installed: { title: `${name} was updated`, text: '' },
 		notFound: {

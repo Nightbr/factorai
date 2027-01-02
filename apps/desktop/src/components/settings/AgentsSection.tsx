@@ -161,7 +161,7 @@ function AgentCard({
 	detected: ClaudeCliStatus | undefined;
 	pending: boolean;
 	/** What would install it; null while a saved override rules that out, and
-	 *  undefined where factorai does not install (F30). */
+	 *  undefined until that is known (F30). */
 	installer: AgentInstaller | null | undefined;
 	value: string;
 	onChange: (next: string) => void;

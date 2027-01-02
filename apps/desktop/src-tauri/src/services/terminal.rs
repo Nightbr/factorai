@@ -3023,27 +3023,37 @@ fn installer_argv(command: &str) -> Vec<String> {
 #[cfg(unix)]
 const INSTALLER_GRACE: Duration = Duration::from_millis(300);
 
+/// How often a run is asked whether it ended or was cancelled. With the grace, within
+/// what `kill_all` gives.
+#[cfg(unix)]
+const INSTALLER_POLL: Duration = Duration::from_millis(50);
+
 /// Wait for an installer to end, and after a kill end everything it started.
 ///
-/// `kill` reaches the shell that runs the pipe. What the pipe runs only gets the
-/// hangup of its terminal, which a program may ignore, and half an installer that
-/// goes on after **Cancel** is the one thing Cancel must not leave (ADR-0127).
+/// `kill` sends a hangup to the first process, and the terminal passes it on to the
+/// others. Any of them may ignore it, an updater that is itself the first one
+/// included (ADR-0129), and half an installer that goes on after **Cancel** is the
+/// one thing Cancel must not leave (ADR-0127).
 ///
-/// The shell is not reaped here, so its id, which names the group, cannot be given
-/// to another process while this signals it. Windows has a job for all of this.
+/// The first process is not reaped here, so its id, which names the group, cannot be
+/// given to another process while this signals it. Windows has a job for all of this.
 #[cfg(unix)]
 fn end_installer(pid: u32, killed: &AtomicBool) {
 	let Ok(pid) = libc::pid_t::try_from(pid) else { return };
-	// SAFETY: plain calls on an id this process owns. `info` is written by the
-	// call and never read.
+	let options = libc::WEXITED | libc::WNOWAIT | libc::WNOHANG;
+	// SAFETY: plain calls on an id this process owns. `info` is zeroed before each
+	// call, and a call that finds the process still running leaves its pid at zero.
 	unsafe {
-		let mut info: libc::siginfo_t = std::mem::zeroed();
-		while libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, libc::WEXITED | libc::WNOWAIT)
-			!= 0
-		{
-			if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
-				return;
+		while !killed.load(Ordering::Relaxed) {
+			let mut info: libc::siginfo_t = std::mem::zeroed();
+			if libc::waitid(libc::P_PID, pid as libc::id_t, &mut info, options) != 0 {
+				if std::io::Error::last_os_error().kind() != std::io::ErrorKind::Interrupted {
+					return;
+				}
+			} else if info.si_pid() != 0 {
+				break;
 			}
+			std::thread::sleep(INSTALLER_POLL);
 		}
 		if killed.load(Ordering::Relaxed) {
 			libc::killpg(pid, libc::SIGTERM);
@@ -5769,14 +5779,16 @@ cat"#;
 	#[cfg(unix)]
 	fn ending_an_installer_ends_what_it_started_even_what_ignores_a_hangup() {
 		use crate::services::ide::lockfile::pid_is_alive;
-		for quit in [false, true] {
+		// An updater is itself the first process of its run (ADR-0129).
+		for (quit, first) in [(false, false), (true, false), (false, true), (true, true)] {
 			let dir = tempfile::tempdir().unwrap();
 			let file = dir.path().join("pid");
 			let (mgr, _data, exit) = make_manager();
-			let command = format!(
-				"echo | sh -c 'trap \"\" HUP TERM; echo $$ > {}; while :; do sleep 1; done'",
+			let script = format!(
+				"trap \"\" HUP TERM; echo $$ > {}; while :; do sleep 1; done",
 				file.display()
 			);
+			let command = if first { script } else { format!("echo | sh -c '{script}'") };
 			let id = mgr.run_installer(install_opts(agents::CLAUDE), &command).expect("spawn");
 			let deadline = Instant::now() + Duration::from_secs(10);
 			let descendant: u32 = loop {

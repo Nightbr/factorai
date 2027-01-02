@@ -164,7 +164,9 @@ the host's index. Forge commands run the host's own `gh` or `glab` with that
 host's settings and credentials. Both spawn commands use the renderer's
 `terminalId` unchanged, including across stdio (ADR-0085).
 A disconnect rejects outstanding calls
-and ends the server and its terminals. On EOF the Linux server adopts and
+and ends the server and its terminals. A PTY that is starting at that moment,
+an agent's install or update included, is waited for and then ended. On EOF the
+Linux server adopts and
 reaps remaining descendants, including background jobs that ignore hangup.
 Never replay a command automatically.
 
@@ -500,15 +502,16 @@ shell_name() -> String
 // F30 § "Installing an agent", ADR-0127. Runs the vendor's installer in a PTY of
 // kind `installer`, once the human has confirmed the command `agent_installer`
 // gave. Takes the agent and never a command. Streams, exits and is killed like
-// every other PTY. Not in the WSL server.
+// every other PTY.
 install_agent(opts: InstallOpts) -> TerminalId   // terminal_id, agent, cols, rows
 // What `install_agent` would run, and the site it downloads from: { command,
-// site }. Null while the agent's path is overridden. Not in the WSL server.
+// site }. Null while the agent's path is overridden. In a distribution it is the Linux
+// installer, since the WSL server answers.
 agent_installer(agent: String) -> Option<AgentInstaller>
 // F30 § "Updating an agent", ADR-0129. Runs `<binary> update` in a PTY of kind
 // `installer`, for an install that the vendor's installer made. Reads the disk again
 // and refuses any other. `None`, with nothing started, when it would restart the agent's
-// background server and the caller did not say that it may. Not in the WSL server.
+// background server and the caller did not say that it may.
 update_agent(opts: InstallOpts, may_restart_server: bool) -> Option<TerminalId>
 // Probes for the claude binary so the UI can explain a missing CLI rather than
 // failing at spawn time. Honours the F11 override, so this and the spawn path
@@ -905,8 +908,9 @@ project, so none of the passes above count, reap or resume it, and it runs in
 factorai's own environment with no profile's store set. Its `client_key` is
 `install:<agent>`, for a renderer that reloads. On Linux and macOS, ending one,
 by `terminal_kill` or by quitting, signals its **process group**: `SIGTERM`, then
-`SIGKILL` 300 ms later. The waiter does it before it reaps the leader, so the
-group's id cannot belong to another process yet.
+`SIGKILL` 300 ms later, also when the leader itself ignores the hangup. The waiter
+does it before it reaps the leader, so the group's id cannot belong to another
+process yet.
 
 **An agent's updater is of the same kind** (F30 § "Updating an agent", ADR-0129).
 `spawn_updater` runs the binary itself, with no shell, and sets the store that
@@ -1280,6 +1284,9 @@ pub fn find_claude_binary() -> Result<PathBuf, AppError> {
 Windows searches for native executables on PATH and in the user install
 directory, and for Codex also in `%LOCALAPPDATA%\Programs\OpenAI\Codex\bin`,
 where its installer puts it.
+In the WSL server, the first two tiers pass over a path on a Windows drive
+(`/mnt/<letter>/`), which is on the `PATH` because WSL adds Windows' own (F30).
+
 Known candidates on Linux and macOS:
 
 ```
