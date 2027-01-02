@@ -57,7 +57,7 @@ describe('a check of one agent', () => {
 	});
 
 	it('is dropped when a newer one was started', async () => {
-		let answer = (_: AgentUpdateCheck) => {};
+		let answer: (check: AgentUpdateCheck) => void = () => {};
 		checkUpdate.mockReturnValueOnce(new Promise<AgentUpdateCheck>((resolve) => (answer = resolve)));
 		const older = checkAgentUpdate(client, 'claude');
 		checkUpdate.mockResolvedValueOnce(check('2.2.0'));
