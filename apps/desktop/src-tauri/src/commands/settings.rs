@@ -6,7 +6,7 @@ use crate::error::AppError;
 use crate::error::AppResult;
 use crate::models::SettingKey;
 use crate::services::agent_cli::{self, ClaudeCliStatus};
-use crate::services::agent_updates::{self, AgentUpdateCheck, Feeds, Places};
+use crate::services::agent_updates::{self, AgentUpdateCheck, Feeds, Inspected, Places};
 use crate::services::{profiles, settings};
 use crate::state::AppState;
 
@@ -83,14 +83,23 @@ pub async fn check_agent_update(
 	app: crate::runtime::AppHandle,
 	agent: String,
 ) -> AppResult<AgentUpdateCheck> {
+	Ok(inspect_agent(state, app, agent).await?.ask(&Feeds::from_env()).await)
+}
+
+/// Probe an agent and find what owns its install. Shared by the check and by
+/// `update_agent`, so an update runs the binary that the check was about.
+pub(super) async fn inspect_agent(
+	state: State<'_, AppState>,
+	app: crate::runtime::AppHandle,
+	agent: String,
+) -> AppResult<Inspected> {
 	let desc = descriptor(&agent)?;
 	let db = state.db.clone();
 	let status = check_agent_cli(state, app, agent).await?;
 	let profile = db.with(|conn| profiles::default_for(conn, desc.id))?;
 	let config_dir = profile.map_or_else(|| agents::ambient_dir(desc), |p| p.config_dir.into());
 	let places = Places::on_this_machine(config_dir);
-	let inspected = off_main(move || Ok(agent_updates::inspect(desc, status, &places))).await?;
-	Ok(inspected.ask(&Feeds::from_env()).await)
+	off_main(move || Ok(agent_updates::inspect(desc, status, &places))).await
 }
 
 /// What would install an agent, for the human to read before it runs (ADR-0127).

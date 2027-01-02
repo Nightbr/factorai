@@ -40,6 +40,7 @@ use crate::error::{AppError, AppResult};
 use crate::models::{Profile, Tracker};
 use crate::services::agent_cli::find_agent_binary;
 use crate::services::agent_tools::{self, AgentTools, AgentToolsServer};
+use crate::services::agent_updates::Update;
 use crate::services::chat::{ChatImageBatch, ChatMention};
 use crate::services::chat_queue::{ChatQueues, QueuePause};
 use crate::services::cli_question::Questions;
@@ -84,9 +85,10 @@ pub enum TerminalKind {
 	/// with the project, the app, its own `exit`, a `×`, or its cwd going
 	/// missing (ADR-0032).
 	Shell,
-	/// A vendor's installer for an agent that is not found (ADR-0127). It has
-	/// neither a session nor a project: it belongs to the dialog that started it,
-	/// and ends with its own exit, **Cancel** or the app.
+	/// A vendor's installer for an agent that is not found (ADR-0127), or the
+	/// updater of one that is (ADR-0129). It has neither a session nor a project:
+	/// it belongs to the dialog that started it, and ends with its own exit,
+	/// **Cancel** or the app.
 	Installer,
 }
 
@@ -510,7 +512,8 @@ struct PtyRequest {
 	kind: TerminalKind,
 	/// Which agent this runs (F30); `None` for a shell, whose argv is `$SHELL`.
 	agent: Option<&'static AgentDescriptor>,
-	/// A shell's own profile, over the project's: its agent and store (F36).
+	/// A shell's own profile, over the project's: its agent and store (F36). Also
+	/// the store an agent's updater runs under (ADR-0129).
 	identity: Option<(&'static AgentDescriptor, PathBuf)>,
 }
 
@@ -1668,11 +1671,31 @@ impl TerminalManager {
 	/// Split from [`Self::spawn_installer`] so that a test runs a command of its
 	/// own and never a vendor's.
 	fn run_installer(&self, opts: InstallOpts, command: &str) -> AppResult<TerminalId> {
+		self.run_vendors("install", opts, installer_argv(command), None)
+	}
+
+	/// Run an agent's own updater (F30 § "Updating an agent", ADR-0129).
+	///
+	/// Under a store, which an install has none of: Claude Code reads its release
+	/// channel there, and Codex finds its own install there.
+	pub fn spawn_updater(&self, opts: InstallOpts, update: Update) -> AppResult<TerminalId> {
+		let Update { agent, argv, config_dir } = update;
+		self.run_vendors("update", opts, argv, Some((agent, config_dir)))
+	}
+
+	/// A vendor's program that changes an install, as a PTY of no session.
+	fn run_vendors(
+		&self,
+		what: &str,
+		opts: InstallOpts,
+		argv: Vec<String>,
+		store: Option<(&'static AgentDescriptor, PathBuf)>,
+	) -> AppResult<TerminalId> {
 		self.spawn_inner(
 			PtyRequest {
 				terminal_id: opts.terminal_id,
 				session_id: None,
-				client_key: Some(format!("install:{}", opts.agent)),
+				client_key: Some(format!("{what}:{}", opts.agent)),
 				project_id: String::new(),
 				cwd: None,
 				cols: opts.cols,
@@ -1680,9 +1703,9 @@ impl TerminalManager {
 				initial_prompt: None,
 				kind: TerminalKind::Installer,
 				agent: None,
-				identity: None,
+				identity: store,
 			},
-			Some(installer_argv(command)),
+			Some(argv),
 		)
 	}
 
@@ -1805,7 +1828,8 @@ impl TerminalManager {
 		// for the agent and for the shell in its footer.
 		let claude_dir = self.config_dir_for(env_agent, &req.project_id, req.session_id.as_deref());
 		// An installer is no agent's identity. It runs in the environment factorai
-		// has, as the same command typed in a terminal would (ADR-0127).
+		// has, as the same command typed in a terminal would (ADR-0127). An updater
+		// brings its own (ADR-0129).
 		let installing = kind == TerminalKind::Installer;
 		// **Codex refuses to start when `CODEX_HOME` does not exist** (F30 §
 		// "Spawn"), where Claude creates its directory on demand. An empty
@@ -5801,6 +5825,36 @@ cat"#;
 			.collect();
 		let seen = String::from_utf8_lossy(&seen);
 		assert!(!seen.contains("a-profile"), "{seen}");
+	}
+
+	/// Codex finds its own install only in the home it is given.
+	#[test]
+	#[cfg(unix)]
+	fn an_updater_runs_under_the_store_it_was_given() {
+		let (mgr, data, exit) = make_manager();
+		let home = tempfile::tempdir().unwrap();
+		let update = Update {
+			agent: codex_desc(),
+			argv: ["/bin/sh", "-c", "echo \"[$CODEX_HOME]\"; sleep 0.3"].map(String::from).into(),
+			config_dir: home.path().to_owned(),
+		};
+		mgr.spawn_updater(install_opts(agents::CODEX), update).expect("spawn");
+		let listed = mgr.list().pop().expect("listed for a renderer that reloads");
+		assert_eq!(listed.kind, TerminalKind::Installer);
+		assert_eq!(listed.client_key.as_deref(), Some("update:codex"));
+		let deadline = Instant::now() + Duration::from_secs(10);
+		while exit.lock().unwrap().is_empty() {
+			assert!(Instant::now() < deadline);
+			std::thread::sleep(Duration::from_millis(20));
+		}
+		let seen: Vec<u8> = data
+			.lock()
+			.unwrap()
+			.iter()
+			.flat_map(|e| B64.decode(&e.bytes_b64).expect("base64"))
+			.collect();
+		let seen = String::from_utf8_lossy(&seen);
+		assert!(seen.contains(&format!("[{}]", home.path().display())), "{seen}");
 	}
 
 	#[test]

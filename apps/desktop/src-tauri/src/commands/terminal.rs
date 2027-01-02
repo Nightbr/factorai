@@ -4,6 +4,8 @@ use tauri::{AppHandle, Manager};
 
 use crate::commands::off_main;
 use crate::commands::projects::project_path;
+#[cfg(feature = "desktop")]
+use crate::error::AppError;
 use crate::error::AppResult;
 use crate::services::profiles;
 #[cfg(feature = "desktop")]
@@ -105,6 +107,27 @@ pub async fn shell_spawn(state: State<'_, AppState>, opts: ShellSpawnOpts) -> Ap
 pub async fn install_agent(state: State<'_, AppState>, opts: InstallOpts) -> AppResult<String> {
 	let terminals = state.terminals.clone();
 	off_main(move || terminals.spawn_installer(opts)).await
+}
+
+/// Run the updater of an agent that its vendor's installer put here (ADR-0129).
+///
+/// What runs is decided here, from the disk as it is now and not from the check the
+/// human clicked on. It is a PTY like `install_agent`'s, with a key of its own.
+#[cfg(feature = "desktop")]
+#[tauri::command]
+pub async fn update_agent(
+	state: State<'_, AppState>,
+	app: AppHandle,
+	opts: InstallOpts,
+) -> AppResult<String> {
+	let terminals = state.terminals.clone();
+	let inspected = super::settings::inspect_agent(state, app, opts.agent.clone()).await?;
+	let update = inspected.update().ok_or_else(|| {
+		AppError::InvalidInput(
+			"factorai cannot update this install. Upgrade it as its card in Settings says.".into(),
+		)
+	})?;
+	off_main(move || terminals.spawn_updater(opts, update)).await
 }
 
 /// Kill every shell in one project's footer (ADR-0032).

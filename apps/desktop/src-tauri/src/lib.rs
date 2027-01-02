@@ -476,6 +476,7 @@ pub fn run() {
 		commands::terminal::terminal_list,
 		commands::terminal::shell_spawn,
 		commands::terminal::install_agent,
+		commands::terminal::update_agent,
 		commands::terminal::shell_kill_for_project,
 		commands::terminal::shell_name,
 		commands::terminal::app_quit_confirmed,

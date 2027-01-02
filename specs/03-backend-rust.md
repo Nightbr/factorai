@@ -17,7 +17,7 @@ commands/
                       #   session_transcript_path, set_session_pinned,
                       #   delete_session
   palette.rs          # list_palette_items
-  terminal.rs         # terminal_spawn, terminal_write, terminal_resize, terminal_kill, shell_spawn, shell_name, install_agent
+  terminal.rs         # terminal_spawn, terminal_write, terminal_resize, terminal_kill, shell_spawn, shell_name, install_agent, update_agent
   files.rs            # read_file, write_file, read_image, read_pdf, probe_media,
                       #   list_dir, path_kinds, watch_file, unwatch_file,
                       #   reveal_in_file_manager, copy_files, rename_path, create_path,
@@ -183,7 +183,7 @@ mark it, because which side of the line a command is on is a property of what
 it does rather than of its contract; the ones that are, as of 2026-09-20:
 
 - **Spawns a process, or waits on one**: `terminal_spawn`, `shell_spawn`,
-  `install_agent`, `profile_usage`,
+  `install_agent`, `update_agent`, `profile_usage`,
   `sops_decrypt`, `sops_encrypt`, `sops_aws_context`, `check_claude_cli`, `validate_claude_binary`,
   `reveal_in_file_manager`.
 - **Walks the filesystem, or reads something large**: `list_import_candidates`,
@@ -505,6 +505,10 @@ install_agent(opts: InstallOpts) -> TerminalId   // terminal_id, agent, cols, ro
 // What `install_agent` would run, and the site it downloads from: { command,
 // site }. Null while the agent's path is overridden. Not in the WSL server.
 agent_installer(agent: String) -> Option<AgentInstaller>
+// F30 § "Updating an agent", ADR-0129. Runs `<binary> update` in a PTY of kind
+// `installer`, for an install that the vendor's installer made. Reads the disk again
+// and refuses any other. Not in the WSL server.
+update_agent(opts: InstallOpts) -> TerminalId
 // Probes for the claude binary so the UI can explain a missing CLI rather than
 // failing at spawn time. Honours the F11 override, so this and the spawn path
 // can never name different binaries — which is why it lives in `settings.rs`
@@ -902,6 +906,10 @@ factorai's own environment with no profile's store set. Its `client_key` is
 by `terminal_kill` or by quitting, signals its **process group**: `SIGTERM`, then
 `SIGKILL` 300 ms later. The waiter does it before it reaps the leader, so the
 group's id cannot belong to another process yet.
+
+**An agent's updater is of the same kind** (F30 § "Updating an agent", ADR-0129).
+`spawn_updater` runs the binary itself, with no shell, and sets the store that
+`agent_updates` named for it. Its `client_key` is `update:<agent>`.
 
 5. **Status comes from the live PTY reader** (F10, F30, ADR-0082). The
    descriptor selects Claude reports with title fallback, Codex reports with
@@ -2078,7 +2086,9 @@ names (`lib/pullRequests.ts`).
 
 `services/agent_updates.rs`, F30 § "An agent with a newer release" and
 [ADR-0128](adr/0128-an-agents-latest-version-is-asked-of-what-installed-it.md). It reads
-the disk and makes at most one request. It changes nothing.
+the disk and makes at most one request. It changes nothing. What would is
+`Inspected::update`, for `update_agent` to run
+([ADR-0129](adr/0129-an-agent-is-updated-by-its-own-updater.md)).
 
 - **The path that is read is the real one**, behind every link. A shim of mise or asdf
   leads to the version manager and not to the agent, so the link is read too.
@@ -2090,6 +2100,9 @@ the disk and makes at most one request. It changes nothing.
   the Windows registry are not read.
 - **`check_agent_update(agent)`** takes its status from `check_agent_cli`, so an
   override is honoured. Its settings are those of the agent's default profile.
+- **Whether factorai can update an install** is read from the disk as well: the vendor's
+  folders and, on Linux and macOS, `access(2)` on them. For Codex also its version, the
+  `CODEX_HOME` that holds it, and a background server's folders in there.
 - **A version is compared as semver.** An answer that is not a version is no answer.
 - **10 seconds to connect, 15 in all.** A failure is logged at debug level and returned
   as `unanswered`, not as an error.

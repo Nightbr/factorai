@@ -14,7 +14,7 @@ use std::sync::mpsc::{channel, Receiver};
 use factorai_lib::agents;
 use factorai_lib::services::agent_cli::check_agent_cli;
 use factorai_lib::services::agent_updates::{
-	inspect, AgentUpdateCheck, Feeds, Owner, Places, UpdateState,
+	inspect, AgentUpdateCheck, Feeds, Owner, Places, UpdateState, Updater,
 };
 use tempfile::TempDir;
 use test_support::write_script;
@@ -100,6 +100,7 @@ fn a_newer_release_is_found_on_the_channel_an_update_would_follow() {
 	assert_eq!(found.status.version.as_deref(), Some("2.1.0"));
 	assert_eq!(found.owner, Some(Owner::Native));
 	assert_eq!(found.command.as_deref(), Some("claude update"));
+	assert_eq!(found.updater, Some(Updater::Ready));
 	assert!(requests.recv().expect("request")[0].starts_with("GET /claude/stable "));
 }
 
@@ -130,6 +131,7 @@ fn the_same_version_is_no_update_and_an_older_one_has_no_command() {
 	let (feeds, _requests) = feeds(200, "2.3.0");
 	let same = native_claude("2.3.0").check("claude", &feeds);
 	assert_eq!((same.state, same.latest), (UpdateState::Current, None));
+	assert_eq!(same.updater, None, "there is nothing to update to");
 	assert_eq!(same.command.as_deref(), Some("claude update"));
 
 	// A move from the latest channel to stable. The command would go back to 2.3.0.
