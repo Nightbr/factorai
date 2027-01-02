@@ -90,8 +90,13 @@ pub fn agent_installer(
 	state: State<'_, AppState>,
 	agent: String,
 ) -> AppResult<Option<AgentInstaller>> {
-	let desc = descriptor(&agent)?;
-	if settings::binary_override(&state.db, desc.id).is_some() {
+	offered_installer(&state.db, &agent)
+}
+
+#[cfg(feature = "desktop")]
+fn offered_installer(db: &crate::db::Db, agent: &str) -> AppResult<Option<AgentInstaller>> {
+	let desc = descriptor(agent)?;
+	if settings::binary_override(db, desc.id).is_some() {
 		return Ok(None);
 	}
 	let installer = desc.installer;
@@ -134,4 +139,27 @@ pub async fn validate_agent_binary(agent: String, path: String) -> AppResult<Cla
 #[cfg_attr(feature = "desktop", tauri::command)]
 pub async fn validate_claude_binary(path: String) -> AppResult<ClaudeCliStatus> {
 	validate_agent_binary(agents::CLAUDE.into(), path).await
+}
+
+#[cfg(all(test, feature = "desktop"))]
+mod tests {
+	use super::*;
+
+	#[test]
+	fn an_override_rules_out_the_install_of_its_own_agent_only() {
+		let tmp = tempfile::tempdir().unwrap();
+		let db = crate::db::Db::open(&tmp.path().join("data")).unwrap();
+		let offered = |agent| offered_installer(&db, agent).unwrap();
+		let codex = offered(agents::CODEX).expect("offered without an override");
+		assert!(codex.command.contains(codex.site), "{codex:?}");
+
+		db.with(|conn| settings::set(conn, SettingKey::CodexBinaryPath, Some("/nowhere/codex")))
+			.unwrap();
+		assert!(offered(agents::CODEX).is_none());
+		assert!(offered(agents::CLAUDE).is_some());
+
+		db.with(|conn| settings::set(conn, SettingKey::CodexBinaryPath, None)).unwrap();
+		assert!(offered(agents::CODEX).is_some());
+		assert!(offered_installer(&db, "gemini").is_err());
+	}
 }

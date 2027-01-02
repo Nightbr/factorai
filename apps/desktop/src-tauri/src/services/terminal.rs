@@ -486,7 +486,7 @@ pub type PullRequestLink = Arc<
 		+ Sync,
 >;
 
-/// What `spawn_inner` needs, for either kind of PTY.
+/// What `spawn_inner` needs, for every kind of PTY.
 ///
 /// **Not `SpawnOpts` with a flag on it, and not `ShellSpawnOpts` either.** Both
 /// of those are IPC types shaped for one caller: an agent's carries a session id
@@ -620,7 +620,7 @@ struct TerminalHandle {
 	/// filter on [`TerminalKind`] — see that type.
 	session_id: Option<String>,
 	project_id: String,
-	/// Agent or shell (F23) — see [`TerminalKind`] for what it still decides now
+	/// Agent, shell (F23) or installer (F30) — see [`TerminalKind`] for what it still decides now
 	/// that a shell's missing session id decides the rest.
 	kind: TerminalKind,
 	/// The renderer's key for the pane a shell fills, held so `list` can hand it
@@ -1777,7 +1777,7 @@ impl TerminalManager {
 		)
 	}
 
-	/// The one place a PTY comes into existence, for both kinds.
+	/// The one place a PTY comes into existence, for every kind.
 	///
 	/// A shell takes the same cwd resolution, the same `child_env` diff and the
 	/// same reader/waiter threads as an agent, and differs in three places: no
